@@ -2493,6 +2493,8 @@
     "tree": {
       "collapse": "折叠空间或移至上级空间",
       "expand": "展开空间或移至第一个子项",
+      "first": "",
+      "last": "",
       "next": "下一行",
       "open": "打开所选房间、空间或预览",
       "previous": "上一行"
@@ -2652,9 +2654,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "添加到空间"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "添加房间或空间",
       "addFirst": "添加第一个房间或空间",
       "alreadyInPath": "已在此路径中",
@@ -2667,15 +2678,19 @@
       "breadcrumbs": "空间导航路径",
       "collapse": "折叠 {{name}}",
       "depthLimit": "打开以继续查看",
-      "description": "无需离开此页面即可浏览房间并展开已加入的子空间。",
       "empty": "此空间还没有房间或子空间。",
       "expand": "展开 {{name}}",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "全部",
         "label": "筛选内容",
         "rooms": "房间",
         "spaces": "空间"
       },
+      "loading": "",
       "noMatches": "没有符合此筛选条件的已加载内容。",
       "partialResults": "结果仅包含已加载的分支。展开或加载更多分支以扩大搜索范围。",
       "preview": {
@@ -2684,6 +2699,13 @@
         "children_other": "{{count}} 个子项",
         "conversation": "对话",
         "join": "加入",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "成员",
         "request": "申请加入",
         "room": "房间",
@@ -2691,15 +2713,20 @@
         "unavailable": "不可用",
         "working": "处理中…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "搜索已加载内容",
-        "placeholder": "搜索已加载的房间和空间"
+        "labelRooms": "",
+        "placeholder": "搜索已加载的房间和空间",
+        "placeholderRooms": ""
       },
       "suggested": "推荐",
       "title": "内容",
       "treeLabel": "空间内容"
     },
     "counts": {
+      "member_other": "",
       "room": {
         "one_other": "{{count}} 个房间",
         "other_other": "{{count}} 个房间"
@@ -2710,7 +2737,6 @@
       },
       "unread_other": "{{count}} 条未读"
     },
-    "descriptionFallback": "此空间用于整理相关的房间和子空间。你可以从上次中断处继续浏览，或向其中添加新的房间。",
     "invite": {
       "accept": "接受",
       "accepting": "正在接受…",
@@ -2719,9 +2745,6 @@
       "description": "请先接受邀请，再查看并加入此空间中的房间。",
       "label": "邀请",
       "title": "你受邀加入 {{spaceName}}"
-    },
-    "labels": {
-      "space": "空间"
     },
     "management": {
       "add": {

@@ -173,7 +173,22 @@ export function AddSpaceChildrenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(46rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden p-0">
+      <DialogContent
+        onEscapeKeyDown={(event) => {
+          const targetRole = event.target instanceof HTMLElement
+            ? event.target.getAttribute("role")
+            : null;
+          const activeRole = document.activeElement?.getAttribute("role") ?? null;
+          if (
+            query.length > 0
+            && (targetRole === "searchbox" || activeRole === "searchbox")
+          ) {
+            event.preventDefault();
+            setQuery("");
+          }
+        }}
+        className="flex max-h-[min(46rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden p-0"
+      >
         <DialogHeader className="shrink-0 pl-6 pr-12 pt-6">
           <DialogTitle>
             {t("spaces.management.add.title", {
@@ -192,6 +207,7 @@ export function AddSpaceChildrenDialog({
         <div className="flex min-h-0 flex-1 flex-col px-6">
           <div className="shrink-0">
             <SpaceContentsToolbar
+              className="px-0 py-3"
               filter={filter}
               onFilterChange={setFilter}
               onQueryChange={setQuery}

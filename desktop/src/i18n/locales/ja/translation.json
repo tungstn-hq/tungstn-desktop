@@ -2493,6 +2493,8 @@
     "tree": {
       "collapse": "スペースを折りたたむ、または親スペースへ移動",
       "expand": "スペースを展開する、または最初の項目へ移動",
+      "first": "",
+      "last": "",
       "next": "次の行",
       "open": "選択中のルーム、スペース、またはプレビューを開く",
       "previous": "前の行"
@@ -2652,9 +2654,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "スペースに追加"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "ルームまたはスペースを追加",
       "addFirst": "最初のルームまたはスペースを追加",
       "alreadyInPath": "すでにこの階層に含まれています",
@@ -2667,15 +2678,19 @@
       "breadcrumbs": "スペースの階層パス",
       "collapse": "{{name}} を折りたたむ",
       "depthLimit": "開いて続行",
-      "description": "このページを離れずにルームを閲覧し、参加済みのサブスペースを展開できます。",
       "empty": "このスペースにはまだルームやサブスペースがありません。",
       "expand": "{{name}} を展開",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "すべて",
         "label": "内容を絞り込み",
         "rooms": "ルーム",
         "spaces": "スペース"
       },
+      "loading": "",
       "noMatches": "読み込み済みの項目の中に、条件に一致するものはありません。",
       "partialResults": "検索対象は読み込み済みの階層のみです。さらに検索するには階層を展開または読み込んでください。",
       "preview": {
@@ -2684,6 +2699,13 @@
         "children_other": "{{count}}件の項目",
         "conversation": "会話",
         "join": "参加",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "メンバー",
         "request": "参加をリクエスト",
         "room": "ルーム",
@@ -2691,15 +2713,20 @@
         "unavailable": "利用不可",
         "working": "処理中…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "読み込み済みの内容を検索",
-        "placeholder": "読み込み済みのルームやスペースを検索"
+        "labelRooms": "",
+        "placeholder": "読み込み済みのルームやスペースを検索",
+        "placeholderRooms": ""
       },
       "suggested": "おすすめ",
       "title": "内容",
       "treeLabel": "スペースの内容"
     },
     "counts": {
+      "member_other": "",
       "room": {
         "one_other": "{{count}}個のルーム",
         "other_other": "{{count}}個のルーム"
@@ -2710,7 +2737,6 @@
       },
       "unread_other": "未読 {{count}}件"
     },
-    "descriptionFallback": "このスペースでは関連するルームやサブスペースを整理できます。前回の続きから開くか、新しいルームを追加してください。",
     "invite": {
       "accept": "承諾",
       "accepting": "承諾中…",
@@ -2719,9 +2745,6 @@
       "description": "このスペース内のルームを閲覧・参加するには、まず招待を承諾してください。",
       "label": "招待",
       "title": "{{spaceName}} に招待されています"
-    },
-    "labels": {
-      "space": "スペース"
     },
     "management": {
       "add": {

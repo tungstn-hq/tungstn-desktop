@@ -2509,6 +2509,8 @@
     "tree": {
       "collapse": "Space einklappen oder zum übergeordneten Element wechseln",
       "expand": "Space ausklappen oder zum ersten Unterelement wechseln",
+      "first": "",
+      "last": "",
       "next": "Nächste Zeile",
       "open": "Auswahl öffnen (Raum, Space oder Vorschau)",
       "previous": "Vorherige Zeile"
@@ -2669,9 +2671,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "Zum Space hinzufügen"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "Raum oder Space hinzufügen",
       "addFirst": "Ersten Raum oder Space hinzufügen",
       "alreadyInPath": "Bereits in diesem Pfad",
@@ -2684,15 +2695,19 @@
       "breadcrumbs": "Space-Navigationspfad",
       "collapse": "{{name}} einklappen",
       "depthLimit": "Zum Fortfahren öffnen",
-      "description": "Stöbere in Räumen und klappe Unter-Spaces aus, denen du beigetreten bist, ohne diese Seite zu verlassen.",
       "empty": "Dieser Space enthält noch keine Räume oder Unter-Spaces.",
       "expand": "{{name}} ausklappen",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "Alle",
         "label": "Inhalte filtern",
         "rooms": "Räume",
         "spaces": "Spaces"
       },
+      "loading": "",
       "noMatches": "Keine geladenen Inhalte entsprechen diesem Filter.",
       "partialResults": "Ergebnisse umfassen nur geladene Zweige. Klappe einen Zweig aus oder lade ihn, um weiter zu suchen.",
       "preview": {
@@ -2702,6 +2717,13 @@
         "children_other": "{{count}} Einträge",
         "conversation": "Unterhaltung",
         "join": "Beitreten",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "Mitglieder",
         "request": "Beitritt anfragen",
         "room": "Raum",
@@ -2709,15 +2731,21 @@
         "unavailable": "Nicht verfügbar",
         "working": "Wird verarbeitet…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "Geladene Inhalte durchsuchen",
-        "placeholder": "Geladene Räume und Spaces durchsuchen"
+        "labelRooms": "",
+        "placeholder": "Geladene Räume und Spaces durchsuchen",
+        "placeholderRooms": ""
       },
       "suggested": "Empfohlen",
       "title": "Inhalte",
       "treeLabel": "Space-Inhalte"
     },
     "counts": {
+      "member_one": "",
+      "member_other": "",
       "room": {
         "one_one": "{{count}} Raum",
         "one_other": "{{count}} Raum",
@@ -2733,7 +2761,6 @@
       "unread_one": "{{count}} ungelesen",
       "unread_other": "{{count}} ungelesen"
     },
-    "descriptionFallback": "Dieser Space organisiert zusammengehörige Räume und Unter-Spaces. Mach dort weiter, wo du aufgehört hast, oder füge der Sammlung einen weiteren Raum hinzu.",
     "invite": {
       "accept": "Annehmen",
       "accepting": "Wird angenommen…",
@@ -2742,9 +2769,6 @@
       "description": "Nimm die Einladung an, bevor du Räume in diesem Space ansiehst und ihnen beitrittst.",
       "label": "Einladung",
       "title": "Du bist zu {{spaceName}} eingeladen"
-    },
-    "labels": {
-      "space": "Space"
     },
     "management": {
       "add": {

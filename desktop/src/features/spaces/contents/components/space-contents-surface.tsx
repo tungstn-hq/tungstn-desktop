@@ -1,20 +1,25 @@
 import { treeKeys } from "./space-tree-shortcuts";
 import {
-  ListTree,
+  AlertCircle,
+  Loader2,
   Network,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import {
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { SpaceNavigationItem } from "@/stores/space-store";
 import { RoomType } from "@/core/types";
 import type {
@@ -23,6 +28,7 @@ import type {
 } from "../controller/space-contents-controller";
 import { spaceContentsAction } from "../model/space-contents-action";
 import type {
+  VisibleSpaceBranchStatusRow,
   VisibleSpaceItem,
   VisibleSpaceRoomRow,
 } from "../model/visible-space-rows";
@@ -32,6 +38,8 @@ import {
   SpaceContentsToolbar,
   type SpaceContentsFilter,
 } from "./space-contents-toolbar";
+
+const EMPTY_FALLBACK_ROWS: VisibleSpaceRoomRow[] = [];
 
 function rowMatchesFilter(
   row: VisibleSpaceRoomRow,
@@ -57,19 +65,36 @@ function rowMatchesQuery(row: VisibleSpaceRoomRow, query: string): boolean {
   return searchable.includes(query);
 }
 
+function isInteractiveChildTarget(
+  event: KeyboardEvent<HTMLDivElement>,
+): boolean {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target === event.currentTarget) {
+    return false;
+  }
+  return Boolean(
+    target.closest(
+      "button, input, textarea, select, a, [contenteditable='true']",
+    ),
+  );
+}
+
 export function SpaceContentsSurface({
   clientId,
   controller,
+  fallbackJoinedRows = EMPTY_FALLBACK_ROWS,
   navigationPath,
   onAdd,
   onNavigateBreadcrumb,
   onOpenPreview,
   onOpenRoom,
   onOpenSpace,
+  scrollContainerRef,
   snapshot,
 }: {
   clientId: string;
   controller: SpaceContentsController;
+  fallbackJoinedRows?: VisibleSpaceRoomRow[];
   navigationPath: SpaceNavigationItem[];
   onAdd: (() => void) | null;
   onNavigateBreadcrumb: (index: number) => void;
@@ -79,6 +104,7 @@ export function SpaceContentsSurface({
   ) => void;
   onOpenRoom: (roomId: string) => void;
   onOpenSpace: (row: VisibleSpaceRoomRow) => void;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
   snapshot: SpaceContentsControllerSnapshot;
 }) {
   const { t } = useTranslation();
@@ -86,6 +112,7 @@ export function SpaceContentsSurface({
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase());
   const [filter, setFilter] = useState<SpaceContentsFilter>("all");
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const rootLoadMoreRef = useRef<HTMLDivElement | null>(null);
   const roomRows = useMemo(
     () =>
       snapshot.items.filter(
@@ -93,14 +120,38 @@ export function SpaceContentsSurface({
       ),
     [snapshot.items],
   );
+  const usingFallback =
+    roomRows.length === 0
+    && fallbackJoinedRows.length > 0
+    && (snapshot.rootLoading || snapshot.rootError !== null || snapshot.root === null);
+  const isFallbackLoading =
+    usingFallback && (snapshot.rootLoading || (!snapshot.root && !snapshot.rootError));
+  const isFallbackError =
+    usingFallback && !snapshot.rootLoading && snapshot.rootError !== null;
+  const effectiveRoomRows = usingFallback ? fallbackJoinedRows : roomRows;
   const filteredItems = useMemo<VisibleSpaceItem[]>(() => {
+    if (usingFallback) {
+      if (!deferredQuery && filter === "all") return fallbackJoinedRows;
+      return fallbackJoinedRows.filter(
+        (row) =>
+          rowMatchesFilter(row, filter)
+          && rowMatchesQuery(row, deferredQuery),
+      );
+    }
     if (!deferredQuery && filter === "all") return snapshot.items;
     return roomRows.filter(
       (row) =>
         rowMatchesFilter(row, filter)
         && rowMatchesQuery(row, deferredQuery),
     );
-  }, [deferredQuery, filter, roomRows, snapshot.items]);
+  }, [
+    deferredQuery,
+    fallbackJoinedRows,
+    filter,
+    roomRows,
+    snapshot.items,
+    usingFallback,
+  ]);
   const filteredRows = useMemo(
     () =>
       filteredItems.filter(
@@ -108,8 +159,89 @@ export function SpaceContentsSurface({
       ),
     [filteredItems],
   );
-  const hasUnloadedResults = snapshot.items.some(
-    (item) => item.kind === "branchStatus" && item.status === "loadMore",
+  const hasSubspaces = useMemo(
+    () => effectiveRoomRows.some((row) => row.room.room_type === RoomType.Space),
+    [effectiveRoomRows],
+  );
+  const hasUnloadedResults = !usingFallback && snapshot.items.some(
+    (item) =>
+      item.kind === "branchStatus"
+      && (
+        item.status === "loadMore"
+        || item.status === "paginating"
+        || item.status === "paginationError"
+      ),
+  );
+  const showFilterTabs =
+    hasSubspaces || hasUnloadedResults || filter !== "all";
+  const hasExpandableRows = useMemo(
+    () => filteredRows.some((row) => row.expandable),
+    [filteredRows],
+  );
+  const isNormalBrowsing =
+    query.trim() === "" && deferredQuery === "" && filter === "all";
+  const rootLoadMoreItem = useMemo(
+    () =>
+      !usingFallback && isNormalBrowsing
+        ? filteredItems.find(
+            (item): item is VisibleSpaceBranchStatusRow =>
+              item.kind === "branchStatus"
+              && item.status === "loadMore"
+              && item.branchId === snapshot.rootSpaceId
+              && item.level === 1,
+          ) ?? null
+        : null,
+    [filteredItems, isNormalBrowsing, snapshot.rootSpaceId, usingFallback],
+  );
+  const rootLoadMoreKey = rootLoadMoreItem?.key ?? null;
+  const rootLoadMoreBranchId = rootLoadMoreItem?.branchId ?? null;
+  const loadedItemCount = snapshot.items.length;
+
+  useEffect(() => {
+    if (
+      !isNormalBrowsing
+      || !rootLoadMoreKey
+      || !rootLoadMoreBranchId
+      || typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const target = rootLoadMoreRef.current;
+    if (!target) return;
+
+    const container = scrollContainerRef?.current ?? null;
+    const viewport =
+      container?.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]")
+      ?? container;
+    let triggered = false;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (triggered) return;
+        if (entries.some((entry) => entry.isIntersecting)) {
+          triggered = true;
+          observer.disconnect();
+          void controller.paginate(rootLoadMoreBranchId);
+        }
+      },
+      { root: viewport, rootMargin: "240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [
+    controller,
+    isNormalBrowsing,
+    loadedItemCount,
+    rootLoadMoreBranchId,
+    rootLoadMoreKey,
+    scrollContainerRef,
+  ]);
+  const activeFocusedRowKey = useMemo(
+    () =>
+      snapshot.focusedRowKey
+      && filteredRows.some((row) => row.key === snapshot.focusedRowKey)
+        ? snapshot.focusedRowKey
+        : (filteredRows[0]?.key ?? null),
+    [filteredRows, snapshot.focusedRowKey],
   );
 
   const focusRow = (row: VisibleSpaceRoomRow | undefined) => {
@@ -137,6 +269,7 @@ export function SpaceContentsSurface({
     event: KeyboardEvent<HTMLDivElement>,
     row: VisibleSpaceRoomRow,
   ) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const index = filteredRows.findIndex((candidate) => candidate.key === row.key);
     if (event.key === treeKeys.previous) {
       event.preventDefault();
@@ -144,6 +277,14 @@ export function SpaceContentsSurface({
     } else if (event.key === treeKeys.next) {
       event.preventDefault();
       focusRow(filteredRows[index + 1]);
+    } else if (event.key === treeKeys.first) {
+      if (isInteractiveChildTarget(event)) return;
+      event.preventDefault();
+      focusRow(filteredRows[0]);
+    } else if (event.key === treeKeys.last) {
+      if (isInteractiveChildTarget(event)) return;
+      event.preventDefault();
+      focusRow(filteredRows.at(-1));
     } else if (event.key === treeKeys.collapse) {
       event.preventDefault();
       if (row.expanded) {
@@ -171,58 +312,89 @@ export function SpaceContentsSurface({
         const child = filteredRows[index + 1];
         if (child?.level === row.level + 1) focusRow(child);
       }
-    } else if (event.key === treeKeys.open) {
+    } else if (
+      event.key === treeKeys.open
+      || event.key === treeKeys.activate
+    ) {
+      if (isInteractiveChildTarget(event)) return;
       event.preventDefault();
       activateRow(row);
     }
   };
 
-  let headingContext: ReactNode = (
-    <p className="mt-1 text-sm text-muted-foreground">
-      {t("spaces.contents.description", {
-        defaultValue:
-          "Browse rooms and expand joined subspaces without leaving this page.",
-      })}
-    </p>
+  const titleLabel =
+    effectiveRoomRows.length > 0 && !hasSubspaces && !hasUnloadedResults
+      ? t("spaces.contents.roomsTitle", { defaultValue: "Rooms" })
+      : t("spaces.contents.title", { defaultValue: "Contents" });
+
+  let leadingHeader: ReactNode = (
+    <h2 className="shrink-0 text-sm font-semibold text-foreground">
+      {titleLabel}
+    </h2>
   );
   if (navigationPath.length > 1) {
-    headingContext = (
-      <nav
-        className="mt-1 flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground"
-        aria-label={t("spaces.contents.breadcrumbs", {
-          defaultValue: "Space navigation path",
-        })}
-      >
-        {navigationPath.map((entry, index) => {
-          const isCurrent = index === navigationPath.length - 1;
-          return (
-            <span
-              key={`${entry.clientId}:${entry.spaceId}:${index}`}
-              className="inline-flex items-center gap-1"
-            >
-              {index > 0 && <span aria-hidden>/</span>}
-              <Button
-                type="button"
-                variant="ghost"
-                size="inline"
-                className="max-w-48 truncate px-1 py-0.5"
-                aria-current={isCurrent ? "page" : undefined}
-                onClick={() => onNavigateBreadcrumb(index)}
+    leadingHeader = (
+      <div className="flex min-w-0 items-center">
+        <h2 className="sr-only">{titleLabel}</h2>
+        <nav
+          className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground"
+          aria-label={t("spaces.contents.breadcrumbs", {
+            defaultValue: "Space navigation path",
+          })}
+        >
+          {navigationPath.map((entry, index) => {
+            const isCurrent = index === navigationPath.length - 1;
+            return (
+              <span
+                key={`${entry.clientId}:${entry.spaceId}:${index}`}
+                className="inline-flex min-w-0 items-center gap-1"
               >
-                {entry.displayName}
-              </Button>
-            </span>
-          );
-        })}
-      </nav>
+                {index > 0 && <span aria-hidden="true">/</span>}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="inline"
+                  className={cn(
+                    "max-w-44 truncate px-1.5 py-0.5 text-sm",
+                    isCurrent
+                      ? "font-semibold text-foreground"
+                      : "font-normal text-muted-foreground",
+                  )}
+                  aria-current={isCurrent ? "page" : undefined}
+                  onClick={() => onNavigateBreadcrumb(index)}
+                >
+                  {entry.displayName}
+                </Button>
+              </span>
+            );
+          })}
+        </nav>
+      </div>
     );
   }
 
+  const searchLabel = hasSubspaces || hasUnloadedResults
+    ? t("spaces.contents.search.label", {
+        defaultValue: "Search rooms and spaces",
+      })
+    : t("spaces.contents.search.labelRooms", {
+        defaultValue: "Search rooms",
+      });
+  const searchPlaceholder = hasSubspaces || hasUnloadedResults
+    ? t("spaces.contents.search.placeholder", {
+        defaultValue: "Search rooms and spaces",
+      })
+    : t("spaces.contents.search.placeholderRooms", {
+        defaultValue: "Search rooms",
+      });
+
   const renderItem = (item: VisibleSpaceItem) => {
     if (item.kind === "branchStatus") {
+      const isRootLoadMore = item.key === rootLoadMoreKey;
       return (
         <SpaceBranchStatus
           key={item.key}
+          ref={isRootLoadMore ? rootLoadMoreRef : undefined}
           row={item}
           onLoadMore={(branchId) => {
             void controller.paginate(branchId);
@@ -234,10 +406,7 @@ export function SpaceContentsSurface({
       );
     }
 
-    let focused = filteredRows[0]?.key === item.key;
-    if (snapshot.focusedRowKey) {
-      focused = snapshot.focusedRowKey === item.key;
-    }
+    const focused = activeFocusedRowKey === item.key;
     return (
       <SpaceContentsRow
         key={item.key}
@@ -249,6 +418,7 @@ export function SpaceContentsSurface({
         clientId={clientId}
         focused={focused}
         row={item}
+        showExpandColumn={hasExpandableRows}
         onActivate={activateRow}
         onFocus={(row) => controller.setFocusedRow(row.key)}
         onKeyDown={handleTreeKeyDown}
@@ -261,9 +431,101 @@ export function SpaceContentsSurface({
 
   const hasAppliedFilter = Boolean(deferredQuery || filter !== "all");
   let contents: ReactNode;
-  if (snapshot.rootLoading && roomRows.length === 0) {
+  if (usingFallback) {
+    let fallbackBody: ReactNode;
+    if (filteredItems.length > 0) {
+      fallbackBody = (
+        <div
+          role="tree"
+          aria-label={t("spaces.contents.treeLabel", {
+            defaultValue: "Space contents",
+          })}
+        >
+          {filteredItems.map(renderItem)}
+        </div>
+      );
+    } else {
+      fallbackBody = (
+        <div className="flex min-h-44 flex-col items-center justify-center px-6 py-8 text-center">
+          <div className="grid h-11 w-11 place-items-center rounded-xl bg-muted text-muted-foreground">
+            <Network aria-hidden="true" className="h-5 w-5" />
+          </div>
+          <p className="mt-3 text-sm font-medium">
+            {t("spaces.contents.noMatches", {
+              defaultValue: "No matching rooms or spaces.",
+            })}
+          </p>
+        </div>
+      );
+    }
+
     contents = (
-      <div className="space-y-3 p-5" aria-label="Loading contents">
+      <>
+        {isFallbackError && snapshot.rootError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/25 bg-warning/10 px-5 py-2.5 text-xs"
+          >
+            <div className="flex min-w-0 items-start gap-2 text-foreground">
+              <AlertCircle
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+              />
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {t("spaces.contents.fallback.errorTitle", {
+                    defaultValue:
+                      "Couldn't load discoverable rooms from the server. Showing joined rooms.",
+                  })}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {snapshot.rootError.message}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 px-2.5 text-xs"
+              onClick={() => {
+                void controller.reset(snapshot.rootSpaceId);
+              }}
+            >
+              <RefreshCw aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+              {t("common.retry", { defaultValue: "Retry" })}
+            </Button>
+          </div>
+        ) : null}
+
+        {fallbackBody}
+
+        {isFallbackLoading ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 border-t border-border/60 bg-muted/20 px-5 py-2.5 text-xs text-muted-foreground"
+          >
+            <Loader2
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            />
+            <span>
+              {t("spaces.contents.fallback.loadingMore", {
+                defaultValue: "Loading more rooms from server…",
+              })}
+            </span>
+          </div>
+        ) : null}
+      </>
+    );
+  } else if (snapshot.rootLoading && roomRows.length === 0) {
+    contents = (
+      <div
+        className="space-y-3 p-5"
+        aria-label={t("spaces.contents.loading", {
+          defaultValue: "Loading contents",
+        })}
+      >
         {[0, 1, 2].map((index) => (
           <div key={index} className="flex items-center gap-3">
             <Skeleton className="h-9 w-9 rounded-xl" />
@@ -319,13 +581,13 @@ export function SpaceContentsSurface({
     });
     if (hasAppliedFilter) {
       emptyLabel = t("spaces.contents.noMatches", {
-        defaultValue: "No loaded contents match this filter.",
+        defaultValue: "No matching rooms or spaces.",
       });
     }
     contents = (
       <div className="flex min-h-44 flex-col items-center justify-center px-6 py-8 text-center">
         <div className="grid h-11 w-11 place-items-center rounded-xl bg-muted text-muted-foreground">
-          <Network className="h-5 w-5" />
+          <Network aria-hidden="true" className="h-5 w-5" />
         </div>
         <p className="mt-3 text-sm font-medium">{emptyLabel}</p>
         {!hasAppliedFilter && onAdd && (
@@ -336,7 +598,7 @@ export function SpaceContentsSurface({
             className="mt-4"
             onClick={onAdd}
           >
-            <Plus className="mr-1.5 h-4 w-4" />
+            <Plus aria-hidden="true" className="mr-1.5 h-4 w-4" />
             {t("spaces.contents.addFirst", {
               defaultValue: "Add the first room or space",
             })}
@@ -348,33 +610,16 @@ export function SpaceContentsSurface({
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border/80 bg-card/85 shadow-sm backdrop-blur-sm">
-      <header className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <ListTree className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-foreground">
-              {t("spaces.contents.title", { defaultValue: "Contents" })}
-            </h2>
-            {headingContext}
-          </div>
-        </div>
-        {onAdd && (
-          <Button type="button" size="sm" onClick={onAdd}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            {t("spaces.contents.add", {
-              defaultValue: "Add room or space",
-            })}
-          </Button>
-        )}
-      </header>
-
       <SpaceContentsToolbar
+        as="header"
+        leading={leadingHeader}
         filter={filter}
+        showFilters={showFilterTabs}
         onFilterChange={setFilter}
         onQueryChange={setQuery}
         query={query}
+        searchLabel={searchLabel}
+        searchPlaceholder={searchPlaceholder}
       />
 
       {contents}

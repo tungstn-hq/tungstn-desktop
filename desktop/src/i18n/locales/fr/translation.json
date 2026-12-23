@@ -2525,6 +2525,8 @@
     "tree": {
       "collapse": "Replier l’espace ou remonter vers son parent",
       "expand": "Déplier l’espace ou aller vers son premier élément",
+      "first": "",
+      "last": "",
       "next": "Ligne suivante",
       "open": "Ouvrir le salon, l’espace ou l’aperçu sélectionné",
       "previous": "Ligne précédente"
@@ -2686,9 +2688,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "Ajouter à l’espace"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "Ajouter un salon ou un espace",
       "addFirst": "Ajouter le premier salon ou espace",
       "alreadyInPath": "Déjà présent dans ce chemin",
@@ -2701,15 +2712,19 @@
       "breadcrumbs": "Chemin de navigation de l’espace",
       "collapse": "Replier {{name}}",
       "depthLimit": "Ouvrir pour continuer",
-      "description": "Parcourez les salons et dépliez les sous-espaces rejoints sans quitter cette page.",
       "empty": "Cet espace ne contient encore aucun salon ni sous-espace.",
       "expand": "Déplier {{name}}",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "Tout",
         "label": "Filtrer le contenu",
         "rooms": "Salons",
         "spaces": "Espaces"
       },
+      "loading": "",
       "noMatches": "Aucun contenu chargé ne correspond à ce filtre.",
       "partialResults": "Les résultats n’incluent que les branches chargées. Dépliez ou chargez une branche pour étendre la recherche.",
       "preview": {
@@ -2720,6 +2735,13 @@
         "children_other": "{{count}} éléments",
         "conversation": "Conversation",
         "join": "Rejoindre",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "Membres",
         "request": "Demander à rejoindre",
         "room": "Salon",
@@ -2727,15 +2749,22 @@
         "unavailable": "Indisponible",
         "working": "En cours…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "Rechercher dans le contenu chargé",
-        "placeholder": "Rechercher des salons et espaces chargés"
+        "labelRooms": "",
+        "placeholder": "Rechercher des salons et espaces chargés",
+        "placeholderRooms": ""
       },
       "suggested": "Suggéré",
       "title": "Contenu",
       "treeLabel": "Contenu de l’espace"
     },
     "counts": {
+      "member_one": "",
+      "member_many": "",
+      "member_other": "",
       "room": {
         "one_one": "{{count}} salon",
         "one_many": "{{count}} salons",
@@ -2756,7 +2785,6 @@
       "unread_many": "{{count}} non lus",
       "unread_other": "{{count}} non lus"
     },
-    "descriptionFallback": "Cet espace rassemble des salons et sous-espaces associés. Reprenez là où vous vous êtes arrêté ou ajoutez un autre salon à la collection.",
     "invite": {
       "accept": "Accepter",
       "accepting": "Acceptation…",
@@ -2765,9 +2793,6 @@
       "description": "Acceptez l’invitation avant de consulter et de rejoindre les salons de cet espace.",
       "label": "Invitation",
       "title": "Vous êtes invité dans {{spaceName}}"
-    },
-    "labels": {
-      "space": "Espace"
     },
     "management": {
       "add": {

@@ -2,8 +2,10 @@
 
 import {
   createElement,
+  createRef,
   useEffect,
   useState,
+  type RefObject,
 } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -26,6 +28,7 @@ import {
   type SpaceContentsControllerSnapshot,
 } from "../controller/space-contents-controller";
 import type { VisibleSpaceRoomRow } from "../model/visible-space-rows";
+import { spacePathKey } from "../model/space-navigation-path";
 import { SpaceContentsSurface } from "./space-contents-surface";
 
 function room(
@@ -33,6 +36,7 @@ function room(
   name: string,
   roomType: SpaceBranchRoom["room_type"] = RoomType.Default,
   membership: SpaceBranchRoom["membership"] = "Joined",
+  overrides: Partial<SpaceBranchRoom> = {},
 ): SpaceBranchRoom {
   return {
     room_id: roomId,
@@ -52,12 +56,14 @@ function room(
     membership,
     via: [],
     suggested: false,
+    ...overrides,
   };
 }
 
 function branch(
   branchId: string,
   rooms: SpaceBranchRoom[],
+  endReached = true,
 ): SpaceBranchSnapshot {
   return {
     client_id: "alice@example.org",
@@ -66,25 +72,31 @@ function branch(
     revision: 0,
     space: room(branchId, "Engineering", RoomType.Space),
     rooms,
-    pagination: { Idle: { end_reached: true } },
+    pagination: { Idle: { end_reached: endReached } },
   };
 }
 
 function SurfaceHarness({
   controller,
+  fallbackJoinedRows,
   initialSnapshot,
+  onAdd = vi.fn(),
   onOpenPreview,
   onOpenRoom = vi.fn(),
   onOpenSpace = vi.fn(),
+  scrollContainerRef,
 }: {
   controller: SpaceContentsController;
+  fallbackJoinedRows?: VisibleSpaceRoomRow[];
   initialSnapshot: SpaceContentsControllerSnapshot;
+  onAdd?: (() => void) | null;
   onOpenPreview: (
     row: VisibleSpaceRoomRow,
     returnFocusElement: HTMLDivElement | null,
   ) => void;
   onOpenRoom?: (roomId: string) => void;
   onOpenSpace?: (row: VisibleSpaceRoomRow) => void;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   useEffect(() => controller.subscribe(setSnapshot), [controller]);
@@ -92,6 +104,7 @@ function SurfaceHarness({
     <SpaceContentsSurface
       clientId="alice@example.org"
       controller={controller}
+      fallbackJoinedRows={fallbackJoinedRows}
       navigationPath={[
         {
           clientId: "alice@example.org",
@@ -99,14 +112,36 @@ function SurfaceHarness({
           displayName: "Engineering",
         },
       ]}
+      scrollContainerRef={scrollContainerRef}
       snapshot={snapshot}
-      onAdd={vi.fn()}
+      onAdd={onAdd}
       onNavigateBreadcrumb={vi.fn()}
       onOpenPreview={onOpenPreview}
       onOpenRoom={onOpenRoom}
       onOpenSpace={onOpenSpace}
     />
   );
+}
+
+function fallbackRow(
+  rootId: string,
+  roomId: string,
+  name: string,
+  roomType: SpaceBranchRoom["room_type"] = RoomType.Default,
+): VisibleSpaceRoomRow {
+  const path = [rootId, roomId];
+  return {
+    kind: "room",
+    key: spacePathKey(path),
+    room: room(roomId, name, roomType, "Joined"),
+    parentSpaceId: rootId,
+    path,
+    level: 1,
+    expanded: false,
+    expandable: false,
+    repeatedAncestor: false,
+    depthLimited: false,
+  };
 }
 
 describe("SpaceContentsSurface", () => {
@@ -286,7 +321,9 @@ describe("SpaceContentsSurface", () => {
     const general = container.querySelectorAll<HTMLElement>(
       '[role="treeitem"]',
     )[0]!;
-    general.focus();
+    await act(async () => {
+      general.focus();
+    });
     await act(async () => {
       general.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
@@ -331,6 +368,837 @@ describe("SpaceContentsSurface", () => {
       );
     });
     expect(onOpenRoom).toHaveBeenCalledWith("!general:example.org");
+  });
+
+  it("supports Home, End, and Space keys without hijacking Space on child buttons", async () => {
+    const rootId = "!engineering:example.org";
+    const platformId = "!platform:example.org";
+    const snapshots: Record<string, SpaceBranchSnapshot> = {
+      [rootId]: branch(rootId, [
+        room("!general:example.org", "General"),
+        room("!voice:example.org", "Lounge", RoomType.VoipRoom),
+        room(platformId, "Platform", RoomType.Space),
+      ]),
+      [platformId]: branch(platformId, []),
+    };
+    const api: SpaceBranchApi = {
+      open: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      snapshot: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      paginate: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      reset: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    const onOpenRoom = vi.fn();
+    const onOpenSpace = vi.fn();
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+          onOpenRoom,
+          onOpenSpace,
+        }),
+      );
+    });
+
+    const rows = container.querySelectorAll<HTMLElement>('[role="treeitem"]');
+    await act(async () => {
+      rows[0]!.focus();
+    });
+
+    await act(async () => {
+      rows[0]!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(rows[2]);
+
+    await act(async () => {
+      rows[2]!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(rows[0]);
+
+    await act(async () => {
+      rows[0]!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+    });
+    expect(onOpenRoom).toHaveBeenCalledWith("!general:example.org");
+
+    const expandButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.getAttribute("aria-label") === "Expand Platform",
+    );
+    expect(expandButton).not.toBeUndefined();
+    await act(async () => {
+      expandButton!.focus();
+      expandButton!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+    });
+    expect(onOpenSpace).not.toHaveBeenCalled();
+  });
+
+  it("hides filter tabs and expand column in flat spaces, drops raw room IDs, and softens joined Open actions", async () => {
+    const rootId = "!engineering:example.org";
+    const snapshot = branch(rootId, [
+      room("!general:example.org", "General", RoomType.Default, "Joined"),
+      room("!lounge:example.org", "Voice Lounge", RoomType.VoipRoom, "Unknown", {
+        topic: "Drop-in audio",
+      }),
+      room("!invite:example.org", "Secret Project", RoomType.Default, "Invited", {
+        canonical_alias: "#secret:example.org",
+      }),
+      room("!locked:example.org", "Private Room", RoomType.Default, "Unknown", {
+        join_rule: "Invite",
+      }),
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => snapshot),
+      snapshot: vi.fn(async () => snapshot),
+      paginate: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    // No duplicate header Add button when space has items.
+    expect(container.textContent).not.toContain("Add room or space");
+
+    // Flat space hides filter tabs, titles the section "Rooms", and uses SearchField with clean copy.
+    expect(container.querySelector('[role="group"]')).toBeNull();
+    expect(container.querySelector("h2")?.textContent).toBe("Rooms");
+    const searchInput = container.querySelector<HTMLInputElement>('input[role="searchbox"]');
+    expect(searchInput?.placeholder).toBe("Search rooms");
+
+    // Flat space allocates no expand buttons or disabled chevron placeholders.
+    const expandButtons = Array.from(container.querySelectorAll("button")).filter(
+      (button) => button.getAttribute("aria-label")?.startsWith("Expand "),
+    );
+    expect(expandButtons).toHaveLength(0);
+
+    // Subtitles drop raw room_id fallback when topic and canonical_alias are absent.
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    expect(rows[0]!.textContent).not.toContain("!general:example.org");
+    expect(rows[0]!.querySelector("p")).toBeNull();
+    expect(rows[1]!.querySelector("p")?.textContent).toBe("Drop-in audio");
+    expect(rows[2]!.querySelector("p")?.textContent).toBe("#secret:example.org");
+
+    // Compact row height and cursor styling.
+    expect(rows[0]!.className).toContain("min-h-14");
+    expect(rows[0]!.className).toContain("cursor-pointer");
+    expect(rows[3]!.className).not.toContain("cursor-pointer");
+
+    // Joined Open is softened to ghost; Join is primary; View invite is secondary.
+    const openBtn = Array.from(rows[0]!.querySelectorAll("button")).find(
+      (button) => button.textContent === "Open",
+    );
+    expect(openBtn?.className).not.toContain("border-border");
+    const joinBtn = Array.from(rows[1]!.querySelectorAll("button")).find(
+      (button) => button.textContent === "Join",
+    );
+    expect(joinBtn?.className).toContain("text-primary-foreground");
+    const inviteBtn = Array.from(rows[2]!.querySelectorAll("button")).find(
+      (button) => button.textContent === "View invite",
+    );
+    expect(inviteBtn?.className).toContain("bg-secondary");
+
+    // SearchField empty state uses clean non-jargon copy and clear button resets query.
+    await act(async () => {
+      const valueSetter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      valueSetter?.call(searchInput, "zzz-no-match");
+      searchInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No matching rooms or spaces.");
+    expect(container.textContent).not.toContain("No loaded contents match");
+
+    const clearBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.getAttribute("aria-label") === "Clear search",
+    );
+    expect(clearBtn).not.toBeUndefined();
+    await act(async () => {
+      clearBtn!.click();
+    });
+    expect(searchInput?.value).toBe("");
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(4);
+  });
+
+  it("uses a non-interactive spacer for leaf rows when expandable subspaces exist and keeps empty-state Add CTA", async () => {
+    const rootId = "!engineering:example.org";
+    const populatedSnapshot = branch(rootId, [
+      room("!general:example.org", "General"),
+      room("!platform:example.org", "Platform", RoomType.Space),
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => populatedSnapshot),
+      snapshot: vi.fn(async () => populatedSnapshot),
+      paginate: vi.fn(async () => populatedSnapshot),
+      reset: vi.fn(async () => populatedSnapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    // Subspace present => filter group shown and heading is "Contents".
+    expect(container.querySelector('[role="group"]')).not.toBeNull();
+    expect(container.querySelector("h2")?.textContent).toBe("Contents");
+    expect(
+      container.querySelector<HTMLInputElement>('input[role="searchbox"]')?.placeholder,
+    ).toBe("Search rooms and spaces");
+
+    // Leaf row gets a non-interactive w-7 spacer instead of a disabled Expand button.
+    const generalRow = container.querySelectorAll<HTMLElement>('[role="treeitem"]')[0]!;
+    expect(
+      generalRow.querySelector('button[aria-label="Expand General"]'),
+    ).toBeNull();
+    expect(
+      generalRow.querySelector('span[aria-hidden="true"].w-7'),
+    ).not.toBeNull();
+
+    // Empty space retains the labeled Add CTA.
+    const emptySnapshot = branch(rootId, []);
+    const emptyApi: SpaceBranchApi = {
+      open: vi.fn(async () => emptySnapshot),
+      snapshot: vi.fn(async () => emptySnapshot),
+      paginate: vi.fn(async () => emptySnapshot),
+      reset: vi.fn(async () => emptySnapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const emptyController = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api: emptyApi,
+    });
+    const onAdd = vi.fn();
+    await emptyController.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller: emptyController,
+          initialSnapshot: emptyController.getSnapshot(),
+          onAdd,
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    const addFirstBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Add the first room or space"),
+    );
+    expect(addFirstBtn).not.toBeUndefined();
+    await act(async () => {
+      addFirstBtn!.click();
+    });
+    expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps filter tabs and Contents heading stable during pagination and paginationError", async () => {
+    const rootId = "!engineering:example.org";
+    const firstPage = branch(
+      rootId,
+      [room("!general:example.org", "General")],
+      false,
+    );
+    let rejectPaginate: ((error: Error) => void) | null = null;
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => firstPage),
+      snapshot: vi.fn(async () => firstPage),
+      paginate: vi.fn(
+        () =>
+          new Promise<SpaceBranchSnapshot>((_resolve, reject) => {
+            rejectPaginate = reject;
+          }),
+      ),
+      reset: vi.fn(async () => firstPage),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    const loadMoreBtn = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Load more"),
+    );
+    expect(loadMoreBtn).not.toBeUndefined();
+
+    // During "paginating", filter tabs and Contents heading remain visible.
+    await act(async () => {
+      loadMoreBtn!.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="group"]')).not.toBeNull();
+    expect(container.querySelector("h2")?.textContent).toBe("Contents");
+    expect(
+      container.querySelector<HTMLInputElement>('input[role="searchbox"]')?.placeholder,
+    ).toBe("Search rooms and spaces");
+
+    // On "paginationError", filter tabs and Contents heading still remain visible.
+    await act(async () => {
+      rejectPaginate?.(new Error("Network offline"));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="group"]')).not.toBeNull();
+    expect(container.querySelector("h2")?.textContent).toBe("Contents");
+  });
+
+  it("falls back roving tabIndex to the first visible row when the focused row is filtered out", async () => {
+    const rootId = "!engineering:example.org";
+    const snapshot = branch(rootId, [
+      room("!general:example.org", "General"),
+      room("!platform:example.org", "Platform", RoomType.Space),
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => snapshot),
+      snapshot: vi.fn(async () => snapshot),
+      paginate: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    const platformRow = container.querySelectorAll<HTMLElement>('[role="treeitem"]')[1]!;
+    await act(async () => {
+      platformRow.focus();
+    });
+    expect(platformRow.tabIndex).toBe(0);
+
+    const roomsFilterBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
+    ).find((button) => button.textContent === "Rooms");
+    expect(roomsFilterBtn).not.toBeUndefined();
+    await act(async () => {
+      roomsFilterBtn!.click();
+    });
+
+    const visibleRows = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    );
+    expect(visibleRows).toHaveLength(1);
+    expect(visibleRows[0]!.tabIndex).toBe(0);
+  });
+
+  it("hides filter tabs during initial root loading and root error when there are no subspaces", async () => {
+    const rootId = "!engineering:example.org";
+    let rejectOpen: ((error: Error) => void) | null = null;
+    const api: SpaceBranchApi = {
+      open: vi.fn(
+        () =>
+          new Promise<SpaceBranchSnapshot>((_resolve, reject) => {
+            rejectOpen = reject;
+          }),
+      ),
+      snapshot: vi.fn(async () => branch(rootId, [])),
+      paginate: vi.fn(async () => branch(rootId, [])),
+      reset: vi.fn(async () => branch(rootId, [])),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    const openPromise = controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+
+    // Loading with no fallback renders skeleton and hides All | Rooms | Spaces tabs.
+    expect(container.querySelector('[aria-label="Loading contents"]')).not.toBeNull();
+    expect(container.querySelector('[role="group"]')).toBeNull();
+
+    // Root error with no fallback shows full error + Retry and still hides filter tabs.
+    await act(async () => {
+      rejectOpen?.(new Error("Request timed out"));
+      await openPromise;
+    });
+    expect(container.textContent).toContain("Request timed out");
+    expect(container.querySelector('[role="group"]')).toBeNull();
+  });
+
+  it("renders local joined fallback rows immediately during loading, handles rootError inline, transitions seamlessly to server rows, and preserves authoritative empty state", async () => {
+    const rootId = "!engineering:example.org";
+    let resolveOpen: ((snapshot: SpaceBranchSnapshot) => void) | null = null;
+    let rejectOpen: ((error: Error) => void) | null = null;
+    let resolveReset: ((snapshot: SpaceBranchSnapshot) => void) | null = null;
+    const api: SpaceBranchApi = {
+      open: vi.fn(
+        () =>
+          new Promise<SpaceBranchSnapshot>((resolve, reject) => {
+            resolveOpen = resolve;
+            rejectOpen = reject;
+          }),
+      ),
+      snapshot: vi.fn(async () => branch(rootId, [])),
+      paginate: vi.fn(async () => branch(rootId, [])),
+      reset: vi.fn(
+        () =>
+          new Promise<SpaceBranchSnapshot>((resolve) => {
+            resolveReset = resolve;
+          }),
+      ),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    const fallbackRows = [
+      fallbackRow(rootId, "!general:example.org", "General"),
+      fallbackRow(rootId, "!platform:example.org", "Platform", RoomType.Space),
+    ];
+    const onOpenRoom = vi.fn();
+    const onOpenSpace = vi.fn();
+    const openPromise = controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          fallbackJoinedRows: fallbackRows,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+          onOpenRoom,
+          onOpenSpace,
+        }),
+      );
+    });
+
+    // Fallback joined rows render immediately with a subtle loading footer.
+    expect(container.querySelector('[aria-label="Loading contents"]')).toBeNull();
+    expect(
+      [...container.querySelectorAll('[role="treeitem"]')].map((el) => el.textContent),
+    ).toEqual([
+      expect.stringContaining("General"),
+      expect.stringContaining("Platform"),
+    ]);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Loading more rooms from server",
+    );
+
+    // Fallback rows are interactive immediately (open room + open subspace).
+    const rowsDuringLoad = container.querySelectorAll<HTMLElement>('[role="treeitem"]');
+    await act(async () => {
+      rowsDuringLoad[0]!.click();
+      rowsDuringLoad[1]!.click();
+    });
+    expect(onOpenRoom).toHaveBeenCalledWith("!general:example.org");
+    expect(onOpenSpace).toHaveBeenCalledWith(fallbackRows[1]);
+
+    // When /hierarchy errors, fallback rows stay rendered with a calm inline banner + Retry.
+    await act(async () => {
+      rejectOpen?.(new Error("Request timed out"));
+      await openPromise;
+    });
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(2);
+    const alertBanner = container.querySelector('[role="alert"]');
+    expect(alertBanner?.textContent).toContain("Couldn't load discoverable rooms");
+    expect(alertBanner?.textContent).toContain("Request timed out");
+
+    const retryBtn = Array.from(alertBanner?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.includes("Retry"),
+    );
+    expect(retryBtn).not.toBeUndefined();
+    await act(async () => {
+      retryBtn!.click();
+      await Promise.resolve();
+    });
+    expect(api.reset).toHaveBeenCalledWith("alice@example.org", rootId);
+
+    // Once /hierarchy resolves with authoritative rooms, server rows take over seamlessly.
+    await act(async () => {
+      resolveReset?.(
+        branch(rootId, [
+          room("!general:example.org", "General"),
+          room("!discoverable:example.org", "Public Discoverable", RoomType.Default, "Unknown"),
+        ]),
+      );
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(
+      [...container.querySelectorAll('[role="treeitem"]')].map((el) => el.textContent),
+    ).toEqual([
+      expect.stringContaining("General"),
+      expect.stringContaining("Public Discoverable"),
+    ]);
+
+    // Authoritative empty server response preserves the empty state even with local fallback rows.
+    const emptyController = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api: {
+        open: vi.fn(async () => branch(rootId, [])),
+        snapshot: vi.fn(async () => branch(rootId, [])),
+        paginate: vi.fn(async () => branch(rootId, [])),
+        reset: vi.fn(async () => branch(rootId, [])),
+        close: vi.fn(async () => undefined),
+      },
+    });
+    await emptyController.open();
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller: emptyController,
+          fallbackJoinedRows: fallbackRows,
+          initialSnapshot: emptyController.getSnapshot(),
+          onAdd: vi.fn(),
+          onOpenPreview: vi.fn(),
+        }),
+      );
+    });
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(0);
+    expect(container.textContent).toContain("Add the first room or space");
+    expect(resolveOpen).not.toBeNull();
+  });
+
+  it("auto-paginates root loadMore via IntersectionObserver only during normal browsing and keeps nested branches and paginationError manual", async () => {
+    const rootId = "!engineering:example.org";
+    const platformId = "!platform:example.org";
+
+    interface ObserverRecord {
+      callback: IntersectionObserverCallback;
+      options: IntersectionObserverInit | undefined;
+      observed: Element[];
+      disconnected: boolean;
+    }
+
+    const observers: ObserverRecord[] = [];
+    const originalIntersectionObserver = globalThis.IntersectionObserver;
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root: Element | Document | null;
+      readonly rootMargin: string;
+      readonly thresholds: ReadonlyArray<number> = [0];
+      private readonly record: ObserverRecord;
+
+      constructor(
+        callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        this.root = options?.root ?? null;
+        this.rootMargin = options?.rootMargin ?? "0px";
+        this.record = {
+          callback,
+          options,
+          observed: [],
+          disconnected: false,
+        };
+        observers.push(this.record);
+      }
+
+      observe(target: Element): void {
+        this.record.observed.push(target);
+      }
+
+      unobserve(): void {}
+
+      disconnect(): void {
+        this.record.disconnected = true;
+      }
+
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver;
+    try {
+      const page1 = branch(
+        rootId,
+        [
+          room("!general:example.org", "General"),
+          room(platformId, "Platform", RoomType.Space),
+        ],
+        false,
+      );
+      const page2 = branch(
+        rootId,
+        [
+          room("!general:example.org", "General"),
+          room(platformId, "Platform", RoomType.Space),
+          room("!ops:example.org", "Ops"),
+        ],
+        false,
+      );
+      const nestedPage1 = branch(
+        platformId,
+        [room("!releases:example.org", "Releases")],
+        false,
+      );
+
+      let paginateCalls = 0;
+      const api: SpaceBranchApi = {
+        open: vi.fn(async (_clientId, branchId) =>
+          branchId === platformId ? nestedPage1 : page1,
+        ),
+        snapshot: vi.fn(async (_clientId, branchId) =>
+          branchId === platformId ? nestedPage1 : page1,
+        ),
+        paginate: vi.fn(async (_clientId, branchId) => {
+          if (branchId === platformId) return nestedPage1;
+          paginateCalls += 1;
+          if (paginateCalls === 1) return page2;
+          throw new Error("Request timed out");
+        }),
+        reset: vi.fn(async () => page1),
+        close: vi.fn(async () => undefined),
+      };
+      const controller = new SpaceContentsController({
+        clientId: "alice@example.org",
+        rootSpaceId: rootId,
+        api,
+      });
+      await controller.open();
+
+      const scrollHost = document.createElement("div");
+      const radixViewport = document.createElement("div");
+      radixViewport.setAttribute("data-radix-scroll-area-viewport", "");
+      scrollHost.appendChild(radixViewport);
+      const scrollContainerRef = createRef<HTMLDivElement>();
+      scrollContainerRef.current = scrollHost;
+
+      await act(async () => {
+        root.render(
+          createElement(SurfaceHarness, {
+            controller,
+            initialSnapshot: controller.getSnapshot(),
+            onOpenPreview: vi.fn(),
+            scrollContainerRef,
+          }),
+        );
+      });
+
+      // Observes root loadMore row with resolved viewport and 240px rootMargin.
+      expect(observers).toHaveLength(1);
+      expect(observers[0]!.options).toEqual({
+        root: radixViewport,
+        rootMargin: "240px 0px",
+      });
+      expect(observers[0]!.observed).toHaveLength(1);
+      expect(observers[0]!.observed[0]!.textContent).toContain("Load more");
+
+      // Typing a search query disconnects the observer and suppresses auto-pagination.
+      const searchInput = container.querySelector<HTMLInputElement>('input[role="searchbox"]')!;
+      await act(async () => {
+        const valueSetter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )?.set;
+        valueSetter?.call(searchInput, "gen");
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(observers[0]!.disconnected).toBe(true);
+      expect(api.paginate).not.toHaveBeenCalled();
+
+      // Clearing search resumes observation; filtering by Rooms suppresses it again.
+      const clearBtn = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.getAttribute("aria-label") === "Clear search",
+      )!;
+      await act(async () => {
+        clearBtn.click();
+      });
+      expect(observers).toHaveLength(2);
+      expect(observers[1]!.disconnected).toBe(false);
+
+      const roomsFilterBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
+      ).find((button) => button.textContent === "Rooms")!;
+      await act(async () => {
+        roomsFilterBtn.click();
+      });
+      expect(observers[1]!.disconnected).toBe(true);
+
+      const allFilterBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
+      ).find((button) => button.textContent === "All")!;
+      await act(async () => {
+        allFilterBtn.click();
+      });
+      expect(observers).toHaveLength(3);
+
+      // Expand nested subspace with its own loadMore -> observer still ONLY observes root loadMore.
+      const expandBtn = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.getAttribute("aria-label") === "Expand Platform",
+      )!;
+      await act(async () => {
+        expandBtn.click();
+        await Promise.resolve();
+      });
+      const activeObserver = observers.at(-1)!;
+      expect(activeObserver.observed).toHaveLength(1);
+      expect(
+        container.querySelectorAll("button").length,
+      ).toBeGreaterThan(0);
+
+      // Intersecting root loadMore triggers paginate(rootId) automatically (never paginate(platformId)).
+      await act(async () => {
+        activeObserver.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+        await Promise.resolve();
+      });
+      expect(api.paginate).toHaveBeenCalledTimes(1);
+      expect(api.paginate).toHaveBeenCalledWith("alice@example.org", rootId);
+      expect(container.textContent).toContain("Ops");
+
+      // Second intersection triggers paginationError -> no observer created for paginationError (no auto-retry).
+      const afterPage2Observer = observers.at(-1)!;
+      expect(afterPage2Observer.disconnected).toBe(false);
+      await act(async () => {
+        afterPage2Observer.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+        await Promise.resolve();
+      });
+      expect(api.paginate).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain("Request timed out");
+      const countAfterError = observers.length;
+      expect(observers.at(-1)!.disconnected).toBe(true);
+      expect(observers.length).toBe(countAfterError);
+    } finally {
+      globalThis.IntersectionObserver = originalIntersectionObserver;
+    }
+  });
+
+  it("gracefully keeps manual Load more working when IntersectionObserver is unavailable", async () => {
+    const rootId = "!engineering:example.org";
+    const originalIntersectionObserver = globalThis.IntersectionObserver;
+    // @ts-expect-error simulating environment without IntersectionObserver
+    globalThis.IntersectionObserver = undefined;
+    try {
+      const page1 = branch(
+        rootId,
+        [room("!general:example.org", "General")],
+        false,
+      );
+      const page2 = branch(
+        rootId,
+        [
+          room("!general:example.org", "General"),
+          room("!ops:example.org", "Ops"),
+        ],
+        true,
+      );
+      const api: SpaceBranchApi = {
+        open: vi.fn(async () => page1),
+        snapshot: vi.fn(async () => page1),
+        paginate: vi.fn(async () => page2),
+        reset: vi.fn(async () => page1),
+        close: vi.fn(async () => undefined),
+      };
+      const controller = new SpaceContentsController({
+        clientId: "alice@example.org",
+        rootSpaceId: rootId,
+        api,
+      });
+      await controller.open();
+
+      await act(async () => {
+        root.render(
+          createElement(SurfaceHarness, {
+            controller,
+            initialSnapshot: controller.getSnapshot(),
+            onOpenPreview: vi.fn(),
+          }),
+        );
+      });
+
+      const loadMoreBtn = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent?.includes("Load more"),
+      );
+      expect(loadMoreBtn).not.toBeUndefined();
+      await act(async () => {
+        loadMoreBtn!.click();
+        await Promise.resolve();
+      });
+      expect(api.paginate).toHaveBeenCalledWith("alice@example.org", rootId);
+      expect(container.textContent).toContain("Ops");
+    } finally {
+      globalThis.IntersectionObserver = originalIntersectionObserver;
+    }
   });
 
 });

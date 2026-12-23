@@ -1,12 +1,7 @@
 import { Plus, Settings, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import {
-    SimpleTooltip,
-    Tooltip,
-    TooltipContent,
-    TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { SimpleTooltip } from "@/components/ui/tooltip";
 
 interface SpacePageActionsProps {
     mode: "hero" | "sticky";
@@ -17,84 +12,63 @@ interface SpacePageActionsProps {
 }
 
 export function SpacePageActions({
-    mode,
     canInvite,
     onInviteClick,
     onOpenSettings,
     onAddToSpaceClick,
 }: SpacePageActionsProps) {
     const { t } = useTranslation();
-    const openSettingsLabel = t("spaceSettings.actions.open", { defaultValue: "Open space settings" });
     const inviteLabel = t("invite.actions.spaceInvite", { defaultValue: "Invite people" });
-    const addToSpaceLabel = t("spaces.actions.addToSpace", { defaultValue: "Add to Space" });
-    const iconMode = mode === "sticky";
+    const addToSpaceLabel = t("spaces.actions.add", { defaultValue: "Add to space" });
+    const openSettingsLabel = t("spaceSettings.actions.open", { defaultValue: "Space settings" });
 
-    let settingsButton = null;
-    if (onOpenSettings) {
-        settingsButton = (
-            <Tooltip>
-                <TooltipTrigger asChild>
+    if (!canInvite && !onAddToSpaceClick && !onOpenSettings) {
+        return null;
+    }
+
+    return (
+        <div className="flex shrink-0 items-center gap-1.5">
+            {canInvite && (
+                <SimpleTooltip content={inviteLabel}>
                     <Button
                         type="button"
                         variant="outline"
-                        size="icon"
+                        size="icon-md"
+                        onClick={() => onInviteClick()}
+                        aria-label={inviteLabel}
+                    >
+                        <UserPlus aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                </SimpleTooltip>
+            )}
+
+            {onAddToSpaceClick && (
+                <SimpleTooltip content={addToSpaceLabel}>
+                    <Button
+                        type="button"
+                        variant="default"
+                        size="icon-md"
+                        onClick={() => onAddToSpaceClick()}
+                        aria-label={addToSpaceLabel}
+                    >
+                        <Plus aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                </SimpleTooltip>
+            )}
+
+            {onOpenSettings && (
+                <SimpleTooltip content={openSettingsLabel}>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-md"
                         onClick={() => onOpenSettings()}
                         aria-label={openSettingsLabel}
-                        className={iconMode ? "h-8 w-8" : undefined}
                     >
-                        <Settings className="h-4 w-4" />
+                        <Settings aria-hidden="true" className="h-4 w-4" />
                     </Button>
-                </TooltipTrigger>
-                <TooltipContent>{openSettingsLabel}</TooltipContent>
-            </Tooltip>
-        );
-    }
-
-    let inviteButton = null;
-    if (canInvite) {
-        inviteButton = (
-            <SimpleTooltip content={inviteLabel}>
-                <Button
-                    type="button"
-                    variant={iconMode ? "outline" : "default"}
-                    size={iconMode ? "icon" : "default"}
-                    onClick={() => onInviteClick()}
-                    aria-label={inviteLabel}
-                    className={iconMode ? "h-8 w-8" : undefined}
-                >
-                    <UserPlus className="h-4 w-4" />
-                    {!iconMode && inviteLabel}
-                </Button>
-            </SimpleTooltip>
-        );
-    }
-
-    let addToSpaceButton = null;
-    if (onAddToSpaceClick) {
-        addToSpaceButton = (
-            <Button
-                type="button"
-                size={iconMode ? "sm" : "default"}
-                aria-label={addToSpaceLabel}
-                onClick={() => onAddToSpaceClick()}
-            >
-                <Plus className="h-4 w-4" />
-                {addToSpaceLabel}
-            </Button>
-        );
-    }
-
-    const actions = (
-        <>
-            {settingsButton}
-            {inviteButton}
-            {addToSpaceButton}
-        </>
+                </SimpleTooltip>
+            )}
+        </div>
     );
-
-    if (mode === "hero") {
-        return <div className="flex flex-wrap gap-2 pb-2">{actions}</div>;
-    }
-
-    return actions;
 }

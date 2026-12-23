@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import {
   ChevronDown,
   ChevronRight,
@@ -6,6 +7,7 @@ import {
   Network,
   Sparkles,
   Users,
+  Volume2,
 } from "lucide-react";
 import {
   forwardRef,
@@ -37,6 +39,7 @@ type SpaceContentsHomeRowProps = {
   clientId: string;
   focused: boolean;
   row: VisibleSpaceRoomRow;
+  showExpandColumn?: boolean;
   onActivate: (row: VisibleSpaceRoomRow) => void;
   onFocus: (row: VisibleSpaceRoomRow) => void;
   onKeyDown: (
@@ -51,22 +54,52 @@ type SpaceContentsRowProps =
   | SpaceContentsManageRowProps
   | SpaceContentsCandidateRowProps;
 
-function actionLabel(action: SpaceContentsAction): string {
+function actionLabel(action: SpaceContentsAction, t: TFunction): string {
   switch (action) {
     case "openRoom":
     case "openSpace":
-      return "Open";
+      return t("spaces.contents.actions.open", { defaultValue: "Open" });
     case "join":
-      return "Join";
+      return t("spaces.contents.actions.join", { defaultValue: "Join" });
     case "knock":
-      return "Request";
+      return t("spaces.contents.actions.request", { defaultValue: "Request" });
     case "invite":
-      return "View invite";
+      return t("spaces.contents.actions.viewInvite", {
+        defaultValue: "View invite",
+      });
     case "pending":
-      return "Requested";
+      return t("spaces.contents.actions.requested", {
+        defaultValue: "Requested",
+      });
     case "unavailable":
-      return "Unavailable";
+      return t("spaces.contents.actions.unavailable", {
+        defaultValue: "Unavailable",
+      });
   }
+}
+
+function actionVariant(
+  action: SpaceContentsAction,
+): "default" | "secondary" | "ghost" | "outline" {
+  switch (action) {
+    case "join":
+    case "knock":
+      return "default";
+    case "invite":
+      return "secondary";
+    case "openRoom":
+    case "openSpace":
+      return "ghost";
+    case "pending":
+    case "unavailable":
+      return "outline";
+  }
+}
+
+function roomTypeIcon(roomType: RoomType) {
+  if (roomType === RoomType.VoipRoom) return Volume2;
+  if (roomType === RoomType.Space) return Network;
+  return Hash;
 }
 
 const SpaceContentsHomeRow = forwardRef<
@@ -77,6 +110,7 @@ const SpaceContentsHomeRow = forwardRef<
     clientId,
     focused,
     row,
+    showExpandColumn = row.expandable,
     onActivate,
     onFocus,
     onKeyDown,
@@ -87,22 +121,48 @@ const SpaceContentsHomeRow = forwardRef<
   const { t } = useTranslation();
   const action = spaceContentsAction(row.room);
   const isSpace = row.room.room_type === RoomType.Space;
+  const isOpenAction = action === "openRoom" || action === "openSpace";
   const disabledAction =
     action === "pending" || action === "unavailable";
   const indentation = Math.max(0, row.level - 1) * 24;
   const secondary =
     row.room.topic?.trim()
-    || row.room.canonical_alias
-    || row.room.room_id;
-  let leadingIcon: ReactNode;
-  if (row.expandable) {
-    leadingIcon = row.expanded
-      ? <ChevronDown className="h-4 w-4" />
-      : <ChevronRight className="h-4 w-4" />;
-  } else if (isSpace) {
-    leadingIcon = <Network className="h-4 w-4" />;
-  } else {
-    leadingIcon = <Hash className="h-4 w-4" />;
+    || row.room.canonical_alias?.trim()
+    || null;
+  const TypeIcon = roomTypeIcon(row.room.room_type);
+
+  let expandControl: ReactNode = null;
+  if (showExpandColumn) {
+    if (row.expandable) {
+      const toggleLabel = row.expanded
+        ? t("spaces.contents.collapse", {
+            name: row.room.display_name,
+            defaultValue: "Collapse {{name}}",
+          })
+        : t("spaces.contents.expand", {
+            name: row.room.display_name,
+            defaultValue: "Expand {{name}}",
+          });
+      expandControl = (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0 rounded-lg text-muted-foreground motion-reduce:transition-none"
+          aria-label={toggleLabel}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle(row);
+          }}
+        >
+          {row.expanded
+            ? <ChevronDown aria-hidden="true" className="h-4 w-4" />
+            : <ChevronRight aria-hidden="true" className="h-4 w-4" />}
+        </Button>
+      );
+    } else {
+      expandControl = <span aria-hidden="true" className="w-7 shrink-0" />;
+    }
   }
 
   return (
@@ -114,8 +174,9 @@ const SpaceContentsHomeRow = forwardRef<
       aria-selected={focused}
       tabIndex={focused ? 0 : -1}
       className={cn(
-        "group relative flex min-h-[4.5rem] items-center gap-3 border-b border-border/55 px-5 py-2.5 outline-none transition-none [content-visibility:auto] [contain-intrinsic-block-size:auto_4.5rem] motion-reduce:transition-none last:border-b-0",
+        "group relative flex min-h-14 items-center gap-3 border-b border-border/55 px-5 py-2 outline-none transition-none [content-visibility:auto] [contain-intrinsic-block-size:auto_3.5rem] motion-reduce:transition-none last:border-b-0",
         "hover:bg-muted/40 focus-visible:bg-muted/50 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60",
+        !disabledAction && "cursor-pointer",
       )}
       style={{ paddingLeft: 20 + indentation }}
       onClick={() => onActivate(row)}
@@ -124,39 +185,13 @@ const SpaceContentsHomeRow = forwardRef<
     >
       {row.level > 1 ? (
         <span
-          aria-hidden
+          aria-hidden="true"
           className="absolute bottom-0 top-0 w-px bg-border/60"
-          style={{ left: 28 + indentation - 24 }}
+          style={{ left: 10 + indentation }}
         />
       ) : null}
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className={cn(
-          "shrink-0 rounded-lg text-muted-foreground motion-reduce:transition-none",
-          !row.expandable && "cursor-default opacity-50",
-        )}
-        aria-label={
-          row.expanded
-            ? t("spaces.contents.collapse", {
-                name: row.room.display_name,
-                defaultValue: "Collapse {{name}}",
-              })
-            : t("spaces.contents.expand", {
-                name: row.room.display_name,
-                defaultValue: "Expand {{name}}",
-              })
-        }
-        disabled={!row.expandable}
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggle(row);
-        }}
-      >
-        {leadingIcon}
-      </Button>
+      {expandControl}
 
       <Avatar
         src={row.room.avatar_url}
@@ -166,10 +201,15 @@ const SpaceContentsHomeRow = forwardRef<
         clientId={clientId}
         size="lg"
         shape={isSpace ? "square" : "round"}
+        className="h-9 w-9 data-[size=lg]:size-9"
       />
 
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <TypeIcon
+            aria-hidden="true"
+            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+          />
           <span className="truncate text-sm font-medium text-foreground">
             {row.room.display_name}
           </span>
@@ -178,7 +218,7 @@ const SpaceContentsHomeRow = forwardRef<
               variant="secondary"
               className="h-5 shrink-0 gap-1 px-1.5 text-[10px]"
             >
-              <Sparkles className="h-3 w-3" />
+              <Sparkles aria-hidden="true" className="h-3 w-3" />
               {t("spaces.contents.suggested", {
                 defaultValue: "Suggested",
               })}
@@ -192,27 +232,29 @@ const SpaceContentsHomeRow = forwardRef<
             </Badge>
           ) : null}
         </div>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {secondary}
-        </p>
+        {secondary ? (
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+            {secondary}
+          </p>
+        ) : null}
       </div>
 
-      <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground md:flex">
+      <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums md:flex">
         {isSpace && row.room.children_count > 0 ? (
           <span className="inline-flex items-center gap-1">
-            <Network className="h-3.5 w-3.5" />
+            <Network aria-hidden="true" className="h-3.5 w-3.5" />
             {row.room.children_count}
           </span>
         ) : null}
         {row.room.num_joined_members > 0 ? (
           <span className="inline-flex items-center gap-1">
-            <Users className="h-3.5 w-3.5" />
+            <Users aria-hidden="true" className="h-3.5 w-3.5" />
             {row.room.num_joined_members}
           </span>
         ) : null}
         {row.depthLimited ? (
           <span className="inline-flex items-center gap-1">
-            <LockKeyhole className="h-3.5 w-3.5" />
+            <LockKeyhole aria-hidden="true" className="h-3.5 w-3.5" />
             {t("spaces.contents.depthLimit", {
               defaultValue: "Open to continue",
             })}
@@ -223,17 +265,22 @@ const SpaceContentsHomeRow = forwardRef<
       <Button
         type="button"
         size="sm"
-        variant={
-          action === "join" || action === "knock" ? "default" : "outline"
-        }
-        className="h-8 shrink-0 rounded-lg px-3 text-xs"
+        variant={actionVariant(action)}
+        className={cn(
+          "h-8 shrink-0 rounded-lg px-3 text-xs",
+          isOpenAction
+            && "gap-1 pr-2 text-muted-foreground group-hover:text-foreground",
+        )}
         disabled={disabledAction}
         onClick={(event) => {
           event.stopPropagation();
           onActivate(row);
         }}
       >
-        {actionLabel(action)}
+        {actionLabel(action, t)}
+        {isOpenAction ? (
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : null}
       </Button>
     </div>
   );

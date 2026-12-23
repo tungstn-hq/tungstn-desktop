@@ -2525,6 +2525,8 @@
     "tree": {
       "collapse": "Recolher o espaço ou ir para o espaço pai",
       "expand": "Expandir o espaço ou ir para o primeiro item",
+      "first": "",
+      "last": "",
       "next": "Próxima linha",
       "open": "Abrir a sala, o espaço ou a prévia selecionada",
       "previous": "Linha anterior"
@@ -2686,9 +2688,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "Adicionar ao espaço"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "Adicionar sala ou espaço",
       "addFirst": "Adicionar a primeira sala ou espaço",
       "alreadyInPath": "Já está neste caminho",
@@ -2701,15 +2712,19 @@
       "breadcrumbs": "Caminho de navegação do espaço",
       "collapse": "Recolher {{name}}",
       "depthLimit": "Abrir para continuar",
-      "description": "Explore salas e expanda os subespaços em que você entrou sem sair desta página.",
       "empty": "Este espaço ainda não possui salas nem subespaços.",
       "expand": "Expandir {{name}}",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "Tudo",
         "label": "Filtrar conteúdo",
         "rooms": "Salas",
         "spaces": "Espaços"
       },
+      "loading": "",
       "noMatches": "Nenhum conteúdo carregado corresponde a este filtro.",
       "partialResults": "Os resultados incluem apenas os níveis carregados. Expanda ou carregue um subespaço para pesquisar mais.",
       "preview": {
@@ -2720,6 +2735,13 @@
         "children_other": "{{count}} itens",
         "conversation": "Conversa",
         "join": "Entrar",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "Membros",
         "request": "Solicitar entrada",
         "room": "Sala",
@@ -2727,15 +2749,22 @@
         "unavailable": "Indisponível",
         "working": "Processando…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "Pesquisar conteúdo carregado",
-        "placeholder": "Pesquisar salas e espaços carregados"
+        "labelRooms": "",
+        "placeholder": "Pesquisar salas e espaços carregados",
+        "placeholderRooms": ""
       },
       "suggested": "Sugerido",
       "title": "Conteúdo",
       "treeLabel": "Conteúdo do espaço"
     },
     "counts": {
+      "member_one": "",
+      "member_many": "",
+      "member_other": "",
       "room": {
         "one_one": "{{count}} sala",
         "one_many": "{{count}} sala",
@@ -2756,7 +2785,6 @@
       "unread_many": "{{count}} não lidas",
       "unread_other": "{{count}} não lidas"
     },
-    "descriptionFallback": "Este espaço organiza salas e subespaços relacionados. Retome de onde parou ou adicione outra sala à coleção.",
     "invite": {
       "accept": "Aceitar",
       "accepting": "Aceitando…",
@@ -2765,9 +2793,6 @@
       "description": "Aceite o convite antes de visualizar e entrar nas salas deste espaço.",
       "label": "Convite",
       "title": "Você recebeu um convite para {{spaceName}}"
-    },
-    "labels": {
-      "space": "Espaço"
     },
     "management": {
       "add": {

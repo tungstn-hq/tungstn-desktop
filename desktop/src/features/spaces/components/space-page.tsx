@@ -12,6 +12,8 @@ import { colorForSpaceEntityId } from "../model/space-page";
 import { SpaceContentsSurface } from "../contents/components/space-contents-surface";
 import { SpaceJoinPreviewDialog } from "../contents/components/space-join-preview-dialog";
 import { useSpaceContents } from "../contents/controller/use-space-contents";
+import { useSpaceRailHierarchy } from "../contents/controller/use-space-rail-hierarchy";
+import { buildLocalJoinedSpaceRows } from "../contents/model/local-space-fallback";
 import type { VisibleSpaceRoomRow } from "../contents/model/visible-space-rows";
 import { AddSpaceChildrenDialog } from "../management/add-space-children-dialog";
 import { SpacePageActions } from "./space-page/space-page-actions";
@@ -20,6 +22,7 @@ import {
     useSpacePermissions,
 } from "./space-page/space-page-hooks";
 import {
+    SPACE_PAGE_CONTAINER_CLASS,
     SpaceHero,
     SpaceInvitePanel,
     SpacePageBackground,
@@ -62,6 +65,12 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
     const spaceCountLabel = (count: number) => count === 1
         ? t("spaces.counts.space.one", { count, defaultValue: "{{count}} space" })
         : t("spaces.counts.space.other", { count, defaultValue: "{{count}} spaces" });
+    const memberCountLabel = (count: number) =>
+        t("spaces.counts.member", {
+            count,
+            defaultValue_one: "{{count}} member",
+            defaultValue_other: "{{count}} members",
+        });
     const unreadCountLabel = (count: number) =>
         t("spaces.counts.unread", { count, defaultValue: "{{count}} unread" });
     const activeSpace = useMemo(
@@ -86,6 +95,25 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
     const { controller, snapshot: contentsSnapshot } = useSpaceContents(
         isInvitedSpace ? null : (activeSpace?.client_id ?? null),
         isInvitedSpace ? null : (activeSpace?.space_id ?? null),
+    );
+    const railSnapshot = useSpaceRailHierarchy(
+        isInvitedSpace ? null : (activeSpace?.client_id ?? null),
+    );
+    const railGroups = railSnapshot?.groups;
+    const fallbackJoinedRows = useMemo(
+        () =>
+            !activeSpace || isInvitedSpace
+                ? []
+                : buildLocalJoinedSpaceRows({
+                    clientId: activeSpace.client_id,
+                    spaceId: activeSpace.space_id,
+                    rooms,
+                    spaces,
+                    roomFilters,
+                    railGroups,
+                    roomUpgradeIndex,
+                }),
+        [activeSpace, isInvitedSpace, railGroups, roomFilters, roomUpgradeIndex, rooms, spaces],
     );
     const {
         handleSpaceInviteAction,
@@ -153,12 +181,22 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
     }, 0);
     const canInvite = spacePermissions?.can_invite ?? false;
     const canEditChildren = spacePermissions?.can_edit_children ?? false;
+    const memberCount = contentsSnapshot?.root?.num_joined_members ?? 0;
+    const countsReady =
+        !isInvitedSpace
+        && contentsSnapshot !== null
+        && contentsSnapshot.root !== null
+        && !(contentsSnapshot.rootLoading && rootContentRows.length === 0)
+        && !(contentsSnapshot.rootError && rootContentRows.length === 0);
     const metrics: SpacePageMetrics = {
         displayedRoomCount,
         displayedSpaceCount,
+        memberCount,
         spaceUnreadCount,
+        countsReady,
         roomCountLabel,
         spaceCountLabel,
+        memberCountLabel,
         unreadCountLabel,
     };
 
@@ -233,13 +271,14 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                 <SpacePageBackground clientId={activeSpace.client_id} bannerUrl={activeSpace.banner_url} heroColor={heroColor} />
                 <SpaceStickyHeader
                     space={activeSpace}
+                    heroColor={heroColor}
                     heroVisible={heroVisible}
                     metrics={metrics}
                     actions={stickyActions}
                 />
 
                 <ScrollArea ref={scrollRootRef} className="flex-1">
-                    <div className="mx-auto max-w-6xl px-8 py-8 space-y-6">
+                    <div className={`${SPACE_PAGE_CONTAINER_CLASS} space-y-5 py-5`}>
                         <SpaceHero
                             space={activeSpace}
                             heroRef={heroRef}
@@ -268,9 +307,12 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
 
                                 {controller && contentsSnapshot ? (
                                     <SpaceContentsSurface
+                                        key={`${activeSpace.client_id}:${activeSpace.space_id}`}
                                         clientId={activeSpace.client_id}
                                         controller={controller}
+                                        fallbackJoinedRows={fallbackJoinedRows}
                                         navigationPath={navigationPath}
+                                        scrollContainerRef={scrollRootRef}
                                         snapshot={contentsSnapshot}
                                         onAdd={openAddChildren}
                                         onNavigateBreadcrumb={(index) => {

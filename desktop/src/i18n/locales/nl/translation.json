@@ -2509,6 +2509,8 @@
     "tree": {
       "collapse": "De space inklappen of naar het bovenliggende item gaan",
       "expand": "De space uitklappen of naar het eerste onderliggende item gaan",
+      "first": "",
+      "last": "",
       "next": "Volgende rij",
       "open": "Geselecteerde kamer, space of voorbeeld openen",
       "previous": "Vorige rij"
@@ -2669,9 +2671,18 @@
   },
   "spaces": {
     "actions": {
+      "add": "",
       "addToSpace": "Toevoegen aan space"
     },
     "contents": {
+      "actions": {
+        "join": "",
+        "open": "",
+        "request": "",
+        "requested": "",
+        "unavailable": "",
+        "viewInvite": ""
+      },
       "add": "Kamer of space toevoegen",
       "addFirst": "Eerste kamer of space toevoegen",
       "alreadyInPath": "Al in dit pad",
@@ -2684,15 +2695,19 @@
       "breadcrumbs": "Navigatiepad van space",
       "collapse": "{{name}} inklappen",
       "depthLimit": "Openen om door te gaan",
-      "description": "Blader door kamers en klap subspaces waarin je zit uit zonder deze pagina te verlaten.",
       "empty": "Deze space heeft nog geen kamers of subspaces.",
       "expand": "{{name}} uitklappen",
+      "fallback": {
+        "errorTitle": "",
+        "loadingMore": ""
+      },
       "filters": {
         "all": "Alles",
         "label": "Inhoud filteren",
         "rooms": "Kamers",
         "spaces": "Spaces"
       },
+      "loading": "",
       "noMatches": "Geen geladen inhoud gevonden voor dit filter.",
       "partialResults": "Resultaten bevatten alleen geladen onderdelen. Klap een onderdeel uit of laad het om meer te doorzoeken.",
       "preview": {
@@ -2702,6 +2717,13 @@
         "children_other": "{{count}} onderdelen",
         "conversation": "Gesprek",
         "join": "Deelnemen",
+        "joinRules": {
+          "knock": "",
+          "limited": "",
+          "private": "",
+          "public": "",
+          "restricted": ""
+        },
         "members": "Leden",
         "request": "Toegang aanvragen",
         "room": "Kamer",
@@ -2709,15 +2731,21 @@
         "unavailable": "Niet beschikbaar",
         "working": "Bezig…"
       },
+      "roomsTitle": "",
       "search": {
+        "clear": "",
         "label": "Geladen inhoud doorzoeken",
-        "placeholder": "Zoek in geladen kamers en spaces"
+        "labelRooms": "",
+        "placeholder": "Zoek in geladen kamers en spaces",
+        "placeholderRooms": ""
       },
       "suggested": "Aanbevolen",
       "title": "Inhoud",
       "treeLabel": "Space-inhoud"
     },
     "counts": {
+      "member_one": "",
+      "member_other": "",
       "room": {
         "one_one": "{{count}} kamer",
         "one_other": "{{count}} kamer",
@@ -2733,7 +2761,6 @@
       "unread_one": "{{count}} ongelezen",
       "unread_other": "{{count}} ongelezen"
     },
-    "descriptionFallback": "Deze space groepeert bij elkaar horende kamers en subspaces. Ga verder waar je gebleven was of voeg een kamer toe aan de verzameling.",
     "invite": {
       "accept": "Accepteren",
       "accepting": "Accepteren...",
@@ -2742,9 +2769,6 @@
       "description": "Accepteer de uitnodiging voordat je kamers in deze space bekijkt en eraan deelneemt.",
       "label": "Uitnodiging",
       "title": "Je bent uitgenodigd voor {{spaceName}}"
-    },
-    "labels": {
-      "space": "Space"
     },
     "management": {
       "add": {

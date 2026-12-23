@@ -25,7 +25,7 @@ describe("SpacePageActions", () => {
     container.remove();
   });
 
-  it("does not pass click events to action callbacks", async () => {
+  it("renders ordered icon buttons with sentence-case labels and invokes callbacks without click events", async () => {
     const onInviteClick = vi.fn();
     const onOpenSettings = vi.fn();
     const onAddToSpaceClick = vi.fn();
@@ -44,14 +44,50 @@ describe("SpacePageActions", () => {
       ));
     });
 
-    await clickButton("Open space settings");
-    expect(onOpenSettings).toHaveBeenCalledWith();
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Invite people",
+      "Add to space",
+      "Space settings",
+    ]);
+
+    for (const button of buttons) {
+      expect(button.textContent).toBe("");
+      expect(button.className).toContain("h-8");
+      expect(button.className).toContain("w-8");
+    }
+
+    // Invite and Settings are secondary outlines; Add to space is the single primary CTA.
+    expect(buttons[0]!.className).toContain("border-border");
+    expect(buttons[1]!.className).toContain("text-primary-foreground");
+    expect(buttons[2]!.className).toContain("border-border");
 
     await clickButton("Invite people");
     expect(onInviteClick).toHaveBeenCalledWith();
 
-    await clickButton("Add to Space");
+    await clickButton("Add to space");
     expect(onAddToSpaceClick).toHaveBeenCalledWith();
+
+    await clickButton("Space settings");
+    expect(onOpenSettings).toHaveBeenCalledWith();
+  });
+
+  it("renders nothing when no actions are available", async () => {
+    await act(async () => {
+      root.render(createElement(
+        TooltipProvider,
+        null,
+        createElement(SpacePageActions, {
+          mode: "sticky",
+          canInvite: false,
+          onInviteClick: vi.fn(),
+          onOpenSettings: undefined,
+          onAddToSpaceClick: null,
+        }),
+      ));
+    });
+
+    expect(container.innerHTML).toBe("");
   });
 });
 

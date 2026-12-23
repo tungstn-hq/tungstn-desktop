@@ -2511,6 +2511,8 @@ export default interface Resources {
       "tree": {
         "collapse": "Collapse the space or move to its parent",
         "expand": "Expand the space or move to its first child",
+        "first": "First row",
+        "last": "Last row",
         "next": "Next row",
         "open": "Open the selected room, space or preview",
         "previous": "Previous row"
@@ -2672,7 +2674,7 @@ export default interface Resources {
     "spaceSettings": {
       "actions": {
         "copyAddress": "Copy Space Address",
-        "open": "Open space settings",
+        "open": "Space settings",
         "openShort": "Space Settings"
       },
       "advanced": {
@@ -2843,9 +2845,18 @@ export default interface Resources {
     },
     "spaces": {
       "actions": {
+        "add": "Add to space",
         "addToSpace": "Add to Space"
       },
       "contents": {
+        "actions": {
+          "join": "Join",
+          "open": "Open",
+          "request": "Request",
+          "requested": "Requested",
+          "unavailable": "Unavailable",
+          "viewInvite": "View invite"
+        },
         "add": "Add room or space",
         "addFirst": "Add the first room or space",
         "alreadyInPath": "Already in this path",
@@ -2858,16 +2869,20 @@ export default interface Resources {
         "breadcrumbs": "Space navigation path",
         "collapse": "Collapse {{name}}",
         "depthLimit": "Open to continue",
-        "description": "Browse rooms and expand joined subspaces without leaving this page.",
         "empty": "This space has no rooms or subspaces yet.",
         "expand": "Expand {{name}}",
+        "fallback": {
+          "errorTitle": "Couldn't load discoverable rooms from the server. Showing joined rooms.",
+          "loadingMore": "Loading more rooms from server…"
+        },
         "filters": {
           "all": "All",
           "label": "Filter contents",
           "rooms": "Rooms",
           "spaces": "Spaces"
         },
-        "noMatches": "No loaded contents match this filter.",
+        "loading": "Loading contents",
+        "noMatches": "No matching rooms or spaces.",
         "partialResults": "Results include loaded branches only. Expand or load a branch to search more.",
         "preview": {
           "acceptInvite": "Accept invite",
@@ -2876,6 +2891,13 @@ export default interface Resources {
           "children_other": "{{count}} children",
           "conversation": "Conversation",
           "join": "Join",
+          "joinRules": {
+            "knock": "Request to join",
+            "limited": "Limited access",
+            "private": "Private",
+            "public": "Public",
+            "restricted": "Restricted"
+          },
           "members": "Members",
           "request": "Request to join",
           "room": "Room",
@@ -2883,15 +2905,21 @@ export default interface Resources {
           "unavailable": "Unavailable",
           "working": "Working…"
         },
+        "roomsTitle": "Rooms",
         "search": {
-          "label": "Search loaded contents",
-          "placeholder": "Search loaded rooms and spaces"
+          "clear": "Clear search",
+          "label": "Search rooms and spaces",
+          "labelRooms": "Search rooms",
+          "placeholder": "Search rooms and spaces",
+          "placeholderRooms": "Search rooms"
         },
         "suggested": "Suggested",
         "title": "Contents",
         "treeLabel": "Space contents"
       },
       "counts": {
+        "member_one": "{{count}} member",
+        "member_other": "{{count}} members",
         "room": {
           "one_one": "{{count}} room",
           "one_other": "{{count}} room",
@@ -2907,7 +2935,6 @@ export default interface Resources {
         "unread_one": "{{count}} unread",
         "unread_other": "{{count}} unread"
       },
-      "descriptionFallback": "This space organizes related rooms and subspaces. Pick up where you left off or add another room to the collection.",
       "invite": {
         "accept": "Accept",
         "accepting": "Accepting...",
@@ -2916,9 +2943,6 @@ export default interface Resources {
         "description": "Accept the invitation before viewing and joining rooms in this space.",
         "label": "Invitation",
         "title": "You're invited to {{spaceName}}"
-      },
-      "labels": {
-        "space": "Space"
       },
       "management": {
         "add": {

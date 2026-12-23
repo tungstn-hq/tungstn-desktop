@@ -97,4 +97,48 @@ describe("AddSpaceChildrenDialog layout", () => {
     expect(createOrJoinBtn?.classList.contains("mr-auto")).toBe(false);
     expect(createOrJoinBtn?.className).toContain("whitespace-normal");
   });
+
+  it("clears the search query on Escape inside SearchField without dismissing the dialog", async () => {
+    const parentSpace = launchSpace({
+      client_id: "client-1",
+      space_id: "!parent:example.org",
+      display_name: "Engineering",
+    });
+    const onOpenChange = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <AddSpaceChildrenDialog
+          open
+          parentSpace={parentSpace}
+          directChildIds={[]}
+          onChildrenChanged={vi.fn().mockResolvedValue(undefined)}
+          onCreateOrJoin={vi.fn()}
+          onOpenChange={onOpenChange}
+        />,
+      );
+    });
+
+    const searchInput = document.body.querySelector<HTMLInputElement>('input[role="searchbox"]');
+    expect(searchInput).not.toBeNull();
+
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    await act(async () => {
+      searchInput!.focus();
+      valueSetter?.call(searchInput, "General");
+      searchInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(searchInput!.value).toBe("General");
+
+    await act(async () => {
+      searchInput!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(searchInput!.value).toBe("");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
 });

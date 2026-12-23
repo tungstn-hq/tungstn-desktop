@@ -1,23 +1,24 @@
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { forwardRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { VisibleSpaceBranchStatusRow } from "../model/visible-space-rows";
 
-export function SpaceBranchStatus({
-  row,
-  onLoadMore,
-  onRetry,
-}: {
-  row: VisibleSpaceBranchStatusRow;
-  onLoadMore: (branchId: string) => void;
-  onRetry: (branchId: string) => void;
-}) {
+export const SpaceBranchStatus = forwardRef<
+  HTMLDivElement,
+  {
+    row: VisibleSpaceBranchStatusRow;
+    onLoadMore: (branchId: string) => void;
+    onRetry: (branchId: string) => void;
+  }
+>(function SpaceBranchStatus({ row, onLoadMore, onRetry }, ref) {
   const { t } = useTranslation();
   const indentation = Math.max(0, row.level - 1) * 24;
 
   if (row.status === "loading" || row.status === "paginating") {
     return (
       <div
+        ref={ref}
         className="flex h-12 items-center gap-2 px-5 text-sm text-muted-foreground"
         style={{ paddingLeft: 20 + indentation }}
         role="status"
@@ -37,6 +38,7 @@ export function SpaceBranchStatus({
   if (row.status === "loadMore") {
     return (
       <div
+        ref={ref}
         className="flex h-12 items-center px-5"
         style={{ paddingLeft: 20 + indentation }}
       >
@@ -56,6 +58,7 @@ export function SpaceBranchStatus({
 
   return (
     <div
+      ref={ref}
       className="flex min-h-14 items-center justify-between gap-3 px-5 py-2 text-sm"
       style={{ paddingLeft: 20 + indentation }}
       role="alert"
@@ -81,4 +84,4 @@ export function SpaceBranchStatus({
       </Button>
     </div>
   );
-}
+});

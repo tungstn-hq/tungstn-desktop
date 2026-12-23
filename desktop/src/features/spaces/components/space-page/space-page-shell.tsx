@@ -10,16 +10,80 @@ import { SPACE_BANNER_ASPECT_CLASS } from "@/shared/space-banner";
 
 type CountLabel = (count: number) => string;
 
-const SPACE_AVATAR_CLASS = "rounded-[36%] has-[[data-slot=avatar-fallback]]:backdrop-blur-xl";
-const SPACE_AVATAR_FALLBACK_CLASS = "bg-background/60 text-foreground dark:bg-white/10";
+const SPACE_AVATAR_CLASS = "rounded-[36%]";
+export const SPACE_PAGE_CONTAINER_CLASS =
+  "mx-auto w-full max-w-[clamp(48rem,95dvh,80rem)] px-6 lg:px-8";
 
 export interface SpacePageMetrics {
   displayedRoomCount: number;
   displayedSpaceCount: number;
+  memberCount: number;
   spaceUnreadCount: number;
+  countsReady: boolean;
   roomCountLabel: CountLabel;
   spaceCountLabel: CountLabel;
+  memberCountLabel: CountLabel;
   unreadCountLabel: CountLabel;
+}
+
+function SpaceMetricsLine({
+  metrics,
+  className,
+}: {
+  metrics: SpacePageMetrics;
+  className?: string;
+}) {
+  const {
+    displayedRoomCount,
+    displayedSpaceCount,
+    memberCount,
+    spaceUnreadCount,
+    countsReady,
+    roomCountLabel,
+    spaceCountLabel,
+    memberCountLabel,
+    unreadCountLabel,
+  } = metrics;
+
+  const items: Array<{ key: string; label: string; accent?: boolean }> = [];
+  if (countsReady) {
+    items.push({ key: "rooms", label: roomCountLabel(displayedRoomCount) });
+    if (displayedSpaceCount > 0) {
+      items.push({ key: "spaces", label: spaceCountLabel(displayedSpaceCount) });
+    }
+  }
+  if (memberCount > 0) {
+    items.push({ key: "members", label: memberCountLabel(memberCount) });
+  }
+  if (spaceUnreadCount > 0) {
+    items.push({
+      key: "unread",
+      label: unreadCountLabel(spaceUnreadCount),
+      accent: true,
+    });
+  }
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums",
+        className,
+      )}
+    >
+      {items.map((item, index) => (
+        <span key={item.key} className="inline-flex items-center gap-1.5">
+          {index > 0 && <span aria-hidden="true">·</span>}
+          <span className={cn(item.accent && "font-medium text-primary")}>
+            {item.label}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function SpacePageBackground({
@@ -33,16 +97,17 @@ export function SpacePageBackground({
 }) {
   const src = scopedMediaUrl(clientId, bannerUrl);
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div className="pointer-events-none absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,transparent_55%)]">
       {src ? (
         <img
           src={src}
           alt=""
-          aria-hidden
+          aria-hidden="true"
           className="h-full w-full scale-110 object-cover blur-3xl opacity-20"
         />
       ) : (
         <div
+          aria-hidden="true"
           className="h-full w-full opacity-10"
           style={{
             background: `linear-gradient(140deg, ${heroColor} 0%, color-mix(in srgb, ${heroColor} 45%, black) 100%)`,
@@ -55,66 +120,52 @@ export function SpacePageBackground({
 
 export function SpaceStickyHeader({
   space,
+  heroColor,
   heroVisible,
   metrics,
   actions,
 }: {
   space: SpaceSummary;
+  heroColor: string;
   heroVisible: boolean;
   metrics: SpacePageMetrics;
   actions: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const {
-    displayedRoomCount,
-    displayedSpaceCount,
-    spaceUnreadCount,
-    roomCountLabel,
-    spaceCountLabel,
-    unreadCountLabel,
-  } = metrics;
   return (
     <div
+      aria-hidden={heroVisible || undefined}
+      inert={heroVisible || undefined}
       className={cn(
-        "grid transition-[grid-template-rows] duration-200",
+        "grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none",
         heroVisible ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
       )}
     >
       <div className="overflow-hidden">
-        <header className="flex items-center justify-between gap-4 border-b border-border bg-background/95 px-8 py-3 backdrop-blur-sm">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar
-              key={space.avatar_url ?? "fallback"}
-              src={space.avatar_url}
-              alt={space.display_name}
-              fallback={space.display_name}
-              fallbackClassName={SPACE_AVATAR_FALLBACK_CLASS}
-              clientId={space.client_id}
-              size="md"
-              shape="square"
-              className={SPACE_AVATAR_CLASS}
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                {t("spaces.labels.space", { defaultValue: "Space" })}
-              </div>
-              <h1
-                className="truncate text-sm font-semibold text-foreground"
+        <header className="flex h-14 shrink-0 items-center border-b border-border bg-background/95 backdrop-blur-sm">
+          <div className={cn(SPACE_PAGE_CONTAINER_CLASS, "flex items-center justify-between gap-4")}>
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar
+                key={space.avatar_url ?? "fallback"}
+                src={space.avatar_url}
+                alt={space.display_name}
+                fallback={space.display_name}
+                fallbackColor={heroColor}
+                clientId={space.client_id}
+                size="md"
+                shape="square"
+                className={SPACE_AVATAR_CLASS}
+              />
+              <p
+                className="min-w-0 truncate text-sm font-semibold text-foreground"
                 title={space.display_name}
               >
                 {space.display_name}
-              </h1>
+              </p>
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-4">
-            <div className="flex gap-2 text-xs text-muted-foreground">
-              <span>{roomCountLabel(displayedRoomCount)}</span>
-              <span>·</span>
-              <span>{spaceCountLabel(displayedSpaceCount)}</span>
-              <span>·</span>
-              <span>{unreadCountLabel(spaceUnreadCount)}</span>
+            <div className="flex shrink-0 items-center gap-4">
+              <SpaceMetricsLine metrics={metrics} className="hidden shrink-0 sm:flex" />
+              {actions}
             </div>
-            {actions}
           </div>
         </header>
       </div>
@@ -135,95 +186,80 @@ export function SpaceHero({
   metrics: SpacePageMetrics;
   actions: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const {
-    displayedRoomCount,
-    displayedSpaceCount,
-    spaceUnreadCount,
-    roomCountLabel,
-    spaceCountLabel,
-    unreadCountLabel,
-  } = metrics;
-
   const src = scopedMediaUrl(space.client_id, space.banner_url);
+  const trimmedTopic = space.topic?.trim() || null;
+
   return (
     <div ref={heroRef}>
       <div
         className={cn(
-          "relative overflow-hidden rounded-3xl shadow-2xl ring-1 ring-white/10",
-          SPACE_BANNER_ASPECT_CLASS,
+          "relative w-full overflow-hidden rounded-2xl border border-border/50 shadow-sm",
+          src ? SPACE_BANNER_ASPECT_CLASS : "h-20",
         )}
       >
         {src ? (
-          <img
-            src={src}
-            alt={space.display_name}
-            className="absolute inset-0 h-full w-full object-cover object-top"
-          />
+          <>
+            <img
+              src={src}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 h-full w-full object-cover object-top"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/30 to-transparent"
+            />
+          </>
         ) : (
           <div
+            aria-hidden="true"
             className="absolute inset-0"
             style={{
-              background: `linear-gradient(140deg, ${heroColor} 0%, color-mix(in srgb, ${heroColor} 45%, black) 100%)`,
+              background: `linear-gradient(135deg, color-mix(in oklch, ${heroColor} 45%, var(--color-secondary)), color-mix(in oklch, ${heroColor} 20%, var(--color-secondary)))`,
             }}
           />
         )}
-        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/40 to-transparent" />
       </div>
 
-      <div className="pb-4 px-6">
-        <div className="relative z-10 -mt-14 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex min-w-0 max-w-full items-end gap-4">
+      <div className="px-5 pt-3">
+        <div className="flex items-start gap-4">
+          <div className="relative z-10 -mt-11 shrink-0">
             <Avatar
               key={space.avatar_url ?? "fallback"}
               src={space.avatar_url}
               alt={space.display_name}
               fallback={space.display_name}
-              fallbackClassName={SPACE_AVATAR_FALLBACK_CLASS}
+              fallbackColor={heroColor}
+              fallbackClassName="text-2xl font-semibold"
               clientId={space.client_id}
-              size="6xl"
+              size="4xl"
               shape="square"
-              className={cn(SPACE_AVATAR_CLASS, "shadow-xl ring-2 ring-black/40")}
+              className={cn(
+                SPACE_AVATAR_CLASS,
+                "bg-background shadow-md ring-4 ring-background",
+              )}
             />
-            <div className="min-w-0 pb-4">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                {t("spaces.labels.space", { defaultValue: "Space" })}
-              </div>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-3">
               <h1
-                className="mt-2 truncate text-3xl leading-10 font-semibold text-foreground"
+                className="min-w-0 truncate text-2xl leading-8 font-semibold text-foreground"
                 title={space.display_name}
               >
                 {space.display_name}
               </h1>
+              {actions}
             </div>
+            <SpaceMetricsLine metrics={metrics} className="mt-1" />
           </div>
-
-          {actions}
         </div>
 
-        {space.topic ? (
-          <p className="px-3 mt-6 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
-            {space.topic}
-          </p>
-        ) : (
-          <p className="mt-6 text-sm leading-6 text-muted-foreground">
-            {t("spaces.descriptionFallback", {
-              defaultValue: "This space organizes related rooms and subspaces. Pick up where you left off or add another room to the collection.",
-            })}
+        {trimmedTopic && (
+          <p className="mt-3 max-w-2xl whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-muted-foreground">
+            {trimmedTopic}
           </p>
         )}
-
-        <div className="mt-6 flex flex-wrap gap-3 text-sm text-muted-foreground">
-          <div className="rounded-full border border-border bg-background px-3 py-1.5">
-            {roomCountLabel(displayedRoomCount)}
-          </div>
-          <div className="rounded-full border border-border bg-background px-3 py-1.5">
-            {spaceCountLabel(displayedSpaceCount)}
-          </div>
-          <div className="rounded-full border border-border bg-background px-3 py-1.5">
-            {unreadCountLabel(spaceUnreadCount)}
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -245,7 +281,7 @@ export function SpaceInvitePanel({
   const { t } = useTranslation();
 
   return (
-    <section className="rounded-3xl border border-border bg-card p-6">
+    <section className="rounded-2xl border border-border bg-card p-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">

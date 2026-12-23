@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import {
   Hash,
   Loader2,
@@ -75,21 +76,34 @@ function waitForJoinedMembership(
   });
 }
 
-function joinRuleLabel(joinRule: VisibleSpaceRoomRow["room"]["join_rule"]): string {
+function joinRuleLabel(
+  joinRule: VisibleSpaceRoomRow["room"]["join_rule"],
+  t: TFunction,
+): string {
   switch (joinRule) {
     case "Public":
-      return "Public";
+      return t("spaces.contents.preview.joinRules.public", {
+        defaultValue: "Public",
+      });
     case "Knock":
     case "KnockRestricted":
-      return "Request to join";
+      return t("spaces.contents.preview.joinRules.knock", {
+        defaultValue: "Request to join",
+      });
     case "Restricted":
-      return "Restricted";
+      return t("spaces.contents.preview.joinRules.restricted", {
+        defaultValue: "Restricted",
+      });
     case "Invite":
     case "Private":
-      return "Private";
+      return t("spaces.contents.preview.joinRules.private", {
+        defaultValue: "Private",
+      });
     case "Custom":
     case "Unknown":
-      return "Limited access";
+      return t("spaces.contents.preview.joinRules.limited", {
+        defaultValue: "Limited access",
+      });
   }
 }
 
@@ -269,7 +283,7 @@ export function SpaceJoinPreviewDialog({
               })}
             </span>
             <p className="mt-1 text-sm font-medium">
-              {joinRuleLabel(row.room.join_rule)}
+              {joinRuleLabel(row.room.join_rule, t)}
             </p>
           </div>
         </div>
