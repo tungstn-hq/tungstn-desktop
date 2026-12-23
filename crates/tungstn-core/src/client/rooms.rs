@@ -1,8 +1,14 @@
-use std::{borrow::Cow, time::Duration};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use crate::error::{CoreError, Result};
 
 use crate::client::{ClientManager, HomeserverCapabilitiesHandle, SpaceDirectoryHandle};
+use crate::event_bus::{AppEvent, EventBus, RoomJoinPhase, RoomJoinProgress};
 use crate::models::enums::{RoomType, RoomVisibility};
 use crate::room::{
     CreateRoomRequest, KnockRequestSummary, RoomAccessPreview, RoomJoinRule, RoomKnockRequests,
@@ -11,17 +17,162 @@ use crate::room::{
 use matrix_sdk::StateStoreExt;
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::{
-    MatrixToUri, MatrixUri, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, RoomId,
+    MatrixToUri, MatrixUri, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
+    RoomAliasId, RoomId, RoomOrAliasId,
     api::{Metadata, OutgoingRequest, error::IntoHttpError, path_builder::PathBuilder},
     events::room::member::MembershipState,
     exports::http,
     matrix_uri::MatrixId,
 };
+use tokio_util::sync::CancellationToken;
 
 mod convergence;
 mod event_navigation;
 
-use convergence::{emit_authoritative_room_after_action, emit_room_or_space_list_entry_removed};
+use convergence::{
+    INTERACTIVE_JOIN_REMOTE_ECHO_TIMEOUT, emit_authoritative_room_after_action,
+    emit_authoritative_room_after_action_with_timeout, emit_local_room_or_space_entry,
+    emit_room_or_space_list_entry_removed,
+};
+
+const REMOTE_ROOM_PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Tracks in-flight room join operations by caller-provided `operation_id` so
+/// they can be cancelled cleanly and are always deregistered via RAII drop guard.
+#[derive(Default)]
+pub(crate) struct InFlightRoomJoins {
+    next_id: AtomicU64,
+    tokens: parking_lot::Mutex<HashMap<String, (u64, CancellationToken)>>,
+}
+
+impl InFlightRoomJoins {
+    fn register(&self, operation_id: &str) -> RoomJoinCancellationGuard<'_> {
+        let entry_id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let token = CancellationToken::new();
+        let replaced = {
+            let mut tokens = self.tokens.lock();
+            tokens.insert(operation_id.to_owned(), (entry_id, token.clone()))
+        };
+        if let Some((_, previous_token)) = replaced {
+            previous_token.cancel();
+        }
+        RoomJoinCancellationGuard {
+            joins: self,
+            operation_id: operation_id.to_owned(),
+            entry_id,
+            token,
+        }
+    }
+
+    pub(crate) fn cancel(&self, operation_id: &str) -> bool {
+        let removed = self.tokens.lock().remove(operation_id);
+        if let Some((_, token)) = removed {
+            token.cancel();
+            true
+        } else {
+            false
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.tokens.lock().len()
+    }
+}
+
+struct RoomJoinCancellationGuard<'a> {
+    joins: &'a InFlightRoomJoins,
+    operation_id: String,
+    entry_id: u64,
+    token: CancellationToken,
+}
+
+impl RoomJoinCancellationGuard<'_> {
+    fn token(&self) -> &CancellationToken {
+        &self.token
+    }
+}
+
+impl Drop for RoomJoinCancellationGuard<'_> {
+    fn drop(&mut self) {
+        let mut tokens = self.joins.tokens.lock();
+        if tokens
+            .get(&self.operation_id)
+            .is_some_and(|(id, _)| *id == self.entry_id)
+        {
+            tokens.remove(&self.operation_id);
+        }
+    }
+}
+
+async fn run_cancellable<F, T>(cancel_token: Option<&CancellationToken>, future: F) -> Result<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    let Some(token) = cancel_token else {
+        return Ok(future.await);
+    };
+    tokio::select! {
+        biased;
+        () = token.cancelled() => Err(CoreError::RoomJoinCancelled),
+        output = future => Ok(output),
+    }
+}
+
+fn emit_room_join_progress(
+    events: &EventBus,
+    operation_id: Option<&str>,
+    client_id: &str,
+    phase: RoomJoinPhase,
+    server_name: Option<String>,
+    room_id: Option<String>,
+) {
+    let Some(operation_id) = operation_id else {
+        return;
+    };
+    events.emit(AppEvent::RoomJoinProgress {
+        progress: RoomJoinProgress {
+            operation_id: operation_id.to_owned(),
+            client_id: client_id.to_owned(),
+            phase,
+            server_name,
+            room_id,
+        },
+    });
+}
+
+/// Gate legacy `server_name=` + `via=` compatibility retry to room-ID routing errors only.
+///
+/// Modern homeservers support Matrix v1.12+ `?via=` parameters, while older servers that
+/// only recognize `?server_name=` fail to route room IDs with 404 (`M_NOT_FOUND`/`M_UNKNOWN`)
+/// or 400 (`M_MISSING_PARAM`/`M_INVALID_PARAM`). Never retry aliases or terminal/transient
+/// failures (`M_FORBIDDEN`, `M_LIMIT_EXCEEDED`, `401`, `5xx`, network/timeout errors).
+fn should_retry_join_with_compat_routing(
+    error: &matrix_sdk::Error,
+    room_or_alias: &RoomOrAliasId,
+) -> bool {
+    use matrix_sdk::ruma::api::error::ErrorKind;
+
+    if <&RoomId>::try_from(room_or_alias).is_err() {
+        return false;
+    }
+
+    let Some(api_error) = error.as_client_api_error() else {
+        return false;
+    };
+
+    match api_error.status_code {
+        http::StatusCode::NOT_FOUND => matches!(
+            api_error.error_kind(),
+            Some(ErrorKind::NotFound | ErrorKind::Unknown)
+        ),
+        http::StatusCode::BAD_REQUEST => matches!(
+            api_error.error_kind(),
+            Some(ErrorKind::MissingParam | ErrorKind::InvalidParam)
+        ),
+        _ => false,
+    }
+}
 
 struct ParsedRoomAddress {
     room_or_alias: OwnedRoomOrAliasId,
@@ -104,6 +255,24 @@ fn join_rule_from_summary(
     }
 }
 
+fn join_rule_from_local_room(
+    join_rule: Option<&matrix_sdk::ruma::events::room::join_rules::JoinRule>,
+) -> RoomJoinRule {
+    use matrix_sdk::ruma::events::room::join_rules::JoinRule;
+
+    match join_rule {
+        Some(JoinRule::Public) => RoomJoinRule::Public,
+        Some(JoinRule::Invite) => RoomJoinRule::Invite,
+        Some(JoinRule::Knock) => RoomJoinRule::Knock,
+        Some(JoinRule::Restricted(_)) => RoomJoinRule::Restricted,
+        Some(JoinRule::KnockRestricted(_)) => RoomJoinRule::KnockRestricted,
+        Some(JoinRule::Private) => RoomJoinRule::Private,
+        Some(JoinRule::_Custom(_)) => RoomJoinRule::Custom,
+        Some(_) => RoomJoinRule::Custom,
+        None => RoomJoinRule::Unknown,
+    }
+}
+
 fn allowed_room_ids_from_join_rule(
     join_rule: Option<&matrix_sdk::ruma::room::JoinRuleSummary>,
 ) -> Vec<String> {
@@ -117,6 +286,126 @@ fn allowed_room_ids_from_join_rule(
             .map(ToString::to_string)
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+fn allowed_room_ids_from_matrix_join_rule(
+    join_rule: Option<&matrix_sdk::ruma::events::room::join_rules::JoinRule>,
+) -> Vec<String> {
+    use matrix_sdk::ruma::events::room::join_rules::{AllowRule, JoinRule};
+
+    let allow = match join_rule {
+        Some(JoinRule::Restricted(restricted)) | Some(JoinRule::KnockRestricted(restricted)) => {
+            &restricted.allow
+        }
+        _ => return Vec::new(),
+    };
+
+    allow
+        .iter()
+        .filter_map(|rule| match rule {
+            AllowRule::RoomMembership(membership) => Some(membership.room_id.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn find_local_room_for_room_or_alias(
+    session: &super::ClientSession,
+    room_or_alias: &RoomOrAliasId,
+) -> Option<matrix_sdk::room::Room> {
+    if let Ok(room_id) = <&RoomId>::try_from(room_or_alias) {
+        return session
+            .client
+            .get_room(room_id)
+            .filter(|room| !session.is_hidden_vault_room(room.room_id()));
+    }
+
+    let Ok(alias) = <&RoomAliasId>::try_from(room_or_alias) else {
+        return None;
+    };
+
+    let mut fallback_banned = None;
+    for room in session.client.rooms() {
+        if session.is_hidden_vault_room(room.room_id()) {
+            continue;
+        }
+        let matches_alias = room
+            .canonical_alias()
+            .is_some_and(|canonical| canonical == alias)
+            || room.alt_aliases().iter().any(|alt| alt == alias);
+        if !matches_alias {
+            continue;
+        }
+        match room.state() {
+            matrix_sdk::RoomState::Joined => return Some(room),
+            matrix_sdk::RoomState::Banned if fallback_banned.is_none() => {
+                fallback_banned = Some(room);
+            }
+            _ => {}
+        }
+    }
+
+    fallback_banned
+}
+
+fn non_empty_room_display_name(name: matrix_sdk::RoomDisplayName) -> Option<String> {
+    match name {
+        matrix_sdk::RoomDisplayName::Empty => None,
+        other => {
+            let rendered = other.to_string();
+            (!rendered.is_empty()).then_some(rendered)
+        }
+    }
+}
+
+async fn local_room_access_preview(
+    client_id: &str,
+    client: &matrix_sdk::Client,
+    room: &matrix_sdk::room::Room,
+    address: &str,
+) -> RoomAccessPreview {
+    let join_rule = room.join_rule();
+    let allowed_room_ids = allowed_room_ids_from_matrix_join_rule(join_rule.as_ref());
+    let can_join_restricted = can_join_restricted_room(client, &allowed_room_ids);
+    let display_name = room
+        .name()
+        .filter(|name| !name.is_empty())
+        .or_else(|| room.canonical_alias().map(|alias| alias.to_string()))
+        .or_else(|| {
+            room.cached_display_name()
+                .and_then(non_empty_room_display_name)
+        });
+    let display_name = match display_name {
+        Some(name) => Some(name),
+        None => room
+            .display_name()
+            .await
+            .ok()
+            .and_then(non_empty_room_display_name),
+    };
+
+    RoomAccessPreview {
+        client_id: client_id.to_owned(),
+        room_id: room.room_id().to_string(),
+        address: address.to_string(),
+        display_name,
+        avatar_url: room
+            .avatar_url()
+            .and_then(|url| crate::media::validated_mxc(url.as_str()).map(str::to_owned)),
+        topic: room.topic(),
+        room_type: room_type_from_matrix_str(
+            room.room_type()
+                .as_ref()
+                .map(|room_type| room_type.as_str()),
+        ),
+        is_direct: room.is_direct().await.unwrap_or(false),
+        member_count: room.joined_members_count(),
+        membership: membership_from_room_state(Some(room.state())),
+        join_rule: join_rule_from_local_room(join_rule.as_ref()),
+        join_rule_raw: join_rule.as_ref().map(|rule| rule.as_str().to_owned()),
+        allowed_room_ids,
+        can_join_restricted,
     }
 }
 
@@ -194,7 +483,7 @@ fn local_room_state_for_room_or_alias(
 fn parse_room_or_alias(address: &str) -> Result<OwnedRoomOrAliasId> {
     address
         .parse()
-        .map_err(|_| anyhow::anyhow!("Invalid room address: {address}").into())
+        .map_err(|_| CoreError::InvalidInput(format!("Invalid room address: {address}")))
 }
 
 fn parse_room_address(address: &str) -> Result<ParsedRoomAddress> {
@@ -205,8 +494,16 @@ fn parse_room_address(address: &str) -> Result<ParsedRoomAddress> {
             MatrixId::Room(room) => (room.clone().into(), None),
             MatrixId::RoomAlias(alias) => (alias.clone().into(), None),
             MatrixId::Event(room, event) => (room.clone(), Some(event.clone())),
-            MatrixId::User(_) => return Err(CoreError::msg("Expected a room or space address")),
-            _ => return Err(CoreError::msg("Unsupported Matrix address")),
+            MatrixId::User(_) => {
+                return Err(CoreError::InvalidInput(
+                    "Expected a room or space address".to_owned(),
+                ));
+            }
+            _ => {
+                return Err(CoreError::InvalidInput(
+                    "Unsupported Matrix address".to_owned(),
+                ));
+            }
         };
         Ok(ParsedRoomAddress {
             room_or_alias,
@@ -487,52 +784,165 @@ impl ClientManager {
         client_id: Option<&str>,
         address: &str,
     ) -> Result<String> {
+        self.join_room_by_address_with_operation(client_id, address, None)
+            .await
+    }
+
+    /// Join a room or space by address with optional staged progress emission and cancellation.
+    pub async fn join_room_by_address_with_operation(
+        &self,
+        client_id: Option<&str>,
+        address: &str,
+        operation_id: Option<&str>,
+    ) -> Result<String> {
+        self.join_room_by_address_inner(
+            client_id,
+            address,
+            operation_id,
+            INTERACTIVE_JOIN_REMOTE_ECHO_TIMEOUT,
+        )
+        .await
+    }
+
+    async fn join_room_by_address_inner(
+        &self,
+        client_id: Option<&str>,
+        address: &str,
+        operation_id: Option<&str>,
+        remote_echo_timeout: Duration,
+    ) -> Result<String> {
+        let operation_id = operation_id.map(str::trim).filter(|id| !id.is_empty());
         let parsed = parse_room_address(address)?;
         let room_or_alias = parsed.room_or_alias;
 
         let runtime = self.resolve_runtime(client_id)?;
         let session = runtime.session();
 
-        let server_names =
-            routed_server_names_for_room_or_alias(&session.client, &room_or_alias, &parsed.via)
-                .await;
-
-        let room_id = match session
-            .client
-            .join_room_by_id_or_alias(room_or_alias.as_ref(), &server_names)
-            .await
+        if let Some(local_room) =
+            find_local_room_for_room_or_alias(&session, room_or_alias.as_ref())
+                .filter(|room| room.state() == matrix_sdk::RoomState::Joined)
         {
-            Ok(room) => room.room_id().to_owned(),
-            Err(error) if !server_names.is_empty() => {
-                tracing::warn!(
-                    address,
-                    error = %error,
-                    "Routed room join failed; retrying with compatibility routing parameters"
-                );
+            let room_id = local_room.room_id().to_owned();
+            runtime.clear_knock_retracted(&room_id);
+            emit_local_room_or_space_entry(&self.events, &session.id, local_room).await;
+            return Ok(room_id.to_string());
+        }
 
-                let mut request = JoinRoomByIdOrAliasRequest::new(room_or_alias);
-                request.via = server_names;
-                let response = session
-                    .client
-                    .send(JoinRoomByIdOrAliasCompatRequest(request))
-                    .await?;
-                response.room_id
+        let cancel_guard = operation_id.map(|op_id| self.in_flight_room_joins.register(op_id));
+        let cancel_token = cancel_guard.as_ref().map(RoomJoinCancellationGuard::token);
+
+        let room_or_alias_ref: &RoomOrAliasId = room_or_alias.as_ref();
+        let initial_room_id = <&RoomId>::try_from(room_or_alias_ref)
+            .ok()
+            .map(ToString::to_string);
+        let initial_server_name = room_or_alias
+            .server_name()
+            .map(ToString::to_string)
+            .or_else(|| parsed.via.first().map(ToString::to_string));
+
+        emit_room_join_progress(
+            &self.events,
+            operation_id,
+            &session.id,
+            RoomJoinPhase::ResolvingAddress,
+            initial_server_name.clone(),
+            initial_room_id.clone(),
+        );
+
+        let server_names = run_cancellable(
+            cancel_token,
+            routed_server_names_for_room_or_alias(&session.client, &room_or_alias, &parsed.via),
+        )
+        .await?;
+
+        let join_server_name = server_names
+            .first()
+            .map(ToString::to_string)
+            .or(initial_server_name);
+
+        emit_room_join_progress(
+            &self.events,
+            operation_id,
+            &session.id,
+            RoomJoinPhase::JoiningServer,
+            join_server_name.clone(),
+            initial_room_id,
+        );
+
+        let join_future = Box::pin(async {
+            match session
+                .client
+                .join_room_by_id_or_alias(room_or_alias.as_ref(), &server_names)
+                .await
+            {
+                Ok(room) => Ok(room.room_id().to_owned()),
+                Err(error)
+                    if !server_names.is_empty()
+                        && should_retry_join_with_compat_routing(
+                            &error,
+                            room_or_alias.as_ref(),
+                        ) =>
+                {
+                    tracing::warn!(
+                        address,
+                        error = %error,
+                        "Routed room join failed with legacy routing error; retrying with compatibility routing parameters"
+                    );
+
+                    let mut request = JoinRoomByIdOrAliasRequest::new(room_or_alias.clone());
+                    request.via = server_names.clone();
+                    let response = session
+                        .client
+                        .send(JoinRoomByIdOrAliasCompatRequest(request))
+                        .await?;
+                    Ok(response.room_id)
+                }
+                Err(error) => Err(CoreError::from(error)),
             }
-            Err(error) => return Err(error.into()),
-        };
+        });
+        let room_id = run_cancellable(cancel_token, join_future).await??;
 
         runtime.clear_knock_retracted(&room_id);
 
-        emit_authoritative_room_after_action(
+        emit_room_join_progress(
             &self.events,
+            operation_id,
             &session.id,
-            &session.client,
-            &room_id,
-            "join room",
+            RoomJoinPhase::SyncingRoom,
+            join_server_name,
+            Some(room_id.to_string()),
+        );
+
+        run_cancellable(
+            cancel_token,
+            Box::pin(emit_authoritative_room_after_action_with_timeout(
+                &self.events,
+                &session.id,
+                &session.client,
+                &room_id,
+                "join room",
+                remote_echo_timeout,
+            )),
         )
-        .await;
+        .await?;
 
         Ok(room_id.to_string())
+    }
+
+    /// Cancel an in-flight `join_room_by_address_with_operation` call by `operation_id`.
+    ///
+    /// Idempotent: returns `false` if no active join matches `operation_id`.
+    pub fn cancel_room_join(&self, operation_id: &str) -> bool {
+        let operation_id = operation_id.trim();
+        if operation_id.is_empty() {
+            return false;
+        }
+        self.in_flight_room_joins.cancel(operation_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_flight_room_join_count(&self) -> usize {
+        self.in_flight_room_joins.len()
     }
 
     pub async fn invite_user(&self, client_id: &str, room_id: &str, user_id: &str) -> Result<()> {
@@ -672,20 +1082,53 @@ impl ClientManager {
         client_id: Option<&str>,
         address: &str,
     ) -> Result<RoomAccessPreview> {
+        self.preview_room_by_address_with_timeout(client_id, address, REMOTE_ROOM_PREVIEW_TIMEOUT)
+            .await
+    }
+
+    async fn preview_room_by_address_with_timeout(
+        &self,
+        client_id: Option<&str>,
+        address: &str,
+        remote_timeout: Duration,
+    ) -> Result<RoomAccessPreview> {
         let parsed = parse_room_address(address)?;
         let room_or_alias = parsed.room_or_alias;
         let runtime = self.resolve_runtime(client_id)?;
         let session = runtime.session();
+
+        if let Some(local_room) =
+            find_local_room_for_room_or_alias(&session, room_or_alias.as_ref()).filter(|room| {
+                matches!(
+                    room.state(),
+                    matrix_sdk::RoomState::Joined | matrix_sdk::RoomState::Banned
+                )
+            })
+        {
+            return Ok(local_room_access_preview(
+                &session.id,
+                &session.client,
+                &local_room,
+                address,
+            )
+            .await);
+        }
+
         let server_names =
             routed_server_names_for_room_or_alias(&session.client, &room_or_alias, &parsed.via)
                 .await;
-        let preview = match session
-            .client
-            .get_room_preview(room_or_alias.as_ref(), server_names)
-            .await
+        let preview = match tokio::time::timeout(
+            remote_timeout,
+            Box::pin(
+                session
+                    .client
+                    .get_room_preview(room_or_alias.as_ref(), server_names),
+            ),
+        )
+        .await
         {
-            Ok(preview) => preview,
-            Err(matrix_sdk::Error::InsufficientData) => {
+            Ok(Ok(preview)) => preview,
+            Ok(Err(matrix_sdk::Error::InsufficientData)) => {
                 let local_membership = membership_from_room_state(
                     local_room_state_for_room_or_alias(&runtime, &session.client, &room_or_alias),
                 );
@@ -704,7 +1147,10 @@ impl ClientManager {
 
                 return Err(matrix_sdk::Error::InsufficientData.into());
             }
-            Err(error) => return Err(error.into()),
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => {
+                return Err(CoreError::Timeout("Room preview timed out".to_owned()));
+            }
         };
 
         let join_rule = preview.join_rule.clone();
@@ -1230,7 +1676,8 @@ mod tests {
         fallback_room_id_access_preview, invite_member_state_error, join_rule_from_summary,
         membership_from_room_state, parse_room_address, parse_room_or_alias,
         room_type_from_matrix_str, server_names_for_room_or_alias,
-        should_retry_create_room_without_publishing, voip_room_power_level_content_override,
+        should_retry_create_room_without_publishing, should_retry_join_with_compat_routing,
+        voip_room_power_level_content_override,
     };
     use crate::error::CoreError;
     use crate::models::enums::{RoomType, RoomVisibility};
@@ -1307,6 +1754,22 @@ mod tests {
             RoomType::VoipRoom
         );
         assert_eq!(room_type_from_matrix_str(None), RoomType::Default);
+    }
+
+    #[test]
+    fn parse_room_address_rejects_invalid_and_user_addresses_with_invalid_input() {
+        assert!(matches!(
+            parse_room_address("not-a-room"),
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            parse_room_address("https://matrix.to/#/@alice:example.org"),
+            Err(CoreError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            parse_room_address("matrix:u/alice:example.org"),
+            Err(CoreError::InvalidInput(_))
+        ));
     }
 
     #[test]
@@ -1783,6 +2246,853 @@ mod tests {
         assert!(default_body.get("power_level_content_override").is_none());
         drop(capabilities_not_called);
         drop(create_default);
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    fn join_api_error(
+        status: matrix_sdk::ruma::exports::http::StatusCode,
+        body: &[u8],
+    ) -> matrix_sdk::Error {
+        use matrix_sdk::ruma::{
+            api::{IncomingResponseExt, OutgoingRequest},
+            exports::http,
+        };
+
+        let response = http::Response::builder()
+            .status(status)
+            .body(body)
+            .expect("build HTTP error response");
+        let err = <JoinRoomByIdOrAliasRequest as OutgoingRequest>::IncomingResponse::try_from_http_response(
+            response,
+        )
+        .expect_err("HTTP error response should parse as Ruma error");
+        matrix_sdk::Error::Http(Box::new(matrix_sdk::HttpError::Api(Box::new(
+            err.map(matrix_sdk::RumaApiError::MatrixError),
+        ))))
+    }
+
+    #[test]
+    fn should_retry_join_with_compat_routing_gates_to_room_id_routing_errors_only() {
+        use matrix_sdk::ruma::exports::http::StatusCode;
+
+        let room_id = parse_room_or_alias("!room:origin.example").expect("valid room id");
+        let alias = parse_room_or_alias("#room:origin.example").expect("valid alias");
+
+        // Intended legacy routing cases for room IDs MUST retry.
+        for (status, body) in [
+            (
+                StatusCode::NOT_FOUND,
+                br#"{"errcode":"M_NOT_FOUND","error":"No known servers"}"#.as_slice(),
+            ),
+            (
+                StatusCode::NOT_FOUND,
+                br#"{"errcode":"M_UNKNOWN","error":"No known servers"}"#.as_slice(),
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                br#"{"errcode":"M_MISSING_PARAM","error":"Missing server_name"}"#.as_slice(),
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                br#"{"errcode":"M_INVALID_PARAM","error":"Invalid routing param"}"#.as_slice(),
+            ),
+        ] {
+            let err = join_api_error(status, body);
+            assert!(
+                should_retry_join_with_compat_routing(&err, room_id.as_ref()),
+                "room id should retry on {status} {body:?}"
+            );
+            assert!(
+                !should_retry_join_with_compat_routing(&err, alias.as_ref()),
+                "alias must never retry on {status} {body:?}"
+            );
+        }
+
+        // Terminal, auth, rate-limit, bad-JSON, and 5xx errors MUST NOT retry.
+        for (status, body) in [
+            (
+                StatusCode::FORBIDDEN,
+                br#"{"errcode":"M_FORBIDDEN","error":"You are not invited"}"#.as_slice(),
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                br#"{"errcode":"M_UNKNOWN_TOKEN","error":"Access token expired"}"#.as_slice(),
+            ),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                br#"{"errcode":"M_LIMIT_EXCEEDED","error":"Too many requests"}"#.as_slice(),
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                br#"{"errcode":"M_BAD_JSON","error":"Malformed JSON"}"#.as_slice(),
+            ),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                br#"{"errcode":"M_UNKNOWN","error":"Internal server error"}"#.as_slice(),
+            ),
+            (
+                StatusCode::BAD_GATEWAY,
+                br#"{"errcode":"M_UNKNOWN","error":"Bad gateway"}"#.as_slice(),
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                br#"{"errcode":"M_UNKNOWN","error":"Service unavailable"}"#.as_slice(),
+            ),
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                br#"{"errcode":"M_UNKNOWN","error":"Gateway timeout"}"#.as_slice(),
+            ),
+        ] {
+            let err = join_api_error(status, body);
+            assert!(
+                !should_retry_join_with_compat_routing(&err, room_id.as_ref()),
+                "room id must not retry on {status} {body:?}"
+            );
+            assert!(
+                !should_retry_join_with_compat_routing(&err, alias.as_ref()),
+                "alias must not retry on {status} {body:?}"
+            );
+        }
+
+        // Non-API / network / timeout errors MUST NOT retry.
+        let non_api = matrix_sdk::Error::UnknownError(Box::new(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "timed out",
+        )));
+        assert!(!should_retry_join_with_compat_routing(
+            &non_api,
+            room_id.as_ref()
+        ));
+        assert!(!should_retry_join_with_compat_routing(
+            &non_api,
+            alias.as_ref()
+        ));
+    }
+
+    async fn mock_join_test_manager() -> (
+        matrix_sdk::test_utils::mocks::MatrixMockServer,
+        std::path::PathBuf,
+        std::sync::Arc<crate::event_bus::EventBus>,
+        std::sync::Arc<crate::client::ClientManager>,
+    ) {
+        use std::sync::Arc;
+
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use uuid::Uuid;
+
+        use crate::client::{ClientManager, ClientSession};
+        use crate::event_bus::EventBus;
+        use crate::search::SearchIndexService;
+
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![
+                MatrixVersion::V1_1,
+                MatrixVersion::V1_12,
+                MatrixVersion::V1_13,
+                MatrixVersion::V1_15,
+            ])
+            .build()
+            .await;
+        let data_dir =
+            std::env::temp_dir().join(format!("tungstn-room-join-tests-{}", Uuid::new_v4()));
+        let search = Arc::new(
+            SearchIndexService::open(data_dir.join("search").join("search-index.sqlite3"))
+                .expect("test search index should open"),
+        );
+        let events = Arc::new(EventBus::new());
+        let manager = Arc::new(
+            ClientManager::new(data_dir.clone(), events.clone(), search)
+                .expect("test client manager should construct"),
+        );
+        assert!(
+            manager
+                .try_insert_session(Arc::new(ClientSession::new(
+                    "client".to_owned(),
+                    client,
+                    None,
+                )))
+                .is_some()
+        );
+
+        (server, data_dir, events, manager)
+    }
+
+    #[tokio::test]
+    async fn compat_routing_retry_runs_only_for_legacy_room_id_routing_failure() {
+        use std::time::Duration;
+
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path, query_param},
+        };
+
+        let (server, data_dir, _events, manager) = mock_join_test_manager().await;
+
+        // 1. 403 M_FORBIDDEN on routed room ID must NOT fire a compat retry.
+        let forbidden_mock = Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/join/!forbidden:origin.example"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "errcode": "M_FORBIDDEN",
+                "error": "Invite required"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let err = manager
+            .join_room_by_address_inner(
+                Some("client"),
+                "!forbidden:origin.example?via=resident.example",
+                None,
+                Duration::from_millis(50),
+            )
+            .await
+            .expect_err("forbidden join should fail");
+        assert!(matches!(
+            err,
+            CoreError::MatrixApi { ref kind, .. } if kind == "M_FORBIDDEN"
+        ));
+        assert_eq!(forbidden_mock.received_requests().await.len(), 1);
+        drop(forbidden_mock);
+
+        // 2. 404 M_NOT_FOUND on an alias must NOT fire a compat retry.
+        let _alias_directory = Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/directory/room/%23missing:origin.example",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": "!missing:origin.example",
+                "servers": ["origin.example"]
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let alias_not_found = Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/join/%23missing:origin.example"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "Room alias not found"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let err = manager
+            .join_room_by_address_inner(
+                Some("client"),
+                "#missing:origin.example",
+                None,
+                Duration::from_millis(50),
+            )
+            .await
+            .expect_err("missing alias should fail");
+        assert!(matches!(
+            err,
+            CoreError::MatrixApi { ref kind, .. } if kind == "M_NOT_FOUND"
+        ));
+        assert_eq!(alias_not_found.received_requests().await.len(), 1);
+        drop(alias_not_found);
+
+        // 3. 404 M_NOT_FOUND on a room ID when server only recognizes `server_name=` MUST retry
+        // with compat routing and succeed.
+        let compat_ok = Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/join/!legacy:origin.example"))
+            .and(query_param("server_name", "resident.example"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": "!legacy:origin.example"
+            })))
+            .with_priority(1)
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let modern_404 = Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/join/!legacy:origin.example"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "No known servers"
+            })))
+            .with_priority(2)
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let joined = manager
+            .join_room_by_address_inner(
+                Some("client"),
+                "!legacy:origin.example?via=resident.example",
+                None,
+                Duration::from_millis(50),
+            )
+            .await
+            .expect("compat routing retry should succeed");
+        assert_eq!(joined, "!legacy:origin.example");
+        assert_eq!(modern_404.received_requests().await.len(), 1);
+        assert_eq!(compat_ok.received_requests().await.len(), 1);
+
+        drop(modern_404);
+        drop(compat_ok);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn local_fast_path_serves_joined_and_banned_previews_and_joined_joins_without_network() {
+        use std::time::Duration;
+
+        use matrix_sdk::config::SyncSettings;
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{any, method, path},
+        };
+
+        use crate::event_bus::AppEvent;
+
+        let (server, data_dir, events, manager) = mock_join_test_manager().await;
+        let joined_room_id = "!joined-local:example.org";
+        let banned_room_id = "!banned-local:example.org";
+        let own_user_id = manager
+            .get_client("client")
+            .expect("session")
+            .client
+            .user_id()
+            .expect("logged-in user id")
+            .to_string();
+
+        {
+            let _sync_guard = Mock::given(method("GET"))
+                .and(path("/_matrix/client/v3/sync"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "next_batch": "s1",
+                    "rooms": {
+                        "join": {
+                            joined_room_id: {
+                                "summary": {
+                                    "m.joined_member_count": 7
+                                },
+                                "state": {
+                                    "events": [
+                                        {
+                                            "type": "m.room.create",
+                                            "state_key": "",
+                                            "sender": "@admin:example.org",
+                                            "event_id": "$create_j",
+                                            "origin_server_ts": 1000,
+                                            "content": { "room_version": "11" }
+                                        },
+                                        {
+                                            "type": "m.room.name",
+                                            "state_key": "",
+                                            "sender": "@admin:example.org",
+                                            "event_id": "$name_j",
+                                            "origin_server_ts": 1001,
+                                            "content": { "name": "Local Rust" }
+                                        },
+                                        {
+                                            "type": "m.room.topic",
+                                            "state_key": "",
+                                            "sender": "@admin:example.org",
+                                            "event_id": "$topic_j",
+                                            "origin_server_ts": 1002,
+                                            "content": { "topic": "Fast path topic" }
+                                        },
+                                        {
+                                            "type": "m.room.join_rules",
+                                            "state_key": "",
+                                            "sender": "@admin:example.org",
+                                            "event_id": "$jr_j",
+                                            "origin_server_ts": 1003,
+                                            "content": { "join_rule": "public" }
+                                        },
+                                        {
+                                            "type": "m.room.canonical_alias",
+                                            "state_key": "",
+                                            "sender": "@admin:example.org",
+                                            "event_id": "$alias_j",
+                                            "origin_server_ts": 1004,
+                                            "content": {
+                                                "alias": "#rust:example.org",
+                                                "alt_aliases": ["#rust-alt:example.org"]
+                                            }
+                                        }
+                                    ]
+                                },
+                                "timeline": { "events": [] }
+                            }
+                        }
+                    }
+                })))
+                .mount_as_scoped(&server)
+                .await;
+
+            let session = manager.get_client("client").expect("session");
+            session
+                .client
+                .sync_once(SyncSettings::default())
+                .await
+                .expect("sync_once");
+
+            // Deliver the banned room via Sliding Sync so SDK transitions it to RoomState::Banned.
+            use matrix_sdk::ruma::api::client::sync::sync_events::msc4186;
+            let mut banned_room = msc4186::response::Room::new();
+            banned_room.name = Some("Banned Room".to_owned());
+            banned_room.required_state = vec![
+                serde_json::from_value(json!({
+                    "type": "m.room.create",
+                    "state_key": "",
+                    "sender": "@admin:example.org",
+                    "event_id": "$create_b",
+                    "origin_server_ts": 1000,
+                    "content": { "room_version": "11" }
+                }))
+                .expect("create event"),
+                serde_json::from_value(json!({
+                    "type": "m.room.name",
+                    "state_key": "",
+                    "sender": "@admin:example.org",
+                    "event_id": "$name_b",
+                    "origin_server_ts": 1001,
+                    "content": { "name": "Banned Room" }
+                }))
+                .expect("name event"),
+                serde_json::from_value(json!({
+                    "type": "m.room.canonical_alias",
+                    "state_key": "",
+                    "sender": "@admin:example.org",
+                    "event_id": "$alias_b",
+                    "origin_server_ts": 1002,
+                    "content": { "alias": "#banned:example.org" }
+                }))
+                .expect("alias event"),
+                serde_json::from_value(json!({
+                    "type": "m.room.member",
+                    "state_key": own_user_id,
+                    "sender": "@admin:example.org",
+                    "event_id": "$ban_self",
+                    "origin_server_ts": 1003,
+                    "content": { "membership": "ban" }
+                }))
+                .expect("ban member event"),
+            ];
+            let mut sliding_response = msc4186::Response::new("1".to_owned());
+            sliding_response.rooms.insert(
+                banned_room_id.parse().expect("valid banned room id"),
+                banned_room,
+            );
+            session
+                .client
+                .process_sliding_sync_test_helper(
+                    &sliding_response,
+                    &matrix_sdk_base::RequestedRequiredStates::default(),
+                )
+                .await
+                .expect("process banned room via sliding sync");
+        }
+
+        // Strict zero-network assertion for all local fast-path operations.
+        let requests_before = server
+            .server()
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .len();
+        let no_network = Mock::given(any())
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .expect(0)
+            .mount_as_scoped(&server)
+            .await;
+
+        for address in [
+            joined_room_id,
+            "#rust:example.org",
+            "#rust-alt:example.org",
+            "https://matrix.to/#/%23rust%3Aexample.org",
+        ] {
+            let preview = manager
+                .preview_room_by_address(Some("client"), address)
+                .await
+                .expect("local joined preview should succeed without network");
+            assert_eq!(preview.room_id, joined_room_id);
+            assert_eq!(preview.display_name.as_deref(), Some("Local Rust"));
+            assert_eq!(preview.topic.as_deref(), Some("Fast path topic"));
+            assert_eq!(preview.membership, RoomMembership::Joined);
+            assert_eq!(preview.join_rule, RoomJoinRule::Public);
+            assert_eq!(preview.member_count, 7);
+        }
+
+        for address in [banned_room_id, "#banned:example.org"] {
+            let preview = manager
+                .preview_room_by_address(Some("client"), address)
+                .await
+                .expect("local banned preview should succeed without network");
+            assert_eq!(preview.room_id, banned_room_id);
+            assert_eq!(preview.display_name.as_deref(), Some("Banned Room"));
+            assert_eq!(preview.membership, RoomMembership::Banned);
+        }
+
+        let mut rx = events.subscribe();
+        for address in [joined_room_id, "#rust:example.org", "#rust-alt:example.org"] {
+            let room_id = manager
+                .join_room_by_address_inner(
+                    Some("client"),
+                    address,
+                    Some("op-local-fast-path"),
+                    Duration::from_millis(50),
+                )
+                .await
+                .expect("already-joined room should short-circuit without network");
+            assert_eq!(room_id, joined_room_id);
+            assert_eq!(manager.in_flight_room_join_count(), 0);
+        }
+
+        let mut saw_room_entry = false;
+        while let Ok(event) = rx.try_recv() {
+            if let AppEvent::RoomListEntryUpdated { room } = event
+                && room.room_id == joined_room_id
+            {
+                saw_room_entry = true;
+            }
+        }
+        assert!(
+            saw_room_entry,
+            "local join fast-path should emit RoomListEntryUpdated"
+        );
+
+        let new_requests: Vec<String> = server
+            .server()
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .into_iter()
+            .skip(requests_before)
+            .map(|req| format!("{} {}", req.method, req.url))
+            .collect();
+        assert!(
+            new_requests.is_empty(),
+            "expected zero network calls after setup, got: {new_requests:?}"
+        );
+        drop(no_network);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn preview_room_by_address_bounds_stalled_remote_lookups_with_timeout() {
+        use std::time::{Duration, Instant};
+
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let (server, data_dir, _events, manager) = mock_join_test_manager().await;
+        let _stalled = Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/room_summary/!stalled:dead.example",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(5))
+                    .set_body_json(json!({
+                        "room_id": "!stalled:dead.example",
+                        "join_rule": "public",
+                        "world_readable": false,
+                        "guest_can_join": false,
+                        "num_joined_members": 1
+                    })),
+            )
+            .mount_as_scoped(&server)
+            .await;
+
+        let started = Instant::now();
+        let err = manager
+            .preview_room_by_address_with_timeout(
+                Some("client"),
+                "!stalled:dead.example",
+                Duration::from_millis(80),
+            )
+            .await
+            .expect_err("stalled remote preview must time out");
+        assert!(
+            matches!(err, CoreError::Timeout(_)),
+            "expected CoreError::Timeout, got {err:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "bounded preview should return promptly after timeout"
+        );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn join_room_by_address_emits_staged_progress_phases_in_order() {
+        use std::time::Duration;
+
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        use crate::event_bus::{AppEvent, RoomJoinPhase, RoomJoinProgress};
+
+        let (server, data_dir, events, manager) = mock_join_test_manager().await;
+        let mut rx = events.subscribe();
+
+        let _alias_directory = Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/directory/room/%23rust:example.org",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": "!joined-staged:example.org",
+                "servers": ["example.org"]
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let _join_mock = Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/join/%23rust:example.org"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": "!joined-staged:example.org"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let joined_id = manager
+            .join_room_by_address_inner(
+                Some("client"),
+                "#rust:example.org",
+                Some("op-stage-1"),
+                Duration::from_millis(50),
+            )
+            .await
+            .expect("staged join should succeed");
+        assert_eq!(joined_id, "!joined-staged:example.org");
+        assert_eq!(manager.in_flight_room_join_count(), 0);
+
+        let mut progress_events: Vec<RoomJoinProgress> = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            if let AppEvent::RoomJoinProgress { progress } = event {
+                progress_events.push(progress);
+            }
+        }
+
+        assert_eq!(progress_events.len(), 3, "got {progress_events:?}");
+        assert_eq!(progress_events[0].operation_id, "op-stage-1");
+        assert_eq!(progress_events[0].client_id, "client");
+        assert_eq!(progress_events[0].phase, RoomJoinPhase::ResolvingAddress);
+        assert_eq!(
+            progress_events[0].server_name.as_deref(),
+            Some("example.org")
+        );
+        assert_eq!(progress_events[0].room_id, None);
+
+        assert_eq!(progress_events[1].phase, RoomJoinPhase::JoiningServer);
+        assert_eq!(
+            progress_events[1].server_name.as_deref(),
+            Some("example.org")
+        );
+        assert_eq!(progress_events[1].room_id, None);
+
+        assert_eq!(progress_events[2].phase, RoomJoinPhase::SyncingRoom);
+        assert_eq!(
+            progress_events[2].server_name.as_deref(),
+            Some("example.org")
+        );
+        assert_eq!(
+            progress_events[2].room_id.as_deref(),
+            Some("!joined-staged:example.org")
+        );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn cancel_room_join_aborts_inflight_join_and_remote_echo_is_idempotent_and_cleans_up() {
+        use std::time::{Duration, Instant};
+
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        use crate::event_bus::{AppEvent, RoomJoinPhase};
+
+        let (server, data_dir, events, manager) = mock_join_test_manager().await;
+
+        // 1. Idempotent cancellation for unknown / empty operation IDs.
+        assert!(!manager.cancel_room_join("nonexistent-op"));
+        assert!(!manager.cancel_room_join("   "));
+        assert_eq!(manager.in_flight_room_join_count(), 0);
+
+        // 2. Cancel while POST /join is in flight.
+        {
+            let _delayed_join = Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/join/!slow-http:example.org"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_delay(Duration::from_secs(10))
+                        .set_body_json(json!({ "room_id": "!slow-http:example.org" })),
+                )
+                .mount_as_scoped(&server)
+                .await;
+
+            let mut rx = events.subscribe();
+            let manager_clone = manager.clone();
+            let handle = tokio::spawn(async move {
+                manager_clone
+                    .join_room_by_address_with_operation(
+                        Some("client"),
+                        "!slow-http:example.org",
+                        Some("op-cancel-http"),
+                    )
+                    .await
+            });
+
+            // Wait deterministically for JoiningServer phase.
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    if let Ok(AppEvent::RoomJoinProgress { progress }) = rx.recv().await
+                        && progress.operation_id == "op-cancel-http"
+                        && progress.phase == RoomJoinPhase::JoiningServer
+                    {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("should reach JoiningServer phase");
+
+            assert_eq!(manager.in_flight_room_join_count(), 1);
+            let cancel_started = Instant::now();
+            assert!(manager.cancel_room_join("op-cancel-http"));
+            // Second cancel is an idempotent no-op.
+            assert!(!manager.cancel_room_join("op-cancel-http"));
+
+            let result = handle.await.expect("join task should complete cleanly");
+            assert!(
+                matches!(result, Err(CoreError::RoomJoinCancelled)),
+                "expected RoomJoinCancelled, got {result:?}"
+            );
+            assert!(
+                cancel_started.elapsed() < Duration::from_secs(1),
+                "cancelled join must abort promptly"
+            );
+            assert_eq!(manager.in_flight_room_join_count(), 0);
+
+            // Must NOT emit SyncingRoom after cancellation during POST /join.
+            while let Ok(event) = rx.try_recv() {
+                if let AppEvent::RoomJoinProgress { progress } = event
+                    && progress.operation_id == "op-cancel-http"
+                {
+                    assert_ne!(progress.phase, RoomJoinPhase::SyncingRoom);
+                }
+            }
+        }
+
+        // 3. Cancel while awaiting post-join remote echo in SyncingRoom phase.
+        {
+            let _fast_join = Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/join/!slow-echo:example.org"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "room_id": "!slow-echo:example.org"
+                })))
+                .mount_as_scoped(&server)
+                .await;
+
+            let mut rx = events.subscribe();
+            let manager_clone = manager.clone();
+            let handle = tokio::spawn(async move {
+                manager_clone
+                    .join_room_by_address_inner(
+                        Some("client"),
+                        "!slow-echo:example.org",
+                        Some("op-cancel-echo"),
+                        Duration::from_secs(10),
+                    )
+                    .await
+            });
+
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    if let Ok(AppEvent::RoomJoinProgress { progress }) = rx.recv().await
+                        && progress.operation_id == "op-cancel-echo"
+                        && progress.phase == RoomJoinPhase::SyncingRoom
+                    {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("should reach SyncingRoom phase");
+
+            let cancel_started = Instant::now();
+            assert!(manager.cancel_room_join("op-cancel-echo"));
+            let result = handle.await.expect("join task should complete cleanly");
+            assert!(
+                matches!(result, Err(CoreError::RoomJoinCancelled)),
+                "expected RoomJoinCancelled during remote echo, got {result:?}"
+            );
+            assert!(
+                cancel_started.elapsed() < Duration::from_secs(1),
+                "cancelled remote echo must abort promptly"
+            );
+            assert_eq!(manager.in_flight_room_join_count(), 0);
+        }
+
+        // 4. Dropping an in-flight join future removes the map entry via RAII drop guard.
+        {
+            let _stalled_join = Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/join/!dropped-join:example.org"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_delay(Duration::from_secs(10))
+                        .set_body_json(json!({ "room_id": "!dropped-join:example.org" })),
+                )
+                .mount_as_scoped(&server)
+                .await;
+
+            let mut rx = events.subscribe();
+            let manager_clone = manager.clone();
+            let handle = tokio::spawn(async move {
+                let _ = manager_clone
+                    .join_room_by_address_with_operation(
+                        Some("client"),
+                        "!dropped-join:example.org",
+                        Some("op-drop-guard"),
+                    )
+                    .await;
+            });
+
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    if let Ok(AppEvent::RoomJoinProgress { progress }) = rx.recv().await
+                        && progress.operation_id == "op-drop-guard"
+                        && progress.phase == RoomJoinPhase::JoiningServer
+                    {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("should reach JoiningServer before drop");
+
+            assert_eq!(manager.in_flight_room_join_count(), 1);
+            handle.abort();
+            let _ = handle.await;
+            assert_eq!(
+                manager.in_flight_room_join_count(),
+                0,
+                "RAII drop guard must remove entry when join future is dropped"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&data_dir);
     }

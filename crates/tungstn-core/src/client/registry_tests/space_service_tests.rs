@@ -620,3 +620,576 @@ async fn closing_space_branch_cancels_in_flight_pagination_immediately() -> Resu
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn open_space_branch_probes_and_caches_member_count_for_freshly_joined_space() -> Result<()> {
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let space_id = room_id!("!fresh-branch:example.org");
+    let child_id = room_id!("!child-room:example.org");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id)
+                .set_joined_members_count(1)
+                .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+        )
+        .await;
+
+    let room = client.get_room(space_id).expect("synced space");
+    assert!(!room.are_members_synced());
+    assert_eq!(room.joined_members_count(), 1);
+
+    let _hierarchy_mock = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*fresh-branch.*/hierarchy$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": space_id,
+                    "num_joined_members": 61,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                },
+                {
+                    "room_id": child_id,
+                    "name": "General",
+                    "num_joined_members": 12,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    let _summary_mock = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "room_id": space_id,
+            "num_joined_members": 61,
+            "world_readable": false,
+            "guest_can_join": false,
+            "join_rule": "public",
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    let _joined_members_mock = Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount_as_scoped(&server)
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    let opened = spaces.open_space_branch(space_id.as_str()).await?;
+    assert_eq!(opened.space.num_joined_members, 61);
+    assert_eq!(opened.rooms.len(), 1);
+    assert_eq!(opened.rooms[0].num_joined_members, 12);
+
+    // Subsequent snapshot and reopen must hit zero additional HTTP endpoints.
+    let reread = spaces.space_branch_snapshot(space_id.as_str()).await?;
+    assert_eq!(reread.space.num_joined_members, 61);
+
+    let reopened = spaces.open_space_branch(space_id.as_str()).await?;
+    assert_eq!(reopened.space.num_joined_members, 61);
+    Ok(())
+}
+
+#[tokio::test]
+async fn open_space_branch_falls_back_to_joined_members_and_reset_refreshes_cache() -> Result<()> {
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let space_id = room_id!("!fallback-branch:example.org");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id)
+                .set_joined_members_count(1)
+                .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+        )
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*fallback-branch.*/hierarchy$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": space_id,
+                    "num_joined_members": 5,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    {
+        let _summary_404 = Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+            ))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let _joined_members = Mock::given(method("GET"))
+            .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "joined": {
+                    "@a:example.org": {},
+                    "@b:example.org": {},
+                    "@c:example.org": {},
+                    "@d:example.org": {},
+                    "@e:example.org": {},
+                }
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let opened = spaces.open_space_branch(space_id.as_str()).await?;
+        assert_eq!(opened.space.num_joined_members, 5);
+
+        // Snapshot makes zero additional HTTP calls.
+        let snapshot = spaces.space_branch_snapshot(space_id.as_str()).await?;
+        assert_eq!(snapshot.space.num_joined_members, 5);
+    }
+
+    // reset_space_branch clears the cached member count and re-probes.
+    let _summary_refreshed = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "room_id": space_id,
+            "num_joined_members": 9,
+            "world_readable": false,
+            "guest_can_join": false,
+            "join_rule": "public",
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    let reset = spaces.reset_space_branch(space_id.as_str()).await?;
+    assert_eq!(reset.space.num_joined_members, 9);
+    Ok(())
+}
+
+#[tokio::test]
+async fn open_space_branch_caches_genuine_single_member_space_without_reprobing() -> Result<()> {
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let space_id = room_id!("!personal-space:example.org");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id)
+                .set_joined_members_count(1)
+                .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+        )
+        .await;
+
+    let _hierarchy = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*personal-space.*/hierarchy$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": space_id,
+                    "num_joined_members": 1,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    let _summary = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "room_id": space_id,
+            "num_joined_members": 1,
+            "world_readable": false,
+            "guest_can_join": false,
+            "join_rule": "invite",
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    assert_eq!(
+        spaces
+            .open_space_branch(space_id.as_str())
+            .await?
+            .space
+            .num_joined_members,
+        1
+    );
+    assert_eq!(
+        spaces
+            .open_space_branch(space_id.as_str())
+            .await?
+            .space
+            .num_joined_members,
+        1
+    );
+    assert_eq!(
+        spaces
+            .space_branch_snapshot(space_id.as_str())
+            .await?
+            .space
+            .num_joined_members,
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn synced_sqlite_members_authority_applies_to_branch_and_settings_with_zero_probe_calls()
+-> Result<()> {
+    use matrix_sdk::{RoomMemberships, ruma::OwnedUserId};
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let store = tempfile::tempdir()?;
+    let client = server
+        .client_builder()
+        .on_builder(|builder| builder.sqlite_store(store.path(), None))
+        .build()
+        .await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let space_id = room_id!("!synced-branch:example.org");
+    let child_id = room_id!("!synced-child:example.org");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id)
+                .set_joined_members_count(1)
+                .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(child_id).set_joined_members_count(1),
+        )
+        .await;
+
+    // Sync 8 joined members into SQLite for the parent space and 4 for the joined child room.
+    let space_members = (0..8)
+        .map(|idx| {
+            let member_id =
+                OwnedUserId::try_from(format!("@space-member{idx}:example.org")).expect("user id");
+            EventFactory::new()
+                .room(space_id)
+                .sender(&member_id)
+                .member(&member_id)
+                .into_raw()
+        })
+        .collect();
+    {
+        let _mock = server
+            .mock_get_members()
+            .ok(space_members)
+            .mock_once()
+            .mount_as_scoped()
+            .await;
+        let room = client.get_room(space_id).expect("synced space");
+        assert_eq!(room.members(RoomMemberships::JOIN).await?.len(), 8);
+        assert!(room.are_members_synced());
+        assert_eq!(room.joined_members_count(), 1);
+    }
+
+    let child_members = (0..4)
+        .map(|idx| {
+            let member_id =
+                OwnedUserId::try_from(format!("@child-member{idx}:example.org")).expect("user id");
+            EventFactory::new()
+                .room(child_id)
+                .sender(&member_id)
+                .member(&member_id)
+                .into_raw()
+        })
+        .collect();
+    {
+        let _mock = server
+            .mock_get_members()
+            .ok(child_members)
+            .mock_once()
+            .mount_as_scoped()
+            .await;
+        let child_room = client.get_room(child_id).expect("synced child");
+        assert_eq!(child_room.members(RoomMemberships::JOIN).await?.len(), 4);
+        assert!(child_room.are_members_synced());
+        assert_eq!(child_room.joined_members_count(), 1);
+    }
+
+    let _hierarchy = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*synced-branch.*/hierarchy$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": space_id,
+                    "num_joined_members": 1,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                },
+                {
+                    "room_id": child_id,
+                    "name": "Synced Child",
+                    "num_joined_members": 1,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    // Neither /room_summary nor /joined_members may be called once members are synced in SQLite.
+    let _summary_forbidden = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+        ))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount_as_scoped(&server)
+        .await;
+    let _joined_members_forbidden = Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount_as_scoped(&server)
+        .await;
+
+    let settings_room = client.get_room(space_id).expect("synced space");
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    let opened = spaces.open_space_branch(space_id.as_str()).await?;
+    assert_eq!(opened.space.num_joined_members, 8);
+    assert_eq!(opened.rooms.len(), 1);
+    assert_eq!(opened.rooms[0].num_joined_members, 4);
+
+    let snapshot = spaces.space_branch_snapshot(space_id.as_str()).await?;
+    assert_eq!(snapshot.space.num_joined_members, 8);
+    assert_eq!(snapshot.rooms[0].num_joined_members, 4);
+
+    let settings = crate::space::SpaceHandle::from_matrix_room(PRIMARY_CLIENT_ID, settings_room)
+        .settings_state()
+        .await;
+    assert_eq!(settings.member_count, 8);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cached_member_count_clears_on_sdk_change_and_probes_when_lazy_state_has_multiple_members()
+-> Result<()> {
+    use matrix_sdk::ruma::{OwnedUserId, RoomVersionId, room_id};
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let store = tempfile::tempdir()?;
+    let client = server
+        .client_builder()
+        .on_builder(|builder| builder.sqlite_store(store.path(), None))
+        .build()
+        .await;
+    let user = client.user_id().expect("mock user").to_owned();
+    let creator = OwnedUserId::try_from("@creator:example.org").expect("creator id");
+    let events = EventFactory::new().sender(&user);
+    let space_id = room_id!("!transition-space:example.org");
+
+    // 1) Initial sync has joined_members_count == 0, !are_members_synced(), and 2 lazy-loaded
+    //    m.room.member events (creator + self) in state_store.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id)
+                .set_joined_members_count(0)
+                .add_state_event(
+                    events
+                        .create(&creator, RoomVersionId::V11)
+                        .with_space_type(),
+                )
+                .add_state_event(EventFactory::new().sender(&creator).member(&creator))
+                .add_state_event(EventFactory::new().sender(&user).member(&user)),
+        )
+        .await;
+
+    let _hierarchy = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*transition-space.*/hierarchy$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": space_id,
+                    "num_joined_members": 61,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    // Three probes expected across the transitions below:
+    //   1. open_space_branch at sdk_count == 0 (despite 2 lazy-loaded member events)
+    //   2. open_space_branch after 0 -> 1 sync transition
+    //   3. settings_state at sdk_count == 1 (despite 2 lazy-loaded member events)
+    let _summary = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "room_id": space_id,
+            "num_joined_members": 61,
+            "world_readable": false,
+            "guest_can_join": false,
+            "join_rule": "public"
+        })))
+        .expect(3)
+        .mount_as_scoped(&server)
+        .await;
+
+    let sync_client = client.clone();
+    let settings_room = client.get_room(space_id).expect("space room");
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    // Probe #1: sdk_count == 0 with 2 lazy-loaded members still probes and gets 61.
+    let opened = spaces.open_space_branch(space_id.as_str()).await?;
+    assert_eq!(opened.space.num_joined_members, 61);
+
+    // 2) Sync delivers 0 -> 1: reopening must clear stale (61, 0) cache and re-probe (Probe #2).
+    server
+        .sync_room(
+            &sync_client,
+            JoinedRoomBuilder::new(space_id).set_joined_members_count(1),
+        )
+        .await;
+    let reopened = spaces.open_space_branch(space_id.as_str()).await?;
+    assert_eq!(reopened.space.num_joined_members, 61);
+
+    // Probe #3: settings_state at sdk_count == 1 with 2 lazy-loaded members also probes and gets 61.
+    let settings = crate::space::SpaceHandle::from_matrix_room(PRIMARY_CLIENT_ID, settings_room)
+        .settings_state()
+        .await;
+    assert_eq!(settings.member_count, 61);
+
+    // 3) Sync delivers 1 -> 5 (invalidating (61, 1)), then drops 5 -> 1:
+    //    snapshot must NOT resurrect 61 (returns local floor 2 because 2 lazy members are stored).
+    server
+        .sync_room(
+            &sync_client,
+            JoinedRoomBuilder::new(space_id).set_joined_members_count(5),
+        )
+        .await;
+    let at_five = spaces.space_branch_snapshot(space_id.as_str()).await?;
+    assert_eq!(at_five.space.num_joined_members, 5);
+
+    server
+        .sync_room(
+            &sync_client,
+            JoinedRoomBuilder::new(space_id).set_joined_members_count(1),
+        )
+        .await;
+    let back_to_one = spaces.space_branch_snapshot(space_id.as_str()).await?;
+    assert_eq!(back_to_one.space.num_joined_members, 2);
+    Ok(())
+}

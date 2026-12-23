@@ -82,11 +82,21 @@ export function ComposerAutocompleteList({
               className="h-auto w-full justify-start gap-3 rounded-lg px-3 py-2 text-left text-sm focus-visible:bg-accent focus-visible:text-foreground"
             >
               {renderOptionMedia(option, emoticonMap, clientId)}
-              <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                {option.kind === "emoji" ? `:${option.label}:` : option.label}
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                <span className="shrink-0 truncate font-medium text-foreground">
+                  {option.kind === "emoji" ? `:${option.label}:` : option.label}
+                </span>
+                {option.description && (
+                  <span
+                    className="min-w-0 truncate text-xs text-muted-foreground"
+                    data-composer-autocomplete-description
+                  >
+                    {option.description}
+                  </span>
+                )}
               </span>
               {option.meta && (
-                <span className="truncate text-xs text-muted-foreground">
+                <span className="shrink-0 truncate text-xs text-muted-foreground">
                   {option.meta}
                 </span>
               )}

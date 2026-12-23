@@ -182,6 +182,7 @@ export function buildAutocompleteOptions(
         kind: "command" as const,
         label: command.name,
         slug: `/${command.name}`,
+        description: command.description,
         meta: commands.formatUsage(command),
         icon: null,
       },

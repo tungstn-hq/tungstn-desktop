@@ -169,14 +169,15 @@ describe("ComposerInputSurface autocomplete keyboard behavior", () => {
   }
 
   it.each([true, false])("restores a command draft after loading while the editor has focus=%s", async (editorFocused) => {
-    await renderSurface({ isAutocompleteOpen: false });
+    await renderSurface({ isAutocompleteOpen: false, canSend: true });
     const editor = container.querySelector<HTMLElement>('[data-command-target="composer-input"]')!;
-    const button = container.querySelector<HTMLButtonElement>("button")!;
-    (editorFocused ? editor : button).focus();
+    const sendButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+      .find((candidate) => candidate.getAttribute("aria-label") === "Send")!;
+    (editorFocused ? editor : sendButton).focus();
     const text = "/join #general:example.org";
-    await renderSurface({ text, cursorPosition: 10, slashCommandDraft: getDraft(text), isAutocompleteOpen: false });
+    await renderSurface({ text, cursorPosition: 10, slashCommandDraft: getDraft(text), isAutocompleteOpen: false, canSend: true });
     const input = container.querySelector<HTMLInputElement>('[data-slash-command-param-input="roomAddress"]')!;
-    expect(document.activeElement).toBe(editorFocused ? input : button);
+    expect(document.activeElement).toBe(editorFocused ? input : sendButton);
     if (!editorFocused) await act(async () => input.focus());
     expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4]);
   });
@@ -367,7 +368,7 @@ describe("ComposerInputSurface autocomplete keyboard behavior", () => {
     const hint = container.querySelector<HTMLElement>('[data-slash-command-param-hint="roomAddress"]');
 
     expect(chip?.dataset.slashCommandParamPreview).toBe("valid");
-    expect(chip?.className).toContain("border-emerald-500");
+    expect(chip?.className).toContain("border-success");
     expect(hint?.textContent).toBe("Example Room");
   });
 

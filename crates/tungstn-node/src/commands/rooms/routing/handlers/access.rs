@@ -5,9 +5,9 @@ use std::sync::Arc;
 use tungstn_ipc_types::{MyProfile, RoomAccessPreview, RoomKnockRequests};
 
 use super::super::requests::{
-    ClientRoomRequest, ClientRoomUserReasonRequest, ClientRoomUserRequest, ClientUserRequest,
-    CreateRoomEntryRequest, KnockRoomByAddressRequest, OptionalClientAddressRequest,
-    OptionalClientRequest,
+    CancelRoomJoinRequest, ClientRoomRequest, ClientRoomUserReasonRequest, ClientRoomUserRequest,
+    ClientUserRequest, CreateRoomEntryRequest, JoinRoomByAddressRequest, KnockRoomByAddressRequest,
+    OptionalClientAddressRequest, OptionalClientRequest,
 };
 use crate::error::Result;
 use crate::state::AppState;
@@ -21,9 +21,22 @@ pub(in crate::commands::rooms::routing) async fn handle_create_room_entry(
 
 pub(in crate::commands::rooms::routing) async fn handle_join_room_by_address(
     state: &Arc<AppState>,
-    request: OptionalClientAddressRequest,
+    request: JoinRoomByAddressRequest,
 ) -> Result<String> {
-    crate::commands::rooms::join_room_by_address(state, request.client_id, request.address).await
+    crate::commands::rooms::join_room_by_address(
+        state,
+        request.client_id,
+        request.address,
+        request.operation_id,
+    )
+    .await
+}
+
+pub(in crate::commands::rooms::routing) fn handle_cancel_room_join(
+    state: &Arc<AppState>,
+    request: CancelRoomJoinRequest,
+) -> Result<()> {
+    crate::commands::rooms::cancel_room_join(state, request.operation_id)
 }
 
 pub(in crate::commands::rooms::routing) async fn handle_preview_room_by_address(

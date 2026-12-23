@@ -9,8 +9,13 @@ crate::command_registry::declare_mixed_commands! {
     },
     JOIN_ROOM_BY_ADDRESS {
         visibility: Public, id: "join_room_by_address",
-        request: requests::OptionalClientAddressRequest, response: String,
+        request: requests::JoinRoomByAddressRequest, response: String,
         handler: Async(handlers::handle_join_room_by_address)
+    },
+    CANCEL_ROOM_JOIN {
+        visibility: Public, id: "cancel_room_join",
+        request: requests::CancelRoomJoinRequest, response: (),
+        handler: Sync(handlers::handle_cancel_room_join)
     },
     PREVIEW_ROOM_BY_ADDRESS {
         visibility: Public, id: "preview_room_by_address",

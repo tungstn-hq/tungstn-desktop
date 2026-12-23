@@ -1,8 +1,13 @@
 import { create } from "zustand";
 import { localDraftApi, type ArchivedThreadDraft, type LocalDraft } from "@/core/platform/local-drafts";
 import type { TimelineEventData } from "@/core/types";
+import { isEphemeralSlashCommandDraft } from "../model/composer-slash-hygiene";
 
 type DraftEdits = Partial<Pick<LocalDraft, "text" | "reply" | "cursorPosition">>;
+
+function hasVisibleDraft(draft: Pick<LocalDraft, "text" | "reply">): boolean {
+  return Boolean(draft.reply || (draft.text && !isEphemeralSlashCommandDraft(draft)));
+}
 
 interface DraftEntry {
   draft: LocalDraft;
@@ -38,7 +43,7 @@ function put(clientId: string, roomId: string, entry: DraftEntry): void {
     // The room-list pencil opens the main composer. Thread drafts belong to their pane.
     if (entry.draft.threadRootId !== undefined) return { entries };
     const ids = state.roomIds[clientId] ?? [];
-    const hasDraft = Boolean(entry.draft.text || entry.draft.reply);
+    const hasDraft = hasVisibleDraft(entry.draft);
     if (state.roomIds[clientId] && ids.includes(roomId) === hasDraft) return { entries };
     const nextIds = hasDraft ? [...ids, roomId] : ids.filter(id => id !== roomId);
     return { entries, roomIds: { ...state.roomIds, [clientId]: nextIds } };
@@ -55,7 +60,7 @@ export async function loadDraftIndex(clientId: string): Promise<void> {
       for (const [key, entry] of Object.entries(state.entries)) {
         const [account, roomId] = JSON.parse(key) as [string, string];
         if (account !== clientId || entry.draft.threadRootId !== undefined) continue;
-        if (entry.draft.text || entry.draft.reply) current.add(roomId); else current.delete(roomId);
+        if (hasVisibleDraft(entry.draft)) current.add(roomId); else current.delete(roomId);
       }
       return { roomIds: { ...state.roomIds, [clientId]: [...current] } };
     });
@@ -75,16 +80,19 @@ export function loadDraft(clientId: string, roomId: string, threadRootId?: strin
       if (generation !== accountRevisions.get(clientId)) return;
       const current = useDraftStore.getState().entries[key];
       const savedId = snapshot.draft?.submission?.id;
-      const mergeEdits = current?.dirty && (!savedId || current.resolvedSubmissionId === savedId);
+      const hasInMemoryEdits = Boolean(
+        current?.dirty || (current?.edited && Object.keys(current.edited).length > 0),
+      );
+      const mergeEdits = hasInMemoryEdits && (!savedId || current?.resolvedSubmissionId === savedId);
       const draft = mergeEdits ? {
         ...(snapshot.draft ?? emptyDraft(roomId, threadRootId)),
-        ...current.edited,
-        updatedAt: current.draft.updatedAt,
-        revision: Math.max(current.draft.revision, (snapshot.draft?.revision ?? 0) + 1),
+        ...current!.edited,
+        updatedAt: current!.draft.updatedAt,
+        revision: Math.max(current!.draft.revision, (snapshot.draft?.revision ?? 0) + 1),
       } : snapshot.draft ?? emptyDraft(roomId, threadRootId);
       if (mergeEdits && savedId && draft.version === 2) delete draft.submission;
       put(clientId, roomId, { draft, archived: snapshot.archived, unreadableArchivedIds: snapshot.unreadableArchivedIds, resolvedSubmissionId: current?.resolvedSubmissionId,
-        editRevision: current?.editRevision ?? 0, edited: {}, epoch: snapshot.epoch, loaded: true, dirty: Boolean(mergeEdits), error: false });
+        editRevision: current?.editRevision ?? 0, edited: {}, epoch: snapshot.epoch, loaded: true, dirty: Boolean(mergeEdits && !isEphemeralSlashCommandDraft(draft)), error: false });
     } catch {
       if (generation !== accountRevisions.get(clientId)) return;
       const current = useDraftStore.getState().entries[key];
@@ -126,15 +134,21 @@ export function changeDraft(clientId: string, roomId: string, patch: DraftEdits,
     edits.cursorPosition = Number.isFinite(position) ? Math.max(0, Math.min(Math.trunc(position), length)) : length;
   }
   if (!contentChanged && (edits.cursorPosition === undefined || edits.cursorPosition === (draft.cursorPosition ?? draft.text.length))) return;
+  const nextDraft: LocalDraft = { ...draft, ...edits, revision: draft.revision + 1, updatedAt: Date.now() };
+  const ephemeral = isEphemeralSlashCommandDraft(nextDraft);
   put(clientId, roomId, {
     ...previous,
     // Moving the caret needs a durable write, but an in-flight send still owns the same message content.
     editRevision: (previous?.editRevision ?? 0) + (contentChanged ? 1 : 0),
     edited: { ...previous?.edited, ...edits },
-    draft: { ...draft, ...edits, revision: draft.revision + 1, updatedAt: Date.now() },
-    epoch: previous?.epoch ?? null, loaded: previous?.loaded ?? false, dirty: true, error: previous?.error ?? false,
+    draft: nextDraft,
+    epoch: previous?.epoch ?? null, loaded: previous?.loaded ?? false, dirty: !ephemeral, error: previous?.error ?? false,
   });
   clearTimeout(timers.get(key));
+  if (ephemeral) {
+    timers.delete(key);
+    return;
+  }
   timers.set(key, setTimeout(() => { timers.delete(key); void flushDraft(clientId, roomId, threadRootId); }, 250));
 }
 
@@ -213,7 +227,7 @@ export async function flushDraft(clientId: string, roomId: string, threadRootId?
   await loadDraft(clientId, roomId, threadRootId);
   await writes.get(key);
   const entry = useDraftStore.getState().entries[key];
-  if (!entry?.dirty || !entry.epoch) return;
+  if (!entry?.dirty || !entry.epoch || isEphemeralSlashCommandDraft(entry.draft)) return;
   const generation = accountRevisions.get(clientId);
   const request = (async () => {
     try {

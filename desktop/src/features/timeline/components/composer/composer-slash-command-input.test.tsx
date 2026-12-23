@@ -166,7 +166,7 @@ describe("ComposerSlashCommandInput", () => {
         expect(invalidChip?.dataset.slashCommandParamValidation).toBe("invalid");
     });
 
-    it("renders a valid join preview as a green chip with read-only hint text", async () => {
+    it("renders a valid join preview with semantic success token and read-only hint text", async () => {
         await renderSlashInput("/join #room:example.org", {
             parameterMetadata: new Map([[
                 "roomAddress",
@@ -180,7 +180,8 @@ describe("ComposerSlashCommandInput", () => {
 
         expect(input?.value).toBe("#room:example.org");
         expect(chip?.dataset.slashCommandParamPreview).toBe("valid");
-        expect(chip?.className).toContain("border-emerald-500");
+        expect(chip?.dataset.slashCommandParamTone).toBe("success");
+        expect(chip?.className).toContain("border-success");
         expect(hint?.textContent).toBe("Example Room");
     });
 

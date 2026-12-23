@@ -22,7 +22,9 @@ import { RoomType } from "@/core/types";
 import { cn } from "@/lib/utils";
 import { colorForSpaceEntityId } from "../../model/space-page";
 import {
+  spaceContentsAccessStatus,
   spaceContentsAction,
+  type SpaceContentsAccessStatus,
   type SpaceContentsAction,
 } from "../model/space-contents-action";
 import type { VisibleSpaceRoomRow } from "../model/visible-space-rows";
@@ -38,6 +40,7 @@ type SpaceContentsHomeRowProps = {
   variant: "home";
   clientId: string;
   focused: boolean;
+  joinedRoomIds?: ReadonlySet<string>;
   row: VisibleSpaceRoomRow;
   showExpandColumn?: boolean;
   onActivate: (row: VisibleSpaceRoomRow) => void;
@@ -54,7 +57,15 @@ type SpaceContentsRowProps =
   | SpaceContentsManageRowProps
   | SpaceContentsCandidateRowProps;
 
-function actionLabel(action: SpaceContentsAction, t: TFunction): string {
+type ActionableSpaceContentsAction = Exclude<
+  SpaceContentsAction,
+  "pending" | "unavailable"
+>;
+
+function actionLabel(
+  action: ActionableSpaceContentsAction,
+  t: TFunction,
+): string {
   switch (action) {
     case "openRoom":
     case "openSpace":
@@ -67,20 +78,12 @@ function actionLabel(action: SpaceContentsAction, t: TFunction): string {
       return t("spaces.contents.actions.viewInvite", {
         defaultValue: "View invite",
       });
-    case "pending":
-      return t("spaces.contents.actions.requested", {
-        defaultValue: "Requested",
-      });
-    case "unavailable":
-      return t("spaces.contents.actions.unavailable", {
-        defaultValue: "Unavailable",
-      });
   }
 }
 
 function actionVariant(
-  action: SpaceContentsAction,
-): "default" | "secondary" | "ghost" | "outline" {
+  action: ActionableSpaceContentsAction,
+): "default" | "secondary" | "ghost" {
   switch (action) {
     case "join":
     case "knock":
@@ -90,9 +93,38 @@ function actionVariant(
     case "openRoom":
     case "openSpace":
       return "ghost";
-    case "pending":
-    case "unavailable":
-      return "outline";
+  }
+}
+
+function accessStatusLabel(
+  status: SpaceContentsAccessStatus,
+  t: TFunction,
+): string {
+  switch (status) {
+    case "inviteOnly":
+      return t("spaces.contents.status.inviteOnly", {
+        defaultValue: "Invite only",
+      });
+    case "private":
+      return t("spaces.contents.status.private", {
+        defaultValue: "Private",
+      });
+    case "restricted":
+      return t("spaces.contents.status.restricted", {
+        defaultValue: "Restricted",
+      });
+    case "requested":
+      return t("spaces.contents.status.requested", {
+        defaultValue: "Requested",
+      });
+    case "banned":
+      return t("spaces.contents.status.banned", {
+        defaultValue: "Banned",
+      });
+    case "limited":
+      return t("spaces.contents.status.limited", {
+        defaultValue: "Limited access",
+      });
   }
 }
 
@@ -109,6 +141,7 @@ const SpaceContentsHomeRow = forwardRef<
   {
     clientId,
     focused,
+    joinedRoomIds,
     row,
     showExpandColumn = row.expandable,
     onActivate,
@@ -119,11 +152,10 @@ const SpaceContentsHomeRow = forwardRef<
   ref,
 ) {
   const { t } = useTranslation();
-  const action = spaceContentsAction(row.room);
+  const action = spaceContentsAction(row.room, joinedRoomIds);
+  const accessStatus = spaceContentsAccessStatus(row.room, joinedRoomIds);
   const isSpace = row.room.room_type === RoomType.Space;
   const isOpenAction = action === "openRoom" || action === "openSpace";
-  const disabledAction =
-    action === "pending" || action === "unavailable";
   const indentation = Math.max(0, row.level - 1) * 24;
   const secondary =
     row.room.topic?.trim()
@@ -165,6 +197,46 @@ const SpaceContentsHomeRow = forwardRef<
     }
   }
 
+  let trailingControl: ReactNode;
+  if (accessStatus !== null) {
+    trailingControl = (
+      <Badge
+        variant="outline"
+        className={cn(
+          "h-7 shrink-0 rounded-lg px-2.5 text-xs font-medium",
+          accessStatus === "banned"
+            ? "border-destructive/30 text-destructive"
+            : "text-muted-foreground",
+        )}
+      >
+        {accessStatusLabel(accessStatus, t)}
+      </Badge>
+    );
+  } else {
+    const actionable = action as ActionableSpaceContentsAction;
+    trailingControl = (
+      <Button
+        type="button"
+        size="sm"
+        variant={actionVariant(actionable)}
+        className={cn(
+          "h-8 shrink-0 rounded-lg px-3 text-xs",
+          isOpenAction
+            && "gap-1 pr-2 text-muted-foreground group-hover:text-foreground",
+        )}
+        onClick={(event) => {
+          event.stopPropagation();
+          onActivate(row);
+        }}
+      >
+        {actionLabel(actionable, t)}
+        {isOpenAction ? (
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : null}
+      </Button>
+    );
+  }
+
   return (
     <div
       ref={ref}
@@ -174,9 +246,8 @@ const SpaceContentsHomeRow = forwardRef<
       aria-selected={focused}
       tabIndex={focused ? 0 : -1}
       className={cn(
-        "group relative flex min-h-14 items-center gap-3 border-b border-border/55 px-5 py-2 outline-none transition-none [content-visibility:auto] [contain-intrinsic-block-size:auto_3.5rem] motion-reduce:transition-none last:border-b-0",
+        "group relative flex min-h-14 cursor-pointer items-center gap-3 border-b border-border/55 px-5 py-2 outline-none transition-none [content-visibility:auto] [contain-intrinsic-block-size:auto_3.5rem] motion-reduce:transition-none last:border-b-0",
         "hover:bg-muted/40 focus-visible:bg-muted/50 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60",
-        !disabledAction && "cursor-pointer",
       )}
       style={{ paddingLeft: 20 + indentation }}
       onClick={() => onActivate(row)}
@@ -262,26 +333,7 @@ const SpaceContentsHomeRow = forwardRef<
         ) : null}
       </div>
 
-      <Button
-        type="button"
-        size="sm"
-        variant={actionVariant(action)}
-        className={cn(
-          "h-8 shrink-0 rounded-lg px-3 text-xs",
-          isOpenAction
-            && "gap-1 pr-2 text-muted-foreground group-hover:text-foreground",
-        )}
-        disabled={disabledAction}
-        onClick={(event) => {
-          event.stopPropagation();
-          onActivate(row);
-        }}
-      >
-        {actionLabel(action, t)}
-        {isOpenAction ? (
-          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-        ) : null}
-      </Button>
+      {trailingControl}
     </div>
   );
 });

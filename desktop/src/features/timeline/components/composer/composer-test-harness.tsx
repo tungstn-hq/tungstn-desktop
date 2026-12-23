@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
     banRoomUser: vi.fn(),
     previewRoomByAddress: vi.fn(),
     joinRoomByAddress: vi.fn(),
+    cancelRoomJoin: vi.fn(),
+    acceptInvite: vi.fn(),
+    knockRoomByAddress: vi.fn(),
+    getRoom: vi.fn(),
     sendTypingNotice: vi.fn(),
     openTimeline: vi.fn(),
     selectRange: vi.fn(),
@@ -40,6 +44,10 @@ export const mockKickRoomUser = mocks.kickRoomUser;
 export const mockBanRoomUser = mocks.banRoomUser;
 export const mockPreviewRoomByAddress = mocks.previewRoomByAddress;
 export const mockJoinRoomByAddress = mocks.joinRoomByAddress;
+export const mockCancelRoomJoin = mocks.cancelRoomJoin;
+export const mockAcceptInvite = mocks.acceptInvite;
+export const mockKnockRoomByAddress = mocks.knockRoomByAddress;
+export const mockGetRoom = mocks.getRoom;
 export const mockSendTypingNotice = mocks.sendTypingNotice;
 export const mockOpenTimeline = mocks.openTimeline;
 export const mockSelectRange = mocks.selectRange;
@@ -175,6 +183,8 @@ export function customEmojiEntry(): EffectiveEmoticonEntry {
 export function resetComposerTestMocks() {
     clearMediaUploadConfigCache();
     useDraftStore.setState({ entries: {}, roomIds: {} });
+    const { useJoinOperationStore } = navigationModule;
+    useJoinOperationStore.getState().reset();
     mockSendMessage.mockReset();
     mockSendMessageEdit.mockReset();
     mockSendUploadedAttachment.mockReset();
@@ -186,6 +196,10 @@ export function resetComposerTestMocks() {
     mockBanRoomUser.mockReset();
     mockPreviewRoomByAddress.mockReset();
     mockJoinRoomByAddress.mockReset();
+    mockCancelRoomJoin.mockReset();
+    mockAcceptInvite.mockReset();
+    mockKnockRoomByAddress.mockReset();
+    mockGetRoom.mockReset();
     mockSendTypingNotice.mockReset();
     mockOpenTimeline.mockReset();
     mockSelectRange.mockReset();
@@ -209,6 +223,10 @@ export function resetComposerTestMocks() {
     mockKickRoomUser.mockResolvedValue(undefined);
     mockBanRoomUser.mockResolvedValue(undefined);
     mockJoinRoomByAddress.mockResolvedValue("!joined:example.org");
+    mockCancelRoomJoin.mockResolvedValue(undefined);
+    mockAcceptInvite.mockResolvedValue(undefined);
+    mockKnockRoomByAddress.mockResolvedValue("!knocked:example.org");
+    mockGetRoom.mockResolvedValue(null);
     mockSendTypingNotice.mockResolvedValue(undefined);
     mockSendMessage.mockResolvedValue("");
     mockSendMessageEdit.mockResolvedValue("");
@@ -291,11 +309,16 @@ vi.mock("@/core/platform/local-drafts", () => ({
 }));
 
 vi.mock("@/core/bridge/rooms", () => ({
+    acceptInvite: (...args: unknown[]) => mockAcceptInvite(...args),
     banRoomUser: (...args: unknown[]) => mockBanRoomUser(...args),
+    cancelRoomJoin: (...args: unknown[]) => mockCancelRoomJoin(...args),
+    getRoom: (...args: unknown[]) => mockGetRoom(...args),
+    getRooms: async () => [],
     getRoomMembers: (...args: unknown[]) => mockGetRoomMembers(...args),
     getMediaUploadConfig: (...args: unknown[]) => mockGetMediaUploadConfig(...args),
     joinRoomByAddress: (...args: unknown[]) => mockJoinRoomByAddress(...args),
     kickRoomUser: (...args: unknown[]) => mockKickRoomUser(...args),
+    knockRoomByAddress: (...args: unknown[]) => mockKnockRoomByAddress(...args),
     previewRoomByAddress: (...args: unknown[]) => mockPreviewRoomByAddress(...args),
     sendUploadedAttachment: (...args: unknown[]) => mockSendUploadedAttachment(...args),
     sendMessage: (...args: unknown[]) => mockSendMessage(...args),
@@ -391,5 +414,7 @@ vi.mock("./lexical-composer-editor", () => ({
     }),
 }));
 
+const navigationModule = await import("@/features/navigation");
 const composerModule = await import("./composer");
 export const Composer = composerModule.Composer;
+export const useJoinOperationStore = navigationModule.useJoinOperationStore;

@@ -196,6 +196,7 @@ export default interface Resources {
         "dismiss": "Dismiss",
         "done": "Done",
         "download": "Download",
+        "edit": "Edit",
         "forward": "Forward",
         "later": "Later",
         "maximize": "Maximize",
@@ -449,6 +450,20 @@ export default interface Resources {
         "keys": "The encryption keys for this message are not available yet. Retry after recovering or receiving the keys.",
         "loading": "Opening message…",
         "unavailable": "This message is unavailable for this account. Retry, or choose another account."
+      },
+      "roomJoin": {
+        "acceptingInvite": "Accepting invite to {{target}}…",
+        "elapsedSeconds": "{{seconds}}s",
+        "joinedTarget": "Joined {{target}}",
+        "joining": "Joining {{target}}…",
+        "joiningServer": "Joining {{target}} via {{server}}…",
+        "knockSucceeded": "Access requested for {{target}}",
+        "knocking": "Requesting access to {{target}}…",
+        "moreJobs_one": "+{{count}} more",
+        "moreJobs_other": "+{{count}} more",
+        "open": "Open",
+        "resolvingAddress": "Resolving {{target}}…",
+        "syncingRoom": "Joined — syncing {{target}}…"
       }
     },
     "roomEmoticons": {
@@ -544,6 +559,27 @@ export default interface Resources {
         }
       }
     },
+    "roomJoin": {
+      "errors": {
+        "cancelled": "Join cancelled.",
+        "forbidden": "You don't have permission to join this room.",
+        "invalidAddress": "Enter #room:server, !id:server, or a Matrix link.",
+        "joinFailed": "Couldn't join this room.",
+        "notFound": "No room or space found for that address.",
+        "notFoundOnServer": "No room or space found on {{server}}.",
+        "rateLimited": "Rate-limited. Try again in a moment.",
+        "rateLimitedSeconds": "Rate-limited. Try again in {{seconds}}s.",
+        "syncTimeout": "Joined, but syncing took too long. Retry or open it from the sidebar once sync catches up.",
+        "timeoutJoin": "Timed out while joining this room.",
+        "timeoutJoinServer": "Timed out while joining via {{server}}.",
+        "timeoutPreview": "Timed out while checking this room.",
+        "unreachableJoin": "Couldn't reach the server to join.",
+        "unreachableJoinServer": "Couldn't reach {{server}} to join.",
+        "unreachablePreview": "Couldn't load room preview.",
+        "unreachablePreviewServer": "Couldn't reach {{server}} to preview.",
+        "unsupportedRoomVersion": "Your homeserver doesn't support this room's version."
+      }
+    },
     "roomList": {
       "actions": {
         "addToSpace": "Add to Space",
@@ -593,6 +629,7 @@ export default interface Resources {
           "topic": "Topic"
         },
         "join": {
+          "banned": "You are banned from this room.",
           "blocked": "This room is not directly joinable. Ask a room moderator for an invite.",
           "description": "Join a room or space by alias or room ID.",
           "knockReason": "Message to moderators",
@@ -601,6 +638,7 @@ export default interface Resources {
           "memberCount_other": "{{count}} members",
           "spaceContextDescription": "In a space context, the joined room is also linked into that space.",
           "status": {
+            "banned": "Banned",
             "detailsUnavailable": "Details unavailable",
             "inviteOnly": "Invite required",
             "joinable": "Joinable",
@@ -2853,8 +2891,6 @@ export default interface Resources {
           "join": "Join",
           "open": "Open",
           "request": "Request",
-          "requested": "Requested",
-          "unavailable": "Unavailable",
           "viewInvite": "View invite"
         },
         "add": "Add room or space",
@@ -2892,17 +2928,30 @@ export default interface Resources {
           "conversation": "Conversation",
           "join": "Join",
           "joinRules": {
+            "inviteOnly": "Invite only",
             "knock": "Request to join",
+            "knockRestricted": "Restricted or request to join",
             "limited": "Limited access",
             "private": "Private",
             "public": "Public",
             "restricted": "Restricted"
           },
           "members": "Members",
+          "notices": {
+            "bannedRoom": "You are banned from this room.",
+            "bannedSpace": "You are banned from this space.",
+            "inviteOnlyRoom": "This room is invite-only. Ask a moderator for an invite.",
+            "inviteOnlySpace": "This space is invite-only. Ask a moderator for an invite.",
+            "limitedRoom": "Access details are unavailable, so this room cannot be joined from here.",
+            "limitedSpace": "Access details are unavailable, so this space cannot be joined from here.",
+            "privateRoom": "This room is private and cannot be joined directly.",
+            "privateSpace": "This space is private and cannot be joined directly.",
+            "requested": "Your request to join is pending moderator approval.",
+            "restricted": "Joining requires membership in an allowed space or room."
+          },
           "request": "Request to join",
           "room": "Room",
           "space": "Space",
-          "unavailable": "Unavailable",
           "working": "Working…"
         },
         "roomsTitle": "Rooms",
@@ -2912,6 +2961,14 @@ export default interface Resources {
           "labelRooms": "Search rooms",
           "placeholder": "Search rooms and spaces",
           "placeholderRooms": "Search rooms"
+        },
+        "status": {
+          "banned": "Banned",
+          "inviteOnly": "Invite only",
+          "limited": "Limited access",
+          "private": "Private",
+          "requested": "Requested",
+          "restricted": "Restricted"
         },
         "suggested": "Suggested",
         "title": "Contents",
@@ -3047,11 +3104,95 @@ export default interface Resources {
         },
         "checkingPermissions": "Checking posting permissions…",
         "draftSaveFailed": "Draft could not be saved securely. Keep this window open and retry.",
+        "join": {
+          "actions": {
+            "accept": "Accept",
+            "here": "Here",
+            "join": "Join",
+            "open": "Open",
+            "pending": "Pending",
+            "request": "Request"
+          },
+          "addNote": "Add note…",
+          "badges": {
+            "alreadyJoined": "Already joined",
+            "approvalRequired": "Approval required",
+            "banned": "Banned",
+            "detailsUnavailable": "Details unavailable",
+            "inviteOnly": "Invite only",
+            "invited": "Invited",
+            "joinable": "Joinable",
+            "requestPending": "Request pending",
+            "spaceMembersOnly": "Space members only"
+          },
+          "hints": {
+            "addServerDomain": "Add :server domain",
+            "checking": "Checking room…",
+            "checkingServer": "Checking {{server}}…",
+            "idle": "Alias, room ID, or Matrix link",
+            "incompleteUri": "Finish the Matrix link",
+            "stillChecking": "Still checking… · Enter to join",
+            "stillCheckingServer": "Still checking {{server}}… · Enter to join",
+            "tabCompleteHomeserver": "Tab for :{{server}}"
+          },
+          "joinAnyway": "Join Anyway",
+          "manage": "Manage…",
+          "previewUnavailable": "Preview unavailable — you can still try joining"
+        },
         "permissionsUnavailable": "Couldn’t check your posting permissions.",
         "postingRestricted": "You don’t have permission to post in this room.",
         "recoverDraft": "Start a new saved draft",
         "replyingTo": "Replying to",
-        "roomUpgraded": "This conversation continues in the replacement room."
+        "roomUpgraded": "This conversation continues in the replacement room.",
+        "slash": {
+          "ban": {
+            "description": "Ban a user from this room",
+            "success": "Banned {{userId}}"
+          },
+          "common": {
+            "matrixUserParam": "Matrix MXID",
+            "reasonParam": "reason"
+          },
+          "gif": {
+            "description": "Search GIFs",
+            "param": "search"
+          },
+          "ignore": {
+            "description": "Ignore a Matrix user",
+            "success": "Ignored {{userId}}"
+          },
+          "join": {
+            "description": "Join a room or space",
+            "placeholder": "#room:server or !id:server",
+            "usageParam": "#room:server"
+          },
+          "kick": {
+            "description": "Kick a user from this room",
+            "success": "Kicked {{userId}}"
+          },
+          "leave": {
+            "description": "Leave this room",
+            "usageError": "Usage: /leave"
+          },
+          "me": {
+            "description": "Send an action message",
+            "param": "action"
+          },
+          "unignore": {
+            "description": "Unignore a Matrix user",
+            "success": "Unignored {{userId}}"
+          },
+          "validation": {
+            "incompleteRoomAddress": "Add a :server domain or finish the Matrix link.",
+            "invalidParameter": "Invalid slash command parameter.",
+            "invalidRoomAddress": "Enter #room:server, !id:server, or a Matrix link.",
+            "invalidUserId": "Enter a Matrix user ID like @alice:example.org.",
+            "mustBeNumber": "{{label}} must be a number.",
+            "required": "{{label}} is required.",
+            "unexpectedText": "Unexpected text: {{text}}",
+            "userIdNotRoomAddress": "That's a user ID — enter #room:server, !id:server, or a Matrix link."
+          }
+        }
       },
       "gifPicker": {
         "actions": {

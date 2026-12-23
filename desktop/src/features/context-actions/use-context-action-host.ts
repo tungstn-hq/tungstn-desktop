@@ -6,16 +6,21 @@ import { useContextActionStore } from "./context-action-store";
 export function useContextActionHost() {
     const openContextActionDialog = useContextActionStore((state) => state.openContextActionDialog);
     const onAddToSpace = useContextActionStore((state) => state.services.onAddToSpace);
+    const onOpenJoinByAddress = useContextActionStore((state) => state.services.onOpenJoinByAddress);
     const onOpenRoomSettings = useContextActionStore((state) => state.services.onOpenRoomSettings);
     const onOpenSpaceSettings = useContextActionStore((state) => state.services.onOpenSpaceSettings);
 
     return useMemo(() => ({
         canAddToSpace: Boolean(onAddToSpace),
+        canOpenJoinByAddress: Boolean(onOpenJoinByAddress),
         canOpenRoomSettings: Boolean(onOpenRoomSettings),
         canOpenSpaceSettings: Boolean(onOpenSpaceSettings),
         openContextActionDialog,
         openAddToSpace: (space: SpaceSummary) => {
             onAddToSpace?.(space);
+        },
+        openJoinByAddress: (address: string) => {
+            onOpenJoinByAddress?.(address);
         },
         openInviteDialog: (target: ContextActionInviteTarget) => {
             openContextActionDialog({ type: "invite", target });
@@ -32,5 +37,5 @@ export function useContextActionHost() {
         openSpaceSettings: (space: SpaceSummary) => {
             onOpenSpaceSettings?.(space);
         },
-    }), [onAddToSpace, onOpenRoomSettings, onOpenSpaceSettings, openContextActionDialog]);
+    }), [onAddToSpace, onOpenJoinByAddress, onOpenRoomSettings, onOpenSpaceSettings, openContextActionDialog]);
 }

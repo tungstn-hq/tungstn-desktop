@@ -15,7 +15,7 @@ async fn display_name(handle: &RoomHandle) -> String {
         .unwrap_or_else(|_| "Unknown".to_string())
 }
 
-async fn member_count(handle: &RoomHandle) -> u64 {
+async fn member_count(handle: &RoomHandle, sync_members: bool) -> u64 {
     if handle.inner.state() == RoomState::Invited {
         return handle
             .inner
@@ -24,16 +24,30 @@ async fn member_count(handle: &RoomHandle) -> u64 {
             .max(1);
     }
 
-    let from_state = match handle
-        .inner
-        .members(matrix_sdk::RoomMemberships::JOIN)
-        .await
-    {
-        Ok(members) => members.len() as u64,
-        Err(_) => 0,
+    let from_state = if sync_members {
+        match handle
+            .inner
+            .members(matrix_sdk::RoomMemberships::JOIN)
+            .await
+        {
+            Ok(members) => members.len() as u64,
+            Err(_) => 0,
+        }
+    } else {
+        match handle
+            .inner
+            .members_no_sync(matrix_sdk::RoomMemberships::JOIN)
+            .await
+        {
+            Ok(members) => members.len() as u64,
+            Err(_) => 0,
+        }
     };
 
-    from_state.max(handle.inner.active_members_count()).max(1)
+    from_state
+        .max(handle.inner.joined_members_count())
+        .max(handle.inner.active_members_count())
+        .max(1)
 }
 
 fn membership_from_state(state: RoomState) -> RoomMembership {
@@ -74,10 +88,83 @@ fn room_type(handle: &RoomHandle) -> RoomType {
 }
 
 pub async fn build_room_summary(handle: &RoomHandle) -> RoomSummary {
+    build_room_summary_inner(handle, true).await
+}
+
+pub(crate) async fn build_local_room_summary(handle: &RoomHandle) -> RoomSummary {
+    build_room_summary_inner(handle, false).await
+}
+
+async fn local_push_rule(handle: &RoomHandle) -> tungstn_ipc_types::PushRule {
+    use matrix_sdk::{
+        notification_settings::{IsEncrypted, IsOneToOne},
+        ruma::events::push_rules::PushRulesEventContent,
+    };
+
+    if handle.inner.state() != RoomState::Joined {
+        return crate::notifications::push_rule_from_notification_mode(None);
+    }
+
+    let mode = if let Some(cached) = handle.inner.cached_user_defined_notification_mode() {
+        Some(cached)
+    } else if handle
+        .inner
+        .client()
+        .account()
+        .account_data::<PushRulesEventContent>()
+        .await
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        let notification_settings = handle.inner.client().notification_settings().await;
+        if let Some(user_defined) = notification_settings
+            .get_user_defined_room_notification_mode(handle.inner.room_id())
+            .await
+        {
+            Some(user_defined)
+        } else {
+            let is_encrypted = handle.inner.encryption_state().is_encrypted();
+            let is_one_to_one = handle.inner.active_members_count() == 2;
+            Some(
+                notification_settings
+                    .get_default_room_notification_mode(
+                        IsEncrypted::from(is_encrypted),
+                        IsOneToOne::from(is_one_to_one),
+                    )
+                    .await,
+            )
+        }
+    } else {
+        None
+    };
+
+    crate::notifications::push_rule_from_notification_mode(mode)
+}
+
+async fn build_room_summary_inner(handle: &RoomHandle, sync_members: bool) -> RoomSummary {
     let (unread_count, highlight_count) = handle.unread_counts();
     let (last_event_timestamp, last_event_preview) = latest_event::fields(handle).await;
-    let can_invite = handle.inner.state() == RoomState::Joined
-        && handle.room_members().permissions().await.can_invite;
+    let can_invite = if handle.inner.state() == RoomState::Joined {
+        if sync_members {
+            handle.room_members().permissions().await.can_invite
+        } else {
+            let power_levels = handle.inner.power_levels_or_default().await;
+            crate::room::members::permissions_from_power_levels(
+                &power_levels,
+                handle.inner.own_user_id(),
+                handle.inner.encryption_state().is_encrypted(),
+            )
+            .can_invite
+        }
+    } else {
+        false
+    };
+    let push_rule = if sync_members {
+        handle.push_rule().await
+    } else {
+        local_push_rule(handle).await
+    };
 
     RoomSummary {
         client_id: handle.client_id.clone(),
@@ -110,8 +197,8 @@ pub async fn build_room_summary(handle: &RoomHandle) -> RoomSummary {
         highlight_count,
         last_event_timestamp,
         last_event_preview,
-        push_rule: handle.push_rule().await,
-        member_count: member_count(handle).await,
+        push_rule,
+        member_count: member_count(handle, sync_members).await,
     }
 }
 

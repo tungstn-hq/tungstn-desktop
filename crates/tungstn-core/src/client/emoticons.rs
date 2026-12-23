@@ -1158,6 +1158,7 @@ enum RepairFailurePhase {
 fn classify_repair_error(phase: RepairFailurePhase, error: &CoreError) -> &'static str {
     match error {
         CoreError::ImagePreparation(_) => "image_preparation_failed",
+        CoreError::MatrixRateLimited { .. } => "rate_limited",
         CoreError::MatrixApi { kind, .. } if kind == "M_LIMIT_EXCEEDED" => "rate_limited",
         CoreError::MatrixApi { kind, .. } if kind == "M_FORBIDDEN" => "permission_denied",
         _ => match phase {

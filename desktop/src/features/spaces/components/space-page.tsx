@@ -91,6 +91,22 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
         [activeSpace, spaces],
     );
     const roomUpgradeIndex = useMemo(() => buildRoomUpgradeIndex(rooms), [rooms]);
+    const activeClientId = activeSpace?.client_id ?? null;
+    const joinedRoomIds = useMemo<ReadonlySet<string>>(() => {
+        const ids = new Set<string>();
+        if (!activeClientId) return ids;
+        for (const space of spaces) {
+            if (space.client_id === activeClientId && space.membership === "Joined") {
+                ids.add(space.space_id);
+            }
+        }
+        for (const room of rooms) {
+            if (room.client_id === activeClientId && room.membership === "Joined") {
+                ids.add(room.room_id);
+            }
+        }
+        return ids;
+    }, [activeClientId, rooms, spaces]);
 
     const { controller, snapshot: contentsSnapshot } = useSpaceContents(
         isInvitedSpace ? null : (activeSpace?.client_id ?? null),
@@ -311,6 +327,7 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                                         clientId={activeSpace.client_id}
                                         controller={controller}
                                         fallbackJoinedRows={fallbackJoinedRows}
+                                        joinedRoomIds={joinedRoomIds}
                                         navigationPath={navigationPath}
                                         scrollContainerRef={scrollRootRef}
                                         snapshot={contentsSnapshot}
@@ -349,6 +366,7 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                 />
                 <SpaceJoinPreviewDialog
                     clientId={activeSpace.client_id}
+                    joinedRoomIds={joinedRoomIds}
                     open={previewRow !== null}
                     row={previewRow}
                     onCloseAutoFocus={(event) => {

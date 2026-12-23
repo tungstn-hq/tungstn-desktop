@@ -103,6 +103,8 @@ export type {
   RoomVersionsCapability,
   RoomListStatus,
   RoomEmoticonState,
+  RoomJoinPhase,
+  RoomJoinProgress,
   RoomJoinRule,
   RecoveryKeyCreationResult,
   RemoteBackupState,

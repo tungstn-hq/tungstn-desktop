@@ -367,7 +367,8 @@ describe("buildAutocompleteOptions", () => {
       kind: "command",
       label: "join",
       slug: "/join",
-      meta: "/join room/space address",
+      description: "Join a room or space",
+      meta: "/join #room:server",
     });
   });
 

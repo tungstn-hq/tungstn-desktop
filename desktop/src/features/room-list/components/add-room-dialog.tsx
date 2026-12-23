@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusPanel } from "@/components/ui/status-panel";
+import { CoreCommandError } from "@/core/bridge/common";
 import {
   cancelKnockRequest,
   createRoomEntry,
@@ -20,6 +21,11 @@ import {
 import { addSpaceChild } from "@/core/bridge/spaces";
 import type { CreateRoomRequest, RoomAccessPreview, RoomType, RoomVisibility } from "@/core/types";
 import { RoomType as RoomTypeValue } from "@/core/types";
+import {
+  classifyRoomAddress,
+  classifyRoomJoinError,
+  extractRoomAddressServerName,
+} from "@/lib/room-join";
 import { useClientStore } from "@/stores/client-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
@@ -39,7 +45,6 @@ import {
   getExistingEntries,
   getJoinAccessMode,
   getVisibleVisibilityOptions,
-  isLikelyCompleteMatrixRoomAddress,
   normalizeCreateEnableE2ee,
   normalizeCreateRoomAliasName,
   resolveCreateRoomAliasName,
@@ -55,9 +60,17 @@ interface AddRoomDialogProps {
   open: boolean;
   onClose: () => void;
   spaceId?: string | null;
+  initialView?: DialogView;
+  initialAddress?: string;
 }
 
-export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
+export function AddRoomDialog({
+  open,
+  onClose,
+  spaceId,
+  initialView,
+  initialAddress,
+}: AddRoomDialogProps) {
   const { t } = useTranslation();
   const rooms = useRoomStore((s) => s.rooms);
   const spaces = useSpaceStore((s) => s.spaces);
@@ -110,6 +123,7 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
   const dialogSessionRef = useRef(0);
   const previewRequestRef = useRef(0);
   const attemptedPreviewAddressRef = useRef<string | null>(null);
+  const immediatePreviewAddressRef = useRef<string | null>(null);
   const createViewRef = useRef<CreateRoomViewHandle | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -145,10 +159,14 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
     previewRequestRef.current += 1;
     attemptedPreviewAddressRef.current = null;
     if (!open) {
+      immediatePreviewAddressRef.current = null;
       setScrollAffordance({ canScrollUp: false, canScrollDown: false });
       return;
     }
-    setActiveView("create");
+    const startView: DialogView = initialView ?? "create";
+    const startAddress = startView === "join" ? (initialAddress?.trim() ?? "") : "";
+    immediatePreviewAddressRef.current = startAddress || null;
+    setActiveView(startView);
     setAutoFocusPanel(true);
     setIsSubmitting(false);
     setIsPreviewing(false);
@@ -161,7 +179,7 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
     setRoomType(RoomTypeValue.Default);
     setVisibility(activeSpaceIdRef.current ? "Restricted" : "Private");
     setEnableE2ee(true);
-    setAddress("");
+    setAddress(startAddress);
     setAccessPreview(null);
     setKnockReason("");
     setExistingQuery("");
@@ -173,16 +191,19 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
     return () => {
       dialogSessionRef.current += 1;
     };
-  }, [open, spaceId]);
+  }, [initialAddress, initialView, open, spaceId]);
 
   useEffect(() => {
     if (!open || activeView !== "join" || accessPreview !== null || isSubmitting) return;
     const trimmed = address.trim();
-    if (!isLikelyCompleteMatrixRoomAddress(trimmed)) return;
+    if (classifyRoomAddress(trimmed).status !== "valid") return;
     if (attemptedPreviewAddressRef.current === trimmed) return;
 
     const clientId = activeSpace?.client_id ?? activeClientId;
     const sessionId = dialogSessionRef.current;
+    const isImmediate = immediatePreviewAddressRef.current === trimmed;
+    if (isImmediate) immediatePreviewAddressRef.current = null;
+    const delayMs = isImmediate ? 0 : AUTO_PREVIEW_DEBOUNCE_MS;
     const timer = window.setTimeout(() => {
       const requestId = ++previewRequestRef.current;
       attemptedPreviewAddressRef.current = trimmed;
@@ -201,7 +222,7 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
             setIsPreviewing(false);
           }
         });
-    }, AUTO_PREVIEW_DEBOUNCE_MS);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
@@ -504,7 +525,16 @@ export function AddRoomDialog({ open, onClose, spaceId }: AddRoomDialogProps) {
       onClose();
     } catch (e) {
       if (dialogSessionRef.current !== sessionId) return;
-      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof CoreCommandError) {
+        const descriptor = classifyRoomJoinError(
+          e,
+          extractRoomAddressServerName(trimmed),
+          accessPreview ? "join" : "preview",
+        );
+        setError(descriptor.message);
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       if (dialogSessionRef.current === sessionId) {
         setIsSubmitting(false);

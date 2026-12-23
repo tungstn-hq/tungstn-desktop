@@ -81,6 +81,7 @@ pub struct ClientManager {
     pub(crate) emoji_healing: Option<Arc<crate::emoji_healing::EmojiHealingStore>>,
     pub(crate) preferences: Option<Arc<crate::config::PreferenceStore>>,
     pub(crate) soundboard_inflight: crate::soundboard_cache::SoundboardInFlightDownloads,
+    pub(crate) in_flight_room_joins: rooms::InFlightRoomJoins,
 }
 
 /// Shared hidden personal soundboard vault-room registry for a [`ClientSession`].
@@ -358,6 +359,7 @@ impl ClientManager {
             emoji_healing: None,
             preferences: None,
             soundboard_inflight: crate::soundboard_cache::SoundboardInFlightDownloads::default(),
+            in_flight_room_joins: rooms::InFlightRoomJoins::default(),
             #[cfg(test)]
             fail_session_writes: Default::default(),
             session_persistence: parking_lot::Mutex::new(()),

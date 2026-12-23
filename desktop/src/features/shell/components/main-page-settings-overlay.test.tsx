@@ -24,6 +24,7 @@ vi.mock("./restart-update-button", () => ({ RestartUpdateButton: () => null }));
 vi.mock("@/features/navigation", () => ({
   EventNavigationHost: () => null,
   NavigationHistoryControls: () => <div data-testid="nav-history" />,
+  RoomJoinHost: () => null,
   useNavigationRestoration: () => undefined,
 }));
 vi.mock("@/hooks/use-core-events", () => ({ useCoreEvents: () => undefined }));

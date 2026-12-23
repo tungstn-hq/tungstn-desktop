@@ -20,6 +20,7 @@ import {
     mockSendUploadedAttachment,
     roomAccessPreview,
     setupComposerTestDom,
+    useJoinOperationStore,
 } from "./composer-test-harness";
 
 function setInputValue(input: HTMLInputElement, value: string) {
@@ -426,7 +427,7 @@ describe("Composer mentions", () => {
         expect(mockGetRoomMembers).not.toHaveBeenCalled();
     });
 
-    it("previews a valid join slash command and renders the resolved room name", async () => {
+    it("previews a valid join slash command in the compact preview strip above the composer", async () => {
         vi.useFakeTimers();
         await act(async () => {
             root.render(
@@ -450,15 +451,17 @@ describe("Composer mentions", () => {
             typeJoinButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         });
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(300);
+            await vi.advanceTimersByTimeAsync(250);
         });
 
         expect(mockPreviewRoomByAddress).toHaveBeenCalledWith("#room:example.org", "client");
         await vi.waitFor(() => {
             const chip = container.querySelector<HTMLElement>('[data-slash-command-param="roomAddress"]');
-            const hint = container.querySelector<HTMLElement>('[data-slash-command-param-hint="roomAddress"]');
+            const strip = container.querySelector<HTMLElement>('[data-composer-join-preview-strip="valid"]');
+            const name = container.querySelector<HTMLElement>("[data-composer-join-preview-name]");
             expect(chip?.dataset.slashCommandParamPreview).toBe("valid");
-            expect(hint?.textContent).toBe("Preview Room");
+            expect(strip).not.toBeNull();
+            expect(name?.textContent).toBe("Preview Room");
         });
     });
 
@@ -511,7 +514,7 @@ describe("Composer mentions", () => {
             if (input) setInputValue(input, "#first:example.org");
         });
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(300);
+            await vi.advanceTimersByTimeAsync(250);
         });
         expect(mockPreviewRoomByAddress).toHaveBeenLastCalledWith("#first:example.org", "client");
 
@@ -520,7 +523,7 @@ describe("Composer mentions", () => {
             if (latestInput) setInputValue(latestInput, "#second:example.org");
         });
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(300);
+            await vi.advanceTimersByTimeAsync(250);
         });
         expect(mockPreviewRoomByAddress).toHaveBeenLastCalledWith("#second:example.org", "client");
 
@@ -528,19 +531,19 @@ describe("Composer mentions", () => {
             resolveFirst?.();
             await Promise.resolve();
         });
-        expect(container.querySelector('[data-slash-command-param-hint="roomAddress"]')).toBeNull();
+        expect(container.querySelector("[data-composer-join-preview-strip]")).toBeNull();
 
         await act(async () => {
             resolveSecond?.();
             await Promise.resolve();
         });
         await vi.waitFor(() => {
-            expect(container.querySelector('[data-slash-command-param-hint="roomAddress"]')?.textContent)
+            expect(container.querySelector("[data-composer-join-preview-name]")?.textContent)
                 .toBe("Second Room");
         });
     });
 
-    it("shows pending join execution and blocks duplicate submissions", async () => {
+    it("clears and unlocks the composer immediately on /join submit without firing a redundant preview", async () => {
         vi.useFakeTimers();
         let resolveJoin: ((roomId: string) => void) | null = null;
         mockJoinRoomByAddress.mockImplementation(() => new Promise((resolve) => {
@@ -569,29 +572,33 @@ describe("Composer mentions", () => {
             typeJoinButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         });
 
-        const sendButton = findSendButton(container);
-        expect(sendButton).not.toBeNull();
+        const joinPill = container.querySelector<HTMLButtonElement>('[data-composer-join-action="true"]');
+        expect(joinPill?.textContent).toBe("Join");
+        expect(joinPill?.disabled).toBe(false);
 
         await act(async () => {
-            sendButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            sendButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            joinPill?.click();
             await Promise.resolve();
             await Promise.resolve();
         });
 
-        expect(mockPreviewRoomByAddress).toHaveBeenCalledTimes(1);
-        expect(mockPreviewRoomByAddress).toHaveBeenCalledWith("#room:example.org", "client");
+        // Composer clears and unlocks immediately while the join runs in useJoinOperationStore
+        expect(mockPreviewRoomByAddress).not.toHaveBeenCalled();
         expect(mockJoinRoomByAddress).toHaveBeenCalledTimes(1);
-        expect(mockJoinRoomByAddress).toHaveBeenCalledWith("#room:example.org", "client");
-        expect(findSendButton(container)?.dataset.composerSendPending).toBe("true");
+        expect(mockJoinRoomByAddress).toHaveBeenCalledWith(
+            "#room:example.org",
+            "client",
+            expect.any(String),
+        );
+        expect(container.querySelector('[data-slash-command-input-root="join"]')).toBeNull();
+        expect(container.querySelector('[data-testid="mock-editor"]')?.getAttribute("data-value")).toBe("");
+        expect(useJoinOperationStore.getState().jobs).toHaveLength(1);
+        expect(useJoinOperationStore.getState().jobs[0]?.status).toBe("running");
 
         await act(async () => {
             resolveJoin?.("!joined:example.org");
             await Promise.resolve();
         });
-
-        expect(container.querySelector('[data-slash-command-input-root="join"]')).toBeNull();
-        expect(container.querySelector('[data-testid="mock-editor"]')?.getAttribute("data-value")).toBe("");
     });
 
     it("refreshes the timeline when core sends without a live local echo", async () => {

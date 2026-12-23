@@ -55,7 +55,10 @@ impl<'a> ErrorProjection<'a> {
     fn project_expected_remote_lookup(self, error: CoreError) -> CommandError {
         let is_expected_non_api = matches!(
             error,
-            CoreError::ProfileRateLimited { .. } | CoreError::Network(_)
+            CoreError::ProfileRateLimited { .. }
+                | CoreError::MatrixRateLimited { .. }
+                | CoreError::Network(_)
+                | CoreError::Timeout(_)
         );
         let is_matrix_api = matches!(error, CoreError::MatrixApi { .. });
         let mut command_error = project_core_error(error);
@@ -424,6 +427,13 @@ mod projection_contracts {
             (
                 CoreError::Network(format!("Request timed out {SECRET_DETAIL}")),
                 ErrorKind::Network,
+                None,
+                None,
+                None,
+            ),
+            (
+                CoreError::Timeout(format!("Room preview timed out {SECRET_DETAIL}")),
+                ErrorKind::Timeout,
                 None,
                 None,
                 None,

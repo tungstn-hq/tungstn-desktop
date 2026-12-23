@@ -24,12 +24,13 @@ import { Textarea } from "@/components/ui/textarea";
 import type { RoomAccessPreview, RoomType } from "@/core/types";
 import { RoomType as RoomTypeValue } from "@/core/types";
 import { cn } from "@/lib/utils";
+import { hasLimitedAccessPreview } from "@/lib/room-join";
 import {
   type JoinAccessMode,
   parseMatrixAddress,
 } from "../add-room-dialog.model";
 
-type JoinPreviewTone = "success" | "info" | "warning" | "neutral";
+type JoinPreviewTone = "success" | "info" | "warning" | "destructive" | "neutral";
 
 interface JoinPreviewStatus {
   icon: LucideIcon;
@@ -41,6 +42,7 @@ interface JoinPreviewStatusLabels {
   detailsUnavailable: ReactNode;
   pending: ReactNode;
   requestAccess: ReactNode;
+  banned: ReactNode;
   inviteOnly: ReactNode;
   joinable: ReactNode;
 }
@@ -49,6 +51,7 @@ const statusBadgeClassNames: Record<JoinPreviewTone, string> = {
   success: "border-success/35 bg-success/10 text-foreground",
   info: "border-primary/35 bg-primary/10 text-foreground",
   warning: "border-warning/40 bg-warning/15 text-foreground",
+  destructive: "border-destructive/45 bg-destructive/10 text-destructive",
   neutral: "border-border/70 bg-muted/60 text-muted-foreground",
 };
 
@@ -56,20 +59,23 @@ const statusIconClassNames: Record<JoinPreviewTone, string> = {
   success: "text-success",
   info: "text-primary",
   warning: "text-warning",
+  destructive: "text-destructive",
   neutral: "text-muted-foreground",
 };
-
-function hasLimitedAccessPreview(preview: RoomAccessPreview): boolean {
-  return preview.membership === "Unknown"
-    && preview.join_rule === "Unknown"
-    && preview.join_rule_raw === null;
-}
 
 function getJoinPreviewStatus(
   preview: RoomAccessPreview,
   joinAccessMode: JoinAccessMode,
   labels: JoinPreviewStatusLabels,
 ): JoinPreviewStatus {
+  if (preview.membership === "Banned") {
+    return {
+      icon: LockKeyhole,
+      label: labels.banned,
+      tone: "destructive",
+    };
+  }
+
   if (hasLimitedAccessPreview(preview)) {
     return {
       icon: ShieldQuestion,
@@ -277,6 +283,7 @@ export function JoinByAddressView({
     detailsUnavailable: t("roomList.addRoom.join.status.detailsUnavailable", { defaultValue: "Details unavailable" }),
     pending: t("roomList.addRoom.join.status.pending", { defaultValue: "Request pending" }),
     requestAccess: t("roomList.addRoom.join.status.requestAccess", { defaultValue: "Approval required" }),
+    banned: t("roomList.addRoom.join.status.banned", { defaultValue: "Banned" }),
     inviteOnly: t("roomList.addRoom.join.status.inviteOnly", { defaultValue: "Invite required" }),
     joinable: t("roomList.addRoom.join.status.joinable", { defaultValue: "Joinable" }),
   };
@@ -428,10 +435,14 @@ export function JoinByAddressView({
       )}
 
       {joinAccessMode === "blocked" && (
-        <StatusPanel variant="warning">
-          {t("roomList.addRoom.join.blocked", {
-            defaultValue: "This room is not directly joinable. Ask a room moderator for an invite.",
-          })}
+        <StatusPanel variant={preview?.membership === "Banned" ? "error" : "warning"}>
+          {preview?.membership === "Banned"
+            ? t("roomList.addRoom.join.banned", {
+              defaultValue: "You are banned from this room.",
+            })
+            : t("roomList.addRoom.join.blocked", {
+              defaultValue: "This room is not directly joinable. Ask a room moderator for an invite.",
+            })}
         </StatusPanel>
       )}
     </div>

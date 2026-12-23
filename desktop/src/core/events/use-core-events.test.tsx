@@ -66,6 +66,7 @@ import {
   useNativeMediaRuntimeStore,
   useVoiceStore,
 } from "@/features/voice";
+import { useJoinOperationStore } from "@/features/navigation";
 
 function HookHost() {
   useCoreEvents();
@@ -96,6 +97,7 @@ describe("useCoreEvents product sync reactions", () => {
       activeSpeakers: null,
       screenShare: null,
     });
+    useJoinOperationStore.getState().reset();
 
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -185,5 +187,67 @@ describe("useCoreEvents product sync reactions", () => {
       active_speakers: ["alice"],
     });
     expect(useVoiceStore.getState().joinState).toBe(joinState);
+  });
+
+  it("forwards RoomJoinProgress events to useJoinOperationStore and clears jobs on ClientRemoved", async () => {
+    await act(async () => { root.render(createElement(HookHost)); });
+
+    useJoinOperationStore.setState({
+      jobs: [{
+        operationId: "op-1",
+        clientId: "client-1",
+        address: "#room:example.org",
+        kind: "join",
+        status: "running",
+        phase: "resolving_address",
+        startedAt: Date.now(),
+        finishedAt: null,
+        serverName: "example.org",
+        roomId: null,
+        displayName: "#room:example.org",
+        avatarUrl: null,
+        roomType: "Default",
+        isDirect: false,
+        preview: null,
+        knockReason: null,
+        origin: {
+          clientId: "client-1",
+          activeRoomId: "!origin:example.org",
+          activeSpaceId: null,
+          activeMetaSpace: null,
+        },
+        errorMessage: null,
+        errorCategory: null,
+      }],
+    });
+
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "RoomJoinProgress",
+        payload: {
+          progress: {
+            clientId: "client-1",
+            operationId: "op-1",
+            phase: "joining_server",
+            roomId: "!room:example.org",
+            serverName: "remote.example",
+          },
+        },
+      });
+    });
+
+    expect(useJoinOperationStore.getState().jobs[0]).toMatchObject({
+      phase: "joining_server",
+      roomId: "!room:example.org",
+      serverName: "remote.example",
+    });
+
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "ClientRemoved",
+        payload: { client_id: "client-1" },
+      });
+    });
+    expect(useJoinOperationStore.getState().jobs).toHaveLength(0);
   });
 });

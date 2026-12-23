@@ -11,7 +11,8 @@ use tokio::sync::broadcast;
 
 pub use tungstn_ipc_types::events::{
     AppEvent, GlobalShortcutAction, GlobalShortcutBindingStatus, GlobalShortcutsPortalState,
-    GlobalShortcutsStatus, RtcCallNotificationKind, ThreadRootChange,
+    GlobalShortcutsStatus, RoomJoinPhase, RoomJoinProgress, RtcCallNotificationKind,
+    ThreadRootChange,
 };
 
 /// Capacity of the event channel. Events are dropped if the frontend
@@ -61,7 +62,9 @@ mod tests {
         },
     };
 
-    use super::{AppEvent, GlobalShortcutAction, RtcCallNotificationKind};
+    use super::{
+        AppEvent, GlobalShortcutAction, RoomJoinPhase, RoomJoinProgress, RtcCallNotificationKind,
+    };
 
     fn room_summary_fixture() -> RoomSummary {
         RoomSummary {
@@ -427,6 +430,35 @@ mod tests {
                 "payload": {
                     "client_id": "client-a",
                     "space_id": "!space:example.org",
+                },
+            }),
+        );
+    }
+
+    #[test]
+    fn room_join_progress_serializes_staged_phases_for_frontend() {
+        let event = AppEvent::RoomJoinProgress {
+            progress: RoomJoinProgress {
+                operation_id: "op-123".to_owned(),
+                client_id: "client-a".to_owned(),
+                phase: RoomJoinPhase::SyncingRoom,
+                server_name: Some("matrix.org".to_owned()),
+                room_id: Some("!room:matrix.org".to_owned()),
+            },
+        };
+
+        assert_eq!(
+            serde_json::to_value(event).expect("serialize room join progress"),
+            json!({
+                "domain": "RoomJoinProgress",
+                "payload": {
+                    "progress": {
+                        "operationId": "op-123",
+                        "clientId": "client-a",
+                        "phase": "syncing_room",
+                        "serverName": "matrix.org",
+                        "roomId": "!room:matrix.org",
+                    },
                 },
             }),
         );

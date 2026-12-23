@@ -12,6 +12,7 @@ export type ContextActionDialog =
 
 export interface ContextActionServices {
     onAddToSpace?: (space: SpaceSummary) => void;
+    onOpenJoinByAddress?: (address: string) => void;
     onOpenRoomSettings?: (room: RoomSummary) => void;
     onOpenSpaceSettings?: (space: SpaceSummary) => void;
 }

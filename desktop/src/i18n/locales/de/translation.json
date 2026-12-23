@@ -194,6 +194,7 @@
       "dismiss": "Verwerfen",
       "done": "Fertig",
       "download": "Herunterladen",
+      "edit": "",
       "forward": "Weiterleiten",
       "later": "Später",
       "maximize": "Maximieren",
@@ -447,6 +448,20 @@
       "keys": "Die Verschlüsselungsschlüssel für diese Nachricht sind noch nicht verfügbar. Versuche es erneut, nachdem du die Schlüssel wiederhergestellt oder empfangen hast.",
       "loading": "Nachricht wird geöffnet…",
       "unavailable": "Diese Nachricht ist für dieses Konto nicht verfügbar. Versuche es erneut oder wähle ein anderes Konto."
+    },
+    "roomJoin": {
+      "acceptingInvite": "",
+      "elapsedSeconds": "",
+      "joinedTarget": "",
+      "joining": "",
+      "joiningServer": "",
+      "knocking": "",
+      "knockSucceeded": "",
+      "moreJobs_one": "",
+      "moreJobs_other": "",
+      "open": "",
+      "resolvingAddress": "",
+      "syncingRoom": ""
     }
   },
   "roomEmoticons": {
@@ -542,6 +557,27 @@
       }
     }
   },
+  "roomJoin": {
+    "errors": {
+      "cancelled": "",
+      "forbidden": "",
+      "invalidAddress": "",
+      "joinFailed": "",
+      "notFound": "",
+      "notFoundOnServer": "",
+      "rateLimited": "",
+      "rateLimitedSeconds": "",
+      "syncTimeout": "",
+      "timeoutJoin": "",
+      "timeoutJoinServer": "",
+      "timeoutPreview": "",
+      "unreachableJoin": "",
+      "unreachableJoinServer": "",
+      "unreachablePreview": "",
+      "unreachablePreviewServer": "",
+      "unsupportedRoomVersion": ""
+    }
+  },
   "roomList": {
     "actions": {
       "addToSpace": "Zum Space hinzufügen",
@@ -591,6 +627,7 @@
         "topic": "Thema"
       },
       "join": {
+        "banned": "",
         "blocked": "Diesem Raum kann nicht direkt beigetreten werden. Bitte einen Raummoderator um eine Einladung.",
         "description": "Tritt einem Raum oder Space über Alias oder Raum-ID bei.",
         "knockReason": "Nachricht an Moderatoren",
@@ -599,6 +636,7 @@
         "memberCount_other": "{{count}} Mitglieder",
         "spaceContextDescription": "Wenn du über einen Space beitrittst, wird der Raum gleichzeitig mit diesem Space verknüpft.",
         "status": {
+          "banned": "",
           "detailsUnavailable": "Details nicht verfügbar",
           "inviteOnly": "Einladung erforderlich",
           "joinable": "Beitritt möglich",
@@ -2679,8 +2717,6 @@
         "join": "",
         "open": "",
         "request": "",
-        "requested": "",
-        "unavailable": "",
         "viewInvite": ""
       },
       "add": "Raum oder Space hinzufügen",
@@ -2718,17 +2754,30 @@
         "conversation": "Unterhaltung",
         "join": "Beitreten",
         "joinRules": {
+          "inviteOnly": "",
           "knock": "",
+          "knockRestricted": "",
           "limited": "",
           "private": "",
           "public": "",
           "restricted": ""
         },
         "members": "Mitglieder",
+        "notices": {
+          "bannedRoom": "",
+          "bannedSpace": "",
+          "inviteOnlyRoom": "",
+          "inviteOnlySpace": "",
+          "limitedRoom": "",
+          "limitedSpace": "",
+          "privateRoom": "",
+          "privateSpace": "",
+          "requested": "",
+          "restricted": ""
+        },
         "request": "Beitritt anfragen",
         "room": "Raum",
         "space": "Space",
-        "unavailable": "Nicht verfügbar",
         "working": "Wird verarbeitet…"
       },
       "roomsTitle": "",
@@ -2738,6 +2787,14 @@
         "labelRooms": "",
         "placeholder": "Geladene Räume und Spaces durchsuchen",
         "placeholderRooms": ""
+      },
+      "status": {
+        "banned": "",
+        "inviteOnly": "",
+        "limited": "",
+        "private": "",
+        "requested": "",
+        "restricted": ""
       },
       "suggested": "Empfohlen",
       "title": "Inhalte",
@@ -3045,11 +3102,95 @@
       },
       "checkingPermissions": "Berechtigung zum Schreiben wird geprüft…",
       "draftSaveFailed": "Der Entwurf konnte nicht sicher gespeichert werden. Lass dieses Fenster geöffnet und versuche es erneut.",
+      "join": {
+        "actions": {
+          "accept": "",
+          "here": "",
+          "join": "",
+          "open": "",
+          "pending": "",
+          "request": ""
+        },
+        "addNote": "",
+        "badges": {
+          "alreadyJoined": "",
+          "approvalRequired": "",
+          "banned": "",
+          "detailsUnavailable": "",
+          "invited": "",
+          "inviteOnly": "",
+          "joinable": "",
+          "requestPending": "",
+          "spaceMembersOnly": ""
+        },
+        "hints": {
+          "addServerDomain": "",
+          "checking": "",
+          "checkingServer": "",
+          "idle": "",
+          "incompleteUri": "",
+          "stillChecking": "",
+          "stillCheckingServer": "",
+          "tabCompleteHomeserver": ""
+        },
+        "joinAnyway": "",
+        "manage": "",
+        "previewUnavailable": ""
+      },
       "permissionsUnavailable": "Deine Schreibberechtigung konnte nicht geprüft werden.",
       "postingRestricted": "Du hast keine Berechtigung, in diesem Raum zu schreiben.",
       "recoverDraft": "Neuen gespeicherten Entwurf starten",
       "replyingTo": "Antwort an",
-      "roomUpgraded": "Diese Unterhaltung wird im neuen Raum fortgesetzt."
+      "roomUpgraded": "Diese Unterhaltung wird im neuen Raum fortgesetzt.",
+      "slash": {
+        "ban": {
+          "description": "",
+          "success": ""
+        },
+        "common": {
+          "matrixUserParam": "",
+          "reasonParam": ""
+        },
+        "gif": {
+          "description": "",
+          "param": ""
+        },
+        "ignore": {
+          "description": "",
+          "success": ""
+        },
+        "join": {
+          "description": "",
+          "placeholder": "",
+          "usageParam": ""
+        },
+        "kick": {
+          "description": "",
+          "success": ""
+        },
+        "leave": {
+          "description": "",
+          "usageError": ""
+        },
+        "me": {
+          "description": "",
+          "param": ""
+        },
+        "unignore": {
+          "description": "",
+          "success": ""
+        },
+        "validation": {
+          "incompleteRoomAddress": "",
+          "invalidParameter": "",
+          "invalidRoomAddress": "",
+          "invalidUserId": "",
+          "mustBeNumber": "",
+          "required": "",
+          "unexpectedText": "",
+          "userIdNotRoomAddress": ""
+        }
+      }
     },
     "gifPicker": {
       "actions": {

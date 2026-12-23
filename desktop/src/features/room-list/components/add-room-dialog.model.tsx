@@ -8,8 +8,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type {
-  RoomAccessPreview,
-  RoomJoinRule,
   RoomSummary,
   RoomType,
   RoomVisibility,
@@ -17,9 +15,14 @@ import type {
   SpaceSummary,
 } from "@/core/types";
 import { RoomType as RoomTypeValue } from "@/core/types";
+import { homeserverFromClientId } from "@/lib/matrix-address";
+export {
+  getJoinAccessMode,
+  isKnockJoinRule,
+  type JoinAccessMode,
+} from "@/lib/room-join";
 
 export type DialogView = "create" | "join" | "existing";
-export type JoinAccessMode = "preview" | "join" | "knock" | "pending" | "blocked";
 
 export interface ExistingEntry {
   id: string;
@@ -150,34 +153,11 @@ function serverNameFromMatrixId(value?: string | null): string | null {
   return value && separatorIndex >= 0 ? value.slice(separatorIndex + 1) : null;
 }
 
-function serverNameFromClientId(value?: string | null): string | null {
-  if (!value) return null;
-  const matrixIdServer = serverNameFromMatrixId(value);
-  if (matrixIdServer) return matrixIdServer;
-
-  const separatorIndex = value.lastIndexOf("@");
-  return separatorIndex >= 0 ? value.slice(separatorIndex + 1) : null;
-}
-
 export function resolveRoomAliasServerName(
   spaceId?: string | null,
   clientId?: string | null,
 ): string | null {
-  return serverNameFromMatrixId(spaceId) ?? serverNameFromClientId(clientId);
-}
-
-export function isKnockJoinRule(joinRule: RoomJoinRule): boolean {
-  return joinRule === "Knock" || joinRule === "KnockRestricted";
-}
-
-export function getJoinAccessMode(preview: RoomAccessPreview | null): JoinAccessMode {
-  if (!preview) return "preview";
-  if (preview.membership === "Joined" || preview.membership === "Invited") return "join";
-  if (preview.membership === "Knocked") return "pending";
-  if (preview.join_rule === "Restricted" && !preview.can_join_restricted) return "blocked";
-  if (preview.join_rule === "Invite" || preview.join_rule === "Private") return "blocked";
-  if (isKnockJoinRule(preview.join_rule) && !preview.can_join_restricted) return "knock";
-  return "join";
+  return serverNameFromMatrixId(spaceId) ?? (clientId ? homeserverFromClientId(clientId) : null);
 }
 
 export function getExistingEntries(

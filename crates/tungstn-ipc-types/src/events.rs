@@ -92,6 +92,24 @@ pub struct AttachmentUploadProgress {
     pub total_bytes: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomJoinPhase {
+    ResolvingAddress,
+    JoiningServer,
+    SyncingRoom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomJoinProgress {
+    pub operation_id: String,
+    pub client_id: String,
+    pub phase: RoomJoinPhase,
+    pub server_name: Option<String>,
+    pub room_id: Option<String>,
+}
+
 /// A typed event emitted by the core to the frontend.
 ///
 /// Every variant carries all data the frontend needs to update its
@@ -376,6 +394,11 @@ pub enum AppEvent {
     // ── Media uploads ───────────────────────────────────
     AttachmentUploadProgress {
         progress: AttachmentUploadProgress,
+    },
+
+    // ── Room join ───────────────────────────────────────
+    RoomJoinProgress {
+        progress: RoomJoinProgress,
     },
 
     // ── Shell / desktop integration ──────────────────────

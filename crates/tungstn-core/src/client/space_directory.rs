@@ -135,18 +135,17 @@ impl SpaceDirectoryHandle {
         self.ensure_open_space_branch(&parsed_space_id, space_id, &branch)
             .await?;
 
-        if matches!(
+        let needs_paginate = matches!(
             branch.room_list().pagination_state(),
             SpaceRoomListPaginationState::Idle { end_reached: false }
-        ) && branch.room_list().rooms().await.is_empty()
-        {
-            self.run_branch_paginate(&parsed_space_id, space_id, &branch)
-                .await?;
-        }
+        ) && branch.room_list().rooms().await.is_empty();
+
+        self.refresh_branch_with_member_probe(&parsed_space_id, space_id, &branch, needs_paginate)
+            .await?;
 
         self.ensure_open_space_branch(&parsed_space_id, space_id, &branch)
             .await?;
-        branch_snapshot(self.client_id(), space_id, &branch).await
+        branch_snapshot(&self.session(), self.client_id(), space_id, &branch).await
     }
 
     /// Read the current snapshot of an already-open SDK space branch.
@@ -160,7 +159,7 @@ impl SpaceDirectoryHandle {
                 .await
                 .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?
         };
-        branch_snapshot(self.client_id(), branch_id, &branch).await
+        branch_snapshot(&self.session(), self.client_id(), branch_id, &branch).await
     }
 
     /// Load the next SDK-owned hierarchy page for an open branch.
@@ -182,7 +181,7 @@ impl SpaceDirectoryHandle {
             .await?;
         self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
             .await?;
-        branch_snapshot(self.client_id(), branch_id, &branch).await
+        branch_snapshot(&self.session(), self.client_id(), branch_id, &branch).await
     }
 
     /// Reset and reload the first SDK-owned hierarchy page for an open branch.
@@ -200,12 +199,13 @@ impl SpaceDirectoryHandle {
         let _branch_op = branch.lock_pagination().await;
         self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
             .await?;
+        branch.clear_cached_member_count();
         branch.room_list().reset().await;
-        self.run_branch_paginate(&parsed_space_id, branch_id, &branch)
+        self.refresh_branch_with_member_probe(&parsed_space_id, branch_id, &branch, true)
             .await?;
         self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
             .await?;
-        branch_snapshot(self.client_id(), branch_id, &branch).await
+        branch_snapshot(&self.session(), self.client_id(), branch_id, &branch).await
     }
 
     /// Drop an SDK-owned branch handle from this runtime generation.
@@ -227,6 +227,49 @@ impl SpaceDirectoryHandle {
             return Err(anyhow::anyhow!("Space branch is not open: {branch_id}").into());
         }
         Ok(())
+    }
+
+    async fn refresh_branch_with_member_probe(
+        &self,
+        space_id: &OwnedRoomId,
+        branch_id: &str,
+        branch: &Arc<super::runtime::SpaceBranchRuntime>,
+        needs_paginate: bool,
+    ) -> Result<()> {
+        let session = self.session();
+        let probe_target = member_probe_target(&session, space_id, branch).await;
+
+        let work = async {
+            let probe_fut = async {
+                if let Some((room, observed_sdk_count)) = probe_target
+                    && let Some(probed) =
+                        crate::space::probe_remote_joined_member_count(&room).await
+                {
+                    branch.set_cached_member_count(probed, observed_sdk_count);
+                }
+                Ok::<(), crate::error::CoreError>(())
+            };
+
+            if needs_paginate {
+                let paginate_fut = async {
+                    branch.room_list().paginate().await?;
+                    Ok::<(), crate::error::CoreError>(())
+                };
+                tokio::try_join!(paginate_fut, probe_fut)?;
+                Ok(())
+            } else {
+                probe_fut.await
+            }
+        };
+
+        tokio::select! {
+            biased;
+            () = branch.cancelled() => {
+                self.ensure_open_space_branch(space_id, branch_id, branch).await?;
+                Err(anyhow::anyhow!("Space branch is not open: {branch_id}").into())
+            }
+            result = work => result,
+        }
     }
 
     async fn run_branch_paginate(
@@ -273,7 +316,32 @@ fn ensure_joined_space(session: &ClientSession, space_id: &OwnedRoomId) -> Resul
     Ok(())
 }
 
+async fn member_probe_target(
+    session: &ClientSession,
+    space_id: &OwnedRoomId,
+    branch: &super::runtime::SpaceBranchRuntime,
+) -> Option<(matrix_sdk::Room, u64)> {
+    let room = session.client.get_room(space_id)?;
+    if room.state() != RoomState::Joined {
+        return None;
+    }
+    let sdk_count = room.joined_members_count();
+    if let Some((_, observed_sdk_count)) = branch.cached_member_count() {
+        if observed_sdk_count == sdk_count {
+            return None;
+        }
+        branch.clear_cached_member_count();
+    }
+    let (_local_count, synced) = crate::space::local_joined_member_count(&room).await;
+    if !synced && sdk_count <= 1 {
+        Some((room, sdk_count))
+    } else {
+        None
+    }
+}
+
 async fn branch_snapshot(
+    session: &ClientSession,
     client_id: &str,
     branch_id: &str,
     branch: &super::runtime::SpaceBranchRuntime,
@@ -284,13 +352,48 @@ async fn branch_snapshot(
         .ok_or_else(|| anyhow::anyhow!("SDK space branch has no parent space: {branch_id}"))?;
     let rooms = room_list.rooms().await;
 
+    let space_room_id = space.room_id.clone();
+    let mut projected_space = project_space_room(space);
+    if let Some(room) = session.client.get_room(&space_room_id) {
+        let sdk_count = room.joined_members_count();
+        let (local_count, synced) = crate::space::local_joined_member_count(&room).await;
+        if synced
+            || branch
+                .cached_member_count()
+                .is_some_and(|(_, observed_sdk_count)| observed_sdk_count != sdk_count)
+        {
+            branch.clear_cached_member_count();
+        }
+        projected_space.num_joined_members = crate::space::merge_cached_member_count(
+            local_count,
+            synced,
+            sdk_count,
+            branch.cached_member_count(),
+        );
+    }
+
+    let mut projected_rooms = Vec::with_capacity(rooms.len());
+    for child in rooms {
+        let child_room_id = child.room_id.clone();
+        let mut projected = project_space_room(child);
+        if let Some(local_room) = session.client.get_room(&child_room_id)
+            && local_room.state() == RoomState::Joined
+        {
+            let (local_count, synced) = crate::space::local_joined_member_count(&local_room).await;
+            if synced || local_count > projected.num_joined_members {
+                projected.num_joined_members = local_count;
+            }
+        }
+        projected_rooms.push(projected);
+    }
+
     Ok(SpaceBranchSnapshot {
         client_id: client_id.to_owned(),
         branch_id: branch_id.to_owned(),
-        space_id: space.room_id.to_string(),
+        space_id: projected_space.room_id.clone(),
         revision: branch.revision(),
-        space: project_space_room(space),
-        rooms: rooms.into_iter().map(project_space_room).collect(),
+        space: projected_space,
+        rooms: projected_rooms,
         pagination: project_pagination(room_list.pagination_state()),
     })
 }

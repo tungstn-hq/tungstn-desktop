@@ -317,7 +317,7 @@ impl SearchCrawlerWorker {
 
 fn should_retry_crawl(error: &CoreError) -> bool {
     match error {
-        CoreError::Network(_) => true,
+        CoreError::Network(_) | CoreError::MatrixRateLimited { .. } => true,
         CoreError::MatrixApi { kind, code, .. } => {
             kind == "M_LIMIT_EXCEEDED"
                 || matches!(

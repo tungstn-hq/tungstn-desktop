@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::super::{
-    ADD_ROOM_LOCAL_ALIAS, CREATE_DIRECT_MESSAGE, CREATE_ROOM_ENTRY, GET_MY_PROFILE,
-    JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, SET_ROOM_CANONICAL_ALIAS,
+    ADD_ROOM_LOCAL_ALIAS, CANCEL_ROOM_JOIN, CREATE_DIRECT_MESSAGE, CREATE_ROOM_ENTRY,
+    GET_MY_PROFILE, JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, SET_ROOM_CANONICAL_ALIAS,
     SET_ROOM_DIRECTORY_VISIBILITY, SET_ROOM_GUEST_ACCESS, SET_ROOM_HISTORY_VISIBILITY,
     SET_ROOM_JOIN_RULE, SET_ROOM_NOTIFICATION_MODE, SET_ROOM_NOTIFICATION_SETTING, UPGRADE_ROOM,
     test_state,
@@ -96,9 +96,10 @@ async fn settings_and_discovery_identities_preserve_positional_bounds() {
             JOIN_ROOM_BY_ADDRESS,
             json!([null]),
             "A",
-            2,
-            json!([null, "#room:example.org"]),
+            3,
+            json!([null, "#room:example.org", null]),
         ),
+        (CANCEL_ROOM_JOIN, json!([]), "A", 1, json!(["op-1"])),
         (
             KNOCK_ROOM_BY_ADDRESS,
             json!([null, "#room:example.org"]),

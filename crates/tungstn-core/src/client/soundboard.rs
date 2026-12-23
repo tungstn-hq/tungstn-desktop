@@ -410,6 +410,7 @@ fn sanitize_share_invite_error(error: &CoreError) -> String {
             "M_LIMIT_EXCEEDED" => "Rate limited by homeserver".to_owned(),
             _ => "Could not invite user".to_owned(),
         },
+        CoreError::MatrixRateLimited { .. } => "Rate limited by homeserver".to_owned(),
         CoreError::UserAlreadyInRoom(_) => "User is already in the shared pack room".to_owned(),
         CoreError::UserAlreadyInvited(_) => "User is already invited".to_owned(),
         _ => "Could not invite user".to_owned(),

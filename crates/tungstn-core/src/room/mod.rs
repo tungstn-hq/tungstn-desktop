@@ -237,6 +237,11 @@ impl RoomHandle {
         summary::build_room_summary(self).await
     }
 
+    /// Get a serializable summary using only locally cached room state (zero network requests).
+    pub(crate) async fn local_summary(&self) -> RoomSummary {
+        summary::build_local_room_summary(self).await
+    }
+
     pub async fn upgrade(&self, new_version: &str) -> Result<String> {
         let new_version = RoomVersionId::try_from(new_version)
             .map_err(|_| crate::error::CoreError::msg("Invalid room version"))?;

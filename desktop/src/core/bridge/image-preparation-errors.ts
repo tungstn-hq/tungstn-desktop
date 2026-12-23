@@ -48,6 +48,7 @@ export function commandErrorCode(value: unknown): CommandErrorCode | null {
     case "ImagePreparationTimeout":
     case "ImagePreparationBusy":
     case "ImagePreparationCancelled":
+    case "RoomJoinCancelled":
     case "VoipExternalFocusConsentRequired":
     case "VoipJoinPermissionDenied":
     case "SoundboardPolicyDisabled":

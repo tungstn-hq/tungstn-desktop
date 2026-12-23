@@ -5,6 +5,7 @@ import { runEmojiRepairWorker } from "@/core/bridge/emoji";
 import type { AppEvent } from "@/core/types";
 import { handlePresenceEvent } from "@/core/events/handlers/presence";
 import { handleResyncEvent } from "@/core/events/handlers/resync";
+import { handleRoomJoinProgressEvent } from "@/core/events/handlers/room-join-progress";
 import { handleRoomsEvent } from "@/core/events/handlers/rooms";
 import { handleSpacesEvent } from "@/core/events/handlers/spaces";
 import { handleTimelineEvent } from "@/core/events/handlers/timeline";
@@ -32,6 +33,7 @@ import {
 } from "@/features/soundboard";
 import { useRoomPermissionsStore } from "@/features/permissions/room-permissions-store";
 import { useVerificationStore } from "@/features/verification";
+import { useJoinOperationStore } from "@/features/navigation";
 
 export function useCoreEvents() {
   const activeClientId = useClientStore((state) => state.activeClientId);
@@ -66,6 +68,8 @@ export function useCoreEvents() {
   const setTypingUsers = useTypingStore((state) => state.setTypingUsers);
   const applyVerificationSession = useVerificationStore((state) => state.applySession);
   const removeVerificationClient = useVerificationStore((state) => state.removeClient);
+  const applyRoomJoinProgress = useJoinOperationStore((state) => state.applyProgress);
+  const clearRoomJoinClient = useJoinOperationStore((state) => state.clearClient);
   const setPresence = usePresenceStore((state) => state.setPresence);
   const applySessionEnded = useVoiceStore((state) => state.applySessionEnded);
   const applyE2eeStatus = useVoiceStore((state) => state.applyE2eeStatus);
@@ -136,8 +140,13 @@ export function useCoreEvents() {
         retireSpaceContentsForClient(event.payload.client_id);
         clearClientSyncStatus(event.payload.client_id);
         removeVerificationClient(event.payload.client_id);
+        clearRoomJoinClient(event.payload.client_id);
         useSoundboardStore.getState().clearClient(event.payload.client_id);
         useSoundboardAudioPreferenceStore.getState().clearAccount(event.payload.client_id);
+      }
+
+      if (handleRoomJoinProgressEvent(event, { applyProgress: applyRoomJoinProgress })) {
+        return;
       }
 
       if (handleVerificationEvent(event, { applyVerificationSession })) {
@@ -362,6 +371,8 @@ export function useCoreEvents() {
     setTypingUsers,
     applyVerificationSession,
     removeVerificationClient,
+    applyRoomJoinProgress,
+    clearRoomJoinClient,
     setPresence,
     applySessionEnded,
     applyE2eeStatus,

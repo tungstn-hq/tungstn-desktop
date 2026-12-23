@@ -6,7 +6,7 @@ export type SlashCommandBehavior = "composer-mode" | "execute";
 export type SlashCommandRequiredPermission = "can_kick" | "can_ban";
 
 export interface SlashCommandParameterValidation {
-  state: "valid" | "missing" | "invalid";
+  state: "valid" | "missing" | "incomplete" | "invalid";
   message: string | null;
 }
 
@@ -66,18 +66,20 @@ export interface SlashCommandExecutionContext {
   roomId: string;
   banRoomUser: (clientId: string, roomId: string, userId: string, reason?: string | null) => Promise<void>;
   confirmLeaveRoom: (clientId: string, roomId: string) => void;
-  focusJoinedRoomOrSpace: (preview: RoomAccessPreview, joinedRoomId: string) => Promise<void>;
+  focusJoinedRoomOrSpace?: (preview: RoomAccessPreview, joinedRoomId: string) => Promise<boolean | void>;
   ignoreUser: (clientId: string, userId: string) => Promise<unknown>;
-  joinRoomByAddress: (address: string, clientId?: string | null) => Promise<string>;
+  joinRoomByAddress?: (address: string, clientId?: string | null) => Promise<string>;
   kickRoomUser: (clientId: string, roomId: string, userId: string, reason?: string | null) => Promise<void>;
-  previewRoomByAddress: (address: string, clientId?: string | null) => Promise<RoomAccessPreview>;
+  previewRoomByAddress?: (address: string, clientId?: string | null) => Promise<RoomAccessPreview>;
   sendEmoteMessage: (body: string) => Promise<void>;
+  submitRoomJoin: (address: string) => SlashCommandExecutionResult | Promise<SlashCommandExecutionResult>;
   unignoreUser: (clientId: string, userId: string) => Promise<unknown>;
 }
 
 export interface SlashCommandExecutionResult {
   successMessage?: string;
   draftHandled?: boolean;
+  cancelled?: boolean;
 }
 
 export interface SlashCommand<TValue extends ComposerSlashCommand = any> {

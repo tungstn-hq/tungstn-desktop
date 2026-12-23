@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
 
 use super::super::{
-    ACCEPT_KNOCK_REQUEST, BAN_KNOCK_REQUEST, CANCEL_KNOCK_REQUEST, CREATE_DIRECT_MESSAGE,
-    CREATE_ROOM_ENTRY, CommandCase, DECLINE_KNOCK_REQUEST, GET_MY_PROFILE, GET_ROOM_KNOCK_REQUESTS,
-    JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, MARK_KNOCK_REQUEST_SEEN, PREVIEW_ROOM_BY_ADDRESS,
-    error,
+    ACCEPT_KNOCK_REQUEST, BAN_KNOCK_REQUEST, CANCEL_KNOCK_REQUEST, CANCEL_ROOM_JOIN,
+    CREATE_DIRECT_MESSAGE, CREATE_ROOM_ENTRY, CommandCase, DECLINE_KNOCK_REQUEST, GET_MY_PROFILE,
+    GET_ROOM_KNOCK_REQUESTS, JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, MARK_KNOCK_REQUEST_SEEN,
+    PREVIEW_ROOM_BY_ADDRESS, error, ok_null,
 };
 
 const CLIENT_ID: &str = "missing-client";
@@ -44,6 +44,12 @@ pub(super) fn command_cases() -> Vec<CommandCase> {
                 "Other",
                 "Failed to join room. Check the address and try again.",
             ),
+        ),
+        CommandCase::new(
+            CANCEL_ROOM_JOIN,
+            json!({ "operationId": "unknown-join-op" }),
+            json!(["unknown-join-op"]),
+            ok_null(),
         ),
         CommandCase::new(
             PREVIEW_ROOM_BY_ADDRESS,

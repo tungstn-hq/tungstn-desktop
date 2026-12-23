@@ -93,8 +93,19 @@ export async function createRoomEntry(
 export async function joinRoomByAddress(
   address: string,
   clientId?: string | null,
+  operationId?: string | null,
 ): Promise<string> {
-  return unwrap(await commands.joinRoomByAddress(clientId ?? null, address));
+  return unwrap(
+    await commands.joinRoomByAddress(
+      clientId ?? null,
+      address,
+      operationId ?? null,
+    ),
+  );
+}
+
+export async function cancelRoomJoin(operationId: string): Promise<void> {
+  unwrap(await commands.cancelRoomJoin(operationId));
 }
 
 export async function previewRoomByAddress(

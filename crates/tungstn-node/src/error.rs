@@ -81,6 +81,18 @@ pub(crate) fn project_core_error(error: CoreError) -> CommandError {
                 message: msg,
             }
         }
+        CoreError::MatrixRateLimited {
+            code,
+            msg,
+            retry_after_ms,
+        } => CommandError {
+            kind: ErrorKind::MatrixApi,
+            code: None,
+            matrix_error_code: Some("M_LIMIT_EXCEEDED".into()),
+            http_status_code: code.and_then(|value| value.parse().ok()).or(Some(429)),
+            message: msg,
+            retry_after_ms: Some(retry_after_ms),
+        },
         CoreError::MediaTooLarge { msg, .. } => CommandError {
             retry_after_ms: None,
             kind: ErrorKind::MatrixApi,
@@ -170,6 +182,15 @@ pub(crate) fn project_core_error(error: CoreError) -> CommandError {
             CommandError::new(ErrorKind::Storage, "Local storage operation failed")
         }
         CoreError::Network(message) => CommandError::new(ErrorKind::Network, message),
+        CoreError::Timeout(message) => CommandError::new(ErrorKind::Timeout, message),
+        CoreError::RoomJoinCancelled => CommandError {
+            kind: ErrorKind::Other,
+            code: Some(CommandErrorCode::RoomJoinCancelled),
+            matrix_error_code: None,
+            http_status_code: None,
+            message: error.to_string(),
+            retry_after_ms: None,
+        },
         CoreError::Io(_) => CommandError::new(ErrorKind::Io, "Local I/O operation failed"),
         CoreError::Other(_) => CommandError::new(ErrorKind::Other, "Operation failed"),
     }
@@ -526,6 +547,26 @@ mod tests {
                     "matrixErrorCode": null,
                     "httpStatusCode": null,
                     "message": "Homeserver unavailable",
+                }),
+            ),
+            (
+                CoreError::Timeout("Room preview timed out".to_owned()),
+                json!({
+                    "kind": "Timeout",
+                    "code": null,
+                    "matrixErrorCode": null,
+                    "httpStatusCode": null,
+                    "message": "Room preview timed out",
+                }),
+            ),
+            (
+                CoreError::RoomJoinCancelled,
+                json!({
+                    "kind": "Other",
+                    "code": "RoomJoinCancelled",
+                    "matrixErrorCode": null,
+                    "httpStatusCode": null,
+                    "message": "Join cancelled.",
                 }),
             ),
             (

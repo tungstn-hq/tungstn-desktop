@@ -1,12 +1,17 @@
 //! Space hierarchy management.
 
+use std::time::Duration;
+
 use matrix_sdk::room::Room as MatrixRoom;
+use matrix_sdk::room_preview::RoomPreview;
+use matrix_sdk::ruma::api::client::membership::joined_members;
 use matrix_sdk::ruma::api::{FeatureFlag, MatrixVersion};
 use matrix_sdk::ruma::events::room::{
     guest_access::GuestAccess, history_visibility::HistoryVisibility, join_rules::JoinRule,
 };
 use matrix_sdk::ruma::events::{StateEventType, space_order::SpaceOrderEventContent};
-use matrix_sdk::ruma::{OwnedRoomAliasId, SpaceChildOrder};
+use matrix_sdk::ruma::{OwnedRoomAliasId, RoomOrAliasId, SpaceChildOrder};
+use matrix_sdk::{RoomMemberships, RoomState};
 use mime::Mime;
 use serde_json::{Value, json};
 
@@ -26,6 +31,86 @@ pub use tungstn_ipc_types::{
 };
 
 pub(crate) const SPACE_BANNER_EVENT_TYPE: &str = "page.codeberg.everypizza.room.banner";
+const REMOTE_MEMBER_COUNT_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) async fn local_joined_member_count(room: &MatrixRoom) -> (u64, bool) {
+    let sdk_count = room.joined_members_count();
+    let synced = room.are_members_synced();
+    let store_count = room
+        .client()
+        .state_store()
+        .get_user_ids(room.room_id(), RoomMemberships::JOIN)
+        .await
+        .map(|ids| ids.len() as u64)
+        .unwrap_or(0);
+
+    if synced && store_count > 0 {
+        (store_count, true)
+    } else {
+        (sdk_count.max(store_count), false)
+    }
+}
+
+pub(crate) async fn probe_remote_joined_member_count(room: &MatrixRoom) -> Option<u64> {
+    if room.state() != RoomState::Joined {
+        return None;
+    }
+
+    let client = room.client();
+    let room_id = room.room_id().to_owned();
+    let probe = async move {
+        let room_or_alias: &RoomOrAliasId = (&*room_id).into();
+        match RoomPreview::from_room_summary(&client, room_id.clone(), room_or_alias, Vec::new())
+            .await
+        {
+            Ok(preview) => return Some(preview.num_joined_members),
+            Err(error) => {
+                tracing::debug!(
+                    room_id = %room_id,
+                    error = %error,
+                    "Room summary probe failed for joined member count; falling back to joined_members"
+                );
+            }
+        }
+
+        match client
+            .send(joined_members::v3::Request::new(room_id.clone()))
+            .await
+        {
+            Ok(response) => Some(response.joined.len() as u64),
+            Err(error) => {
+                tracing::debug!(
+                    room_id = %room_id,
+                    error = %error,
+                    "Fallback joined_members probe failed for joined member count"
+                );
+                None
+            }
+        }
+    };
+
+    tokio::time::timeout(REMOTE_MEMBER_COUNT_PROBE_TIMEOUT, probe)
+        .await
+        .ok()
+        .flatten()
+}
+
+pub(crate) fn merge_cached_member_count(
+    local_count: u64,
+    synced: bool,
+    sdk_count: u64,
+    cached: Option<(u64, u64)>,
+) -> u64 {
+    if synced {
+        local_count
+    } else if let Some((cached_count, observed_sdk_count)) = cached
+        && sdk_count == observed_sdk_count
+    {
+        cached_count.max(local_count)
+    } else {
+        local_count
+    }
+}
 
 fn parse_space_alias(alias: &str) -> Result<OwnedRoomAliasId> {
     let trimmed = alias.trim();
@@ -211,9 +296,24 @@ impl SpaceHandle {
         let create_content = self.inner.create_content();
         let permissions = self.permissions().await;
         let public_space_exploration_supported = self.public_space_exploration_supported().await;
-        let (directory_visibility, directory_visibility_raw, directory_visibility_supported) = self
-            .directory_visibility_state(public_space_exploration_supported)
-            .await;
+        let sdk_count = self.inner.joined_members_count();
+        let (local_count, synced) = local_joined_member_count(&self.inner).await;
+        let should_probe_member_count =
+            self.inner.state() == RoomState::Joined && !synced && sdk_count <= 1;
+        let (
+            (directory_visibility, directory_visibility_raw, directory_visibility_supported),
+            probed_count,
+        ) = tokio::join!(
+            self.directory_visibility_state(public_space_exploration_supported),
+            async {
+                if should_probe_member_count {
+                    probe_remote_joined_member_count(&self.inner).await
+                } else {
+                    None
+                }
+            }
+        );
+        let member_count = probed_count.map_or(local_count, |count| count.max(local_count));
 
         SpaceSettingsState {
             can_change_directory_visibility: permissions.can_change_visibility
@@ -251,7 +351,7 @@ impl SpaceHandle {
                     .map(|room_type| room_type.as_str().to_owned())
             }),
             upgrade: room_upgrade_relation_from_matrix(&self.inner),
-            member_count: self.inner.joined_members_count(),
+            member_count,
         }
     }
 
@@ -503,5 +603,207 @@ impl SpaceHandle {
                 matrix_sdk::RoomState::Banned => RoomMembership::Banned,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{
+        RoomMemberships,
+        ruma::{OwnedUserId, RoomVersionId, room_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    use super::{SpaceHandle, local_joined_member_count, merge_cached_member_count};
+
+    #[test]
+    fn merge_cached_member_count_respects_sync_authority_and_sdk_invalidation() {
+        // Synced store is exact live authority: overrides stale cache both up and down.
+        assert_eq!(merge_cached_member_count(55, true, 1, Some((61, 1))), 55);
+        assert_eq!(merge_cached_member_count(70, true, 1, Some((61, 1))), 70);
+
+        // Unsynced with unchanged stale sdk_count uses cached count as a floor.
+        assert_eq!(merge_cached_member_count(1, false, 1, Some((61, 1))), 61);
+        assert_eq!(merge_cached_member_count(3, false, 1, Some((61, 1))), 61);
+        assert_eq!(merge_cached_member_count(65, false, 1, Some((61, 1))), 65);
+
+        // Once Sliding Sync updates sdk_count, cache invalidates automatically.
+        assert_eq!(merge_cached_member_count(62, false, 62, Some((61, 1))), 62);
+        assert_eq!(merge_cached_member_count(58, false, 58, Some((61, 1))), 58);
+
+        // Without cache, returns local count directly.
+        assert_eq!(merge_cached_member_count(1, false, 1, None), 1);
+    }
+
+    #[tokio::test]
+    async fn settings_state_probes_room_summary_when_freshly_joined_count_is_stale() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let user = client.user_id().expect("mock user");
+        let events = EventFactory::new().sender(user);
+        let space_id = room_id!("!fresh-space:example.org");
+
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(space_id)
+                    .set_joined_members_count(1)
+                    .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+            )
+            .await;
+
+        let room = client.get_room(space_id).expect("synced space");
+        assert!(!room.are_members_synced());
+        assert_eq!(room.joined_members_count(), 1);
+
+        let _summary_mock = Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": space_id,
+                "num_joined_members": 61,
+                "world_readable": false,
+                "guest_can_join": false,
+                "join_rule": "public",
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let _joined_members_mock = Mock::given(method("GET"))
+            .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "joined": {} })))
+            .expect(0)
+            .mount_as_scoped(&server)
+            .await;
+
+        let handle = SpaceHandle::from_matrix_room("primary", room);
+        let state = handle.settings_state().await;
+        assert_eq!(state.member_count, 61);
+    }
+
+    #[tokio::test]
+    async fn settings_state_falls_back_to_joined_members_when_room_summary_fails() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let user = client.user_id().expect("mock user");
+        let events = EventFactory::new().sender(user);
+        let space_id = room_id!("!fallback-space:example.org");
+
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(space_id)
+                    .set_joined_members_count(1)
+                    .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+            )
+            .await;
+
+        let _summary_mock = Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+            ))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let _joined_members_mock = Mock::given(method("GET"))
+            .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "joined": {
+                    "@alice:example.org": {},
+                    "@bob:example.org": {},
+                    "@carol:example.org": {},
+                    "@dave:example.org": {},
+                }
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let room = client.get_room(space_id).expect("synced space");
+        let handle = SpaceHandle::from_matrix_room("primary", room);
+        let state = handle.settings_state().await;
+        assert_eq!(state.member_count, 4);
+    }
+
+    #[tokio::test]
+    async fn settings_state_uses_synced_sqlite_members_without_network_probe() {
+        let server = MatrixMockServer::new().await;
+        let store = tempfile::tempdir().expect("temp sqlite dir");
+        let client = server
+            .client_builder()
+            .on_builder(|builder| builder.sqlite_store(store.path(), None))
+            .build()
+            .await;
+        let user = client.user_id().expect("mock user");
+        let events = EventFactory::new().sender(user);
+        let space_id = room_id!("!synced-space:example.org");
+
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(space_id)
+                    .set_joined_members_count(1)
+                    .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+            )
+            .await;
+
+        let member_events = (0..7)
+            .map(|idx| {
+                let member_id =
+                    OwnedUserId::try_from(format!("@member{idx}:example.org")).expect("user id");
+                EventFactory::new()
+                    .room(space_id)
+                    .sender(&member_id)
+                    .member(&member_id)
+                    .into_raw()
+            })
+            .collect();
+
+        let _members_mock = server
+            .mock_get_members()
+            .ok(member_events)
+            .mock_once()
+            .mount_as_scoped()
+            .await;
+
+        let room = client.get_room(space_id).expect("synced space");
+        let members = room
+            .members(RoomMemberships::JOIN)
+            .await
+            .expect("sync room members");
+        assert_eq!(members.len(), 7);
+        assert!(room.are_members_synced());
+        assert_eq!(room.joined_members_count(), 1);
+        assert_eq!(local_joined_member_count(&room).await, (7, true));
+
+        let _summary_mock = Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/(v1/room_summary/|unstable/im\.nheko\.summary/rooms/)",
+            ))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount_as_scoped(&server)
+            .await;
+
+        let _joined_members_mock = Mock::given(method("GET"))
+            .and(path_regex(r"^/_matrix/client/v3/rooms/.*/joined_members$"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount_as_scoped(&server)
+            .await;
+
+        let handle = SpaceHandle::from_matrix_room("primary", room);
+        let state = handle.settings_state().await;
+        assert_eq!(state.member_count, 7);
     }
 }

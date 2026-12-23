@@ -23,6 +23,17 @@ async fn optional_client_ids_preserve_omission_null_empty_ignore_and_positional_
         }
     }
 
+    for args in [
+        json!({ "address": "#room:example.org", "operationId": null }),
+        json!({ "address": "#room:example.org", "operationId": "" }),
+        json!({ "address": "#room:example.org", "operationId": "op-123" }),
+        json!({ "clientId": "missing-client", "address": "#room:example.org", "operationId": "op-123" }),
+        json!([null, "#room:example.org", null]),
+        json!(["missing-client", "#room:example.org", "op-123"]),
+    ] {
+        assert_decodes_to_fixture_outcome(&state, JOIN_ROOM_BY_ADDRESS, args).await;
+    }
+
     drop(state);
     let _ = std::fs::remove_dir_all(data_dir);
 }

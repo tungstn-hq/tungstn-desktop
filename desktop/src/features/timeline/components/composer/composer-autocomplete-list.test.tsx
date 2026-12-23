@@ -69,4 +69,30 @@ describe("ComposerAutocompleteList", () => {
 
     expect(onApply).toHaveBeenCalledWith(options[1]);
   });
+
+  it("displays localized slash command description alongside name and right-aligned usage syntax", async () => {
+    const options: AutocompleteOption[] = [
+      {
+        kind: "command",
+        label: "join",
+        slug: "/join",
+        description: "Join a room or space",
+        meta: "/join #room:server",
+        icon: null,
+      },
+    ];
+
+    await act(async () => {
+      root.render(createElement(ComposerAutocompleteList, {
+        options,
+        emoticonMap: new Map(),
+        onApply: vi.fn(),
+      }));
+    });
+
+    expect(container.textContent).toContain("join");
+    expect(container.querySelector("[data-composer-autocomplete-description]")?.textContent)
+      .toBe("Join a room or space");
+    expect(container.textContent).toContain("/join #room:server");
+  });
 });

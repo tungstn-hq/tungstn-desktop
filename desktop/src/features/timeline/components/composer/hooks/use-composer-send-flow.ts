@@ -9,7 +9,8 @@ import {
 import type { GifSearchResult } from "../gif-picker";
 import type { ComposerEditorHandle } from "../composer-editor-handle";
 import { useComposerSlashExecution } from "./use-composer-slash-execution";
-import { defaultSlashCommandController } from "../composer-slash-commands";
+import { defaultSlashCommandController, type SlashCommandExecutionResult } from "../composer-slash-commands";
+import { shouldSendTypingNoticeForDraft } from "../../../model/composer-slash-hygiene";
 import { prepareSentRemoteGifPreview } from "../gif-picker-origin-policy";
 import { resolveUrlCleanupPolicy } from "../../../model/url-cleanup/use-url-cleanup-policy";
 
@@ -39,6 +40,7 @@ interface UseComposerSendFlowArgs {
   ) => Promise<string>;
   previewRoomByAddress?: (address: string, clientId?: string | null) => Promise<RoomAccessPreview>;
   joinRoomByAddress?: (address: string, clientId?: string | null) => Promise<string>;
+  submitRoomJoin?: (address: string) => SlashCommandExecutionResult | Promise<SlashCommandExecutionResult>;
   setEmojiPickerOpen: (open: boolean) => void;
   setGifPickerOpen: (open: boolean) => void;
   onClearReply: () => void;
@@ -70,6 +72,7 @@ export function useComposerSendFlow({
   sendMessage,
   previewRoomByAddress = roomBridge.previewRoomByAddress,
   joinRoomByAddress = roomBridge.joinRoomByAddress,
+  submitRoomJoin,
   setEmojiPickerOpen,
   setGifPickerOpen,
   onClearReply,
@@ -138,6 +141,7 @@ export function useComposerSendFlow({
       previewRoomByAddress,
       joinRoomByAddress,
       sendEmoteMessage,
+      submitRoomJoin,
     },
   );
 
@@ -153,12 +157,16 @@ export function useComposerSendFlow({
         setEmojiPickerOpen(false);
         setGifPickerOpen(false);
         stopTypingIndicator();
+        if (slashCommandDraft.command.id === "join") {
+          requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }));
+        }
       }
       return;
     }
 
     await sendFormattedMessage(body, false);
   }, [
+    editorRef,
     executeSlashCommand,
     onMessageAccepted,
     sendFormattedMessage,
@@ -185,7 +193,7 @@ export function useComposerSendFlow({
     }
     if (!typingIndicatorsEnabled) return;
 
-    if (nextText.trim().length === 0) {
+    if (!shouldSendTypingNoticeForDraft(nextText)) {
       stopTypingIndicator();
       return;
     }

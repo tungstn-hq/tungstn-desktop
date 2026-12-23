@@ -37,6 +37,7 @@ pub use emoticons::{
     EmoticonPack, EmoticonPackRef, EmoticonUsage, GlobalEmoticonPack, ImagePack, ImagePackImage,
     RoomEmoticonState, TungstnEmojiMeta, TungstnEmojiRepair, TungstnEmojiRepairRequest,
 };
+pub use events::{RoomJoinPhase, RoomJoinProgress};
 pub use ignored_users::{IgnoredUserEntry, IgnoredUsersState};
 pub use media::{
     AuthenticatedGifSearchResponse, GifSearchEndpointKind, MediaUploadConfig, UrlPreview,
@@ -151,6 +152,7 @@ pub enum CommandErrorCode {
     ImagePreparationTimeout,
     ImagePreparationBusy,
     ImagePreparationCancelled,
+    RoomJoinCancelled,
     VoipExternalFocusConsentRequired,
     VoipJoinPermissionDenied,
     SoundboardPolicyDisabled,

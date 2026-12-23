@@ -1630,9 +1630,17 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async joinRoomByAddress(clientId: string | null, address: string): Promise<Result<string, CommandError>> {
+    async joinRoomByAddress(clientId: string | null, address: string, operationId: string | null = null): Promise<Result<string, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("join_room_by_address", { clientId, address }) };
+            return { status: "ok", data: await invoke("join_room_by_address", { clientId, address, operationId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async cancelRoomJoin(operationId: string): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("cancel_room_join", { operationId }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };

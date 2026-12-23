@@ -25,8 +25,11 @@ export function useDelayedTrue(value: boolean, delayMs: number): boolean {
     return value && visible;
 }
 
+const TIMELINE_LOADING_LABEL_DELAY_MS = 400;
+
 export function TimelineLoadingOverlay({ visible }: { visible: boolean }) {
     const { t } = useTranslation();
+    const showLabel = useDelayedTrue(visible, TIMELINE_LOADING_LABEL_DELAY_MS);
 
     return (
         <div
@@ -40,14 +43,17 @@ export function TimelineLoadingOverlay({ visible }: { visible: boolean }) {
             <div
                 aria-atomic="true"
                 aria-live="polite"
-                className="inline-flex items-center text-muted-foreground"
+                className="inline-flex flex-col items-center gap-2 text-muted-foreground"
                 role="status"
             >
                 <Loader2
                     aria-hidden="true"
                     className="size-5 shrink-0 animate-spin motion-reduce:animate-none"
                 />
-                <span className="sr-only">
+                <span
+                    className={showLabel ? "text-xs text-muted-foreground" : "sr-only"}
+                    data-timeline-loading-label-visible={showLabel ? "true" : "false"}
+                >
                     {t("timeline.loading", { defaultValue: "Loading messages…" })}
                 </span>
             </div>

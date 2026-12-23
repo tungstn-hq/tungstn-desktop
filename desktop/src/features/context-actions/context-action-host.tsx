@@ -22,6 +22,7 @@ export type ContextActionHostProps = ContextActionServices;
 
 export function ContextActionHost({
     onAddToSpace,
+    onOpenJoinByAddress,
     onOpenRoomSettings,
     onOpenSpaceSettings,
 }: ContextActionHostProps) {
@@ -36,9 +37,9 @@ export function ContextActionHost({
     const [isLeaving, setIsLeaving] = useState(false);
 
     useEffect(() => {
-        setServices({ onAddToSpace, onOpenRoomSettings, onOpenSpaceSettings });
+        setServices({ onAddToSpace, onOpenJoinByAddress, onOpenRoomSettings, onOpenSpaceSettings });
         return () => setServices({});
-    }, [onAddToSpace, onOpenRoomSettings, onOpenSpaceSettings, setServices]);
+    }, [onAddToSpace, onOpenJoinByAddress, onOpenRoomSettings, onOpenSpaceSettings, setServices]);
 
     const handleCloseRequest = (open: boolean) => {
         if (open || leavePending.current) return;

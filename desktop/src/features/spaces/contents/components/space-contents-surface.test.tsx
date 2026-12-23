@@ -80,6 +80,7 @@ function SurfaceHarness({
   controller,
   fallbackJoinedRows,
   initialSnapshot,
+  joinedRoomIds,
   onAdd = vi.fn(),
   onOpenPreview,
   onOpenRoom = vi.fn(),
@@ -89,6 +90,7 @@ function SurfaceHarness({
   controller: SpaceContentsController;
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
   initialSnapshot: SpaceContentsControllerSnapshot;
+  joinedRoomIds?: ReadonlySet<string>;
   onAdd?: (() => void) | null;
   onOpenPreview: (
     row: VisibleSpaceRoomRow,
@@ -105,6 +107,7 @@ function SurfaceHarness({
       clientId="alice@example.org"
       controller={controller}
       fallbackJoinedRows={fallbackJoinedRows}
+      joinedRoomIds={joinedRoomIds}
       navigationPath={[
         {
           clientId: "alice@example.org",
@@ -510,10 +513,13 @@ describe("SpaceContentsSurface", () => {
     expect(rows[1]!.querySelector("p")?.textContent).toBe("Drop-in audio");
     expect(rows[2]!.querySelector("p")?.textContent).toBe("#secret:example.org");
 
-    // Compact row height and cursor styling.
+    // Compact row height and cursor styling (all rows are clickable to open destination or preview).
     expect(rows[0]!.className).toContain("min-h-14");
     expect(rows[0]!.className).toContain("cursor-pointer");
-    expect(rows[3]!.className).not.toContain("cursor-pointer");
+    expect(rows[3]!.className).toContain("cursor-pointer");
+    expect(rows[3]!.querySelector("button")).toBeNull();
+    expect(rows[3]!.textContent).toContain("Invite only");
+    expect(rows[3]!.textContent).not.toContain("Unavailable");
 
     // Joined Open is softened to ghost; Join is primary; View invite is secondary.
     const openBtn = Array.from(rows[0]!.querySelectorAll("button")).find(
@@ -1199,6 +1205,175 @@ describe("SpaceContentsSurface", () => {
     } finally {
       globalThis.IntersectionObserver = originalIntersectionObserver;
     }
+  });
+
+  it("renders explicit status badges instead of disabled Unavailable buttons, handles allowed_room_ids eligibility, and opens preview on click, Enter, and Space", async () => {
+    const rootId = "!engineering:example.org";
+    const joinedRoomIds = new Set([rootId]);
+    const inviteOnlyRoom = room(
+      "!invite-only:example.org",
+      "Invite Only Room",
+      RoomType.Default,
+      "Unknown",
+      { join_rule: "Invite" },
+    );
+    const privateRoom = room(
+      "!private:example.org",
+      "Private Room",
+      RoomType.Default,
+      "Unknown",
+      { join_rule: "Private" },
+    );
+    const ineligibleRestricted = room(
+      "!restricted-locked:example.org",
+      "Restricted Locked",
+      RoomType.Default,
+      "Unknown",
+      {
+        join_rule: "Restricted",
+        allowed_room_ids: ["!other-space:example.org"],
+      },
+    );
+    const eligibleKnockRestricted = room(
+      "!knock-restricted-ok:example.org",
+      "Eligible Knock Restricted",
+      RoomType.Default,
+      "Unknown",
+      {
+        join_rule: "KnockRestricted",
+        allowed_room_ids: [rootId],
+      },
+    );
+    const requestedRoom = room(
+      "!knocked:example.org",
+      "Pending Approval",
+      RoomType.Default,
+      "Knocked",
+      { join_rule: "Knock" },
+    );
+    const bannedRoom = room(
+      "!banned:example.org",
+      "Banned Room",
+      RoomType.Default,
+      "Banned",
+      { join_rule: "Public" },
+    );
+    const unknownRuleRoom = room(
+      "!unknown:example.org",
+      "Unknown Rule",
+      RoomType.Default,
+      "Unknown",
+      { join_rule: "Unknown" },
+    );
+
+    const snapshot = branch(rootId, [
+      inviteOnlyRoom,
+      privateRoom,
+      ineligibleRestricted,
+      eligibleKnockRestricted,
+      requestedRoom,
+      bannedRoom,
+      unknownRuleRoom,
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => snapshot),
+      snapshot: vi.fn(async () => snapshot),
+      paginate: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    const onOpenPreview = vi.fn<
+      (
+        row: VisibleSpaceRoomRow,
+        returnFocusElement: HTMLDivElement | null,
+      ) => void
+    >();
+    await controller.open();
+
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          joinedRoomIds,
+          onOpenPreview,
+        }),
+      );
+    });
+
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    );
+    expect(rows).toHaveLength(7);
+    expect(container.textContent).not.toContain("Unavailable");
+
+    // Non-actionable rows render explicit non-interactive badges (no disabled buttons).
+    const readOnlyExpectations: Array<[number, string, SpaceBranchRoom]> = [
+      [0, "Invite only", inviteOnlyRoom],
+      [1, "Private", privateRoom],
+      [2, "Restricted", ineligibleRestricted],
+      [4, "Requested", requestedRoom],
+      [5, "Banned", bannedRoom],
+      [6, "Limited access", unknownRuleRoom],
+    ];
+    for (const [index, badgeText, expectedRoom] of readOnlyExpectations) {
+      const rowEl = rows[index]!;
+      expect(rowEl.className).toContain("cursor-pointer");
+      expect(rowEl.querySelector("button")).toBeNull();
+      expect(rowEl.textContent).toContain(badgeText);
+
+      // Clicking the row opens preview.
+      onOpenPreview.mockClear();
+      await act(async () => {
+        rowEl.click();
+      });
+      expect(onOpenPreview).toHaveBeenCalledTimes(1);
+      expect(onOpenPreview.mock.calls[0]?.[0].room).toEqual(expectedRoom);
+      expect(onOpenPreview.mock.calls[0]?.[1]).toBe(rowEl);
+
+      // Clicking directly on the badge also bubbles to open preview.
+      const badgeEl = Array.from(rowEl.querySelectorAll("div")).find(
+        (el) => el.textContent === badgeText,
+      );
+      expect(badgeEl).not.toBeUndefined();
+      onOpenPreview.mockClear();
+      await act(async () => {
+        badgeEl!.click();
+      });
+      expect(onOpenPreview).toHaveBeenCalledTimes(1);
+      expect(onOpenPreview.mock.calls[0]?.[0].room).toEqual(expectedRoom);
+
+      // Pressing Enter opens preview.
+      onOpenPreview.mockClear();
+      await act(async () => {
+        rowEl.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+      expect(onOpenPreview).toHaveBeenCalledTimes(1);
+      expect(onOpenPreview.mock.calls[0]?.[0].room).toEqual(expectedRoom);
+
+      // Pressing Space opens preview.
+      onOpenPreview.mockClear();
+      await act(async () => {
+        rowEl.dispatchEvent(
+          new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+        );
+      });
+      expect(onOpenPreview).toHaveBeenCalledTimes(1);
+      expect(onOpenPreview.mock.calls[0]?.[0].room).toEqual(expectedRoom);
+    }
+
+    // Eligible KnockRestricted row upgrades to a Join button.
+    const eligibleRow = rows[3]!;
+    const joinBtn = eligibleRow.querySelector("button");
+    expect(joinBtn?.textContent).toBe("Join");
+    expect(joinBtn?.disabled).toBe(false);
   });
 
 });

@@ -194,6 +194,7 @@
       "dismiss": "关闭",
       "done": "完成",
       "download": "下载",
+      "edit": "",
       "forward": "转发",
       "later": "稍后",
       "maximize": "最大化",
@@ -440,6 +441,19 @@
       "keys": "暂未获取到此消息的加密密钥。请在恢复或收到密钥后重试。",
       "loading": "正在打开消息…",
       "unavailable": "此账号无法查看这条消息。请重试，或选择其他账号。"
+    },
+    "roomJoin": {
+      "acceptingInvite": "",
+      "elapsedSeconds": "",
+      "joinedTarget": "",
+      "joining": "",
+      "joiningServer": "",
+      "knocking": "",
+      "knockSucceeded": "",
+      "moreJobs_other": "",
+      "open": "",
+      "resolvingAddress": "",
+      "syncingRoom": ""
     }
   },
   "roomEmoticons": {
@@ -532,6 +546,27 @@
       }
     }
   },
+  "roomJoin": {
+    "errors": {
+      "cancelled": "",
+      "forbidden": "",
+      "invalidAddress": "",
+      "joinFailed": "",
+      "notFound": "",
+      "notFoundOnServer": "",
+      "rateLimited": "",
+      "rateLimitedSeconds": "",
+      "syncTimeout": "",
+      "timeoutJoin": "",
+      "timeoutJoinServer": "",
+      "timeoutPreview": "",
+      "unreachableJoin": "",
+      "unreachableJoinServer": "",
+      "unreachablePreview": "",
+      "unreachablePreviewServer": "",
+      "unsupportedRoomVersion": ""
+    }
+  },
   "roomList": {
     "actions": {
       "addToSpace": "添加到空间",
@@ -581,6 +616,7 @@
         "topic": "主题"
       },
       "join": {
+        "banned": "",
         "blocked": "此房间无法直接加入，请向房间版主请求邀请。",
         "description": "通过别名或房间 ID 加入房间或空间。",
         "knockReason": "给版主的留言",
@@ -588,6 +624,7 @@
         "memberCount_other": "{{count}} 位成员",
         "spaceContextDescription": "在空间视图中，加入的房间也将自动关联到该空间。",
         "status": {
+          "banned": "",
           "detailsUnavailable": "无法获取详情",
           "inviteOnly": "需要邀请",
           "joinable": "可加入",
@@ -2662,8 +2699,6 @@
         "join": "",
         "open": "",
         "request": "",
-        "requested": "",
-        "unavailable": "",
         "viewInvite": ""
       },
       "add": "添加房间或空间",
@@ -2700,17 +2735,30 @@
         "conversation": "对话",
         "join": "加入",
         "joinRules": {
+          "inviteOnly": "",
           "knock": "",
+          "knockRestricted": "",
           "limited": "",
           "private": "",
           "public": "",
           "restricted": ""
         },
         "members": "成员",
+        "notices": {
+          "bannedRoom": "",
+          "bannedSpace": "",
+          "inviteOnlyRoom": "",
+          "inviteOnlySpace": "",
+          "limitedRoom": "",
+          "limitedSpace": "",
+          "privateRoom": "",
+          "privateSpace": "",
+          "requested": "",
+          "restricted": ""
+        },
         "request": "申请加入",
         "room": "房间",
         "space": "空间",
-        "unavailable": "不可用",
         "working": "处理中…"
       },
       "roomsTitle": "",
@@ -2720,6 +2768,14 @@
         "labelRooms": "",
         "placeholder": "搜索已加载的房间和空间",
         "placeholderRooms": ""
+      },
+      "status": {
+        "banned": "",
+        "inviteOnly": "",
+        "limited": "",
+        "private": "",
+        "requested": "",
+        "restricted": ""
       },
       "suggested": "推荐",
       "title": "内容",
@@ -3015,11 +3071,95 @@
       },
       "checkingPermissions": "正在检查发言权限…",
       "draftSaveFailed": "无法安全保存草稿，请保持此窗口打开并重试。",
+      "join": {
+        "actions": {
+          "accept": "",
+          "here": "",
+          "join": "",
+          "open": "",
+          "pending": "",
+          "request": ""
+        },
+        "addNote": "",
+        "badges": {
+          "alreadyJoined": "",
+          "approvalRequired": "",
+          "banned": "",
+          "detailsUnavailable": "",
+          "invited": "",
+          "inviteOnly": "",
+          "joinable": "",
+          "requestPending": "",
+          "spaceMembersOnly": ""
+        },
+        "hints": {
+          "addServerDomain": "",
+          "checking": "",
+          "checkingServer": "",
+          "idle": "",
+          "incompleteUri": "",
+          "stillChecking": "",
+          "stillCheckingServer": "",
+          "tabCompleteHomeserver": ""
+        },
+        "joinAnyway": "",
+        "manage": "",
+        "previewUnavailable": ""
+      },
       "permissionsUnavailable": "无法检查你的发言权限。",
       "postingRestricted": "你没有在此房间发言的权限。",
       "recoverDraft": "新建草稿并保存",
       "replyingTo": "正在回复",
-      "roomUpgraded": "此对话已移至新房间。"
+      "roomUpgraded": "此对话已移至新房间。",
+      "slash": {
+        "ban": {
+          "description": "",
+          "success": ""
+        },
+        "common": {
+          "matrixUserParam": "",
+          "reasonParam": ""
+        },
+        "gif": {
+          "description": "",
+          "param": ""
+        },
+        "ignore": {
+          "description": "",
+          "success": ""
+        },
+        "join": {
+          "description": "",
+          "placeholder": "",
+          "usageParam": ""
+        },
+        "kick": {
+          "description": "",
+          "success": ""
+        },
+        "leave": {
+          "description": "",
+          "usageError": ""
+        },
+        "me": {
+          "description": "",
+          "param": ""
+        },
+        "unignore": {
+          "description": "",
+          "success": ""
+        },
+        "validation": {
+          "incompleteRoomAddress": "",
+          "invalidParameter": "",
+          "invalidRoomAddress": "",
+          "invalidUserId": "",
+          "mustBeNumber": "",
+          "required": "",
+          "unexpectedText": "",
+          "userIdNotRoomAddress": ""
+        }
+      }
     },
     "gifPicker": {
       "actions": {

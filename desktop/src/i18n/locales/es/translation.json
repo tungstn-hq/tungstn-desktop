@@ -194,6 +194,7 @@
       "dismiss": "Descartar",
       "done": "Listo",
       "download": "Descargar",
+      "edit": "",
       "forward": "Adelante",
       "later": "Más tarde",
       "maximize": "Maximizar",
@@ -454,6 +455,21 @@
       "keys": "Las claves de cifrado de este mensaje aún no están disponibles. Vuelve a intentarlo después de recuperar o recibir las claves.",
       "loading": "Abriendo mensaje…",
       "unavailable": "Este mensaje no está disponible para esta cuenta. Reinténtalo o elige otra cuenta."
+    },
+    "roomJoin": {
+      "acceptingInvite": "",
+      "elapsedSeconds": "",
+      "joinedTarget": "",
+      "joining": "",
+      "joiningServer": "",
+      "knocking": "",
+      "knockSucceeded": "",
+      "moreJobs_one": "",
+      "moreJobs_many": "",
+      "moreJobs_other": "",
+      "open": "",
+      "resolvingAddress": "",
+      "syncingRoom": ""
     }
   },
   "roomEmoticons": {
@@ -552,6 +568,27 @@
       }
     }
   },
+  "roomJoin": {
+    "errors": {
+      "cancelled": "",
+      "forbidden": "",
+      "invalidAddress": "",
+      "joinFailed": "",
+      "notFound": "",
+      "notFoundOnServer": "",
+      "rateLimited": "",
+      "rateLimitedSeconds": "",
+      "syncTimeout": "",
+      "timeoutJoin": "",
+      "timeoutJoinServer": "",
+      "timeoutPreview": "",
+      "unreachableJoin": "",
+      "unreachableJoinServer": "",
+      "unreachablePreview": "",
+      "unreachablePreviewServer": "",
+      "unsupportedRoomVersion": ""
+    }
+  },
   "roomList": {
     "actions": {
       "addToSpace": "Añadir al espacio",
@@ -601,6 +638,7 @@
         "topic": "Tema"
       },
       "join": {
+        "banned": "",
         "blocked": "No puedes unirte directamente a esta sala. Pide una invitación a un moderador de la sala.",
         "description": "Únete a una sala o espacio mediante su alias o ID de sala.",
         "knockReason": "Mensaje para los moderadores",
@@ -610,6 +648,7 @@
         "memberCount_other": "{{count}} miembros",
         "spaceContextDescription": "Desde un espacio, la sala a la que te unas también se vinculará a ese espacio.",
         "status": {
+          "banned": "",
           "detailsUnavailable": "Detalles no disponibles",
           "inviteOnly": "Requiere invitación",
           "joinable": "Acceso abierto",
@@ -2696,8 +2735,6 @@
         "join": "",
         "open": "",
         "request": "",
-        "requested": "",
-        "unavailable": "",
         "viewInvite": ""
       },
       "add": "Añadir sala o espacio",
@@ -2736,17 +2773,30 @@
         "conversation": "Conversación",
         "join": "Unirse",
         "joinRules": {
+          "inviteOnly": "",
           "knock": "",
+          "knockRestricted": "",
           "limited": "",
           "private": "",
           "public": "",
           "restricted": ""
         },
         "members": "Miembros",
+        "notices": {
+          "bannedRoom": "",
+          "bannedSpace": "",
+          "inviteOnlyRoom": "",
+          "inviteOnlySpace": "",
+          "limitedRoom": "",
+          "limitedSpace": "",
+          "privateRoom": "",
+          "privateSpace": "",
+          "requested": "",
+          "restricted": ""
+        },
         "request": "Solicitar unirse",
         "room": "Sala",
         "space": "Espacio",
-        "unavailable": "No disponible",
         "working": "Procesando…"
       },
       "roomsTitle": "",
@@ -2756,6 +2806,14 @@
         "labelRooms": "",
         "placeholder": "Buscar salas y espacios cargados",
         "placeholderRooms": ""
+      },
+      "status": {
+        "banned": "",
+        "inviteOnly": "",
+        "limited": "",
+        "private": "",
+        "requested": "",
+        "restricted": ""
       },
       "suggested": "Sugerido",
       "title": "Contenido",
@@ -3075,11 +3133,95 @@
       },
       "checkingPermissions": "Comprobando los permisos para enviar mensajes…",
       "draftSaveFailed": "No se pudo guardar el borrador de forma segura. Mantén esta ventana abierta y reinténtalo.",
+      "join": {
+        "actions": {
+          "accept": "",
+          "here": "",
+          "join": "",
+          "open": "",
+          "pending": "",
+          "request": ""
+        },
+        "addNote": "",
+        "badges": {
+          "alreadyJoined": "",
+          "approvalRequired": "",
+          "banned": "",
+          "detailsUnavailable": "",
+          "invited": "",
+          "inviteOnly": "",
+          "joinable": "",
+          "requestPending": "",
+          "spaceMembersOnly": ""
+        },
+        "hints": {
+          "addServerDomain": "",
+          "checking": "",
+          "checkingServer": "",
+          "idle": "",
+          "incompleteUri": "",
+          "stillChecking": "",
+          "stillCheckingServer": "",
+          "tabCompleteHomeserver": ""
+        },
+        "joinAnyway": "",
+        "manage": "",
+        "previewUnavailable": ""
+      },
       "permissionsUnavailable": "No se pudieron comprobar tus permisos para enviar mensajes.",
       "postingRestricted": "No tienes permiso para enviar mensajes en esta sala.",
       "recoverDraft": "Empezar un nuevo borrador guardado",
       "replyingTo": "Respondiendo a",
-      "roomUpgraded": "La conversación continúa en la sala de reemplazo."
+      "roomUpgraded": "La conversación continúa en la sala de reemplazo.",
+      "slash": {
+        "ban": {
+          "description": "",
+          "success": ""
+        },
+        "common": {
+          "matrixUserParam": "",
+          "reasonParam": ""
+        },
+        "gif": {
+          "description": "",
+          "param": ""
+        },
+        "ignore": {
+          "description": "",
+          "success": ""
+        },
+        "join": {
+          "description": "",
+          "placeholder": "",
+          "usageParam": ""
+        },
+        "kick": {
+          "description": "",
+          "success": ""
+        },
+        "leave": {
+          "description": "",
+          "usageError": ""
+        },
+        "me": {
+          "description": "",
+          "param": ""
+        },
+        "unignore": {
+          "description": "",
+          "success": ""
+        },
+        "validation": {
+          "incompleteRoomAddress": "",
+          "invalidParameter": "",
+          "invalidRoomAddress": "",
+          "invalidUserId": "",
+          "mustBeNumber": "",
+          "required": "",
+          "unexpectedText": "",
+          "userIdNotRoomAddress": ""
+        }
+      }
     },
     "gifPicker": {
       "actions": {

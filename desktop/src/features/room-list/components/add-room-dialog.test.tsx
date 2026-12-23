@@ -867,4 +867,93 @@ describe("AddRoomDialog", () => {
     );
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("opens prefilled on Join by Address when handed off from /join and previews immediately", async () => {
+    vi.useFakeTimers();
+    roomBridgeMocks.previewRoomByAddress.mockResolvedValueOnce({
+      address: "#guild:matrix.org",
+      allowed_room_ids: [],
+      avatar_url: null,
+      can_join_restricted: false,
+      client_id: "@alice:matrix.org",
+      display_name: "Private Guild",
+      is_direct: false,
+      join_rule: "Knock",
+      join_rule_raw: "knock",
+      member_count: 14,
+      membership: "Left",
+      room_id: "!guild:matrix.org",
+      room_type: RoomType.Default,
+      topic: "Members only",
+    });
+
+    await act(async () => {
+      root.render(createElement(AddRoomDialog, {
+        open: true,
+        onClose: vi.fn(),
+        initialView: "join",
+        initialAddress: "#guild:matrix.org",
+      }));
+    });
+
+    const addressInput = document.querySelector<HTMLInputElement>("input[spellcheck='false']");
+    expect(addressInput?.value).toBe("#guild:matrix.org");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+    });
+
+    expect(roomBridgeMocks.previewRoomByAddress).toHaveBeenCalledWith("#guild:matrix.org", "@alice:matrix.org");
+    expect(document.body.textContent).toContain("Private Guild");
+    expect(document.body.textContent).toContain("Message to moderators");
+    vi.useRealTimers();
+  });
+
+  it("auto-previews valid port, localhost, IPv6, and Room v12 serverless addresses on handoff", async () => {
+    vi.useFakeTimers();
+    for (const addr of [
+      "#guild:example.org:8448",
+      "#guild:localhost",
+      "#guild:[::1]",
+      "!room-reference-hash",
+    ]) {
+      roomBridgeMocks.previewRoomByAddress.mockClear();
+      roomBridgeMocks.previewRoomByAddress.mockResolvedValueOnce({
+        address: addr,
+        allowed_room_ids: [],
+        avatar_url: null,
+        can_join_restricted: false,
+        client_id: "@alice:matrix.org",
+        display_name: "Valid Target",
+        is_direct: false,
+        join_rule: "Public",
+        join_rule_raw: "public",
+        member_count: 5,
+        membership: "Left",
+        room_id: "!valid:example.org",
+        room_type: RoomType.Default,
+        topic: null,
+      });
+
+      await act(async () => {
+        root.render(createElement(AddRoomDialog, { open: false, onClose: vi.fn() }));
+      });
+      await act(async () => {
+        root.render(createElement(AddRoomDialog, {
+          open: true,
+          onClose: vi.fn(),
+          initialView: "join",
+          initialAddress: addr,
+        }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.resolve();
+      });
+
+      expect(roomBridgeMocks.previewRoomByAddress).toHaveBeenCalledWith(addr, "@alice:matrix.org");
+    }
+    vi.useRealTimers();
+  });
 });

@@ -105,16 +105,16 @@ describe("room join slash command", () => {
     });
     expect(joinCommand?.parameters[0]).toMatchObject({
       id: "roomAddress",
-      label: "room/space address",
-      placeholder: "room/space address",
+      label: "#room:server",
+      placeholder: "#room:server or !id:server",
       type: "room-address",
       required: true,
       initialText: "",
     });
-    expect(joinCommand ? formatSlashCommandUsage(joinCommand) : null).toBe("/join room/space address");
+    expect(joinCommand ? formatSlashCommandUsage(joinCommand) : null).toBe("/join #room:server");
   });
 
-  it("parses room IDs, canonical aliases, matrix.to links, and explicit via routing", () => {
+  it("parses room IDs, canonical aliases, matrix.to links, matrix: URIs, and explicit via routing", () => {
     expect(parseSlashCommand("/join !room:example.org")).toEqual({
       ok: true,
       value: { kind: "join", roomAddress: "!room:example.org" },
@@ -122,6 +122,10 @@ describe("room join slash command", () => {
     expect(parseSlashCommand("/join !room-reference-hash")).toEqual({
       ok: true,
       value: { kind: "join", roomAddress: "!room-reference-hash" },
+    });
+    expect(parseSlashCommand("/join !abc?via=resident.example")).toEqual({
+      ok: true,
+      value: { kind: "join", roomAddress: "!abc?via=resident.example" },
     });
     expect(parseSlashCommand("/join #room:example.org")).toEqual({
       ok: true,
@@ -143,12 +147,28 @@ describe("room join slash command", () => {
       ok: true,
       value: { kind: "join", roomAddress: "https://matrix.to/#/!space:origin.example?via=resident.example" },
     });
+    expect(parseSlashCommand("/join https://matrix.to/#/%23alias%3Aexample.org/%24event?via=one.test")).toEqual({
+      ok: true,
+      value: { kind: "join", roomAddress: "https://matrix.to/#/%23alias%3Aexample.org/%24event?via=one.test" },
+    });
+    expect(parseSlashCommand("/join matrix:r/tungstn:matrix.org")).toEqual({
+      ok: true,
+      value: { kind: "join", roomAddress: "matrix:r/tungstn:matrix.org" },
+    });
+    expect(parseSlashCommand("/join matrix:roomid/room:example.org/e/old?via=first.example")).toEqual({
+      ok: true,
+      value: { kind: "join", roomAddress: "matrix:roomid/room:example.org/e/old?via=first.example" },
+    });
   });
 
-  it("rejects invalid room addresses and extra arguments", () => {
+  it("rejects invalid room addresses, user IDs, and extra arguments", () => {
     expect(parseSlashCommand("/join room")).toMatchObject({
       ok: false,
-      message: "Enter a Matrix room or space address like !room:example.org or #room:example.org.",
+      message: "Enter #room:server, !id:server, or a Matrix link.",
+    });
+    expect(parseSlashCommand("/join @alice:example.org")).toMatchObject({
+      ok: false,
+      message: "That's a user ID — enter #room:server, !id:server, or a Matrix link.",
     });
     expect(parseSlashCommand("/join !room:example.org extra")).toEqual({
       ok: false,
@@ -157,7 +177,7 @@ describe("room join slash command", () => {
     expect(parseSlashCommand("hello /join !room:example.org")).toBeNull();
   });
 
-  it("tracks room address validation state in command drafts", () => {
+  it("distinguishes missing, incomplete, invalid, and valid room address states in command drafts", () => {
     expect(getSlashCommandDraft("/join !room:example.org")?.parameters[0]).toMatchObject({
       value: "!room:example.org",
       start: 6,
@@ -171,7 +191,28 @@ describe("room join slash command", () => {
       end: 6,
       validation: {
         state: "missing",
-        message: "room/space address is required.",
+        message: "#room:server is required.",
+      },
+    });
+
+    expect(getSlashCommandDraft("/join #japanese_anime")?.parameters[0]).toMatchObject({
+      value: "#japanese_anime",
+      validation: {
+        state: "incomplete",
+      },
+    });
+
+    expect(getSlashCommandDraft("/join !abc")?.parameters[0]).toMatchObject({
+      value: "!abc",
+      validation: {
+        state: "incomplete",
+      },
+    });
+
+    expect(getSlashCommandDraft("/join https://matrix.to/#/")?.parameters[0]).toMatchObject({
+      value: "https://matrix.to/#/",
+      validation: {
+        state: "incomplete",
       },
     });
 
@@ -179,33 +220,15 @@ describe("room join slash command", () => {
       value: "room",
       validation: {
         state: "invalid",
-        message: "Enter a Matrix room or space address like !room:example.org or #room:example.org.",
+        message: "Enter #room:server, !id:server, or a Matrix link.",
       },
     });
   });
 
-  it("focuses the joined room after joining through the room bridge context", async () => {
+  it("submits join non-blockingly through context.submitRoomJoin without returning a raw-ID toast", async () => {
     const command = getSlashCommandDefinition("join");
     const parsed = parseSlashCommand("/join !room:example.org");
-    const preview = {
-      client_id: "client",
-      room_id: "!room:example.org",
-      address: "!room:example.org",
-      display_name: "Example Room",
-      avatar_url: null,
-      topic: null,
-      room_type: "Default" as const,
-      is_direct: false,
-      member_count: 1,
-      membership: "Left" as const,
-      join_rule: "Public" as const,
-      join_rule_raw: null,
-      allowed_room_ids: [],
-      can_join_restricted: false,
-    };
-    const previewRoomByAddress = vi.fn(async () => preview);
-    const joinRoomByAddress = vi.fn(async () => "!joined:example.org");
-    const focusJoinedRoomOrSpace = vi.fn(async () => undefined);
+    const submitRoomJoin = vi.fn(() => ({}));
 
     expect(command?.execute).toBeDefined();
     if (!command?.execute || !parsed?.ok) throw new Error("Expected executable join command");
@@ -215,23 +238,13 @@ describe("room join slash command", () => {
       roomId: "!current:example.org",
       banRoomUser: vi.fn(async () => undefined),
       confirmLeaveRoom: vi.fn(),
-      focusJoinedRoomOrSpace,
       ignoreUser: vi.fn(async () => undefined),
-      joinRoomByAddress,
       kickRoomUser: vi.fn(async () => undefined),
-      previewRoomByAddress,
       sendEmoteMessage: vi.fn(async () => undefined),
+      submitRoomJoin,
       unignoreUser: vi.fn(async () => undefined),
-    }, parsed.value)).resolves.toEqual({ successMessage: "Joined !joined:example.org" });
-    expect(previewRoomByAddress).toHaveBeenCalledWith("!room:example.org", "client");
-    expect(joinRoomByAddress).toHaveBeenCalledWith("!room:example.org", "client");
-    expect(focusJoinedRoomOrSpace).toHaveBeenCalledWith(
-      preview,
-      "!joined:example.org",
-    );
-    expect(joinRoomByAddress.mock.invocationCallOrder[0]!).toBeLessThan(
-      focusJoinedRoomOrSpace.mock.invocationCallOrder[0]!,
-    );
+    }, parsed.value)).resolves.toEqual({});
+    expect(submitRoomJoin).toHaveBeenCalledWith("!room:example.org");
   });
 });
 
@@ -366,6 +379,7 @@ describe("room moderation and emote slash commands", () => {
       kickRoomUser,
       previewRoomByAddress: vi.fn(),
       sendEmoteMessage,
+      submitRoomJoin: vi.fn(() => ({})),
       unignoreUser: vi.fn(async () => undefined),
     };
 

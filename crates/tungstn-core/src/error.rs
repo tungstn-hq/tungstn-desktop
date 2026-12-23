@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::client::ClientId;
 use crate::verification::VerificationError;
 use matrix_sdk::ruma::api::error::{
-    Error as MatrixApiError, ErrorBody, ErrorKind as MatrixErrorKind,
+    Error as MatrixApiError, ErrorBody, ErrorKind as MatrixErrorKind, RetryAfter,
 };
 use matrix_sdk::{encryption::CryptoStoreError, media::MediaError};
 
@@ -19,6 +19,22 @@ pub(crate) fn matrix_client_error(error: &MatrixApiError) -> CoreError {
 
     if let Some(MatrixErrorKind::UnknownToken(data)) = error.error_kind() {
         return CoreError::session_invalidated(data.soft_logout, msg);
+    }
+
+    if let Some(MatrixErrorKind::LimitExceeded(details)) = error.error_kind()
+        && let Some(retry_after) = &details.retry_after
+    {
+        let delay = match retry_after {
+            RetryAfter::Delay(delay) => *delay,
+            RetryAfter::DateTime(time) => time
+                .duration_since(std::time::SystemTime::now())
+                .unwrap_or_default(),
+        };
+        return CoreError::MatrixRateLimited {
+            code: Some(error.status_code.as_u16().to_string()),
+            msg,
+            retry_after_ms: u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+        };
     }
 
     let kind = error
@@ -267,6 +283,13 @@ pub enum CoreError {
         msg: String,
     },
 
+    #[error("matrix API error (M_LIMIT_EXCEEDED): {msg}")]
+    MatrixRateLimited {
+        code: Option<String>,
+        msg: String,
+        retry_after_ms: u64,
+    },
+
     #[error("{msg}")]
     MediaTooLarge { max: u64, current: u64, msg: String },
 
@@ -332,6 +355,12 @@ pub enum CoreError {
 
     #[error("network error: {0}")]
     Network(String),
+
+    #[error("request timed out: {0}")]
+    Timeout(String),
+
+    #[error("Join cancelled.")]
+    RoomJoinCancelled,
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -812,5 +841,34 @@ mod tests {
         assert!(!change_text.contains("hs.internal"));
         assert!(!change_text.contains("secret=123"));
         assert!(std::error::Error::source(&change).is_some());
+    }
+
+    #[test]
+    fn matrix_client_error_preserves_retry_after_ms_for_limit_exceeded() {
+        use matrix_sdk::ruma::api::error::{
+            Error as MatrixApiError, ErrorBody, ErrorKind as MatrixErrorKind,
+            LimitExceededErrorData, RetryAfter, StandardErrorBody,
+        };
+        use std::time::Duration;
+
+        let mut details = LimitExceededErrorData::new();
+        details.retry_after = Some(RetryAfter::Delay(Duration::from_millis(4_200)));
+        let api_error = MatrixApiError::new(
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            ErrorBody::Standard(StandardErrorBody::new(
+                MatrixErrorKind::LimitExceeded(details),
+                "Too many requests".to_owned(),
+            )),
+        );
+
+        let core_err = super::matrix_client_error(&api_error);
+        assert!(matches!(
+            core_err,
+            CoreError::MatrixRateLimited {
+                code: Some(ref code),
+                retry_after_ms: 4_200,
+                ..
+            } if code == "429"
+        ));
     }
 }

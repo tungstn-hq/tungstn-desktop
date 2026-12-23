@@ -83,6 +83,7 @@ export function SpaceContentsSurface({
   clientId,
   controller,
   fallbackJoinedRows = EMPTY_FALLBACK_ROWS,
+  joinedRoomIds,
   navigationPath,
   onAdd,
   onNavigateBreadcrumb,
@@ -95,6 +96,7 @@ export function SpaceContentsSurface({
   clientId: string;
   controller: SpaceContentsController;
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
+  joinedRoomIds?: ReadonlySet<string>;
   navigationPath: SpaceNavigationItem[];
   onAdd: (() => void) | null;
   onNavigateBreadcrumb: (index: number) => void;
@@ -251,16 +253,12 @@ export function SpaceContentsSurface({
   };
 
   const activateRow = (row: VisibleSpaceRoomRow) => {
-    const action = spaceContentsAction(row.room);
+    const action = spaceContentsAction(row.room, joinedRoomIds);
     if (action === "openRoom") {
       onOpenRoom(row.room.room_id);
     } else if (action === "openSpace") {
       onOpenSpace(row);
-    } else if (
-      action === "join"
-      || action === "knock"
-      || action === "invite"
-    ) {
+    } else {
       onOpenPreview(row, rowRefs.current.get(row.key) ?? null);
     }
   };
@@ -417,6 +415,7 @@ export function SpaceContentsSurface({
         }}
         clientId={clientId}
         focused={focused}
+        joinedRoomIds={joinedRoomIds}
         row={item}
         showExpandColumn={hasExpandableRows}
         onActivate={activateRow}

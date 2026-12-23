@@ -20,6 +20,16 @@ import { useRoomOrderStore } from "./room-order-store";
 
 const positionPrefix = "tungstn-position:";
 
+type AccountStateCleanupHandler = (retiredClientIds: readonly string[], clearAll: boolean) => void;
+const accountStateCleanupHandlers = new Set<AccountStateCleanupHandler>();
+
+export function registerAccountStateCleanup(handler: AccountStateCleanupHandler): () => void {
+  accountStateCleanupHandlers.add(handler);
+  return () => {
+    accountStateCleanupHandlers.delete(handler);
+  };
+}
+
 function storageKeys(): string[] {
   return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
     .filter((key): key is string => key !== null);
@@ -84,6 +94,10 @@ export function clearAccountRendererState(clientIds: readonly string[], clearAll
   useSoundboardAudioPreferenceStore.setState(state => ({
     mutedSendersByAccount: keptEntries(state.mutedSendersByAccount),
   }));
+  const retiredList = [...retired];
+  for (const handler of accountStateCleanupHandlers) {
+    handler(retiredList, clearAll);
+  }
   if (clearAll) {
     soundboardAudioEngine.stopAll();
     useSoundboardStore.getState().reset();

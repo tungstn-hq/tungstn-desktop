@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::super::{
-    ADD_ROOM_LOCAL_ALIAS, CREATE_DIRECT_MESSAGE, CREATE_ROOM_ENTRY, GET_MY_PROFILE,
-    JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, SET_ROOM_CANONICAL_ALIAS,
+    ADD_ROOM_LOCAL_ALIAS, CANCEL_ROOM_JOIN, CREATE_DIRECT_MESSAGE, CREATE_ROOM_ENTRY,
+    GET_MY_PROFILE, JOIN_ROOM_BY_ADDRESS, KNOCK_ROOM_BY_ADDRESS, SET_ROOM_CANONICAL_ALIAS,
     SET_ROOM_DIRECTORY_VISIBILITY, SET_ROOM_GUEST_ACCESS, SET_ROOM_HISTORY_VISIBILITY,
     SET_ROOM_JOIN_RULE, SET_ROOM_NOTIFICATION_MODE, SET_ROOM_NOTIFICATION_SETTING, UPGRADE_ROOM,
     assert_invalid_arguments, test_state,
@@ -191,6 +191,13 @@ async fn discovery_identities_preserve_camel_case_field_diagnostics() {
             json!({}),
             "address",
             json!({ "address": false }),
+            "invalid type: boolean `false`, expected a string",
+        ),
+        (
+            CANCEL_ROOM_JOIN,
+            json!({}),
+            "operationId",
+            json!({ "operationId": false }),
             "invalid type: boolean `false`, expected a string",
         ),
         (

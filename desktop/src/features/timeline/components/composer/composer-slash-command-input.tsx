@@ -1,15 +1,48 @@
+import { Loader2 } from "lucide-react";
 import { slashKeys } from "../timeline-shortcuts";
 import { Fragment, forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { ComposerEditorHandle } from "./composer-editor-handle";
 import { defaultSlashCommandController, type SlashCommandDraft, type SlashCommandParameterDraft } from "./composer-slash-commands";
 
+export type SlashCommandParameterTone =
+    | "neutral"
+    | "loading"
+    | "success"
+    | "info"
+    | "warning"
+    | "destructive";
+
 export interface SlashCommandParameterRenderMetadata {
     state?: "valid" | "loading" | "invalid";
+    tone?: SlashCommandParameterTone;
     hint?: string | null;
+    hintTone?: "muted" | "destructive";
+    showLoadingSpinner?: boolean;
 }
 
 export type SlashCommandParameterRenderMetadataMap = ReadonlyMap<string, SlashCommandParameterRenderMetadata>;
+
+const PARAMETER_TONE_CLASS_NAMES: Record<SlashCommandParameterTone, string> = {
+    neutral: "border-border bg-background/40 text-foreground",
+    loading: "border-primary/40 bg-primary/5 text-foreground",
+    success: "border-success/55 bg-success/10 text-foreground",
+    info: "border-primary/50 bg-primary/10 text-foreground",
+    warning: "border-warning/55 bg-warning/10 text-foreground",
+    destructive: "border-destructive/60 bg-destructive/10 text-foreground",
+};
+
+function resolveParameterChipTone(
+    parameter: SlashCommandParameterDraft,
+    metadata: SlashCommandParameterRenderMetadata | undefined,
+): SlashCommandParameterTone {
+    if (parameter.validation.state === "invalid") return "destructive";
+    if (metadata?.tone) return metadata.tone;
+    if (metadata?.state === "valid") return "success";
+    if (metadata?.state === "loading") return "loading";
+    if (metadata?.state === "invalid") return "destructive";
+    return "neutral";
+}
 
 interface ComposerSlashCommandInputProps {
     value: string;
@@ -19,6 +52,8 @@ interface ComposerSlashCommandInputProps {
     parameterMetadata?: SlashCommandParameterRenderMetadataMap;
     onValueChange: (value: string, cursorPosition: number) => void;
     onSubmit: () => void;
+    onShiftSubmit?: () => boolean;
+    onBeforeCancel?: () => boolean;
     onCancel: () => void;
     onPasteFiles: (files: File[]) => void;
 }
@@ -195,6 +230,8 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
         parameterMetadata,
         onValueChange,
         onSubmit,
+        onShiftSubmit,
+        onBeforeCancel,
         onCancel,
         onPasteFiles,
     }, ref) {
@@ -418,6 +455,10 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
                 event.preventDefault();
                 event.stopPropagation();
 
+                if (onBeforeCancel?.()) {
+                    return;
+                }
+
                 if (parameter.value.length > 0) {
                     clearParameter(parameter);
                     return;
@@ -533,6 +574,14 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
                 return;
             }
 
+            if (event.key === slashKeys.submit && event.shiftKey) {
+                if (onShiftSubmit?.()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+                return;
+            }
+
             if (event.key === slashKeys.submit && !event.shiftKey) {
                 event.preventDefault();
                 onSubmit();
@@ -577,23 +626,23 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
                 </span>}
                 {displayParameters.map((parameter) => {
                     const metadata = parameterMetadata?.get(parameter.definition.id);
-                    const hasSyntacticError = parameter.validation.state === "invalid"
-                        || parameter.validation.state === "missing";
-                    const hasValidPreview = !hasSyntacticError && metadata?.state === "valid";
+                    const chipTone = resolveParameterChipTone(parameter, metadata);
+                    const showSpinner = Boolean(metadata?.showLoadingSpinner);
 
                     return (
                         <Fragment key={parameter.definition.id}>
                             <span
                                 className={cn(
-                                    "mx-0.5 inline-flex min-h-[1.375rem] items-center rounded-sm border border-border bg-background/40 px-2 align-baseline text-[0.8125rem] leading-[1.375rem] text-foreground",
+                                    "mx-0.5 inline-flex min-h-[1.375rem] items-center rounded-sm border px-2 align-baseline text-[0.8125rem] leading-[1.375rem]",
+                                    !parameter.definition.variadic && "max-w-[min(22rem,55%)] shrink-0 overflow-hidden",
+                                    PARAMETER_TONE_CLASS_NAMES[chipTone],
                                     parameter.value.length === 0 && "text-muted-foreground",
-                                    hasValidPreview && "border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                                    hasSyntacticError && "border-destructive/60",
                                 )}
                                 data-slash-command-param={parameter.definition.id}
                                 data-slash-command-param-type={parameter.definition.type}
                                 data-slash-command-param-validation={parameter.validation.state}
                                 data-slash-command-param-preview={metadata?.state}
+                                data-slash-command-param-tone={chipTone}
                             >
                                 <input
                                     ref={(input) => {
@@ -603,7 +652,7 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
                                             inputRefs.current.delete(parameter.definition.id);
                                         }
                                     }}
-                                    className="min-w-0 [field-sizing:content] bg-transparent p-0 text-[0.8125rem] leading-[1.375rem] text-inherit outline-none placeholder:text-muted-foreground"
+                                    className="min-w-0 max-w-full [field-sizing:content] bg-transparent p-0 text-[0.8125rem] leading-[1.375rem] text-inherit outline-none placeholder:text-muted-foreground"
                                     data-slash-command-param-input={parameter.definition.id}
                                     type={getParameterInputType(parameter)}
                                     autoComplete="off"
@@ -630,10 +679,22 @@ export const ComposerSlashCommandInput = forwardRef<ComposerEditorHandle, Compos
                                         onPasteFiles(files);
                                     }}
                                 />
+                                {showSpinner && (
+                                    <Loader2
+                                        aria-hidden="true"
+                                        data-slash-command-param-spinner={parameter.definition.id}
+                                        className="ml-1.5 size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+                                    />
+                                )}
                             </span>
-                            {hasValidPreview && metadata?.hint && (
+                            {metadata?.hint && (
                                 <span
-                                    className="ml-1 max-w-[16rem] truncate text-[0.8125rem] leading-[1.375rem] text-muted-foreground"
+                                    className={cn(
+                                        "ml-1 min-w-0 flex-1 truncate text-[0.8125rem] leading-[1.375rem]",
+                                        metadata.hintTone === "destructive"
+                                            ? "text-destructive"
+                                            : "text-muted-foreground",
+                                    )}
                                     data-slash-command-param-hint={parameter.definition.id}
                                 >
                                     {metadata.hint}

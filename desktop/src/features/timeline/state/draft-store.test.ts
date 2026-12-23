@@ -86,4 +86,48 @@ describe("durable composer drafts", () => {
     expect(useDraftStore.getState().entries[draftKey("b", "!room")]?.draft.text).toBe("B");
     await flushDraft("b", "!room");
   });
+
+  it("excludes ephemeral non-/me slash commands from roomIds and skips disk persistence while preserving /me and replies", async () => {
+    await loadDraft("a", "!room");
+
+    // Ephemeral slash commands must not stamp a Draft badge or write to disk
+    for (const commandText of ["/join #general:matrix.org", "/leave", "/gif cats", "/me", "/me   "]) {
+      changeDraft("a", "!room", { text: commandText });
+      expect(useDraftStore.getState().roomIds.a ?? []).not.toContain("!room");
+      await flushDraft("a", "!room");
+      expect(api.write).not.toHaveBeenCalled();
+    }
+
+    // /me with non-empty action text IS a real draft
+    changeDraft("a", "!room", { text: "/me waves happily" });
+    expect(useDraftStore.getState().roomIds.a).toContain("!room");
+    await flushDraft("a", "!room");
+    expect(api.write).toHaveBeenCalledTimes(1);
+    expect(api.write.mock.calls[0]?.[2]).toMatchObject({ text: "/me waves happily" });
+
+    // A slash command with an active reply keeps the reply draft visible and persisted
+    api.write.mockClear();
+    changeDraft("a", "!room", {
+      text: "/join #other:matrix.org",
+      reply: { remote_event_id: "$r1", sender_id: "@alice:matrix.org", sender_name: "Alice" },
+    });
+    expect(useDraftStore.getState().roomIds.a).toContain("!room");
+    await flushDraft("a", "!room");
+    expect(api.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves an in-progress ephemeral /join draft during delayed loadDraft without flushing it to disk", async () => {
+    const read = deferred<{ epoch: string; draft: null }>();
+    api.read.mockReturnValueOnce(read.promise);
+    const loading = loadDraft("a", "!room");
+
+    changeDraft("a", "!room", { text: "/join #rust:matrix.org", cursorPosition: 22 });
+    read.resolve({ epoch: "epoch", draft: null });
+    await loading;
+
+    expect(useDraftStore.getState().entries[draftKey("a", "!room")]?.draft.text).toBe("/join #rust:matrix.org");
+    expect(useDraftStore.getState().roomIds.a ?? []).not.toContain("!room");
+    await flushDraft("a", "!room");
+    expect(api.write).not.toHaveBeenCalled();
+  });
 });

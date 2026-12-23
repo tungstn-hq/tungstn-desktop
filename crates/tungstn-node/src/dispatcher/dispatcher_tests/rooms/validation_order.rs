@@ -334,7 +334,10 @@ async fn public_room_alias_validation_precedes_client_lookup() {
 async fn address_commands_project_parse_and_session_failures_to_exact_messages() {
     let (state, data_dir) = test_state("base-room-address-order");
 
-    for address in ["not-a-room-address", "!room:example.org"] {
+    for (address, expected_kind) in [
+        ("not-a-room-address", "InvalidArguments"),
+        ("!room:example.org", "Other"),
+    ] {
         for (command, message) in [
             (
                 JOIN_ROOM_BY_ADDRESS,
@@ -349,7 +352,7 @@ async fn address_commands_project_parse_and_session_failures_to_exact_messages()
                 "Failed to request access. Check the address and try again.",
             ),
         ] {
-            let expected = error("Other", message);
+            let expected = error(expected_kind, message);
             let args = if command == KNOCK_ROOM_BY_ADDRESS {
                 json!({
                     "clientId": "missing-client",

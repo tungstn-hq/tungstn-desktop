@@ -94,6 +94,7 @@ export const CORE_COMMAND_IDS = [
   "get_room_poll_history_state",
   "create_room_entry",
   "join_room_by_address",
+  "cancel_room_join",
   "preview_room_by_address",
   "knock_room_by_address",
   "cancel_knock_request",

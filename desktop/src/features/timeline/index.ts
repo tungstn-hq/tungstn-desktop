@@ -23,7 +23,7 @@ export {
   type TimelineRoomViewState,
 } from "./state/timeline-store-access";
 
-export { useDraftStore, draftKey, loadDraft, loadDraftIndex, flushAllDrafts, removeAccountDrafts } from "./state/draft-store";
+export { useDraftStore, changeDraft, draftKey, loadDraft, loadDraftIndex, flushAllDrafts, removeAccountDrafts } from "./state/draft-store";
 export { readPosition, type ReadingPosition } from "./state/reading-position";
 export { cancelTimelinePlacement, clearTimelineEventFocus, requestTimelineEventFocus, getTimelineEventFocus, subscribeTimelineFocus } from "./state/timeline-store-access";
 export { clearGifCategoryCache } from "./components/composer/gif-picker-search";

@@ -51,6 +51,31 @@ describe("timeline loading presentation", () => {
         expect(overlay?.className).toContain("opacity-100");
     });
 
+    it("reveals the subtle Loading messages label beneath the spinner after 400ms", () => {
+        vi.useFakeTimers();
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        cleanup = () => {
+            act(() => root.unmount());
+            container.remove();
+        };
+
+        act(() => root.render(<TimelineLoadingOverlay visible />));
+
+        const label = () => container.querySelector<HTMLElement>("[data-timeline-loading-label-visible]");
+        expect(label()?.dataset.timelineLoadingLabelVisible).toBe("false");
+        expect(label()?.className).toContain("sr-only");
+
+        act(() => vi.advanceTimersByTime(399));
+        expect(label()?.dataset.timelineLoadingLabelVisible).toBe("false");
+
+        act(() => vi.advanceTimersByTime(1));
+        expect(label()?.dataset.timelineLoadingLabelVisible).toBe("true");
+        expect(label()?.className).not.toContain("sr-only");
+        expect(label()?.textContent).toContain("Loading messages");
+    });
+
     it("filters a transient true state but reveals a sustained one", () => {
         vi.useFakeTimers();
         const container = document.createElement("div");

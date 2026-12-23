@@ -3,7 +3,7 @@ import { RestartUpdateButton } from "./restart-update-button";
  * Main page — 3-pane desktop layout (sidebar + room list + chat view).
  */
 
-import { EventNavigationHost, NavigationHistoryControls, useNavigationRestoration } from "@/features/navigation";
+import { EventNavigationHost, NavigationHistoryControls, RoomJoinHost, useNavigationRestoration } from "@/features/navigation";
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useCoreEvents } from "@/hooks/use-core-events";
 import { useNotificationAudioService } from "@/core/events/notification-audio-service";
@@ -82,6 +82,8 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
     const openSettings = useCommandHandler(commandIds.settingsOpen);
     const [joinOpen, setJoinOpen] = useState(false);
     const [joinDialogSpaceId, setJoinDialogSpaceId] = useState<string | null>(null);
+    const [joinDialogInitialView, setJoinDialogInitialView] = useState<"create" | "join" | "existing">("create");
+    const [joinDialogInitialAddress, setJoinDialogInitialAddress] = useState("");
     const [newChatOpen, setNewChatOpen] = useState(false);
     const activeRoom = useRoomStore((state) => activeRoomId
         ? (state.rooms.find((entry) => entry.client_id === activeClientId && entry.room_id === activeRoomId) ?? null)
@@ -104,6 +106,15 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
 
     const openJoinOrCreateDialog = useCallback(() => {
         setJoinDialogSpaceId(null);
+        setJoinDialogInitialView("create");
+        setJoinDialogInitialAddress("");
+        setJoinOpen(true);
+    }, []);
+
+    const openJoinByAddressDialog = useCallback((initialAddress: string) => {
+        setJoinDialogSpaceId(null);
+        setJoinDialogInitialView("join");
+        setJoinDialogInitialAddress(initialAddress);
         setJoinOpen(true);
     }, []);
 
@@ -115,6 +126,8 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
         }
 
         setJoinDialogSpaceId(targetSpaceId);
+        setJoinDialogInitialView("create");
+        setJoinDialogInitialAddress("");
         setJoinOpen(true);
     }, [activeSpaceId, openJoinOrCreateDialog]);
 
@@ -212,7 +225,10 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
                                 )}
                             >
                                 <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-                                    <EventNavigationHost />
+                                    <div className="pointer-events-none absolute inset-x-2 top-2 z-30 mx-auto flex max-w-xl flex-col gap-2">
+                                        <EventNavigationHost inline />
+                                        <RoomJoinHost onOpenJoinByAddress={openJoinByAddressDialog} />
+                                    </div>
                                     <ActiveContentCoordinator
                                         key={activeClientId}
                                         activeRoom={activeRoom}
@@ -241,6 +257,8 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
                 open={joinOpen}
                 onClose={closeJoinDialog}
                 spaceId={joinDialogSpaceId}
+                initialView={joinDialogInitialView}
+                initialAddress={joinDialogInitialAddress}
             />
             <NewChatDialog
                 open={newChatOpen}
@@ -248,6 +266,7 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
             />
             <ContextActionHost
                 onAddToSpace={openAddToSpaceDialog}
+                onOpenJoinByAddress={openJoinByAddressDialog}
                 onOpenRoomSettings={openRoomSettingsForRoom}
                 onOpenSpaceSettings={openSpaceSettings}
             />

@@ -95,7 +95,7 @@ pub(super) fn core_error_class(error: &CoreError) -> &'static str {
         CoreError::RoomNotFound(_) => "room_not_found",
         CoreError::UserAlreadyInRoom(_) => "user_already_in_room",
         CoreError::UserAlreadyInvited(_) => "user_already_invited",
-        CoreError::MatrixApi { .. } => "matrix_api",
+        CoreError::MatrixApi { .. } | CoreError::MatrixRateLimited { .. } => "matrix_api",
         CoreError::MediaTooLarge { .. } => "media_too_large",
         CoreError::SessionInvalidated { .. } => "session_invalidated",
         CoreError::InvalidHomeserverUrl(_) => "other",
@@ -116,6 +116,8 @@ pub(super) fn core_error_class(error: &CoreError) -> &'static str {
         CoreError::Crypto(_) => "crypto",
         CoreError::Storage(_) | CoreError::StorageProtection(_) => "storage",
         CoreError::Network(_) => "network",
+        CoreError::Timeout(_) => "timeout",
+        CoreError::RoomJoinCancelled => "room_join_cancelled",
         CoreError::Io(_) => "io",
         CoreError::Other(_) => "other",
         CoreError::InvalidUsernameStyle(_) => "invalid_username_style",
@@ -130,6 +132,7 @@ pub(super) fn core_error_class(error: &CoreError) -> &'static str {
 pub(super) fn core_error_kind(error: &CoreError) -> Option<&str> {
     match error {
         CoreError::MatrixApi { kind, .. } => Some(kind.as_str()),
+        CoreError::MatrixRateLimited { .. } => Some("M_LIMIT_EXCEEDED"),
         CoreError::MediaTooLarge { .. } => Some("M_TOO_LARGE"),
         CoreError::SessionInvalidated { .. } => Some("M_UNKNOWN_TOKEN"),
         _ => None,
@@ -138,7 +141,9 @@ pub(super) fn core_error_kind(error: &CoreError) -> Option<&str> {
 
 pub(super) fn core_error_code(error: &CoreError) -> Option<&str> {
     match error {
-        CoreError::MatrixApi { code, .. } => code.as_deref(),
+        CoreError::MatrixApi { code, .. } | CoreError::MatrixRateLimited { code, .. } => {
+            code.as_deref()
+        }
         _ => None,
     }
 }
@@ -148,6 +153,10 @@ pub(super) fn core_error_summary(error: &CoreError) -> String {
         CoreError::MatrixApi { kind, code, .. } => match code {
             Some(code) => format!("matrix_api:{kind}:{code}"),
             None => format!("matrix_api:{kind}"),
+        },
+        CoreError::MatrixRateLimited { code, .. } => match code {
+            Some(code) => format!("matrix_api:M_LIMIT_EXCEEDED:{code}"),
+            None => "matrix_api:M_LIMIT_EXCEEDED".to_owned(),
         },
         CoreError::MediaTooLarge { max, current, .. } => {
             format!("media_too_large:max={max}:current={current}")

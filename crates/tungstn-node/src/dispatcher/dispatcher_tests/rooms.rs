@@ -68,6 +68,7 @@ pub(super) const GET_ROOM_BRIDGE_STATE: &str = "get_room_bridge_state";
 pub(super) const GET_ROOM_POLL_HISTORY_STATE: &str = "get_room_poll_history_state";
 pub(super) const CREATE_ROOM_ENTRY: &str = "create_room_entry";
 pub(super) const JOIN_ROOM_BY_ADDRESS: &str = "join_room_by_address";
+pub(super) const CANCEL_ROOM_JOIN: &str = "cancel_room_join";
 pub(super) const PREVIEW_ROOM_BY_ADDRESS: &str = "preview_room_by_address";
 pub(super) const KNOCK_ROOM_BY_ADDRESS: &str = "knock_room_by_address";
 pub(super) const CANCEL_KNOCK_REQUEST: &str = "cancel_knock_request";
@@ -80,6 +81,7 @@ pub(super) const CREATE_DIRECT_MESSAGE: &str = "create_direct_message";
 pub(super) const GET_MY_PROFILE: &str = "get_my_profile";
 
 pub(super) enum ExpectedOutcome {
+    OkNull,
     Error {
         kind: &'static str,
         message: &'static str,
@@ -109,6 +111,10 @@ impl CommandCase {
     }
 }
 
+pub(super) const fn ok_null() -> ExpectedOutcome {
+    ExpectedOutcome::OkNull
+}
+
 pub(super) const fn error(kind: &'static str, message: &'static str) -> ExpectedOutcome {
     ExpectedOutcome::Error { kind, message }
 }
@@ -134,6 +140,12 @@ pub(super) async fn assert_outcome(
     expected: &ExpectedOutcome,
 ) {
     match expected {
+        ExpectedOutcome::OkNull => {
+            let actual = dispatch(state, command, args)
+                .await
+                .expect("valid arguments should succeed");
+            assert_eq!(actual, Value::Null, "{command}");
+        }
         ExpectedOutcome::Error { kind, message } => {
             let actual = dispatch(state, command, args)
                 .await
@@ -167,7 +179,7 @@ pub(super) async fn assert_invalid_arguments(
 async fn commands_preserve_object_positional_unknown_and_handler_outcomes() {
     let (state, data_dir) = test_state("base-room-command-contract");
     let cases = command_cases();
-    assert_eq!(cases.len(), 63, "every Base Rooms route needs a fixture");
+    assert_eq!(cases.len(), 64, "every Base Rooms route needs a fixture");
 
     for case in cases {
         assert_outcome(

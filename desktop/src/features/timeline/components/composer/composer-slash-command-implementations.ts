@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import {
   FreeTextSlashCommandParameter,
   MatrixRoomAddressSlashCommandParameter,
@@ -26,14 +27,22 @@ function getParameterValue(draft: SlashCommandDraft, parameterId: string): strin
 
 function parseNoExtraArguments(draft: SlashCommandDraft): { ok: false; message: string } | null {
   if (draft.unexpectedText) {
-    return { ok: false, message: `Unexpected text: ${draft.unexpectedText}` };
+    return {
+      ok: false,
+      message: i18next.t("timeline.composer.slash.validation.unexpectedText", {
+        text: draft.unexpectedText,
+        defaultValue: "Unexpected text: {{text}}",
+      }),
+    };
   }
 
   const invalidParameter = draft.parameters.find((parameter) => parameter.validation.state !== "valid");
   if (invalidParameter) {
     return {
       ok: false,
-      message: invalidParameter.validation.message ?? "Invalid slash command parameter.",
+      message: invalidParameter.validation.message ?? i18next.t("timeline.composer.slash.validation.invalidParameter", {
+        defaultValue: "Invalid slash command parameter.",
+      }),
     };
   }
 
@@ -43,7 +52,7 @@ function parseNoExtraArguments(draft: SlashCommandDraft): { ok: false; message: 
 abstract class BaseSlashCommand<TValue extends ComposerSlashCommand> implements SlashCommand<TValue> {
   abstract readonly id: string;
   abstract readonly name: string;
-  abstract readonly description: string;
+  abstract get description(): string;
   abstract readonly behavior: SlashCommand["behavior"];
   abstract readonly parameters: SlashCommand["parameters"];
   abstract readonly searchLabels: readonly string[];
@@ -61,17 +70,26 @@ abstract class BaseSlashCommand<TValue extends ComposerSlashCommand> implements 
 export class JoinRoomSlashCommand extends BaseSlashCommand<ComposerJoinRoomSlashCommand> {
   readonly id = "join";
   readonly name = "join";
-  readonly description = "Join a room or space";
   readonly behavior = "execute";
   readonly parameters = [
     new MatrixRoomAddressSlashCommandParameter({
       id: "roomAddress",
-      label: "room/space address",
-      placeholder: "room/space address",
+      label: () => i18next.t("timeline.composer.slash.join.usageParam", {
+        defaultValue: "#room:server",
+      }),
+      placeholder: () => i18next.t("timeline.composer.slash.join.placeholder", {
+        defaultValue: "#room:server or !id:server",
+      }),
       required: true,
     }),
   ];
   readonly searchLabels = ["join", "room", "space"];
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.join.description", {
+      defaultValue: "Join a room or space",
+    });
+  }
 
   parse(draft: SlashCommandDraft): SlashCommandParseOutcome<ComposerJoinRoomSlashCommand> {
     const failure = this.parseNoExtraArguments(draft);
@@ -91,24 +109,32 @@ export class JoinRoomSlashCommand extends BaseSlashCommand<ComposerJoinRoomSlash
     parsed: ComposerJoinRoomSlashCommand,
   ): Promise<SlashCommandExecutionResult> {
     if (parsed.kind !== "join") return {};
-
-    const preview = await context.previewRoomByAddress(parsed.roomAddress, context.clientId);
-    const joinedRoomId = await context.joinRoomByAddress(parsed.roomAddress, context.clientId);
-    await context.focusJoinedRoomOrSpace(preview, joinedRoomId);
-    return { successMessage: `Joined ${joinedRoomId}` };
+    return context.submitRoomJoin(parsed.roomAddress);
   }
 }
 
 export class LeaveRoomSlashCommand extends BaseSlashCommand<ComposerLeaveRoomSlashCommand> {
   readonly id = "leave";
   readonly name = "leave";
-  readonly description = "Leave this room";
   readonly behavior = "execute";
   readonly parameters = [];
   readonly searchLabels = ["leave", "room"];
 
+  get description(): string {
+    return i18next.t("timeline.composer.slash.leave.description", {
+      defaultValue: "Leave this room",
+    });
+  }
+
   parse(draft: SlashCommandDraft): SlashCommandParseOutcome<ComposerLeaveRoomSlashCommand> {
-    return draft.unexpectedText ? { ok: false, message: "Usage: /leave" } : { ok: true, value: { kind: "leave" } };
+    return draft.unexpectedText
+      ? {
+        ok: false,
+        message: i18next.t("timeline.composer.slash.leave.usageError", {
+          defaultValue: "Usage: /leave",
+        }),
+      }
+      : { ok: true, value: { kind: "leave" } };
   }
 
   async execute(context: SlashCommandExecutionContext): Promise<SlashCommandExecutionResult> {
@@ -120,18 +146,23 @@ export class LeaveRoomSlashCommand extends BaseSlashCommand<ComposerLeaveRoomSla
 export class GifSlashCommand extends BaseSlashCommand<ComposerGifSlashCommand> {
   readonly id = "gif";
   readonly name = "gif";
-  readonly description = "Search GIFs";
   readonly behavior = "composer-mode";
   readonly parameters = [
     new FreeTextSlashCommandParameter({
       id: "query",
-      label: "search",
-      placeholder: "search",
+      label: () => i18next.t("timeline.composer.slash.gif.param", { defaultValue: "search" }),
+      placeholder: () => i18next.t("timeline.composer.slash.gif.param", { defaultValue: "search" }),
       required: false,
       variadic: true,
     }),
   ];
   readonly searchLabels = ["gif"];
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.gif.description", {
+      defaultValue: "Search GIFs",
+    });
+  }
 
   parse(draft: SlashCommandDraft): SlashCommandParseOutcome<ComposerGifSlashCommand> {
     return {
@@ -149,8 +180,12 @@ abstract class IgnoredUserSlashCommand extends BaseSlashCommand<ComposerIgnoredU
   readonly parameters = [
     new MatrixUserIdSlashCommandParameter({
       id: "userId",
-      label: "Matrix MXID",
-      placeholder: "Matrix MXID",
+      label: () => i18next.t("timeline.composer.slash.common.matrixUserParam", {
+        defaultValue: "Matrix MXID",
+      }),
+      placeholder: () => i18next.t("timeline.composer.slash.common.matrixUserParam", {
+        defaultValue: "Matrix MXID",
+      }),
       required: true,
     }),
   ];
@@ -178,28 +213,48 @@ abstract class IgnoredUserSlashCommand extends BaseSlashCommand<ComposerIgnoredU
 
     if (this.kind === "ignore") {
       await context.ignoreUser(context.clientId, parsed.userId);
-      return { successMessage: `Ignored ${parsed.userId}` };
+      return {
+        successMessage: i18next.t("timeline.composer.slash.ignore.success", {
+          userId: parsed.userId,
+          defaultValue: "Ignored {{userId}}",
+        }),
+      };
     }
 
     await context.unignoreUser(context.clientId, parsed.userId);
-    return { successMessage: `Unignored ${parsed.userId}` };
+    return {
+      successMessage: i18next.t("timeline.composer.slash.unignore.success", {
+        userId: parsed.userId,
+        defaultValue: "Unignored {{userId}}",
+      }),
+    };
   }
 }
 
 export class IgnoreSlashCommand extends IgnoredUserSlashCommand {
   readonly id = "ignore";
   readonly name = "ignore";
-  readonly description = "Ignore a Matrix user";
   readonly searchLabels = ["ignore"];
   protected readonly kind = "ignore";
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.ignore.description", {
+      defaultValue: "Ignore a Matrix user",
+    });
+  }
 }
 
 export class UnignoreSlashCommand extends IgnoredUserSlashCommand {
   readonly id = "unignore";
   readonly name = "unignore";
-  readonly description = "Unignore a Matrix user";
   readonly searchLabels = ["unignore"];
   protected readonly kind = "unignore";
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.unignore.description", {
+      defaultValue: "Unignore a Matrix user",
+    });
+  }
 }
 
 type ComposerModerationSlashCommand = ComposerKickUserSlashCommand | ComposerBanUserSlashCommand;
@@ -211,14 +266,22 @@ abstract class RoomModerationSlashCommand<TValue extends ComposerModerationSlash
   readonly parameters = [
     new MatrixUserIdSlashCommandParameter({
       id: "userId",
-      label: "Matrix MXID",
-      placeholder: "Matrix MXID",
+      label: () => i18next.t("timeline.composer.slash.common.matrixUserParam", {
+        defaultValue: "Matrix MXID",
+      }),
+      placeholder: () => i18next.t("timeline.composer.slash.common.matrixUserParam", {
+        defaultValue: "Matrix MXID",
+      }),
       required: true,
     }),
     new FreeTextSlashCommandParameter({
       id: "reason",
-      label: "reason",
-      placeholder: "reason",
+      label: () => i18next.t("timeline.composer.slash.common.reasonParam", {
+        defaultValue: "reason",
+      }),
+      placeholder: () => i18next.t("timeline.composer.slash.common.reasonParam", {
+        defaultValue: "reason",
+      }),
       required: false,
       variadic: true,
     }),
@@ -245,10 +308,15 @@ abstract class RoomModerationSlashCommand<TValue extends ComposerModerationSlash
 export class KickUserSlashCommand extends RoomModerationSlashCommand<ComposerKickUserSlashCommand> {
   readonly id = "kick";
   readonly name = "kick";
-  readonly description = "Kick a user from this room";
   readonly requiredPermission = "can_kick";
   readonly searchLabels = ["kick"];
   protected readonly kind = "kick";
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.kick.description", {
+      defaultValue: "Kick a user from this room",
+    });
+  }
 
   async execute(
     context: SlashCommandExecutionContext,
@@ -257,17 +325,27 @@ export class KickUserSlashCommand extends RoomModerationSlashCommand<ComposerKic
     if (parsed.kind !== "kick") return {};
 
     await context.kickRoomUser(context.clientId, context.roomId, parsed.userId, parsed.reason);
-    return { successMessage: `Kicked ${parsed.userId}` };
+    return {
+      successMessage: i18next.t("timeline.composer.slash.kick.success", {
+        userId: parsed.userId,
+        defaultValue: "Kicked {{userId}}",
+      }),
+    };
   }
 }
 
 export class BanUserSlashCommand extends RoomModerationSlashCommand<ComposerBanUserSlashCommand> {
   readonly id = "ban";
   readonly name = "ban";
-  readonly description = "Ban a user from this room";
   readonly requiredPermission = "can_ban";
   readonly searchLabels = ["ban"];
   protected readonly kind = "ban";
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.ban.description", {
+      defaultValue: "Ban a user from this room",
+    });
+  }
 
   async execute(
     context: SlashCommandExecutionContext,
@@ -276,25 +354,35 @@ export class BanUserSlashCommand extends RoomModerationSlashCommand<ComposerBanU
     if (parsed.kind !== "ban") return {};
 
     await context.banRoomUser(context.clientId, context.roomId, parsed.userId, parsed.reason);
-    return { successMessage: `Banned ${parsed.userId}` };
+    return {
+      successMessage: i18next.t("timeline.composer.slash.ban.success", {
+        userId: parsed.userId,
+        defaultValue: "Banned {{userId}}",
+      }),
+    };
   }
 }
 
 export class MeSlashCommand extends BaseSlashCommand<ComposerMeSlashCommand> {
   readonly id = "me";
   readonly name = "me";
-  readonly description = "Send an action message";
   readonly behavior = "execute";
   readonly parameters = [
     new FreeTextSlashCommandParameter({
       id: "action",
-      label: "action",
-      placeholder: "action",
+      label: () => i18next.t("timeline.composer.slash.me.param", { defaultValue: "action" }),
+      placeholder: () => i18next.t("timeline.composer.slash.me.param", { defaultValue: "action" }),
       required: true,
       variadic: true,
     }),
   ];
   readonly searchLabels = ["me", "emote", "action"];
+
+  get description(): string {
+    return i18next.t("timeline.composer.slash.me.description", {
+      defaultValue: "Send an action message",
+    });
+  }
 
   parse(draft: SlashCommandDraft): SlashCommandParseOutcome<ComposerMeSlashCommand> {
     const failure = this.parseNoExtraArguments(draft);

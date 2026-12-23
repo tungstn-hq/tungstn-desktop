@@ -71,6 +71,7 @@ pub(super) struct SpaceBranchRuntime {
     pagination_lock: AsyncMutex<()>,
     closed: CancellationToken,
     updates_task: JoinHandle<()>,
+    cached_member_count: parking_lot::Mutex<Option<(u64, u64)>>,
 }
 
 impl SpaceBranchRuntime {
@@ -80,6 +81,18 @@ impl SpaceBranchRuntime {
 
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
+    }
+
+    pub(super) fn cached_member_count(&self) -> Option<(u64, u64)> {
+        *self.cached_member_count.lock()
+    }
+
+    pub(super) fn set_cached_member_count(&self, count: u64, observed_sdk_count: u64) {
+        *self.cached_member_count.lock() = Some((count, observed_sdk_count));
+    }
+
+    pub(super) fn clear_cached_member_count(&self) {
+        *self.cached_member_count.lock() = None;
     }
 
     pub(super) async fn lock_pagination(&self) -> MutexGuard<'_, ()> {
@@ -378,6 +391,7 @@ impl ClientRuntime {
             pagination_lock: AsyncMutex::new(()),
             closed,
             updates_task,
+            cached_member_count: parking_lot::Mutex::new(None),
         });
         branches.insert(space_id, branch.clone());
         Ok(branch)

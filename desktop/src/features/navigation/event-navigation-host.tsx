@@ -6,7 +6,7 @@ import { useClientStore } from "@/stores/client-store";
 import { useNavigationStore } from "./navigation-store";
 import { retryEventNavigation, useEventNavigation } from "./event-navigation";
 
-export function EventNavigationHost() {
+export function EventNavigationHost({ inline = false }: { inline?: boolean } = {}) {
   const { t } = useTranslation();
   const request = useEventNavigation((state) => state.request);
   const returning = useEventNavigation((state) => state.returning);
@@ -73,7 +73,9 @@ export function EventNavigationHost() {
     ? t("navigation.event.keys", { defaultValue: "The encryption keys for this message are not available yet. Retry after recovering or receiving the keys." })
     : boundAccount ? t("navigation.event.accountUnavailable", { defaultValue: "This message is unavailable for this account." })
     : t("navigation.event.unavailable", { defaultValue: "This message is unavailable for this account. Retry, or choose another account." });
-  return <div className="absolute inset-x-2 top-2 z-30 mx-auto max-w-xl bg-background shadow-sm"><StatusPanel role={failed ? "alert" : "status"} variant={failed ? "warning" : undefined}
+  return <div className={inline
+    ? "pointer-events-auto w-full bg-background shadow-sm"
+    : "absolute inset-x-2 top-2 z-30 mx-auto max-w-xl bg-background shadow-sm"}><StatusPanel role={failed ? "alert" : "status"} variant={failed ? "warning" : undefined}
     action={<div className="flex flex-wrap gap-2">
       {request.status === "failed" && <Button size="sm" variant="outline" onClick={() => retryEventNavigation()}>
         {t("common.actions.retry", { defaultValue: "Retry" })}

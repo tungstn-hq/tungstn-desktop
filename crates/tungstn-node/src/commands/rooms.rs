@@ -11,7 +11,9 @@ mod soundboard;
 #[path = "rooms/timeline.rs"]
 mod timeline;
 
-use super::error_projection::{log_command_error, map_command_error};
+use super::error_projection::{
+    log_command_error, map_command_error, sanitize_expected_remote_lookup_err,
+};
 use super::helpers::{
     find_authenticated_client, with_known_room_handle, with_visible_non_space_room_handle,
 };
@@ -282,23 +284,39 @@ async fn decline_invite(
         .map_err(|e| map_command_error(e, "Failed to decline invite", "Failed to decline invite"))
 }
 
+fn map_join_room_error(error: CoreError) -> CommandError {
+    if matches!(error, CoreError::RoomJoinCancelled) {
+        tracing::debug!("Room join cancelled");
+        return project_core_error(error);
+    }
+    map_command_error(
+        error,
+        "Failed to join room",
+        "Failed to join room. Check the address and try again.",
+    )
+}
+
 async fn join_room_by_address(
     state: &AppState,
     client_id: Option<String>,
     address: String,
+    operation_id: Option<String>,
 ) -> Result<String> {
     state
         .app
         .clients()
-        .join_room_by_address(client_id.as_deref(), &address)
+        .join_room_by_address_with_operation(
+            client_id.as_deref(),
+            &address,
+            operation_id.as_deref(),
+        )
         .await
-        .map_err(|e| {
-            map_command_error(
-                e,
-                "Failed to join room",
-                "Failed to join room. Check the address and try again.",
-            )
-        })
+        .map_err(map_join_room_error)
+}
+
+fn cancel_room_join(state: &AppState, operation_id: String) -> Result<()> {
+    state.app.clients().cancel_room_join(&operation_id);
+    Ok(())
 }
 
 async fn preview_room_by_address(
@@ -311,13 +329,9 @@ async fn preview_room_by_address(
         .clients()
         .preview_room_by_address(client_id.as_deref(), &address)
         .await
-        .map_err(|e| {
-            map_command_error(
-                e,
-                "Failed to preview room access",
-                "Failed to load room access details. Check the address and try again.",
-            )
-        })
+        .map_err(sanitize_expected_remote_lookup_err(
+            "Failed to load room access details. Check the address and try again.",
+        ))
 }
 
 async fn knock_room_by_address(
@@ -844,5 +858,90 @@ mod tests {
             error.message,
             "Failed to create room or space: Room was created, but could not be added to the parent space"
         );
+    }
+
+    #[test]
+    fn map_join_room_error_preserves_cancellation_code_and_message() {
+        let cancelled = map_join_room_error(CoreError::RoomJoinCancelled);
+
+        assert!(matches!(cancelled.kind, ErrorKind::Other));
+        assert_eq!(
+            cancelled.code,
+            Some(tungstn_ipc_types::CommandErrorCode::RoomJoinCancelled)
+        );
+        assert_eq!(cancelled.matrix_error_code, None);
+        assert_eq!(cancelled.http_status_code, None);
+        assert_eq!(cancelled.message, "Join cancelled.");
+
+        let forbidden = map_join_room_error(CoreError::MatrixApi {
+            kind: "M_FORBIDDEN".to_owned(),
+            code: Some("403".to_owned()),
+            msg: "internal server detail".to_owned(),
+        });
+        assert!(matches!(forbidden.kind, ErrorKind::MatrixApi));
+        assert_eq!(forbidden.code, None);
+        assert_eq!(forbidden.matrix_error_code.as_deref(), Some("M_FORBIDDEN"));
+        assert_eq!(forbidden.http_status_code, Some(403));
+        assert_eq!(
+            forbidden.message,
+            "Failed to join room. Check the address and try again."
+        );
+    }
+
+    #[test]
+    fn preview_room_by_address_error_projection_preserves_lookup_metadata_and_redacts_detail() {
+        const SECRET: &str =
+            "https://remote.example/_matrix/client/v1/room_summary/!secret?token=xyz";
+
+        let sanitizer = sanitize_expected_remote_lookup_err(
+            "Failed to load room access details. Check the address and try again.",
+        );
+        let not_found = sanitizer(CoreError::MatrixApi {
+            kind: "M_NOT_FOUND".to_owned(),
+            code: Some("404".to_owned()),
+            msg: SECRET.to_owned(),
+        });
+        assert!(matches!(not_found.kind, ErrorKind::MatrixApi));
+        assert_eq!(not_found.matrix_error_code.as_deref(), Some("M_NOT_FOUND"));
+        assert_eq!(not_found.http_status_code, Some(404));
+        assert_eq!(
+            not_found.message,
+            "Failed to load room access details. Check the address and try again."
+        );
+        assert!(!not_found.message.contains(SECRET));
+
+        let timeout = sanitize_expected_remote_lookup_err(
+            "Failed to load room access details. Check the address and try again.",
+        )(CoreError::Timeout(format!("timed out contacting {SECRET}")));
+        assert!(matches!(timeout.kind, ErrorKind::Timeout));
+        assert_eq!(timeout.code, None);
+        assert_eq!(timeout.matrix_error_code, None);
+        assert_eq!(timeout.http_status_code, None);
+        assert_eq!(
+            timeout.message,
+            "Failed to load room access details. Check the address and try again."
+        );
+
+        let rate_limited = sanitize_expected_remote_lookup_err(
+            "Failed to load room access details. Check the address and try again.",
+        )(CoreError::MatrixRateLimited {
+            code: Some("429".to_owned()),
+            msg: format!("slow down {SECRET}"),
+            retry_after_ms: 4_500,
+        });
+        assert!(matches!(rate_limited.kind, ErrorKind::MatrixApi));
+        assert_eq!(
+            rate_limited.matrix_error_code.as_deref(),
+            Some("M_LIMIT_EXCEEDED")
+        );
+        assert_eq!(rate_limited.http_status_code, Some(429));
+        assert_eq!(rate_limited.retry_after_ms, Some(4_500));
+        assert!(!rate_limited.message.contains(SECRET));
+
+        let invalid = sanitize_expected_remote_lookup_err(
+            "Failed to load room access details. Check the address and try again.",
+        )(CoreError::InvalidInput("Invalid room address".to_owned()));
+        assert!(matches!(invalid.kind, ErrorKind::InvalidArguments));
+        assert_eq!(invalid.code, None);
     }
 }

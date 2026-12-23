@@ -194,6 +194,7 @@
       "dismiss": "閉じる",
       "done": "完了",
       "download": "ダウンロード",
+      "edit": "",
       "forward": "転送",
       "later": "後で",
       "maximize": "最大化",
@@ -440,6 +441,19 @@
       "keys": "このメッセージの暗号鍵がまだ利用できません。鍵を復元または受信してから再試行してください。",
       "loading": "メッセージを開いています…",
       "unavailable": "このアカウントではこのメッセージを表示できません。再試行するか、別のアカウントを選択してください。"
+    },
+    "roomJoin": {
+      "acceptingInvite": "",
+      "elapsedSeconds": "",
+      "joinedTarget": "",
+      "joining": "",
+      "joiningServer": "",
+      "knocking": "",
+      "knockSucceeded": "",
+      "moreJobs_other": "",
+      "open": "",
+      "resolvingAddress": "",
+      "syncingRoom": ""
     }
   },
   "roomEmoticons": {
@@ -532,6 +546,27 @@
       }
     }
   },
+  "roomJoin": {
+    "errors": {
+      "cancelled": "",
+      "forbidden": "",
+      "invalidAddress": "",
+      "joinFailed": "",
+      "notFound": "",
+      "notFoundOnServer": "",
+      "rateLimited": "",
+      "rateLimitedSeconds": "",
+      "syncTimeout": "",
+      "timeoutJoin": "",
+      "timeoutJoinServer": "",
+      "timeoutPreview": "",
+      "unreachableJoin": "",
+      "unreachableJoinServer": "",
+      "unreachablePreview": "",
+      "unreachablePreviewServer": "",
+      "unsupportedRoomVersion": ""
+    }
+  },
   "roomList": {
     "actions": {
       "addToSpace": "スペースに追加",
@@ -581,6 +616,7 @@
         "topic": "トピック"
       },
       "join": {
+        "banned": "",
         "blocked": "このルームには直接参加できません。ルームのモデレーターに招待を依頼してください。",
         "description": "エイリアスまたはルーム ID でルームやスペースに参加します。",
         "knockReason": "モデレーターへのメッセージ",
@@ -588,6 +624,7 @@
         "memberCount_other": "{{count}}人のメンバー",
         "spaceContextDescription": "スペース内から参加すると、参加したルームはそのスペースにもリンクされます。",
         "status": {
+          "banned": "",
           "detailsUnavailable": "詳細を取得できません",
           "inviteOnly": "招待が必要",
           "joinable": "参加可能",
@@ -2662,8 +2699,6 @@
         "join": "",
         "open": "",
         "request": "",
-        "requested": "",
-        "unavailable": "",
         "viewInvite": ""
       },
       "add": "ルームまたはスペースを追加",
@@ -2700,17 +2735,30 @@
         "conversation": "会話",
         "join": "参加",
         "joinRules": {
+          "inviteOnly": "",
           "knock": "",
+          "knockRestricted": "",
           "limited": "",
           "private": "",
           "public": "",
           "restricted": ""
         },
         "members": "メンバー",
+        "notices": {
+          "bannedRoom": "",
+          "bannedSpace": "",
+          "inviteOnlyRoom": "",
+          "inviteOnlySpace": "",
+          "limitedRoom": "",
+          "limitedSpace": "",
+          "privateRoom": "",
+          "privateSpace": "",
+          "requested": "",
+          "restricted": ""
+        },
         "request": "参加をリクエスト",
         "room": "ルーム",
         "space": "スペース",
-        "unavailable": "利用不可",
         "working": "処理中…"
       },
       "roomsTitle": "",
@@ -2720,6 +2768,14 @@
         "labelRooms": "",
         "placeholder": "読み込み済みのルームやスペースを検索",
         "placeholderRooms": ""
+      },
+      "status": {
+        "banned": "",
+        "inviteOnly": "",
+        "limited": "",
+        "private": "",
+        "requested": "",
+        "restricted": ""
       },
       "suggested": "おすすめ",
       "title": "内容",
@@ -3015,11 +3071,95 @@
       },
       "checkingPermissions": "投稿権限を確認中…",
       "draftSaveFailed": "下書きを安全に保存できませんでした。このウィンドウを開いたまま再試行してください。",
+      "join": {
+        "actions": {
+          "accept": "",
+          "here": "",
+          "join": "",
+          "open": "",
+          "pending": "",
+          "request": ""
+        },
+        "addNote": "",
+        "badges": {
+          "alreadyJoined": "",
+          "approvalRequired": "",
+          "banned": "",
+          "detailsUnavailable": "",
+          "invited": "",
+          "inviteOnly": "",
+          "joinable": "",
+          "requestPending": "",
+          "spaceMembersOnly": ""
+        },
+        "hints": {
+          "addServerDomain": "",
+          "checking": "",
+          "checkingServer": "",
+          "idle": "",
+          "incompleteUri": "",
+          "stillChecking": "",
+          "stillCheckingServer": "",
+          "tabCompleteHomeserver": ""
+        },
+        "joinAnyway": "",
+        "manage": "",
+        "previewUnavailable": ""
+      },
       "permissionsUnavailable": "投稿権限を確認できませんでした。",
       "postingRestricted": "このルームに投稿する権限がありません。",
       "recoverDraft": "新しい下書きを作成",
       "replyingTo": "返信先",
-      "roomUpgraded": "この会話は新しいルームに引き継がれました。"
+      "roomUpgraded": "この会話は新しいルームに引き継がれました。",
+      "slash": {
+        "ban": {
+          "description": "",
+          "success": ""
+        },
+        "common": {
+          "matrixUserParam": "",
+          "reasonParam": ""
+        },
+        "gif": {
+          "description": "",
+          "param": ""
+        },
+        "ignore": {
+          "description": "",
+          "success": ""
+        },
+        "join": {
+          "description": "",
+          "placeholder": "",
+          "usageParam": ""
+        },
+        "kick": {
+          "description": "",
+          "success": ""
+        },
+        "leave": {
+          "description": "",
+          "usageError": ""
+        },
+        "me": {
+          "description": "",
+          "param": ""
+        },
+        "unignore": {
+          "description": "",
+          "success": ""
+        },
+        "validation": {
+          "incompleteRoomAddress": "",
+          "invalidParameter": "",
+          "invalidRoomAddress": "",
+          "invalidUserId": "",
+          "mustBeNumber": "",
+          "required": "",
+          "unexpectedText": "",
+          "userIdNotRoomAddress": ""
+        }
+      }
     },
     "gifPicker": {
       "actions": {

@@ -6,6 +6,7 @@ export interface AutocompleteOption {
     kind: AutocompleteKind;
     label: string;
     slug: string;
+    description?: string | null;
     meta?: string | null;
     icon?: string | null;
     native?: string | null;

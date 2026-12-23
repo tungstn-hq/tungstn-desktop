@@ -1155,9 +1155,17 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async joinRoomByAddress(clientId: string | null, address: string): Promise<Result<string, CommandError>> {
+    async joinRoomByAddress(clientId: string | null, address: string, operationId: string | null = null): Promise<Result<string, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("join_room_by_address", { clientId, address }) };
+            return { status: "ok", data: await invoke("join_room_by_address", { clientId, address, operationId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async cancelRoomJoin(operationId: string): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("cancel_room_join", { operationId }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2419,6 +2427,7 @@ export type AppEvent =
 { domain: "Notification"; payload: NotificationDeliveryItem } |
 { domain: "VerificationSessionChanged"; payload: { session: VerificationSession } } |
 { domain: "AttachmentUploadProgress"; payload: { progress: AttachmentUploadProgress } } |
+{ domain: "RoomJoinProgress"; payload: { progress: RoomJoinProgress } } |
 /**
  * A native shell integration requested execution of a frontend command.
  * The frontend owns command behavior; this event only carries a stable ID.
@@ -2450,7 +2459,7 @@ export type ClientSyncStatus = { client_id: string; last_error: string | null; l
 
 export type CommandError = { code: CommandErrorCode | null; httpStatusCode: number | null; kind: ErrorKind; matrixErrorCode: string | null; message: string; retryAfterMs?: number | null }
 
-export type CommandErrorCode = "InvalidRecoveryKey" | "MatrixTooLarge" | "ImageUnsupported" | "ImageInvalid" | "ImageTooLarge" | "EmoticonTooLarge" | "ImagePreparationUnavailable" | "ImagePreparationFailed" | "ImagePreparationTimeout" | "ImagePreparationBusy" | "ImagePreparationCancelled" | "VoipExternalFocusConsentRequired" | "VoipJoinPermissionDenied" | "SoundboardPolicyDisabled" | "SoundboardExternalSoundsDisallowed" | "SoundboardPublishDataDenied" | "SoundboardPayloadTooLarge" | "SoundboardUnsupportedAudio" | "SoundboardHashMismatch" | "SoundboardStateLimitExceeded" | "RemoteAnimatedImageUnsupportedScheme" | "RemoteAnimatedImageInvalidUrl" | "RemoteAnimatedImageBlockedHost" | "RemoteAnimatedImageUnsupportedExtension" | "RemoteAnimatedImageRedirectBlocked" | "RemoteAnimatedImageHttpStatus" | "RemoteAnimatedImageTooLarge" | "RemoteAnimatedImageUnsupportedMime" | "RemoteAnimatedImageInvalidImageHeader" | "RemoteAnimatedImageFrameTooLarge" | "RemoteAnimatedImageTooManyFrames" | "RemoteAnimatedImageTotalPixelLimit" | "RemoteAnimatedImageTimeout" | "RemoteAnimatedImageNetworkError"
+export type CommandErrorCode = "InvalidRecoveryKey" | "MatrixTooLarge" | "ImageUnsupported" | "ImageInvalid" | "ImageTooLarge" | "EmoticonTooLarge" | "ImagePreparationUnavailable" | "ImagePreparationFailed" | "ImagePreparationTimeout" | "ImagePreparationBusy" | "ImagePreparationCancelled" | "RoomJoinCancelled" | "VoipExternalFocusConsentRequired" | "VoipJoinPermissionDenied" | "SoundboardPolicyDisabled" | "SoundboardExternalSoundsDisallowed" | "SoundboardPublishDataDenied" | "SoundboardPayloadTooLarge" | "SoundboardUnsupportedAudio" | "SoundboardHashMismatch" | "SoundboardStateLimitExceeded" | "RemoteAnimatedImageUnsupportedScheme" | "RemoteAnimatedImageInvalidUrl" | "RemoteAnimatedImageBlockedHost" | "RemoteAnimatedImageUnsupportedExtension" | "RemoteAnimatedImageRedirectBlocked" | "RemoteAnimatedImageHttpStatus" | "RemoteAnimatedImageTooLarge" | "RemoteAnimatedImageUnsupportedMime" | "RemoteAnimatedImageInvalidImageHeader" | "RemoteAnimatedImageFrameTooLarge" | "RemoteAnimatedImageTooManyFrames" | "RemoteAnimatedImageTotalPixelLimit" | "RemoteAnimatedImageTimeout" | "RemoteAnimatedImageNetworkError"
 
 /**
  * Request payload for creating a room or space from the UI.
@@ -3029,6 +3038,10 @@ repair_requests: TungstnEmojiRepairRequest[];
 export type RoomGuestAccess = "CanJoin" | "Forbidden" | "Custom"
 
 export type RoomHistoryVisibility = "WorldReadable" | "Shared" | "Invited" | "Joined" | "Custom"
+
+export type RoomJoinPhase = "resolving_address" | "joining_server" | "syncing_room"
+
+export type RoomJoinProgress = { clientId: string; operationId: string; phase: RoomJoinPhase; roomId: string | null; serverName: string | null }
 
 /**
  * Matrix join rule information reduced to stable UI-facing variants.

@@ -1,3 +1,5 @@
+import i18next from "i18next";
+import { classifyRoomAddress } from "@/lib/room-join";
 import type {
   SlashCommandParameter,
   SlashCommandParameterAutocomplete,
@@ -21,10 +23,16 @@ export const MATRIX_TO_ROOM_ADDRESS_PATTERN = new RegExp(
   "u",
 );
 
+type TextSource = string | (() => string);
+
+function resolveText(source: TextSource): string {
+  return typeof source === "function" ? source() : source;
+}
+
 interface BaseSlashCommandParameterOptions {
   id: string;
-  label: string;
-  placeholder?: string;
+  label: TextSource;
+  placeholder?: TextSource;
   required?: boolean;
   variadic?: boolean;
   autocomplete?: SlashCommandParameterAutocomplete | null;
@@ -33,8 +41,8 @@ interface BaseSlashCommandParameterOptions {
 
 abstract class BaseSlashCommandParameter implements SlashCommandParameter {
   readonly id: string;
-  readonly label: string;
-  readonly placeholder: string;
+  private readonly labelSource: TextSource;
+  private readonly placeholderSource: TextSource;
   readonly type: SlashCommandParameterType;
   readonly required: boolean;
   readonly variadic: boolean;
@@ -46,8 +54,8 @@ abstract class BaseSlashCommandParameter implements SlashCommandParameter {
     options: BaseSlashCommandParameterOptions,
   ) {
     this.id = options.id;
-    this.label = options.label;
-    this.placeholder = options.placeholder ?? options.label;
+    this.labelSource = options.label;
+    this.placeholderSource = options.placeholder ?? options.label;
     this.type = type;
     this.required = options.required ?? false;
     this.variadic = options.variadic ?? false;
@@ -55,12 +63,26 @@ abstract class BaseSlashCommandParameter implements SlashCommandParameter {
     this.initialText = options.initialText ?? "";
   }
 
+  get label(): string {
+    return resolveText(this.labelSource);
+  }
+
+  get placeholder(): string {
+    return resolveText(this.placeholderSource);
+  }
+
   validate(value: string): SlashCommandParameterValidation {
     const trimmed = value.trim();
 
     if (!trimmed) {
       return this.required
-        ? { state: "missing", message: `${this.label} is required.` }
+        ? {
+          state: "missing",
+          message: i18next.t("timeline.composer.slash.validation.required", {
+            label: this.label,
+            defaultValue: "{{label}} is required.",
+          }),
+        }
         : { state: "valid", message: null };
     }
 
@@ -91,7 +113,9 @@ export class MatrixUserIdSlashCommandParameter extends BaseSlashCommandParameter
     if (MATRIX_USER_ID_PATTERN.test(value)) return { state: "valid", message: null };
     return {
       state: "invalid",
-      message: "Enter a Matrix user ID like @alice:example.org.",
+      message: i18next.t("timeline.composer.slash.validation.invalidUserId", {
+        defaultValue: "Enter a Matrix user ID like @alice:example.org.",
+      }),
     };
   }
 }
@@ -102,12 +126,31 @@ export class MatrixRoomAddressSlashCommandParameter extends BaseSlashCommandPara
   }
 
   protected override validatePresentValue(value: string): SlashCommandParameterValidation {
-    if (MATRIX_ROOM_ADDRESS_PATTERN.test(value) || MATRIX_TO_ROOM_ADDRESS_PATTERN.test(value)) {
+    const classification = classifyRoomAddress(value);
+    if (classification.status === "valid") {
       return { state: "valid", message: null };
+    }
+    if (classification.status === "incomplete") {
+      return {
+        state: "incomplete",
+        message: i18next.t("timeline.composer.slash.validation.incompleteRoomAddress", {
+          defaultValue: "Add a :server domain or finish the Matrix link.",
+        }),
+      };
+    }
+    if (classification.status === "invalid" && classification.reason === "user-id") {
+      return {
+        state: "invalid",
+        message: i18next.t("timeline.composer.slash.validation.userIdNotRoomAddress", {
+          defaultValue: "That's a user ID — enter #room:server, !id:server, or a Matrix link.",
+        }),
+      };
     }
     return {
       state: "invalid",
-      message: "Enter a Matrix room or space address like !room:example.org or #room:example.org.",
+      message: i18next.t("timeline.composer.slash.validation.invalidRoomAddress", {
+        defaultValue: "Enter #room:server, !id:server, or a Matrix link.",
+      }),
     };
   }
 }
@@ -121,7 +164,10 @@ export class NumberSlashCommandParameter extends BaseSlashCommandParameter {
     if (Number.isFinite(Number(value))) return { state: "valid", message: null };
     return {
       state: "invalid",
-      message: `${this.label} must be a number.`,
+      message: i18next.t("timeline.composer.slash.validation.mustBeNumber", {
+        label: this.label,
+        defaultValue: "{{label}} must be a number.",
+      }),
     };
   }
 }

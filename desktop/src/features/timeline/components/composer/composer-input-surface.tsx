@@ -1,6 +1,6 @@
 import { scopedEmoticonUrl } from "@/shared/media-thumbnail-cache-url";
 import { autocompleteKeys, composerKeys, gifKeys, slashKeys } from "../timeline-shortcuts";
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ComposerAttachmentPicker } from "./composer-attachment-picker";
 import { useTranslation } from "react-i18next";
 import type { ComposerEditorHandle } from "./composer-editor-handle";
@@ -8,7 +8,7 @@ import { LexicalComposerEditor } from "./lexical-composer-editor";
 import { ComposerSlashCommandInput, type SlashCommandParameterRenderMetadataMap } from "./composer-slash-command-input";
 import { ChatEmojiPicker } from "./chat-emoji-picker";
 import { CompactGifPicker, GifPicker, type GifSearchResult } from "./gif-picker";
-import { ComposerActionButtons } from "./composer-action-buttons";
+import { ComposerActionButtons, type ComposerPrimaryAction } from "./composer-action-buttons";
 import { ComposerAutocompleteList } from "./composer-autocomplete-list";
 import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
 import type { AutocompleteOption } from "./hooks/use-composer-autocomplete";
@@ -25,6 +25,10 @@ interface ComposerInputSurfaceProps {
   cursorPosition: number;
   slashCommandDraft: SlashCommandDraft | null;
   slashCommandParameterMetadata?: SlashCommandParameterRenderMetadataMap;
+  primaryAction?: ComposerPrimaryAction | null;
+  slashCommandOverlay?: ReactNode;
+  onBeforeSlashCancel?: () => boolean;
+  onShiftSlashSubmit?: () => boolean;
   roomEmoticonMap: ReadonlyMap<string, string>;
   mentionLabelMap: ReadonlyMap<string, string>;
   isAutocompleteOpen: boolean;
@@ -382,6 +386,10 @@ export function ComposerInputSurface({
   cursorPosition,
   slashCommandDraft,
   slashCommandParameterMetadata,
+  primaryAction = null,
+  slashCommandOverlay = null,
+  onBeforeSlashCancel,
+  onShiftSlashSubmit,
   roomEmoticonMap,
   mentionLabelMap,
   isAutocompleteOpen,
@@ -460,6 +468,15 @@ export function ComposerInputSurface({
     }
   }, [editorRef, surfaceRef]);
   const hasCommandInputs = Boolean(slashCommandDraft);
+  const isCommandChromeMode =
+    slashCommandDraft?.command.behavior === "execute"
+    && slashCommandDraft.command.id !== "me";
+  let slashInputPaddingClass = "!pl-12 !pr-[7.5rem] before:!left-12 before:!right-[7.5rem]";
+  if (isCommandChromeMode) {
+    slashInputPaddingClass = primaryAction
+      ? "!pl-3 !pr-[6.25rem] before:!left-3 before:!right-[6.25rem]"
+      : "!pl-3 !pr-12 before:!left-3 before:!right-12";
+  }
   useLayoutEffect(() => {
     if (restoreFocus.current) editorRef.current?.focus({ preventScroll: true });
     restoreFocus.current = false;
@@ -473,10 +490,12 @@ export function ComposerInputSurface({
       onKeyDownCapture={onKeyDownCapture}
     >
       <div className="relative min-w-0 flex-1">
-        <ComposerAttachmentPicker key={attachmentTargetKey} label={attachmentOptions?.label ?? uploadLabel} inputRef={attachmentInputRef}
-          multiple={attachmentOptions?.multiple ?? true} accept={attachmentOptions?.accept}
-          className="absolute top-2.5 left-2 z-10" disabled={readOnly || isUploadingAttachment || attachmentOptions?.disabled} busy={isUploadingAttachment}
-          onChange={onAttachmentInputChange} onFiles={onPasteFiles} />
+        {!isCommandChromeMode && (
+          <ComposerAttachmentPicker key={attachmentTargetKey} label={attachmentOptions?.label ?? uploadLabel} inputRef={attachmentInputRef}
+            multiple={attachmentOptions?.multiple ?? true} accept={attachmentOptions?.accept}
+            className="absolute top-2.5 left-2 z-10" disabled={readOnly || isUploadingAttachment || attachmentOptions?.disabled} busy={isUploadingAttachment}
+            onChange={onAttachmentInputChange} onFiles={onPasteFiles} />
+        )}
         {slashCommandDraft ? (
           <ComposerSlashCommandInput
             ref={attachEditor}
@@ -484,9 +503,11 @@ export function ComposerInputSurface({
             cursorPosition={cursorPosition}
             draft={slashCommandDraft}
             parameterMetadata={slashCommandParameterMetadata}
-            className="!pl-12 !pr-[7.5rem] before:!left-12 before:!right-[7.5rem]"
+            className={slashInputPaddingClass}
             onValueChange={onValueChange}
             onSubmit={onSubmit}
+            onShiftSubmit={onShiftSlashSubmit}
+            onBeforeCancel={onBeforeSlashCancel}
             onPasteFiles={onPasteFiles}
             onCancel={() => {
               onValueChange("", 0);
@@ -520,6 +541,7 @@ export function ComposerInputSurface({
             onApply={onApplyAutocompleteOption}
           />
         )}
+        {!isAutocompleteOpen && slashCommandOverlay}
         {compactGifPickerOpen && compactGifCommandQuery !== null && (
           <div className="absolute bottom-full left-0 z-30 mb-2 w-full">
             <CompactGifPicker
@@ -537,6 +559,8 @@ export function ComposerInputSurface({
           readOnly={readOnly}
           gifSendDisabled={gifSendDisabled}
           sendLabel={sendLabel}
+          hideMediaPickers={isCommandChromeMode}
+          primaryAction={primaryAction}
           emojiPickerOpen={emojiPickerOpen}
           gifPickerOpen={gifPickerOpen}
           emojiPickerId={emojiPickerId}
@@ -552,12 +576,12 @@ export function ComposerInputSurface({
           onSend={onSubmit}
         />
 
-        {emojiPickerOpen && (
+        {!isCommandChromeMode && emojiPickerOpen && (
           <div id={emojiPickerId} ref={emojiPickerRef} className="absolute right-0 bottom-full z-30 mb-2">
             <ChatEmojiPicker clientId={clientId} entries={effectiveEmojiEntries} onSelect={onSelectEmoji} />
           </div>
         )}
-        {showGifPickerButton && gifPickerOpen && (
+        {!isCommandChromeMode && showGifPickerButton && gifPickerOpen && (
           <div id={gifPickerId} ref={gifPickerRef} className="absolute right-0 bottom-full z-30 mb-2">
             <GifPicker
               enabled={gifPickerEnabled}

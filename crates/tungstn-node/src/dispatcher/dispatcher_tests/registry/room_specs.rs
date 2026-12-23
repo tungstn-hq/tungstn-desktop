@@ -70,6 +70,7 @@ pub(super) const EXPECTED: &[CommandSpec] = &[
     public("get_room_poll_history_state"),
     public("create_room_entry"),
     public("join_room_by_address"),
+    public("cancel_room_join"),
     public("preview_room_by_address"),
     public("knock_room_by_address"),
     public("cancel_knock_request"),

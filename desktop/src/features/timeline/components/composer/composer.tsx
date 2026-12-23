@@ -5,10 +5,12 @@ import { cn } from "@/lib/utils";
 import { ComposerDraftStatus, useComposerDraft } from "./hooks/use-composer-draft";
 import { toast } from "sonner";
 import type { DraftReply } from "@/core/platform/local-drafts";
-import { forwardRef, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useImperativeHandle } from "react";
+import { forwardRef, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useImperativeHandle } from "react";
 import * as roomBridge from "@/core/bridge/rooms";
+import { useContextActionHost } from "@/features/context-actions";
+import { useJoinOperationStore } from "@/features/navigation";
 import { useTimelineOpenAction } from "@/features/timeline/state/timeline-store-access";
-import type { Permissions, RoomAccessPreview, TimelineEventData } from "@/core/types";
+import type { Permissions, TimelineEventData } from "@/core/types";
 import type { GifSearchResult } from "./gif-picker";
 import type { ComposerEditorHandle } from "./composer-editor-handle";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
@@ -16,46 +18,18 @@ import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
 import { useComposerSendFlow } from "./hooks/use-composer-send-flow";
 import { useComposerEditShortcut } from "./hooks/use-composer-edit-shortcut";
 import { useComposerAttachments } from "./hooks/use-composer-attachments";
+import { useComposerJoinPreview } from "./hooks/use-composer-join-preview";
 import type { AttachmentUploadProgressState } from "./composer-attachments";
 import { ComposerAttachmentTray } from "./composer-attachment-tray";
+import { ComposerJoinPreviewStrip } from "./composer-join-preview-strip";
 import { ComposerReplyBanner } from "./composer-reply-banner";
 import { ComposerInputSurface } from "./composer-input-surface";
 import { ImageUploadErrorBanner } from "@/shared/image-upload-error-banner";
-import type { SlashCommandParameterRenderMetadataMap } from "./composer-slash-command-input";
 import { buildSendSafeCustomEmojiMap } from "../../model/composer-mentions";
 import { buildComposerMessagePayload, composerBodyMayContainMention } from "../../model/composer-rich-text/payload-builder";
 import { sendComposerUploadedAttachment, uploadComposerAttachment } from "./composer-send-attachment";
-import { defaultSlashCommandController, type SlashCommandDraft } from "./composer-slash-commands";
+import { defaultSlashCommandController, type SlashCommandExecutionResult } from "./composer-slash-commands";
 import { resolveUrlCleanupPolicy } from "../../model/url-cleanup/use-url-cleanup-policy";
-
-const JOIN_PREVIEW_DEBOUNCE_MS = 300;
-
-type JoinCommandPreviewState =
-    | { status: "idle"; key: null }
-    | { status: "loading"; key: string; clientId: string; roomAddress: string }
-    | { status: "valid"; key: string; clientId: string; roomAddress: string; preview: RoomAccessPreview }
-    | { status: "invalid"; key: string; clientId: string; roomAddress: string; message: string };
-
-function normalizeJoinRoomAddress(value: string): string {
-    return value.trim();
-}
-
-function getJoinPreviewKey(clientId: string, roomAddress: string): string {
-    return JSON.stringify([clientId, roomAddress]);
-}
-
-function getJoinCommandRoomAddress(draft: SlashCommandDraft | null): string | null {
-    if (draft?.command.id !== "join") return null;
-
-    const parameter = draft.parameters.find((candidate) => candidate.definition.id === "roomAddress");
-    if (!parameter || parameter.validation.state !== "valid") return null;
-
-    return normalizeJoinRoomAddress(parameter.value) || null;
-}
-
-function getJoinPreviewDisplayName(preview: RoomAccessPreview): string {
-    return preview.display_name?.trim() || preview.address || preview.room_id;
-}
 
 interface ComposerProps {
     access?: ComposerAccess;
@@ -110,96 +84,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         clientId ? preferenceKeys.accountPrivacyTypingIndicators(clientId) : "account.none.privacy.typing_indicators",
         true,
     );
+    const { openJoinByAddress } = useContextActionHost();
     const { surfaceProps, containerRef, members, loadMembers, gifCommandState, slashCommandDraft,
         changeEditor, closePickers, setEmojiPickerOpen, setGifPickerOpen } = useComposerInput({
         clientId, roomId, editorRef, text, cursorPosition, setText, effectiveEmojiEntries, emoticonMap, customGifResults, permissions, readOnly: !writable,
     });
-    const joinRoomAddress = useMemo(
-        () => getJoinCommandRoomAddress(slashCommandDraft),
-        [slashCommandDraft],
-    );
-    const joinPreviewKey = useMemo(
-        () => joinRoomAddress ? getJoinPreviewKey(clientId, joinRoomAddress) : null,
-        [clientId, joinRoomAddress],
-    );
-    const joinPreviewRequestRef = useRef(0);
-    const [joinPreviewState, setJoinPreviewState] = useState<JoinCommandPreviewState>({
-        status: "idle",
-        key: null,
+    const joinPreview = useComposerJoinPreview({
+        clientId,
+        roomId,
+        text,
+        slashCommandDraft,
+        onValueChange: setText,
+        onOpenJoinDialog: openJoinByAddress,
     });
-    useEffect(() => {
-        if (!joinRoomAddress || !joinPreviewKey) {
-            joinPreviewRequestRef.current += 1;
-            setJoinPreviewState({ status: "idle", key: null });
-            return;
+    const submitRoomJoin = useCallback((roomAddress: string): SlashCommandExecutionResult => {
+        if (joinPreview.isJoinCommand) {
+            const submitted = joinPreview.submitJoin();
+            return submitted ? {} : { cancelled: true };
         }
-
-        const requestId = joinPreviewRequestRef.current + 1;
-        joinPreviewRequestRef.current = requestId;
-        setJoinPreviewState((current) => (
-            current.key === joinPreviewKey && current.status === "valid"
-                ? current
-                : {
-                    status: "loading",
-                    key: joinPreviewKey,
-                    clientId,
-                    roomAddress: joinRoomAddress,
-                }
-        ));
-
-        const timeoutId = setTimeout(() => {
-            roomBridge.previewRoomByAddress(joinRoomAddress, clientId)
-                .then((preview) => {
-                    if (joinPreviewRequestRef.current !== requestId) return;
-                    setJoinPreviewState({
-                        status: "valid",
-                        key: joinPreviewKey,
-                        clientId,
-                        roomAddress: joinRoomAddress,
-                        preview,
-                    });
-                })
-                .catch((error) => {
-                    if (joinPreviewRequestRef.current !== requestId) return;
-                    setJoinPreviewState({
-                        status: "invalid",
-                        key: joinPreviewKey,
-                        clientId,
-                        roomAddress: joinRoomAddress,
-                        message: error instanceof Error ? error.message : String(error),
-                    });
-                });
-        }, JOIN_PREVIEW_DEBOUNCE_MS);
-
-        return () => {
-            clearTimeout(timeoutId);
-            if (joinPreviewRequestRef.current === requestId) {
-                joinPreviewRequestRef.current += 1;
-            }
-        };
-    }, [clientId, joinPreviewKey, joinRoomAddress, roomId]);
-    const slashCommandParameterMetadata = useMemo<SlashCommandParameterRenderMetadataMap | undefined>(() => {
-        if (!joinPreviewKey || joinPreviewState.key !== joinPreviewKey) return undefined;
-        if (joinPreviewState.status === "valid") {
-            return new Map([[
-                "roomAddress",
-                {
-                    state: "valid",
-                    hint: getJoinPreviewDisplayName(joinPreviewState.preview),
-                },
-            ]]);
-        }
-        if (joinPreviewState.status === "loading" || joinPreviewState.status === "invalid") {
-            return new Map([[
-                "roomAddress",
-                {
-                    state: joinPreviewState.status,
-                    hint: null,
-                },
-            ]]);
-        }
-        return undefined;
-    }, [joinPreviewKey, joinPreviewState]);
+        useJoinOperationStore.getState().startJoin({ clientId, address: roomAddress });
+        return {};
+    }, [clientId, joinPreview]);
 
     const sendSafeCustomEmoji = useMemo(
         () => buildSendSafeCustomEmojiMap(effectiveEmojiEntries),
@@ -367,6 +272,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         onMessageAccepted,
         onReplyAccepted,
         sendMessage,
+        submitRoomJoin,
         setEmojiPickerOpen: (open) => setEmojiPickerOpen(open),
         setGifPickerOpen: (open) => setGifPickerOpen(open),
         onClearReply,
@@ -377,12 +283,29 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         stopTypingIndicator();
         await handleSendGif(gif, true);
     }, [handleSendGif, stopTypingIndicator]);
+    const handleJoinAnyway = useCallback(() => {
+        if (!joinPreview.submitJoin({ forceJoin: true })) return;
+        onMessageAccepted();
+        setEmojiPickerOpen(false);
+        setGifPickerOpen(false);
+        stopTypingIndicator();
+        requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }));
+    }, [joinPreview, onMessageAccepted, setEmojiPickerOpen, setGifPickerOpen, stopTypingIndicator]);
+    const handleSelectNextSlashCommandParameter = useCallback(() => {
+        if (joinPreview.tryCompleteHomeserverWithTab()) return "handled" as const;
+        if (joinPreview.isJoinCommand) return false as const;
+        return surfaceProps.onSelectNextSlashCommandParameter();
+    }, [joinPreview, surfaceProps]);
 
     const canSendText = Boolean(text.trim()) && gifCommandState === null;
     const canSendAttachments = pendingAttachments.length > 0 && arePendingAttachmentsReady;
-    const executableDraft = defaultSlashCommandController.getDraft(text.trim())?.command.behavior === "execute";
-    const canSend = writable && !isSlashCommandSubmitting && !isSendingAttachment && (executableDraft ||
-        (!isUploadingAttachment && !hasBlockingAttachmentFailures && (canSendText || canSendAttachments)));
+    const activeExecuteDraft = defaultSlashCommandController.getDraft(text.trim());
+    const executableDraft = activeExecuteDraft?.command.behavior === "execute";
+    const canExecuteActiveDraft = slashCommandDraft?.command.id === "join"
+        ? joinPreview.canSubmit
+        : executableDraft;
+    const canSend = writable && !isSlashCommandSubmitting && !isSendingAttachment && (canExecuteActiveDraft ||
+        (!executableDraft && !isUploadingAttachment && !hasBlockingAttachmentFailures && (canSendText || canSendAttachments)));
     const { canEditPreviousMessage, handleEditShortcut } = useComposerEditShortcut({
         text,
         pendingAttachmentCount: pendingAttachments.length,
@@ -547,8 +470,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
             <ComposerInputSurface attachmentTargetKey={JSON.stringify([clientId, roomId])} clientId={clientId}
                 {...surfaceProps}
+                onSelectNextSlashCommandParameter={handleSelectNextSlashCommandParameter}
                 attachmentInputRef={attachmentInputRef}
-                slashCommandParameterMetadata={slashCommandParameterMetadata}
+                slashCommandParameterMetadata={joinPreview.parameterMetadata}
+                primaryAction={joinPreview.primaryAction}
+                slashCommandOverlay={joinPreview.stripState ? (
+                    <ComposerJoinPreviewStrip
+                        state={joinPreview.stripState}
+                        onRetry={joinPreview.retryPreview}
+                        onJoinAnyway={handleJoinAnyway}
+                        onOpenJoinDialog={openJoinByAddress}
+                    />
+                ) : null}
+                onBeforeSlashCancel={joinPreview.dismissStrip}
+                onShiftSlashSubmit={joinPreview.handleShiftSubmit}
                 isUploadingAttachment={isUploadingAttachment}
                 canSend={canSend}
                 isSending={isSlashCommandSubmitting || isSendingAttachment || isUploadingAttachment}

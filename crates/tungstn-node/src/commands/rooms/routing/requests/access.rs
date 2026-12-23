@@ -20,6 +20,27 @@ mod optional_client_address_request {
 }
 pub(in crate::commands::rooms::routing) use optional_client_address_request::A as OptionalClientAddressRequest;
 
+mod join_room_by_address_request {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(in crate::commands::rooms::routing) struct A {
+        pub(in crate::commands::rooms::routing) client_id: Option<String>,
+        pub(in crate::commands::rooms::routing) address: String,
+        #[serde(default)]
+        pub(in crate::commands::rooms::routing) operation_id: Option<String>,
+    }
+}
+pub(in crate::commands::rooms::routing) use join_room_by_address_request::A as JoinRoomByAddressRequest;
+
+mod cancel_room_join_request {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(in crate::commands::rooms::routing) struct A {
+        pub(in crate::commands::rooms::routing) operation_id: String,
+    }
+}
+pub(in crate::commands::rooms::routing) use cancel_room_join_request::A as CancelRoomJoinRequest;
+
 mod knock_room_by_address_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -62,6 +83,24 @@ mod tests {
             serde_json::from_value(json!(["address-client", "address"])).expect("address request");
         assert_eq!(address.client_id.as_deref(), Some("address-client"));
         assert_eq!(address.address, "address");
+
+        let join_without_op: JoinRoomByAddressRequest =
+            serde_json::from_value(json!(["join-client", "#room:example.org"]))
+                .expect("2-arg join request");
+        assert_eq!(join_without_op.client_id.as_deref(), Some("join-client"));
+        assert_eq!(join_without_op.address, "#room:example.org");
+        assert_eq!(join_without_op.operation_id, None);
+
+        let join_with_op: JoinRoomByAddressRequest =
+            serde_json::from_value(json!(["join-client", "#room:example.org", "op-123"]))
+                .expect("3-arg join request");
+        assert_eq!(join_with_op.client_id.as_deref(), Some("join-client"));
+        assert_eq!(join_with_op.address, "#room:example.org");
+        assert_eq!(join_with_op.operation_id.as_deref(), Some("op-123"));
+
+        let cancel: CancelRoomJoinRequest =
+            serde_json::from_value(json!(["op-123"])).expect("cancel join request");
+        assert_eq!(cancel.operation_id, "op-123");
 
         let knock: KnockRoomByAddressRequest =
             serde_json::from_value(json!(["knock-client", "knock-address", "knock-reason"]))
