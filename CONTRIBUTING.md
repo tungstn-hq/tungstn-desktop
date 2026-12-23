@@ -21,6 +21,12 @@ Thank you for your interest in contributing to Tungstn. Before opening a pull re
    ```sh
    pnpm --dir desktop electron:dev
    ```
+5. Enable the repository Git hooks (optional, recommended):
+   ```sh
+   git config core.hooksPath .githooks
+   ```
+   - `pre-commit`: runs `rustfmt --check` on staged `.rs` files and formatting + TS/TSX/JS/JSON syntax checks on staged `desktop/` files (<1s; skipped when unrelated files are staged).
+   - `pre-push`: runs `CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint` (egress audit, `rustfmt`, `clippy`, `rustdoc -Dwarnings`) when pushed commits touch Rust/Cargo files, and static frontend checks (`format:check`, `egress:check`, `generated:headers`, `i18n:check`, `i18n:types:check`, `lint:frontend`, `typecheck`, `typecheck:electron`) when pushed commits touch `desktop/`. Bypass once with `--no-verify`.
 
 ## Supply-Chain & Dependency Rules
 

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# 1. Staged Rust files: fast rustfmt + syntax validation against index blobs.
+staged_rs=()
+while IFS= read -r -d '' path; do
+  staged_rs+=("$path")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.rs')
+
+if [[ ${#staged_rs[@]} -gt 0 ]]; then
+  if ! command -v rustfmt >/dev/null 2>&1; then
+    echo "pre-commit: rustfmt not found in PATH. Install it via: rustup component add rustfmt" >&2
+    exit 1
+  fi
+
+  edition="$(sed -nE 's/^edition = "([0-9]+)"$/\1/p' Cargo.toml | head -n 1)"
+  edition="${edition:-2024}"
+
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/tungstn-rustfmt.XXXXXX")"
+  trap 'rm -rf "$tmp_dir"' EXIT
+
+  staged_tmp_files=()
+  for path in "${staged_rs[@]}"; do
+    dest="$tmp_dir/$path"
+    mkdir -p "$(dirname "$dest")"
+    git show ":$path" > "$dest"
+    staged_tmp_files+=("$dest")
+  done
+
+  rustfmt_args=(--edition "$edition" --check)
+  if [[ -f "$repo_root/rustfmt.toml" || -f "$repo_root/.rustfmt.toml" ]]; then
+    rustfmt_args+=(--config-path "$repo_root")
+  fi
+
+  if ! diff_out="$(rustfmt "${rustfmt_args[@]}" "${staged_tmp_files[@]}" 2>&1)"; then
+    printf '%s\n' "${diff_out//"$tmp_dir/"/}" >&2
+    echo "" >&2
+    echo "pre-commit: rustfmt check failed for staged Rust file(s)." >&2
+    echo "Run 'cargo fmt --all' and re-stage, or bypass once with 'git commit --no-verify'." >&2
+    exit 1
+  fi
+fi
+
+# 2. Staged frontend files: fast formatting + TS/TSX/JS/JSON syntax validation against index blobs.
+staged_frontend=()
+while IFS= read -r -d '' path; do
+  case "$path" in
+    desktop/*.ts|desktop/*.tsx|desktop/*.mts|desktop/*.cts|desktop/*.js|desktop/*.jsx|desktop/*.mjs|desktop/*.cjs|desktop/*.json|desktop/*.css|desktop/*.html)
+      staged_frontend+=("$path")
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z -- 'desktop/*')
+
+if [[ ${#staged_frontend[@]} -gt 0 ]]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "pre-commit: node not found in PATH." >&2
+    exit 1
+  fi
+  if [[ ! -d "$repo_root/desktop/node_modules/typescript" ]]; then
+    echo "pre-commit: desktop/node_modules/typescript not found. Run 'pnpm --dir desktop install --frozen-lockfile'." >&2
+    exit 1
+  fi
+
+  if ! printf '%s\0' "${staged_frontend[@]}" | node "$repo_root/desktop/scripts/check-staged-frontend.mjs"; then
+    echo "" >&2
+    echo "pre-commit: frontend syntax/format check failed for staged file(s)." >&2
+    echo "Fix the reported issue(s) and re-stage, or bypass once with 'git commit --no-verify'." >&2
+    exit 1
+  fi
+fi
