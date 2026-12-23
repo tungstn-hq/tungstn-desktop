@@ -5,6 +5,8 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 # 1. Staged Rust files: fast rustfmt + syntax validation against index blobs.
+# Pipe via stdin so rustfmt validates each staged file independently without
+# trying to resolve sibling `mod child;` files in a temporary directory.
 staged_rs=()
 while IFS= read -r -d '' path; do
   staged_rs+=("$path")
@@ -19,26 +21,36 @@ if [[ ${#staged_rs[@]} -gt 0 ]]; then
   edition="$(sed -nE 's/^edition = "([0-9]+)"$/\1/p' Cargo.toml | head -n 1)"
   edition="${edition:-2024}"
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/tungstn-rustfmt.XXXXXX")"
-  trap 'rm -rf "$tmp_dir"' EXIT
-
-  staged_tmp_files=()
-  for path in "${staged_rs[@]}"; do
-    dest="$tmp_dir/$path"
-    mkdir -p "$(dirname "$dest")"
-    git show ":$path" > "$dest"
-    staged_tmp_files+=("$dest")
-  done
-
-  rustfmt_args=(--edition "$edition" --check)
+  rustfmt_args=(--edition "$edition")
   if [[ -f "$repo_root/rustfmt.toml" || -f "$repo_root/.rustfmt.toml" ]]; then
     rustfmt_args+=(--config-path "$repo_root")
   fi
 
-  if ! diff_out="$(rustfmt "${rustfmt_args[@]}" "${staged_tmp_files[@]}" 2>&1)"; then
-    printf '%s\n' "${diff_out//"$tmp_dir/"/}" >&2
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/tungstn-rustfmt.XXXXXX")"
+  trap 'rm -rf "$tmp_dir"' EXIT
+
+  failed_files=()
+  for path in "${staged_rs[@]}"; do
+    staged_file="$tmp_dir/staged.rs"
+    formatted_file="$tmp_dir/formatted.rs"
+    err_file="$tmp_dir/rustfmt.err"
+    git show ":$path" > "$staged_file"
+    if ! rustfmt "${rustfmt_args[@]}" < "$staged_file" > "$formatted_file" 2> "$err_file"; then
+      failed_files+=("$path")
+      echo "pre-commit: rustfmt parse/format error in staged $path:" >&2
+      cat "$err_file" >&2
+    elif ! cmp -s "$staged_file" "$formatted_file"; then
+      failed_files+=("$path")
+      diff -u --label "a/$path" --label "b/$path" "$staged_file" "$formatted_file" >&2 || true
+    fi
+  done
+
+  if [[ ${#failed_files[@]} -gt 0 ]]; then
     echo "" >&2
-    echo "pre-commit: rustfmt check failed for staged Rust file(s)." >&2
+    echo "pre-commit: rustfmt check failed for ${#failed_files[@]} staged Rust file(s):" >&2
+    for path in "${failed_files[@]}"; do
+      echo "  - $path" >&2
+    done
     echo "Run 'cargo fmt --all' and re-stage, or bypass once with 'git commit --no-verify'." >&2
     exit 1
   fi
