@@ -43,6 +43,10 @@ impl EncodedVideoBridgeEndpoint {
                 "encoded video bridge address must be a loopback endpoint",
             ));
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Authenticated loopback-only (127.0.0.1 / ::1) encoded-video IPC bridge to parent Electron process; address is verified loopback above"
+        )]
         let mut stream = TcpStream::connect(self.address).await?;
         stream.set_nodelay(true)?;
         stream.write_all(AUTH_MAGIC).await?;

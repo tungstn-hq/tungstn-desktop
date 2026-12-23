@@ -89,6 +89,10 @@ async fn resolve_public(name: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
             "Local host name",
         ));
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Centralized SSRF DNS validation wrapper; all answers are filtered by public_addresses() before use"
+    )]
     let addresses =
         tokio::time::timeout(REQUEST_TIMEOUT, tokio::net::lookup_host((name, port))).await??;
     public_addresses(addresses)
@@ -153,6 +157,10 @@ fn request_body_policy(url: &Url) -> Option<usize> {
 }
 
 pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Centralized SSRF-hardened reqwest client constructor enforcing HTTPS, PublicResolver, no-proxy, and redirect::Policy::none()"
+    )]
     let builder = reqwest::Client::builder();
     // Each allowed mock origin is separately registered by its fixture.
     #[cfg(any(test, feature = "loopback-test-fixtures"))]

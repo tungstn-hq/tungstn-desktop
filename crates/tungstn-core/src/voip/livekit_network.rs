@@ -131,6 +131,10 @@ impl WsClient for PublicTransport {
             let addresses = public_socket_addresses(&url)
                 .await
                 .map_err(|_| TransportError::Connection("no public RTC address".into()))?;
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Connects strictly to SSRF-validated socket addresses returned by public_socket_addresses()"
+            )]
             let tcp = TcpStream::connect(addresses.as_slice())
                 .await
                 .map_err(|error| TransportError::Connection(error.to_string()))?;
@@ -232,6 +236,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Unit test exercises patched reqwest::Client::builder() redirect-policy fail-closed checks without making network requests"
+    )]
     fn patched_reqwest_request_body_policy_requires_redirect_policy_none() {
         let default_err = reqwest::Client::builder()
             .request_body_policy(|_| Some(1024))

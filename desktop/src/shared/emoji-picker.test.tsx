@@ -18,6 +18,9 @@ import {
 } from "./emoticons";
 
 interface MockEmojiMartProps {
+  data?: unknown;
+  set?: string;
+  locale?: string;
   custom?: Array<{
     id: string;
     name: string;
@@ -285,6 +288,9 @@ describe("EmojiPicker and FloatingEmojiPickerPopover", () => {
     expect(pickerRoot?.className).toContain("bg-popover");
     expect(pickerRoot?.className).toContain("text-popover-foreground");
     expect(lastPickerProps.current?.theme).toBe("dark");
+    expect(lastPickerProps.current?.data).toBeDefined();
+    expect(lastPickerProps.current?.set).toBe("native");
+    expect(lastPickerProps.current?.locale).toBe("en");
 
     const lightTheme = resolveTheme({
       presetId: "amethyst",

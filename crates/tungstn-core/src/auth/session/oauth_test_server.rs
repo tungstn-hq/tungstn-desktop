@@ -29,6 +29,10 @@ impl RevocationServer {
             vec![cert.der().clone()],
             rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der()).into(),
         )?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Test-only loopback HTTPS client trusting the ephemeral self-signed revocation fixture certificate"
+        )]
         let http = matrix_sdk::reqwest::Client::builder()
             .add_root_certificate(matrix_sdk::reqwest::Certificate::from_der(
                 cert.der().as_ref(),

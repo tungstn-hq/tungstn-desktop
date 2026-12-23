@@ -18,7 +18,7 @@ import { registerAllowedIpcHandler } from "./ipc-allowlist";
 import { PICKER_PRODUCTION_CSP } from "./picker-csp";
 import type { SystemThemeSnapshot } from "./preload-api";
 import { SCREEN_SHARE_PICKER_SCHEME } from "./protocols";
-import { DEV_APP_ORIGIN } from "./security";
+import { DEV_APP_ORIGIN, disableSessionBackgroundNetworking } from "./security";
 import type { InitialWindowAppearance } from "./transparent-material-policy";
 import {
   allowScreenSharePickerNavigation,
@@ -471,6 +471,7 @@ export class WindowsScreenSharePickerService {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: false,
         webSecurity: true,
         devTools: this.options.isDev,
       },
@@ -591,6 +592,7 @@ export class WindowsScreenSharePickerService {
     }
     if (!this.protocolRegistered) {
       this.protocolRegistered = true;
+      disableSessionBackgroundNetworking(this.pickerSession);
       registerScreenSharePickerSessionLock(this.pickerSession, {
         isDev: this.options.isDev,
         allowedDocumentUrl: this.pickerDocumentUrl(),

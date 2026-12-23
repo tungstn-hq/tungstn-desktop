@@ -220,6 +220,8 @@ export function EmojiPicker({
     >
       <Picker
         data={data}
+        set="native"
+        locale="en"
         custom={categories}
         theme={pickerTheme}
         previewPosition="none"

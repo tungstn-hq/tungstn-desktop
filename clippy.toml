@@ -1,3 +1,30 @@
 # Keep cognitive-complexity findings focused on severe regressions (see docs/architecture-rules.md).
 msrv = "1.97"
 cognitive-complexity-threshold = 50
+
+# Layer 1B static egress guardrail: centralize outbound HTTP, WebSocket, TCP/UDP,
+# and DNS resolution through SSRF-hardened helpers in `tungstn-core`.
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "Use tungstn_core::net::ssrf::public_client() so outbound HTTP enforces HTTPS, SSRF validation, no-proxy, and redirect::Policy::none()" },
+    { path = "reqwest::Client::builder", reason = "Use tungstn_core::net::ssrf::public_client_builder() so outbound HTTP enforces HTTPS, SSRF validation, no-proxy, and redirect::Policy::none()" },
+    { path = "reqwest::ClientBuilder::new", reason = "Use tungstn_core::net::ssrf::public_client_builder() so outbound HTTP enforces HTTPS, SSRF validation, no-proxy, and redirect::Policy::none()" },
+    { path = "reqwest::get", reason = "Use tungstn_core::net::ssrf::public_client() instead of unreviewed global reqwest::get()" },
+    { path = "reqwest::blocking::Client::new", reason = "Use tungstn_core::net::ssrf::public_client() instead of blocking reqwest clients", allow-invalid = true },
+    { path = "reqwest::blocking::Client::builder", reason = "Use tungstn_core::net::ssrf::public_client_builder() instead of blocking reqwest clients", allow-invalid = true },
+    { path = "reqwest::blocking::ClientBuilder::new", reason = "Use tungstn_core::net::ssrf::public_client_builder() instead of blocking reqwest clients", allow-invalid = true },
+    { path = "reqwest::blocking::get", reason = "Use tungstn_core::net::ssrf::public_client() instead of blocking reqwest::get()", allow-invalid = true },
+    { path = "tokio::net::TcpStream::connect", reason = "Route outbound connections through SSRF-validated helpers in tungstn_core::net::ssrf (or explicitly reviewed loopback-only IPC)" },
+    { path = "tokio::net::TcpSocket::connect", reason = "Route outbound TCP through SSRF-validated helpers in tungstn_core::net::ssrf (or explicitly reviewed loopback-only IPC)" },
+    { path = "tokio::net::UdpSocket::bind", reason = "Direct UDP socket creation requires explicit egress review" },
+    { path = "tokio::net::UdpSocket::connect", reason = "Direct UDP socket connections require explicit egress review" },
+    { path = "tokio::net::lookup_host", reason = "Route DNS resolution through tungstn_core::net::ssrf::public_socket_addresses() to block private/loopback targets" },
+    { path = "std::net::TcpStream::connect", reason = "Route outbound connections through SSRF-validated helpers in tungstn_core::net::ssrf" },
+    { path = "std::net::TcpStream::connect_timeout", reason = "Route outbound connections through SSRF-validated helpers in tungstn_core::net::ssrf" },
+    { path = "std::net::UdpSocket::bind", reason = "Direct UDP socket creation requires explicit egress review" },
+    { path = "std::net::UdpSocket::connect", reason = "Direct UDP socket connections require explicit egress review" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "Route DNS resolution through tungstn_core::net::ssrf::public_socket_addresses()" },
+    { path = "tokio_tungstenite::connect_async", reason = "Use tungstn_core::voip::livekit_network with public_socket_addresses() + client_async_tls()" },
+    { path = "tokio_tungstenite::connect_async_with_config", reason = "Use tungstn_core::voip::livekit_network with public_socket_addresses() + client_async_tls()" },
+    { path = "tokio_tungstenite::connect_async_tls_with_config", reason = "Use tungstn_core::voip::livekit_network with public_socket_addresses() + client_async_tls()" },
+    { path = "url::Url::socket_addrs", reason = "Route DNS resolution through tungstn_core::net::ssrf::public_socket_addresses()" },
+]

@@ -1,6 +1,43 @@
 import { app } from "electron";
 import { resolveLinuxPasswordStorePolicy } from "./linux-password-store-policy";
 
+export const BACKGROUND_NETWORKING_SWITCHES: ReadonlyArray<
+  readonly [name: string, value?: string]
+> = [
+  ["disable-background-networking"],
+  ["disable-component-update"],
+  ["disable-domain-reliability"],
+  ["no-pings"],
+  // Safe: desktop screen capture uses content/ + WebRTC, not media-router.
+  ["media-router", "0"],
+];
+
+// Keep WebRtcHideLocalIpsWithMdns intact (protects local IP privacy during
+// WebRTC ICE) and never weaken TLS certificate validation or webSecurity.
+export const BACKGROUND_NETWORKING_DISABLED_FEATURES = [
+  "NetworkErrorLogging",
+  "Reporting",
+  "AutofillServerCommunication",
+  "OptimizationHints",
+  "DialMediaRouteProvider",
+  "GlobalMediaControlsCastStartStop",
+  "SpeculativePreconnect",
+] as const;
+
+function featureBaseName(feature: string): string {
+  const separator = feature.search(/[:<]/);
+  return separator === -1 ? feature : feature.slice(0, separator);
+}
+
+function setChromiumSwitch(name: string, value?: string): void {
+  app.commandLine.removeSwitch(name);
+  if (value === undefined) {
+    app.commandLine.appendSwitch(name);
+  } else {
+    app.commandLine.appendSwitch(name, value);
+  }
+}
+
 function configureLinuxPasswordStore(): void {
   if (process.platform !== "linux") return;
 
@@ -37,14 +74,70 @@ function appendChromiumFeatures(features: string[]): void {
     app.commandLine
       .getSwitchValue("enable-features")
       .split(",")
+      .map((feature) => feature.trim())
       .filter(Boolean),
   );
-  for (const feature of features) enabledFeatures.add(feature);
+  for (const rawFeature of features) {
+    const feature = rawFeature.trim();
+    if (feature) enabledFeatures.add(feature);
+  }
   app.commandLine.removeSwitch("enable-features");
   app.commandLine.appendSwitch(
     "enable-features",
     Array.from(enabledFeatures).join(","),
   );
+}
+
+export function appendDisabledChromiumFeatures(
+  features: readonly string[],
+): void {
+  const disabledFeatures = new Set(
+    app.commandLine
+      .getSwitchValue("disable-features")
+      .split(",")
+      .map((feature) => feature.trim())
+      .filter(Boolean),
+  );
+  const disabledNames = new Set<string>();
+  for (const rawFeature of features) {
+    const feature = rawFeature.trim();
+    if (!feature) continue;
+    disabledFeatures.add(feature);
+    disabledNames.add(featureBaseName(feature));
+  }
+  if (disabledFeatures.size === 0) return;
+
+  // Never allow features disabled here to remain active in --enable-features.
+  const enabledFeatures = app.commandLine
+    .getSwitchValue("enable-features")
+    .split(",")
+    .map((feature) => feature.trim())
+    .filter(Boolean);
+  const filteredEnabled = enabledFeatures.filter(
+    (feature) => !disabledNames.has(featureBaseName(feature)),
+  );
+  if (filteredEnabled.length !== enabledFeatures.length) {
+    app.commandLine.removeSwitch("enable-features");
+    if (filteredEnabled.length > 0) {
+      app.commandLine.appendSwitch(
+        "enable-features",
+        filteredEnabled.join(","),
+      );
+    }
+  }
+
+  app.commandLine.removeSwitch("disable-features");
+  app.commandLine.appendSwitch(
+    "disable-features",
+    Array.from(disabledFeatures).join(","),
+  );
+}
+
+function configureBackgroundNetworkingLockdown(): void {
+  for (const [name, value] of BACKGROUND_NETWORKING_SWITCHES) {
+    setChromiumSwitch(name, value);
+  }
+  appendDisabledChromiumFeatures(BACKGROUND_NETWORKING_DISABLED_FEATURES);
 }
 
 function appendChromiumBlinkFeatures(features: string[]): void {
@@ -121,4 +214,6 @@ export function configureChromiumFlags(): void {
     "webrtc-max-cpu-consumption-percentage",
     "100",
   );
+
+  configureBackgroundNetworkingLockdown();
 }

@@ -27,6 +27,10 @@ impl TlsServer {
             vec![cert.der().clone()],
             rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der()).into(),
         )?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Test-only loopback HTTPS client trusting the ephemeral self-signed fixture certificate"
+        )]
         let http = matrix_sdk::reqwest::Client::builder()
             .add_root_certificate(matrix_sdk::reqwest::Certificate::from_der(
                 cert.der().as_ref(),
@@ -37,6 +41,10 @@ impl TlsServer {
             listener.local_addr()?,
             true,
         ))?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Test-only local TLS reverse-proxy resolves its local mock upstream listener address"
+        )]
         let upstream = url::Url::parse(upstream)?.socket_addrs(|| None)?[0];
         let acceptor = TlsAcceptor::from(Arc::new(config));
         let task = tokio::spawn(async move {
@@ -48,6 +56,10 @@ impl TlsServer {
                         let acceptor = acceptor.clone();
                         tunnels.spawn(async move {
                             let mut incoming = acceptor.accept(stream).await?;
+                            #[expect(
+                                clippy::disallowed_methods,
+                                reason = "Test-only local TLS reverse-proxy forwards to its local mock upstream listener"
+                            )]
                             let mut outgoing = TcpStream::connect(upstream).await?;
                             tokio::io::copy_bidirectional(&mut incoming, &mut outgoing).await?;
                             Ok::<_, std::io::Error>(())

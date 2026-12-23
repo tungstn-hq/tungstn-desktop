@@ -14,7 +14,11 @@ This document describes Tungstn Desktop's trust boundary, active security contro
 
 ### Electron Renderer ↔ Main Process
 
-- The main `BrowserWindow` (`desktop/electron/window.ts`) runs with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, and `webSecurity: true`.
+- The main `BrowserWindow` (`desktop/electron/window.ts`) and Windows screen-share picker `WebContentsView` (`desktop/electron/windows-screen-share-picker.ts`) run with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `spellcheck: false`, and `webSecurity: true`.
+- Unsolicited Chromium/Electron background networking is locked down at both process and session layers:
+  - `desktop/electron/chromium-flags.ts` applies `--disable-background-networking`, `--disable-component-update`, `--disable-domain-reliability`, `--no-pings`, and `--media-router=0` (stripping pre-existing overrides first) and disables `NetworkErrorLogging`, `Reporting`, `AutofillServerCommunication`, `OptimizationHints`, `DialMediaRouteProvider`, `GlobalMediaControlsCastStartStop`, and `SpeculativePreconnect` via `--disable-features`, while preserving `WebRtcHideLocalIpsWithMdns` and TLS certificate validation.
+  - `disableSessionBackgroundNetworking` (`desktop/electron/security.ts`) disables spellchecking (and clears spellcheck languages on Windows/Linux to prevent `.bdic` dictionary downloads from `redirector.gvt1.com`) globally via `app.on("session-created")` before `app.whenReady()`, explicitly on `session.defaultSession` (`desktop/electron/main.ts`), and on the isolated picker session (`desktop/electron/windows-screen-share-picker.ts`).
+  - `desktop/src/shared/emoji-picker.tsx` and `desktop/src/features/timeline/components/composer/hooks/native-emoji-autocomplete.ts` explicitly lock `emoji-mart` to offline assets (`data`, `set="native"`, `locale="en"`) so neither component nor search-index initialization can fall back to `cdn.jsdelivr.net`.
 - Packaged builds load the renderer from a custom privileged scheme (`tungstn-app://renderer/index.html`, defined in `desktop/electron/security.ts` and `desktop/electron/app-protocol.ts`) rather than `file://`. Development builds constrain trust strictly to `http://localhost:5173`.
 - Privileged IPC handlers validate the live main window, main frame, and exact trusted document URL via `createAppSenderValidator` (`desktop/electron/security.ts`).
 - `desktop/electron/preload.ts` exposes a narrow `window.electronAPI` surface with no raw `ipcRenderer` access. Invoke and push channels are checked against `desktop/electron/ipc-allowlist.ts`, and core sidecar command IDs are checked against the generated `desktop/electron/core-command-ids.ts` allowlist (`283` public commands; `20` internal/private commands are blocked from direct renderer invocation).
@@ -67,6 +71,7 @@ This IPC boundary does not protect against a compromised renderer using intentio
 
 When auditing or modifying the desktop shell or backend, pay special attention to:
 
+- `desktop/electron/chromium-flags.ts`, `desktop/scripts/check-network-egress.mjs`, `clippy.toml`, & `crates/xtask/src/egress_audit.rs` — Chromium background-networking lockdown, Layer 1 static egress allowlists, offline HTML/CSS/widget checks, Rust outbound-crate centralization, and telemetry/crash-reporting denylists.
 - `desktop/electron/renderer-csp.ts` & `desktop/electron/app-protocol.ts` — keeping `connect-src 'self' mxc:` and `media-src` free of wildcard `https:`/`wss:`, reviewing `style-src 'unsafe-inline'` for React styling, and preserving strict HTTP CSPs on bundled subframes (`login-shader.html`, `usercontent/index.html`).
 - `desktop/electron/security.ts` & `desktop/electron/ipc-allowlist.ts` — sender frame validation, single-use protocol request grants, and invoke/event allowlists.
 - `desktop/electron/embed-policy.ts` & `desktop/electron/window-navigation.ts` — subframe sandbox policies and external navigation allowlists.
@@ -91,5 +96,5 @@ When auditing or modifying the desktop shell or backend, pay special attention t
 
 Workspace security, lint, and regression tests are enforced via:
 
-- `cargo xtask check-rust` (formatting, Clippy with warnings denied, workspace unit/integration tests, rustdoc with `-Dwarnings`, and generated binding freshness)
-- `pnpm --dir desktop check` (formatting, strict frontend lint, TypeScript checks, notice/font/tracking-rule verification, and Vitest including `security.test.ts`, `ipc-allowlist.test.ts`, `preload-sandbox.test.ts`, and `bundled-licenses.test.ts`)
+- `cargo xtask check-rust` (Layer 1B Rust egress centralization & `Cargo.lock` telemetry audit via `crates/xtask/src/egress_audit.rs`, formatting, Clippy with warnings denied and `clippy.toml` `disallowed-methods` outbound network guards, workspace unit/integration tests, rustdoc with `-Dwarnings`, and generated binding freshness)
+- `pnpm --dir desktop check` (formatting, Layer 1A static network-egress / offline-asset / telemetry-package audit via `pnpm egress:check` (`desktop/scripts/check-network-egress.mjs`), strict frontend lint, TypeScript checks, notice/font/tracking-rule verification, and Vitest including `chromium-flags.test.ts`, `security.test.ts`, `ipc-allowlist.test.ts`, `preload-sandbox.test.ts`, `bundled-licenses.test.ts`, and `check-network-egress.test.mjs`)

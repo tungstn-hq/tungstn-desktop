@@ -140,6 +140,7 @@ export class MainWindowService {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: false,
         webSecurity: true,
       },
     });

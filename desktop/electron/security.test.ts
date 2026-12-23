@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import {
   APP_DOCUMENT_URL,
@@ -6,6 +6,7 @@ import {
   DEV_APP_ORIGIN,
   clearAuthorizedProtocolRequests,
   createAppSenderValidator,
+  disableSessionBackgroundNetworking,
   isAllowedCustomAudioFile,
   isAllowedExternalUrl,
   isTrustedAppDocument,
@@ -263,5 +264,39 @@ describe("production application sender validator", () => {
     expect(isTrustedProtocolRequest(mediaReq({ "Sec-Fetch-Site": "cross-site" }), { isDev: false }, { sameOriginOnly: false })).toBe(true);
     expect(isTrustedProtocolRequest(mediaReq({ "Sec-Fetch-Site": "cross-site" }), { isDev: false }, { sameOriginOnly: false })).toBe(false);
     clearAuthorizedProtocolRequests();
+  });
+});
+
+describe("disableSessionBackgroundNetworking", () => {
+  it("disables spellcheck and clears spellcheck languages on Linux and Windows", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      const targetSession = {
+        setSpellCheckerEnabled: vi.fn(),
+        setSpellCheckerLanguages: vi.fn(),
+      };
+
+      disableSessionBackgroundNetworking(targetSession, platform);
+
+      expect(targetSession.setSpellCheckerEnabled).toHaveBeenCalledExactlyOnceWith(false);
+      expect(targetSession.setSpellCheckerLanguages).toHaveBeenCalledExactlyOnceWith([]);
+    }
+  });
+
+  it("disables spellcheck without calling setSpellCheckerLanguages on macOS", () => {
+    const targetSession = {
+      setSpellCheckerEnabled: vi.fn(),
+      setSpellCheckerLanguages: vi.fn(),
+    };
+
+    disableSessionBackgroundNetworking(targetSession, "darwin");
+
+    expect(targetSession.setSpellCheckerEnabled).toHaveBeenCalledExactlyOnceWith(false);
+    expect(targetSession.setSpellCheckerLanguages).not.toHaveBeenCalled();
+  });
+
+  it("tolerates missing session instances or partial mocks", () => {
+    expect(() => disableSessionBackgroundNetworking(null, "linux")).not.toThrow();
+    expect(() => disableSessionBackgroundNetworking(undefined, "win32")).not.toThrow();
+    expect(() => disableSessionBackgroundNetworking({}, "linux")).not.toThrow();
   });
 });

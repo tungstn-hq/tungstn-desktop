@@ -437,12 +437,15 @@ async fn losing_the_first_ack_retries_one_transaction_and_reconciles_one_remote_
         .on_builder(|b| {
             // The SDK send queue supplies its own total request timeout. Limit the
             // transport's read instead, so the first accepted PUT loses its response.
-            b.http_client(
-                matrix_sdk::reqwest::Client::builder()
-                    .read_timeout(Duration::from_millis(500))
-                    .build()
-                    .expect("build transport with a short read timeout"),
-            )
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Integration test configures a short read timeout against the local MatrixMockServer"
+            )]
+            let http_client = matrix_sdk::reqwest::Client::builder()
+                .read_timeout(Duration::from_millis(500))
+                .build()
+                .expect("build transport with a short read timeout");
+            b.http_client(http_client)
         })
         .build()
         .await;

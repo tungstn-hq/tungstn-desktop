@@ -554,6 +554,10 @@ mod tests {
 
     #[tokio::test]
     async fn reqwest_error_conversion_strips_url_and_query_string() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Unit test constructs a local https_only client to verify CoreError URL redaction without connecting"
+        )]
         let client = reqwest::Client::builder()
             .https_only(true)
             .build()

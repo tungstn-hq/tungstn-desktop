@@ -45,7 +45,11 @@ import { registerAppProtocol } from "./app-protocol";
 import { registerAppMediaPermissions } from "./media-permissions";
 import { NotificationMainService } from "./notifications";
 import { NotificationFileService, pruneOrphanedNotificationSounds } from "./notification-files";
-import { createAppSenderValidator, isTrustedAppFrame } from "./security";
+import {
+  createAppSenderValidator,
+  disableSessionBackgroundNetworking,
+  isTrustedAppFrame,
+} from "./security";
 import { createSidecarRuntime } from "./sidecar-runtime";
 import { SidecarService } from "./sidecar-service";
 import { SidecarShutdownDialogs } from "./sidecar-shutdown-dialogs";
@@ -99,6 +103,9 @@ const isWaylandSession =
     || Boolean(process.env.WAYLAND_DISPLAY));
 const isNativeWaylandSession = isWaylandSession && !isForcedX11;
 
+app.on("session-created", (createdSession) => {
+  disableSessionBackgroundNetworking(createdSession);
+});
 app.on("web-contents-created", (_event, contents) => {
   registerGlobalWebContentsNavigationLock(
     contents,
@@ -784,6 +791,7 @@ app.whenReady().then(async () => {
   ssoService.registerProtocolClient();
 
   // Lock session frame navigations and privacy policies before any WebContents loads.
+  disableSessionBackgroundNetworking(session.defaultSession);
   registerSessionNavigationLock(session.defaultSession, appDocumentPolicy);
   configureSessionPrivacyUserAgent(session.defaultSession, app);
   registerEmbedNetworkPolicy(

@@ -14,6 +14,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod egress_audit;
 mod rust_source_consolidation;
 mod toolchain_doctor;
 
@@ -65,7 +66,7 @@ enum Cmd {
 enum RustCheckScope {
     /// Run all Rust checks (formatting, clippy, tests, docs, and bindings).
     All,
-    /// Run formatting, clippy, and rustdoc checks.
+    /// Run formatting, egress/telemetry audit, clippy, and rustdoc checks.
     Lint,
     /// Run workspace tests and generated-bindings verification.
     Test,
@@ -218,6 +219,8 @@ fn check_rust_project(root: &Path, scope: RustCheckScope) -> Result<()> {
     }
 
     if run_lint {
+        egress_audit::run(root).context("Rust egress and telemetry audit failed")?;
+
         run(Command::new("cargo")
             .args(["fmt", "--all", "--", "--check"])
             .current_dir(root))

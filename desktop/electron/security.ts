@@ -287,3 +287,24 @@ export function isAllowedCustomAudioFile(filePath: string): boolean {
   }
   return false;
 }
+
+export interface SessionBackgroundNetworkingTarget {
+  setSpellCheckerEnabled?: (enable: boolean) => void;
+  setSpellCheckerLanguages?: (languages: string[]) => void;
+}
+
+export function disableSessionBackgroundNetworking(
+  targetSession: SessionBackgroundNetworkingTarget | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (!targetSession) return;
+  // Disable Electron's spellchecker on every session. On Windows and Linux,
+  // also clear the language list because webPreferences.spellcheck: false alone
+  // does not prevent .bdic dictionary fetches from redirector.gvt1.com
+  // (electron/electron#22995). macOS uses the OS NSSpellChecker and rejects
+  // setSpellCheckerLanguages().
+  targetSession.setSpellCheckerEnabled?.(false);
+  if (platform !== "darwin") {
+    targetSession.setSpellCheckerLanguages?.([]);
+  }
+}

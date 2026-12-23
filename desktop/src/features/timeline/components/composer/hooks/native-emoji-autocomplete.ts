@@ -200,7 +200,11 @@ export class EmojiMartNativeEmojiAutocompleteSource implements NativeEmojiAutoco
   }
 
   private ensureSearchIndex(): Promise<void> {
-    this.searchIndexInit ??= initEmojiMart({ data: this.data }).then(() => undefined);
+    this.searchIndexInit ??= initEmojiMart({
+      data: this.data,
+      set: "native",
+      locale: "en",
+    }).then(() => undefined);
     return this.searchIndexInit;
   }
 }

@@ -285,11 +285,15 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
     const setPermissionRequestHandler = vi.fn();
     const setPermissionCheckHandler = vi.fn();
     const setDisplayMediaRequestHandler = vi.fn();
+    const setSpellCheckerEnabled = vi.fn();
+    const setSpellCheckerLanguages = vi.fn();
     const pickerSession = {
       webRequest: { onBeforeRequest },
       setPermissionRequestHandler,
       setPermissionCheckHandler,
       setDisplayMediaRequestHandler,
+      setSpellCheckerEnabled,
+      setSpellCheckerLanguages,
       protocol: {
         handle: vi.fn((scheme: string, handler: (req: Request) => Promise<Response>) => {
           protocolHandlers.set(scheme, handler);
@@ -491,6 +495,8 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
       setPermissionRequestHandler,
       setPermissionCheckHandler,
       setDisplayMediaRequestHandler,
+      setSpellCheckerEnabled,
+      setSpellCheckerLanguages,
       mainWindow,
       addChildView,
       removeChildView,
@@ -533,9 +539,16 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
       webSecurity: true,
       devTools: false,
     });
+    expect(h.setSpellCheckerEnabled).toHaveBeenCalledExactlyOnceWith(false);
+    if (process.platform === "darwin") {
+      expect(h.setSpellCheckerLanguages).not.toHaveBeenCalled();
+    } else {
+      expect(h.setSpellCheckerLanguages).toHaveBeenCalledExactlyOnceWith([]);
+    }
     // Not attached until did-finish-load or ready to avoid a blank flash.
     expect(h.addChildView).not.toHaveBeenCalled();
 
