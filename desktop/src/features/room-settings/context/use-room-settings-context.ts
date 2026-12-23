@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { onCoreEvent } from "@/core/bridge/events";
 import * as roomBridge from "@/core/bridge/rooms";
 import type { Permissions, RoomSummary, RoomVersionsCapability } from "@/core/types";
 import { refreshRoomPermissions } from "@/features/permissions";
@@ -44,16 +45,26 @@ export function useRoomSettingsContext(
     setPermissions(entry.status === "ready" ? entry.value : null);
   }, [room.client_id, room.room_id]);
 
+  const mountedRef = useRef(true);
+  const knockRevisionRef = useRef(0);
+  const prevKnockTargetRef = useRef<string>(`${room.client_id}:${room.room_id}`);
+
   const reloadKnockRequests = useCallback(async () => {
+    const revision = ++knockRevisionRef.current;
     setIsLoadingKnockRequests(true);
-    setKnockRequestsError(null);
     try {
-      setKnockRequests(await roomBridge.getRoomKnockRequests(room.client_id, room.room_id));
+      const next = await roomBridge.getRoomKnockRequests(room.client_id, room.room_id);
+      if (!mountedRef.current || knockRevisionRef.current !== revision) return;
+      setKnockRequests(next);
+      setKnockRequestsError(null);
     } catch (e) {
+      if (!mountedRef.current || knockRevisionRef.current !== revision) return;
       setKnockRequests(null);
       setKnockRequestsError(e instanceof Error ? e.message : String(e));
     } finally {
-      setIsLoadingKnockRequests(false);
+      if (mountedRef.current && knockRevisionRef.current === revision) {
+        setIsLoadingKnockRequests(false);
+      }
     }
   }, [room.client_id, room.room_id]);
 
@@ -107,8 +118,34 @@ export function useRoomSettingsContext(
   }, [reloadPermissions]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    const targetKey = `${room.client_id}:${room.room_id}`;
+    if (prevKnockTargetRef.current !== targetKey) {
+      prevKnockTargetRef.current = targetKey;
+      setKnockRequests(null);
+      setKnockRequestsError(null);
+      setIsLoadingKnockRequests(true);
+    }
+
+    const unsubscribe = onCoreEvent((event) => {
+      if (
+        event.domain === "ResyncNeeded"
+        || (event.domain === "RoomUpdated"
+          && event.payload.client_id === room.client_id
+          && event.payload.room_id === room.room_id)
+      ) {
+        void reloadKnockRequests();
+      }
+    });
+
     void reloadKnockRequests();
-  }, [reloadKnockRequests]);
+
+    return () => {
+      mountedRef.current = false;
+      knockRevisionRef.current += 1;
+      unsubscribe();
+    };
+  }, [reloadKnockRequests, room.client_id, room.room_id]);
 
   useEffect(() => {
     void reloadBridgeState();

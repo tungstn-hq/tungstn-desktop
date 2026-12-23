@@ -1,15 +1,20 @@
 import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowUpCircle, GitBranch, History } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, Clipboard, GitBranch, History } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import * as roomBridge from "@/core/bridge/rooms";
-import type { RoomVersionsCapability, SpaceSettingsState, SpaceSummary } from "@/core/types";
+import type {
+  RoomVersionsCapability,
+  RoomVersionStability,
+  SpaceSettingsState,
+  SpaceSummary,
+} from "@/core/types";
 import { useClipboardCopy } from "@/hooks/use-clipboard-copy";
 import { spaceAddress } from "@/lib/matrix-address";
 import { roomVersionStability, shouldRecommendRoomVersionUpgrade } from "@/lib/room-upgrades";
-import { SettingsSubsection } from "@/shared/settings-shell";
+import { SettingsPanel, SettingsPanelHeading } from "@/shared/settings-shell";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 import {
@@ -19,7 +24,12 @@ import {
   spaceUpgradeDisabledReason,
   type SpaceUpgradeDisabledReason,
 } from "../../model/space-settings";
-import { SpaceFact, SpaceFactRow } from "./space-settings-shared";
+
+function stabilityLabel(stability: RoomVersionStability): string {
+  if (stability === "Stable") return "Stable";
+  if (stability === "Unstable") return "Unstable";
+  return "Unknown";
+}
 
 function disabledReasonLabel(reason: SpaceUpgradeDisabledReason, t: TFunction): string {
   if (reason === "already-replaced") {
@@ -73,6 +83,7 @@ export function SpaceAdvancedSettings({
   const permissions = settings?.permissions ?? defaultSpacePermissions;
   const roomVersion = settings?.room_version ?? space.room_version;
   const stability = roomVersionStability(roomVersion, roomVersionsCapability);
+  const availableVersions = roomVersionsCapability?.available ?? [];
   const predecessorSpaceId = settings?.upgrade.predecessor_room_id ?? space.upgrade.predecessor_room_id;
   const successorSpaceId = settings?.upgrade.successor_room_id ?? space.upgrade.successor_room_id;
   const predecessorSpace = predecessorSpaceId
@@ -126,6 +137,8 @@ export function SpaceAdvancedSettings({
   const copy = (field: string, value: string) => copyText(value, field);
 
   const copiedLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+  const unknownLabel = t("common.status.unknown", { defaultValue: "Unknown" });
+  const noneLabel = t("common.status.none", { defaultValue: "None" });
 
   const handleUpgrade = async () => {
     if (!targetVersion || !canUpgrade || isUpgrading) return;
@@ -154,8 +167,119 @@ export function SpaceAdvancedSettings({
     close();
   };
 
+  const protocolFacts: Array<{
+    key: string;
+    label: string;
+    value: string;
+    copied?: boolean;
+    onCopy?: () => void;
+  }> = [
+    {
+      key: "address",
+      label: t("spaceSettings.advanced.address", { defaultValue: "Full address" }),
+      value: address,
+      copied: copiedField === "address",
+      onCopy: () => void copy("address", address),
+    },
+    {
+      key: "spaceId",
+      label: t("spaceSettings.contents.spaceId", { defaultValue: "Space ID" }),
+      value: space.space_id,
+      copied: copiedField === "spaceId",
+      onCopy: () => void copy("spaceId", space.space_id),
+    },
+    {
+      key: "roomVersion",
+      label: t("spaceSettings.advanced.roomVersion", { defaultValue: "Room version" }),
+      value: roomVersion ?? unknownLabel,
+    },
+    {
+      key: "stability",
+      label: t("spaceSettings.advanced.roomVersionStability", { defaultValue: "Version stability" }),
+      value: stability === "Unknown" ? unknownLabel : stability,
+    },
+    {
+      key: "predecessor",
+      label: t("spaceSettings.advanced.predecessor", { defaultValue: "Predecessor" }),
+      value: settings?.upgrade.predecessor_room_id ?? space.upgrade.predecessor_room_id ?? noneLabel,
+    },
+    {
+      key: "replacement",
+      label: t("spaceSettings.advanced.replacement", { defaultValue: "Replacement" }),
+      value: settings?.upgrade.successor_room_id ?? space.upgrade.successor_room_id ?? noneLabel,
+    },
+    {
+      key: "roomType",
+      label: t("spaceSettings.advanced.roomType", { defaultValue: "Room type" }),
+      value: settings?.room_type ?? "m.space",
+    },
+    {
+      key: "joinRule",
+      label: t("spaceSettings.visibility.fields.joinRule", { defaultValue: "Join rule" }),
+      value: settings?.join_rule_raw ?? "invite",
+    },
+    {
+      key: "guestAccess",
+      label: t("spaceSettings.advanced.guestAccess", { defaultValue: "Guest access" }),
+      value: settings?.guest_access_raw ?? "forbidden",
+    },
+    {
+      key: "historyVisibility",
+      label: t("spaceSettings.visibility.fields.historyVisibility", { defaultValue: "History visibility" }),
+      value: settings?.history_visibility_raw ?? "shared",
+    },
+    {
+      key: "canonicalAlias",
+      label: t("spaceSettings.visibility.fields.canonicalAlias", { defaultValue: "Canonical alias" }),
+      value: settings?.canonical_alias ?? t("common.status.notSet", { defaultValue: "Not set" }),
+    },
+    {
+      key: "altAliases",
+      label: t("spaceSettings.advanced.altAliases", { defaultValue: "Alternative aliases" }),
+      value: settings?.alt_aliases.length ? settings.alt_aliases.join(", ") : noneLabel,
+    },
+  ];
+
+  const permissionFacts = [
+    {
+      key: "editName",
+      label: t("spaceSettings.permissions.editName", { defaultValue: "Edit name" }),
+      value: yesNo(permissions.can_edit_name),
+    },
+    {
+      key: "editTopic",
+      label: t("spaceSettings.permissions.editTopic", { defaultValue: "Edit topic" }),
+      value: yesNo(permissions.can_edit_topic),
+    },
+    {
+      key: "editAvatar",
+      label: t("spaceSettings.permissions.editAvatar", { defaultValue: "Edit media" }),
+      value: yesNo(permissions.can_edit_avatar),
+    },
+    {
+      key: "changeVisibility",
+      label: t("spaceSettings.permissions.changeVisibility", { defaultValue: "Change access" }),
+      value: yesNo(permissions.can_change_visibility),
+    },
+    {
+      key: "editChildren",
+      label: t("spaceSettings.permissions.editChildren", { defaultValue: "Edit contents" }),
+      value: yesNo(permissions.can_edit_children),
+    },
+    {
+      key: "invite",
+      label: t("spaceSettings.permissions.invite", { defaultValue: "Invite members" }),
+      value: yesNo(permissions.can_invite),
+    },
+    {
+      key: "upgrade",
+      label: t("spaceSettings.permissions.upgrade", { defaultValue: "Upgrade space" }),
+      value: yesNo(permissions.can_upgrade_room),
+    },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       {shouldRecommendUpgrade && (
         <div className="flex items-start gap-3 rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
@@ -172,17 +296,63 @@ export function SpaceAdvancedSettings({
         </div>
       )}
 
-      <SettingsSubsection
-        title={t("spaceSettings.advanced.upgrade.title", { defaultValue: "Upgrade" })}
-        description={targetVersion
-          ? t("spaceSettings.advanced.upgrade.target", {
-              defaultValue: "Target: room version {{version}}",
-              version: targetVersion,
-            })
-          : t("spaceSettings.advanced.upgrade.noTarget", {
-              defaultValue: "No upgrade target is currently recommended.",
+      <SettingsPanel
+        heading={(
+          <SettingsPanelHeading
+            title={t("spaceSettings.advanced.version.title", { defaultValue: "Room version" })}
+            description={t("spaceSettings.advanced.version.current", {
+              defaultValue: "Current: {{version}}",
+              version: roomVersion ?? unknownLabel,
             })}
-        icon={<ArrowUpCircle className="h-4 w-4" />}
+          />
+        )}
+      >
+        <dl className="space-y-1">
+          <div className="flex items-start justify-between gap-4 py-1.5">
+            <dt className="text-sm font-medium text-foreground">
+              {t("spaceSettings.advanced.version.default", { defaultValue: "Homeserver default" })}
+            </dt>
+            <dd className="text-right text-sm text-muted-foreground">
+              {roomVersionsCapability?.default_version ?? unknownLabel}
+            </dd>
+          </div>
+          <div className="flex items-start justify-between gap-4 py-1.5">
+            <dt className="text-sm font-medium text-foreground">
+              {t("spaceSettings.advanced.version.available", { defaultValue: "Available versions" })}
+            </dt>
+            <dd className="text-right text-sm text-muted-foreground">
+              {availableVersions.length}
+            </dd>
+          </div>
+        </dl>
+        {availableVersions.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {availableVersions.slice(0, 8).map((version) => (
+              <span
+                key={version.version}
+                className="rounded-md border border-border/70 bg-background px-2 py-1 text-xs text-muted-foreground"
+              >
+                {version.version} · {stabilityLabel(version.stability)}
+              </span>
+            ))}
+          </div>
+        )}
+      </SettingsPanel>
+
+      <SettingsPanel
+        heading={(
+          <SettingsPanelHeading
+            title={t("spaceSettings.advanced.upgrade.title", { defaultValue: "Upgrade" })}
+            description={targetVersion
+              ? t("spaceSettings.advanced.upgrade.target", {
+                  defaultValue: "Target: room version {{version}}",
+                  version: targetVersion,
+                })
+              : t("spaceSettings.advanced.upgrade.noTarget", {
+                  defaultValue: "No upgrade target is currently recommended.",
+                })}
+          />
+        )}
       >
         {replacementSpaceId && (
           <div className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success">
@@ -212,13 +382,15 @@ export function SpaceAdvancedSettings({
             ? t("spaceSettings.advanced.upgrade.upgrading", { defaultValue: "Upgrading..." })
             : t("spaceSettings.advanced.upgrade.action", { defaultValue: "Upgrade space" })}
         </Button>
-      </SettingsSubsection>
+      </SettingsPanel>
 
       {(predecessorSpaceId || successorSpaceId) && (
-        <SettingsSubsection
-          divided
-          title={t("spaceSettings.advanced.history.title", { defaultValue: "Upgrade history" })}
-          icon={<History className="h-4 w-4" />}
+        <SettingsPanel
+          heading={(
+            <SettingsPanelHeading
+              title={t("spaceSettings.advanced.history.title", { defaultValue: "Upgrade history" })}
+            />
+          )}
         >
           {predecessorSpaceId && (
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
@@ -264,82 +436,76 @@ export function SpaceAdvancedSettings({
               </Button>
             </div>
           )}
-        </SettingsSubsection>
+        </SettingsPanel>
       )}
 
       <TooltipProvider>
-        <SettingsSubsection divided>
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.address", { defaultValue: "Full address" })}
-            value={address}
-            copied={copiedField === "address"}
-            copiedLabel={copiedLabel}
-            onCopy={() => void copy("address", address)}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.contents.spaceId", { defaultValue: "Space ID" })}
-            value={space.space_id}
-            copied={copiedField === "spaceId"}
-            copiedLabel={copiedLabel}
-            onCopy={() => void copy("spaceId", space.space_id)}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.roomVersion", { defaultValue: "Room version" })}
-            value={roomVersion ?? t("common.status.unknown", { defaultValue: "Unknown" })}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.roomVersionStability", { defaultValue: "Version stability" })}
-            value={stability === "Unknown" ? t("common.status.unknown", { defaultValue: "Unknown" }) : stability}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.predecessor", { defaultValue: "Predecessor" })}
-            value={settings?.upgrade.predecessor_room_id ?? space.upgrade.predecessor_room_id ?? t("common.status.none", { defaultValue: "None" })}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.replacement", { defaultValue: "Replacement" })}
-            value={settings?.upgrade.successor_room_id ?? space.upgrade.successor_room_id ?? t("common.status.none", { defaultValue: "None" })}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.roomType", { defaultValue: "Room type" })}
-            value={settings?.room_type ?? "m.space"}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.visibility.fields.joinRule", { defaultValue: "Join rule" })}
-            value={settings?.join_rule_raw ?? "invite"}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.visibility.fields.guestAccess", { defaultValue: "Guest access" })}
-            value={settings?.guest_access_raw ?? "forbidden"}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.visibility.fields.historyVisibility", { defaultValue: "History visibility" })}
-            value={settings?.history_visibility_raw ?? "shared"}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.visibility.fields.canonicalAlias", { defaultValue: "Canonical alias" })}
-            value={settings?.canonical_alias ?? t("common.status.notSet", { defaultValue: "Not set" })}
-          />
-          <SpaceFactRow
-            label={t("spaceSettings.advanced.altAliases", { defaultValue: "Alternative aliases" })}
-            value={settings?.alt_aliases.length ? settings.alt_aliases.join(", ") : t("common.status.none", { defaultValue: "None" })}
-          />
-        </SettingsSubsection>
+        <SettingsPanel
+          heading={(
+            <SettingsPanelHeading
+              title={t("spaceSettings.advanced.identifiers.title", {
+                defaultValue: "Identifiers and protocol state",
+              })}
+              description={t("spaceSettings.advanced.identifiers.description", {
+                defaultValue: "Matrix identifiers and current state values for this space.",
+              })}
+            />
+          )}
+        >
+          <dl className="space-y-1">
+            {protocolFacts.map((fact) => (
+              <div
+                key={fact.key}
+                className="flex items-start justify-between gap-4 py-2"
+              >
+                <dt className="text-sm font-medium text-foreground">{fact.label}</dt>
+                <dd className="flex min-w-0 max-w-[28rem] items-center justify-end gap-2 text-right text-sm text-muted-foreground">
+                  <span className="min-w-0 break-all">{fact.value}</span>
+                  {fact.onCopy && (
+                    <Tooltip open={fact.copied}>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          onClick={fact.onCopy}
+                          aria-label={t("spaceSettings.advanced.copyField", {
+                            defaultValue: "Copy {{label}}",
+                            label: fact.label,
+                          })}
+                        >
+                          <Clipboard className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{copiedLabel}</TooltipContent>
+                    </Tooltip>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </SettingsPanel>
       </TooltipProvider>
 
-      <SettingsSubsection
-        divided
-        title={t("spaceSettings.advanced.permissions", { defaultValue: "Your permissions" })}
+      <SettingsPanel
+        heading={(
+          <SettingsPanelHeading
+            title={t("spaceSettings.advanced.permissions", { defaultValue: "Your permissions" })}
+          />
+        )}
       >
-        <dl className="grid gap-3 sm:grid-cols-2">
-          <SpaceFact label={t("spaceSettings.permissions.editName", { defaultValue: "Edit name" })} value={yesNo(permissions.can_edit_name)} />
-          <SpaceFact label={t("spaceSettings.permissions.editTopic", { defaultValue: "Edit topic" })} value={yesNo(permissions.can_edit_topic)} />
-          <SpaceFact label={t("spaceSettings.permissions.editAvatar", { defaultValue: "Edit media" })} value={yesNo(permissions.can_edit_avatar)} />
-          <SpaceFact label={t("spaceSettings.permissions.changeVisibility", { defaultValue: "Change access" })} value={yesNo(permissions.can_change_visibility)} />
-          <SpaceFact label={t("spaceSettings.permissions.editChildren", { defaultValue: "Edit contents" })} value={yesNo(permissions.can_edit_children)} />
-          <SpaceFact label={t("spaceSettings.permissions.invite", { defaultValue: "Invite members" })} value={yesNo(permissions.can_invite)} />
-          <SpaceFact label={t("spaceSettings.permissions.upgrade", { defaultValue: "Upgrade room" })} value={yesNo(permissions.can_upgrade_room)} />
+        <dl className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+          {permissionFacts.map((fact) => (
+            <div
+              key={fact.key}
+              className="flex items-center justify-between gap-4 py-1.5"
+            >
+              <dt className="text-sm font-medium text-foreground">{fact.label}</dt>
+              <dd className="text-right text-sm text-muted-foreground">{fact.value}</dd>
+            </div>
+          ))}
         </dl>
-      </SettingsSubsection>
+      </SettingsPanel>
     </div>
   );
 }

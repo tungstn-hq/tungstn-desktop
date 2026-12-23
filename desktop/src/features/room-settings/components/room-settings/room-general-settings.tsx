@@ -32,9 +32,11 @@ import { useSpaceStore } from "@/stores/space-store";
 
 function focusRoomProfileField(button: HTMLButtonElement) {
   const editor = button.closest("[data-room-profile-editor]");
-  const field = editor?.querySelector<HTMLElement>(
-    "input:not([type=file]):enabled, textarea:enabled, button:enabled",
-  );
+  const field =
+    editor?.querySelector<HTMLElement>(
+      "input:not([type=file]):not(:disabled), textarea:not(:disabled)",
+    )
+    ?? editor?.querySelector<HTMLElement>("button:not(:disabled)");
   field?.focus({ preventScroll: true });
 }
 

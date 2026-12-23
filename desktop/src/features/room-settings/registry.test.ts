@@ -35,13 +35,35 @@ describe("room settings registry", () => {
     expect(resolved.map((tab) => tab.id)).toContain("advanced");
   });
 
-  it("shows the People tab when access requests are pending", () => {
+  it("shows the Access Requests tab when access requests are pending", () => {
     const resolved = resolveSettingsTabs(
       roomSettingsTabs,
       makeContext({ knockRequests: makeKnockRequests() }),
     );
 
-    expect(resolved.map((tab) => tab.id)).toContain("people");
+    expect(resolved.map((tab) => tab.id)).toContain("access-requests");
+  });
+
+  it("shows Access Requests on knock load error for non-direct rooms and hides it for direct rooms", () => {
+    const nonDirect = resolveSettingsTabs(
+      roomSettingsTabs,
+      makeContext({
+        knockRequests: null,
+        knockRequestsError: "Homeserver error",
+        room: makeRoom({ is_direct: false }),
+      }),
+    );
+    expect(nonDirect.map((tab) => tab.id)).toContain("access-requests");
+
+    const direct = resolveSettingsTabs(
+      roomSettingsTabs,
+      makeContext({
+        knockRequests: null,
+        knockRequestsError: "Homeserver error",
+        room: makeRoom({ is_direct: true }),
+      }),
+    );
+    expect(direct.map((tab) => tab.id)).not.toContain("access-requests");
   });
 
   it("shows the Bridges tab when bridge state events exist", () => {

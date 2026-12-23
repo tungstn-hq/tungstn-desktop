@@ -4,15 +4,28 @@ import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RoomType, type RoomSummary } from "@/core/types";
+import { RoomType, type RoomKnockRequests, type RoomSummary } from "@/core/types";
+import { useRoomStore } from "@/stores/room-store";
 import { RoomSettingsPage } from "./room-settings-page";
 
+type CoreEventListener = (event: {
+  domain: string;
+  payload: Record<string, unknown>;
+}) => void;
+
+const coreEventListeners = vi.hoisted(() => new Set<CoreEventListener>());
+
 const roomBridgeMocks = vi.hoisted(() => ({
+  acceptKnockRequest: vi.fn(),
   getRoomBridgeState: vi.fn(),
   getRoomAccessSettings: vi.fn(),
   getRoomKnockRequests: vi.fn(),
+  getRoomMembers: vi.fn(),
+  getRoomModerationState: vi.fn(),
   getRoomPollHistoryState: vi.fn(),
   getRoomPermissions: vi.fn(),
+  getRoomPowerLevels: vi.fn(),
+  getRoomPowerLevelTags: vi.fn(),
   getRoomVersionsCapability: vi.fn(),
 }));
 
@@ -21,17 +34,31 @@ const preferenceBridgeMocks = vi.hoisted(() => ({
   setPreference: vi.fn(),
 }));
 
+vi.mock("@/core/bridge/events", () => ({
+  onCoreEvent: (listener: CoreEventListener) => {
+    coreEventListeners.add(listener);
+    return () => {
+      coreEventListeners.delete(listener);
+    };
+  },
+}));
+
 vi.mock("@/core/bridge/rooms", async () => {
   const actual = await vi.importActual<typeof import("@/core/bridge/rooms")>(
     "@/core/bridge/rooms",
   );
   return {
     ...actual,
+    acceptKnockRequest: (...args: unknown[]) => roomBridgeMocks.acceptKnockRequest(...args),
     getRoomAccessSettings: () => roomBridgeMocks.getRoomAccessSettings(),
     getRoomBridgeState: () => roomBridgeMocks.getRoomBridgeState(),
-    getRoomKnockRequests: () => roomBridgeMocks.getRoomKnockRequests(),
+    getRoomKnockRequests: (...args: unknown[]) => roomBridgeMocks.getRoomKnockRequests(...args),
+    getRoomMembers: (...args: unknown[]) => roomBridgeMocks.getRoomMembers(...args),
+    getRoomModerationState: (...args: unknown[]) => roomBridgeMocks.getRoomModerationState(...args),
     getRoomPollHistoryState: () => roomBridgeMocks.getRoomPollHistoryState(),
     getRoomPermissions: () => roomBridgeMocks.getRoomPermissions(),
+    getRoomPowerLevels: (...args: unknown[]) => roomBridgeMocks.getRoomPowerLevels(...args),
+    getRoomPowerLevelTags: (...args: unknown[]) => roomBridgeMocks.getRoomPowerLevelTags(...args),
     getRoomVersionsCapability: () => roomBridgeMocks.getRoomVersionsCapability(),
   };
 });
@@ -64,19 +91,34 @@ vi.mock("../tabs/soundboard/room-soundboard-settings-tab", () => ({
 describe("RoomSettingsPage", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let fetchRoomsMock: ReturnType<typeof vi.fn<(clientId?: string | null) => Promise<void>>>;
+  let originalFetchRooms: (clientId?: string | null) => Promise<void>;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
+    coreEventListeners.clear();
+    originalFetchRooms = useRoomStore.getState().fetchRooms;
+    fetchRoomsMock = vi
+      .fn<(clientId?: string | null) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    useRoomStore.setState({ fetchRooms: fetchRoomsMock });
+
+    roomBridgeMocks.acceptKnockRequest.mockReset();
     roomBridgeMocks.getRoomPermissions.mockReset();
     roomBridgeMocks.getRoomAccessSettings.mockReset();
     roomBridgeMocks.getRoomBridgeState.mockReset();
     roomBridgeMocks.getRoomKnockRequests.mockReset();
+    roomBridgeMocks.getRoomMembers.mockReset();
+    roomBridgeMocks.getRoomModerationState.mockReset();
     roomBridgeMocks.getRoomPollHistoryState.mockReset();
+    roomBridgeMocks.getRoomPowerLevels.mockReset();
+    roomBridgeMocks.getRoomPowerLevelTags.mockReset();
     roomBridgeMocks.getRoomVersionsCapability.mockReset();
     preferenceBridgeMocks.getPreference.mockReset();
     preferenceBridgeMocks.setPreference.mockReset();
+    roomBridgeMocks.acceptKnockRequest.mockResolvedValue(undefined);
     roomBridgeMocks.getRoomPermissions.mockResolvedValue(null);
     roomBridgeMocks.getRoomAccessSettings.mockResolvedValue(null);
     roomBridgeMocks.getRoomBridgeState.mockResolvedValue({ events: [] });
@@ -86,9 +128,40 @@ describe("RoomSettingsPage", () => {
       can_decline: false,
       requests: [],
     });
+    roomBridgeMocks.getRoomMembers.mockResolvedValue([]);
+    roomBridgeMocks.getRoomModerationState.mockResolvedValue({
+      banned_users: [],
+      muted_users: [],
+      message_threshold: 0,
+      can_unban: false,
+      can_unmute: false,
+    });
     roomBridgeMocks.getRoomPollHistoryState.mockResolvedValue({
       is_supported: false,
       polls: [],
+    });
+    roomBridgeMocks.getRoomPowerLevels.mockResolvedValue({
+      can_edit: true,
+      creator_user_ids: [],
+      current_user_id: "@me:example.org",
+      current_user_is_creator: false,
+      current_user_power_level: 100,
+      defaults: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        ban: 50,
+        kick: 50,
+        invite: 0,
+        redact: 50,
+      },
+      users: [],
+      events: [],
+    });
+    roomBridgeMocks.getRoomPowerLevelTags.mockResolvedValue({
+      source: "None",
+      tags: [],
+      can_edit: false,
     });
     roomBridgeMocks.getRoomVersionsCapability.mockResolvedValue(null);
     preferenceBridgeMocks.getPreference.mockResolvedValue(null);
@@ -100,6 +173,8 @@ describe("RoomSettingsPage", () => {
       root.unmount();
     });
     container.remove();
+    coreEventListeners.clear();
+    useRoomStore.setState({ fetchRooms: originalFetchRooms });
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.clearAllTimers();
@@ -306,6 +381,176 @@ describe("RoomSettingsPage", () => {
     expect(padding?.style.height).toBe("400px");
   });
 
+  it("shows Access Requests right after Members without duplication, accepts cleanly with single post-accept reloads, and hides when cleared", async () => {
+    roomBridgeMocks.getRoomKnockRequests
+      .mockResolvedValueOnce(makePendingKnockRequests())
+      .mockResolvedValue({
+        can_accept: true,
+        can_ban: true,
+        can_decline: true,
+        requests: [],
+      });
+
+    await act(async () => {
+      root.render(createElement(RoomSettingsPage, { room: makeRoom(), onClose: vi.fn() }));
+    });
+
+    await vi.waitFor(() => {
+      expect(getButton("Access Requests")).not.toBeNull();
+    });
+
+    expect(
+      Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section-id]")).map(
+        (section) => section.dataset.settingsSectionId,
+      ),
+    ).toEqual([
+      "general",
+      "access",
+      "emoticons",
+      "soundboard",
+      "notifications",
+      "members",
+      "access-requests",
+      "roles",
+      "security",
+    ]);
+
+    const accessRequestsContent = getSectionContent("access-requests")!;
+    const membersContent = getSectionContent("members")!;
+    expect(accessRequestsContent.textContent).toContain("Alice");
+    expect(accessRequestsContent.textContent).toContain("@alice:example.org");
+    expect(accessRequestsContent.textContent).toContain("Please let me join");
+    expect(membersContent.textContent).not.toContain("Please let me join");
+    expect((container.textContent ?? "").split("Please let me join").length - 1).toBe(1);
+
+    const initialKnockCalls = roomBridgeMocks.getRoomKnockRequests.mock.calls.length;
+    const initialMembersCalls = roomBridgeMocks.getRoomMembers.mock.calls.length;
+
+    const acceptBtn = accessRequestsContent.querySelector<HTMLButtonElement>(
+      'button[aria-label="Accept request"]',
+    )!;
+    await act(async () => {
+      acceptBtn.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.acceptKnockRequest).toHaveBeenCalledWith(
+        "client-1",
+        "!room:example.org",
+        "@alice:example.org",
+      );
+      expect(getButton("Access Requests")).toBeNull();
+    });
+
+    expect(container.querySelector('[data-settings-section-id="access-requests"]')).toBeNull();
+    expect(fetchRoomsMock).toHaveBeenCalledTimes(1);
+    expect(fetchRoomsMock).toHaveBeenCalledWith("client-1");
+    expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalledTimes(initialKnockCalls + 1);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(initialMembersCalls + 1);
+  });
+
+  it("shows Access Requests with Retry on non-direct room load error and hides errors on direct rooms", async () => {
+    roomBridgeMocks.getRoomKnockRequests
+      .mockRejectedValueOnce(new Error("Room knock lookup failed"))
+      .mockResolvedValueOnce(makePendingKnockRequests());
+
+    await act(async () => {
+      root.render(
+        createElement(RoomSettingsPage, { room: makeRoom({ is_direct: false }), onClose: vi.fn() }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(getButton("Access Requests")).not.toBeNull();
+    });
+
+    const section = getSectionContent("access-requests")!;
+    const alert = section.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert?.textContent).toContain("Room knock lookup failed");
+
+    const retryBtn = Array.from(section.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.trim() === "Retry",
+    );
+    expect(retryBtn).toBeDefined();
+
+    await act(async () => {
+      retryBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(section.textContent).toContain("Alice");
+    });
+
+    // Direct rooms hide load errors.
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    roomBridgeMocks.getRoomKnockRequests.mockRejectedValue(new Error("Direct room knock failed"));
+
+    await act(async () => {
+      root.render(
+        createElement(RoomSettingsPage, { room: makeRoom({ is_direct: true }), onClose: vi.fn() }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalled();
+    });
+    expect(getButton("Access Requests")).toBeNull();
+    expect(container.querySelector('[data-settings-section-id="access-requests"]')).toBeNull();
+  });
+
+  it("refreshes room knock requests on matching RoomUpdated events and ignores other rooms or clients", async () => {
+    roomBridgeMocks.getRoomKnockRequests
+      .mockResolvedValueOnce({
+        can_accept: true,
+        can_ban: true,
+        can_decline: true,
+        requests: [],
+      })
+      .mockResolvedValueOnce(makePendingKnockRequests());
+
+    await act(async () => {
+      root.render(createElement(RoomSettingsPage, { room: makeRoom(), onClose: vi.fn() }));
+    });
+
+    expect(getButton("Access Requests")).toBeNull();
+    const initialKnockCalls = roomBridgeMocks.getRoomKnockRequests.mock.calls.length;
+
+    // Unrelated room and unrelated client should be ignored.
+    await act(async () => {
+      for (const listener of coreEventListeners) {
+        listener({
+          domain: "RoomUpdated",
+          payload: { client_id: "client-1", room_id: "!other:example.org" },
+        });
+        listener({
+          domain: "RoomUpdated",
+          payload: { client_id: "client-2", room_id: "!room:example.org" },
+        });
+      }
+    });
+    expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalledTimes(initialKnockCalls);
+    expect(getButton("Access Requests")).toBeNull();
+
+    // Matching room event triggers reload and reveals Access Requests.
+    await act(async () => {
+      for (const listener of coreEventListeners) {
+        listener({
+          domain: "RoomUpdated",
+          payload: { client_id: "client-1", room_id: "!room:example.org" },
+        });
+      }
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalledTimes(initialKnockCalls + 1);
+      expect(getButton("Access Requests")).not.toBeNull();
+      expect(getSectionContent("access-requests")?.textContent).toContain("Alice");
+    });
+  });
+
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
@@ -372,6 +617,25 @@ describe("RoomSettingsPage", () => {
     });
   }
 });
+
+function makePendingKnockRequests(): RoomKnockRequests {
+  return {
+    can_accept: true,
+    can_ban: true,
+    can_decline: true,
+    requests: [
+      {
+        avatar_url: null,
+        display_name: "Alice",
+        event_id: "$knock-1",
+        is_seen: false,
+        reason: "Please let me join",
+        timestamp: 1,
+        user_id: "@alice:example.org",
+      },
+    ],
+  };
+}
 
 function makeRoom(overrides: Partial<RoomSummary> = {}): RoomSummary {
   return {

@@ -324,4 +324,38 @@ describe("RoomGeneralSettings", () => {
     expect(preview?.textContent).not.toContain("!room:example.org");
     expect(preview?.textContent).not.toContain("matrix.to");
   });
+
+  it("focuses the Name input instead of Change avatar when clicking Cancel after editing name", async () => {
+    await act(async () => {
+      root.render(
+        <RoomGeneralSettings
+          room={makeRoom()}
+          permissions={makePermissions()}
+          onClose={vi.fn()}
+          onReloadPermissions={vi.fn().mockResolvedValue(undefined)}
+        />,
+      );
+    });
+
+    const nameInput = container.querySelector<HTMLInputElement>('input:not([type="file"])')!;
+    const avatarButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change avatar"]',
+    )!;
+
+    await act(async () => {
+      setControlValue(nameInput, "Renamed Room");
+    });
+
+    const cancelButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.trim() === "Cancel",
+    )!;
+    expect(cancelButton.disabled).toBe(false);
+
+    await act(async () => {
+      cancelButton.click();
+    });
+
+    expect(document.activeElement).toBe(nameInput);
+    expect(document.activeElement).not.toBe(avatarButton);
+  });
 });

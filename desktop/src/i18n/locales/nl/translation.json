@@ -820,7 +820,6 @@
     "yourRole": "Jouw rol is {{role}}."
   },
   "roomProfile": {
-    "avatar": "Avatar",
     "name": "Naam",
     "topic": "Onderwerp"
   },
@@ -925,6 +924,9 @@
         "description": "Kies wie kan deelnemen, geschiedenis kan lezen en deze kamer kan vinden.",
         "title": "Toegang en vindbaarheid"
       },
+      "accessRequests": {
+        "description": "Bekijk aanvragen van mensen die willen deelnemen aan deze kamer."
+      },
       "advanced": {
         "description": "Bekijk compatibiliteit en upgrade deze kamer.",
         "title": "Compatibiliteit en upgrades"
@@ -948,10 +950,6 @@
       "notifications": {
         "description": "Kies de meldingsmodus en het geluid voor deze kamer.",
         "title": "Kamermeldingen"
-      },
-      "people": {
-        "description": "Bekijk aanvragen van mensen die willen deelnemen aan deze kamer.",
-        "title": "Openstaande aanvragen"
       },
       "pollHistory": {
         "description": "Bekijk polls uit de tijdlijn van deze kamer.",
@@ -995,6 +993,7 @@
         "accept": "Aanvraag accepteren",
         "ban": "Aanvrager verbannen",
         "decline": "Aanvraag afwijzen",
+        "readOnly": "Je kunt openstaande toegangsaanvragen bekijken, maar je hebt toestemming nodig om leden uit te nodigen, te verwijderen of te verbannen om ze te behandelen.",
         "title": "Toegangsaanvragen"
       },
       "loading": "Kamerleden laden...",
@@ -1202,12 +1201,12 @@
     },
     "tabs": {
       "access": "Toegang",
+      "accessRequests": "Toegangsaanvragen",
       "advanced": "Geavanceerd",
       "bridges": "Bridges",
       "general": "Algemeen",
       "members": "Leden",
       "notifications": "Meldingen",
-      "people": "Mensen",
       "pollHistory": "Pollgeschiedenis",
       "roles": "Rollen",
       "security": "Beveiliging",
@@ -2860,12 +2859,18 @@
     "advanced": {
       "address": "Volledig adres",
       "altAliases": "Alternatieve aliassen",
+      "copyField": "{{label}} kopiëren",
+      "guestAccess": "Gasttoegang",
       "history": {
         "openPredecessor": "Openen",
         "openSuccessor": "Openen",
         "predecessor": "Vervangt {{spaceId}}",
         "successor": "Vervanging: {{spaceId}}",
         "title": "Upgradegeschiedenis"
+      },
+      "identifiers": {
+        "description": "Matrix-identificaties en huidige statuswaarden voor deze space.",
+        "title": "Identificaties en protocolstatus"
       },
       "permissions": "Jouw rechten",
       "predecessor": "Voorganger",
@@ -2888,6 +2893,12 @@
         "title": "Upgraden",
         "upgrading": "Upgraden..."
       },
+      "version": {
+        "available": "Beschikbare versies",
+        "current": "Huidig: {{version}}",
+        "default": "Standaard van homeserver",
+        "title": "Kamerversie"
+      },
       "versionUpgrade": {
         "description": "Deze space gebruikt een onstabiele kamerversie en je hebt toestemming om deze te upgraden.",
         "title": "Upgrade aanbevolen"
@@ -2904,6 +2915,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "Bekijk aanvragen van mensen die willen deelnemen aan deze space."
+      },
       "advanced": {
         "description": "Bekijk protocol-ID’s, compatibiliteit en upgrade deze space.",
         "title": "Spaceversie en -status"
@@ -2952,25 +2966,24 @@
     "general": {
       "avatar": {
         "applyCrop": "Uitsnede toepassen",
-        "change": "Wijzigen",
+        "change": "Avatar wijzigen",
         "cropDescription": "Kies het deel van de afbeelding dat als space-avatar wordt gebruikt.",
         "cropTitle": "Avatar positioneren",
         "markedForRemoval": "Avatar wordt verwijderd.",
-        "remove": "Verwijderen",
-        "selected": "Geselecteerd: {{name}}",
-        "upload": "Avatar uploaden"
+        "remove": "Avatar verwijderen",
+        "selected": "Geselecteerd: {{name}}"
       },
       "banner": {
         "clickToChange": "Banner wijzigen",
+        "cropDescription": "Kies het deel van de afbeelding dat als space-banner wordt gebruikt.",
+        "cropTitle": "Space-banner positioneren",
         "markedForRemoval": "Banner wordt verwijderd.",
-        "remove": "Verwijderen",
+        "preview": "Voorbeeld van space-banner",
+        "remove": "Banner verwijderen",
         "selected": "Geselecteerd: {{name}}"
       },
       "errors": {
         "emptyName": "Spacenaam mag niet leeg zijn."
-      },
-      "fields": {
-        "banner": "Banner"
       }
     },
     "leave": {
@@ -2991,15 +3004,17 @@
       "editName": "Naam bewerken",
       "editTopic": "Onderwerp bewerken",
       "invite": "Leden uitnodigen",
-      "upgrade": "Kamer upgraden"
+      "upgrade": "Space upgraden"
     },
     "roles": {
       "target": "space"
     },
     "soundboard": {
-      "description": "Soundboardbundels die in deze space zijn opgeslagen, worden automatisch overgenomen door alle spraakkanalen erin."
+      "description": "Soundboardbundels die in deze space zijn opgeslagen, worden automatisch overgenomen door alle spraakkanalen erin.",
+      "packsHeading": "Spacesoundboardbundels"
     },
     "tabs": {
+      "accessRequests": "Toegangsaanvragen",
       "advanced": "Geavanceerd",
       "contents": "Inhoud",
       "general": "Algemeen",
@@ -3011,7 +3026,6 @@
     "title": "Space-instellingen",
     "visibility": {
       "directoryVisibilityDescription": "Maak deze openbare space vindbaar in de openbare spacelijst.",
-      "directoryVisibilityRaw": "Huidige protocolwaarde: {{value}}",
       "fields": {
         "canonicalAlias": "Hoofdalias",
         "directoryVisibility": "Vermelden in spacelijst",
@@ -3020,7 +3034,11 @@
         "joinRule": "Toegangsregel"
       },
       "guestAccessDescription": "Laat gastgebruikers deelnemen wanneer de homeserver gasten ondersteunt.",
-      "joinRuleRaw": "Huidige protocolwaarde: {{value}}"
+      "protocolValue": "Huidige protocolwaarde: {{value}}",
+      "warnings": {
+        "publicWithoutAlias": "Openbare spaces zijn gemakkelijker te delen en te vinden als er een hoofdalias is ingesteld.",
+        "publicWorldReadable": "Iedereen die deze space kan vinden, kan de geschiedenis lezen."
+      }
     }
   },
   "timeline": {

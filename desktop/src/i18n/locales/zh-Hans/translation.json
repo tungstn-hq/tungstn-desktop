@@ -808,7 +808,6 @@
     "yourRole": "你的角色是 {{role}}。"
   },
   "roomProfile": {
-    "avatar": "头像",
     "name": "名称",
     "topic": "主题"
   },
@@ -913,6 +912,9 @@
         "description": "选择谁可以加入、阅读历史消息和找到此房间。",
         "title": "加入与发现"
       },
+      "accessRequests": {
+        "description": "审核等待加入此房间的用户。"
+      },
       "advanced": {
         "description": "查看兼容性信息并升级此房间。",
         "title": "兼容性与升级"
@@ -936,10 +938,6 @@
       "notifications": {
         "description": "选择此房间的通知模式和提示音。",
         "title": "房间通知"
-      },
-      "people": {
-        "description": "审核等待加入此房间的用户。",
-        "title": "待处理申请"
       },
       "pollHistory": {
         "description": "查看此房间时间线中记录的投票。",
@@ -983,6 +981,7 @@
         "accept": "批准申请",
         "ban": "封禁申请人",
         "decline": "拒绝申请",
+        "readOnly": "你可以查看待处理的加入申请，但需要邀请、踢出或封禁成员的权限才能处理。",
         "title": "加入申请"
       },
       "loading": "正在加载成员…",
@@ -1189,12 +1188,12 @@
     },
     "tabs": {
       "access": "访问权限",
+      "accessRequests": "加入申请",
       "advanced": "高级",
       "bridges": "桥接",
       "general": "常规",
       "members": "成员",
       "notifications": "通知",
-      "people": "加入申请",
       "pollHistory": "投票记录",
       "roles": "角色",
       "security": "安全",
@@ -2834,12 +2833,18 @@
     "advanced": {
       "address": "完整地址",
       "altAliases": "备用别名",
+      "copyField": "复制 {{label}}",
+      "guestAccess": "访客访问",
       "history": {
         "openPredecessor": "打开",
         "openSuccessor": "打开",
         "predecessor": "替换了 {{spaceId}}",
         "successor": "替换空间：{{spaceId}}",
         "title": "升级历史"
+      },
+      "identifiers": {
+        "description": "此空间的 Matrix 标识符和当前状态值。",
+        "title": "标识符与协议状态"
       },
       "permissions": "你的权限",
       "predecessor": "原空间",
@@ -2862,6 +2867,12 @@
         "title": "升级",
         "upgrading": "正在升级…"
       },
+      "version": {
+        "available": "可用版本",
+        "current": "当前：{{version}}",
+        "default": "主服务器默认",
+        "title": "房间版本"
+      },
       "versionUpgrade": {
         "description": "此空间使用的是不稳定房间版本，且你拥有升级权限。",
         "title": "建议升级"
@@ -2878,6 +2889,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "审核等待加入此空间的用户。"
+      },
       "advanced": {
         "description": "查看协议标识符、兼容性信息并升级此空间。",
         "title": "空间版本与状态"
@@ -2926,25 +2940,24 @@
     "general": {
       "avatar": {
         "applyCrop": "应用裁剪",
-        "change": "更换",
+        "change": "更换头像",
         "cropDescription": "选择要用作空间头像的图片区域。",
         "cropTitle": "调整头像位置",
         "markedForRemoval": "头像将被移除。",
-        "remove": "移除",
-        "selected": "已选择：{{name}}",
-        "upload": "上传头像"
+        "remove": "移除头像",
+        "selected": "已选择：{{name}}"
       },
       "banner": {
         "clickToChange": "更换横幅",
+        "cropDescription": "选择要用作空间横幅的图片区域。",
+        "cropTitle": "调整空间横幅位置",
         "markedForRemoval": "横幅将被移除。",
-        "remove": "移除",
+        "preview": "空间横幅预览",
+        "remove": "移除横幅",
         "selected": "已选择：{{name}}"
       },
       "errors": {
         "emptyName": "空间名称不能为空。"
-      },
-      "fields": {
-        "banner": "横幅"
       }
     },
     "leave": {
@@ -2965,15 +2978,17 @@
       "editName": "编辑名称",
       "editTopic": "编辑主题",
       "invite": "邀请成员",
-      "upgrade": "升级房间"
+      "upgrade": "升级空间"
     },
     "roles": {
       "target": "空间"
     },
     "soundboard": {
-      "description": "存储在此空间中的音效包将自动被其中的所有语音房间继承。"
+      "description": "存储在此空间中的音效包将自动被其中的所有语音房间继承。",
+      "packsHeading": "空间音效包"
     },
     "tabs": {
+      "accessRequests": "加入申请",
       "advanced": "高级",
       "contents": "内容",
       "general": "常规",
@@ -2985,7 +3000,6 @@
     "title": "空间设置",
     "visibility": {
       "directoryVisibilityDescription": "允许在公开空间目录中搜索到此空间。",
-      "directoryVisibilityRaw": "当前协议值：{{value}}",
       "fields": {
         "canonicalAlias": "主别名",
         "directoryVisibility": "在空间目录中列出",
@@ -2994,7 +3008,11 @@
         "joinRule": "加入规则"
       },
       "guestAccessDescription": "在主服务器支持时，允许访客用户加入。",
-      "joinRuleRaw": "当前协议值：{{value}}"
+      "protocolValue": "当前协议值：{{value}}",
+      "warnings": {
+        "publicWithoutAlias": "设置主别名后，公开空间将更易于分享和发现。",
+        "publicWorldReadable": "任何能找到此空间的人都可以阅读其历史消息。"
+      }
     }
   },
   "timeline": {

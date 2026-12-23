@@ -822,7 +822,6 @@ export default interface Resources {
       "yourRole": "Your role is {{role}}."
     },
     "roomProfile": {
-      "avatar": "Avatar",
       "name": "Name",
       "topic": "Topic"
     },
@@ -927,6 +926,9 @@ export default interface Resources {
           "description": "Choose who can join, read history, and find this room.",
           "title": "Join and discovery"
         },
+        "accessRequests": {
+          "description": "Review people waiting to join this room."
+        },
         "advanced": {
           "description": "Inspect compatibility and upgrade this room.",
           "title": "Compatibility and upgrades"
@@ -950,10 +952,6 @@ export default interface Resources {
         "notifications": {
           "description": "Choose this room's notification mode and sound.",
           "title": "Room notifications"
-        },
-        "people": {
-          "description": "Review people waiting to join this room.",
-          "title": "Pending requests"
         },
         "pollHistory": {
           "description": "Review polls discovered in this room's timeline.",
@@ -997,6 +995,7 @@ export default interface Resources {
           "accept": "Accept request",
           "ban": "Ban requester",
           "decline": "Decline request",
+          "readOnly": "You can view pending access requests, but you need permission to invite, kick, or ban members to act on them.",
           "title": "Access Requests"
         },
         "loading": "Loading members...",
@@ -1204,12 +1203,12 @@ export default interface Resources {
       },
       "tabs": {
         "access": "Access",
+        "accessRequests": "Access Requests",
         "advanced": "Advanced",
         "bridges": "Bridges",
         "general": "General",
         "members": "Members",
         "notifications": "Notifications",
-        "people": "People",
         "pollHistory": "Poll History",
         "roles": "Roles",
         "security": "Security",
@@ -2718,12 +2717,18 @@ export default interface Resources {
       "advanced": {
         "address": "Full address",
         "altAliases": "Alternative aliases",
+        "copyField": "Copy {{label}}",
+        "guestAccess": "Guest access",
         "history": {
           "openPredecessor": "Open",
           "openSuccessor": "Open",
           "predecessor": "Replaces {{spaceId}}",
           "successor": "Replacement: {{spaceId}}",
           "title": "Upgrade history"
+        },
+        "identifiers": {
+          "description": "Matrix identifiers and current state values for this space.",
+          "title": "Identifiers and protocol state"
         },
         "permissions": "Your permissions",
         "predecessor": "Predecessor",
@@ -2746,6 +2751,12 @@ export default interface Resources {
           "title": "Upgrade",
           "upgrading": "Upgrading..."
         },
+        "version": {
+          "available": "Available versions",
+          "current": "Current: {{version}}",
+          "default": "Homeserver default",
+          "title": "Room version"
+        },
         "versionUpgrade": {
           "description": "This space uses an unstable room version and you have permission to upgrade it.",
           "title": "Upgrade recommended"
@@ -2762,6 +2773,9 @@ export default interface Resources {
         }
       },
       "cards": {
+        "accessRequests": {
+          "description": "Review people waiting to join this space."
+        },
         "advanced": {
           "description": "Inspect protocol identifiers, compatibility, and upgrade this space.",
           "title": "Space version and state"
@@ -2810,25 +2824,24 @@ export default interface Resources {
       "general": {
         "avatar": {
           "applyCrop": "Apply crop",
-          "change": "Change",
+          "change": "Change avatar",
           "cropDescription": "Choose the part of the image to use as the space avatar.",
           "cropTitle": "Position avatar",
           "markedForRemoval": "Avatar will be removed.",
-          "remove": "Remove",
-          "selected": "Selected: {{name}}",
-          "upload": "Upload avatar"
+          "remove": "Remove avatar",
+          "selected": "Selected: {{name}}"
         },
         "banner": {
           "clickToChange": "Change banner",
+          "cropDescription": "Choose the part of the image to use as the space banner.",
+          "cropTitle": "Position space banner",
           "markedForRemoval": "Banner will be removed.",
-          "remove": "Remove",
+          "preview": "Space banner preview",
+          "remove": "Remove banner",
           "selected": "Selected: {{name}}"
         },
         "errors": {
           "emptyName": "Space name cannot be empty."
-        },
-        "fields": {
-          "banner": "Banner"
         }
       },
       "leave": {
@@ -2849,15 +2862,17 @@ export default interface Resources {
         "editName": "Edit name",
         "editTopic": "Edit topic",
         "invite": "Invite members",
-        "upgrade": "Upgrade room"
+        "upgrade": "Upgrade space"
       },
       "roles": {
         "target": "space"
       },
       "soundboard": {
-        "description": "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it."
+        "description": "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it.",
+        "packsHeading": "Space Soundboard Packs"
       },
       "tabs": {
+        "accessRequests": "Access Requests",
         "advanced": "Advanced",
         "contents": "Contents",
         "general": "General",
@@ -2869,7 +2884,6 @@ export default interface Resources {
       "title": "Space Settings",
       "visibility": {
         "directoryVisibilityDescription": "Make this public space discoverable in the public space directory.",
-        "directoryVisibilityRaw": "Current protocol value: {{value}}",
         "fields": {
           "canonicalAlias": "Canonical alias",
           "directoryVisibility": "List in space directory",
@@ -2878,7 +2892,11 @@ export default interface Resources {
           "joinRule": "Join rule"
         },
         "guestAccessDescription": "Let guest users join when the homeserver supports guests.",
-        "joinRuleRaw": "Current protocol value: {{value}}"
+        "protocolValue": "Current protocol value: {{value}}",
+        "warnings": {
+          "publicWithoutAlias": "Public spaces are easier to share and discover when a canonical alias is set.",
+          "publicWorldReadable": "Anyone who can find this space will be able to read its history."
+        }
       }
     },
     "spaces": {

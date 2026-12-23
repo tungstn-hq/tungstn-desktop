@@ -20,6 +20,12 @@ const bridgeMocks = vi.hoisted(() => ({
   setActiveRoom: vi.fn(),
   fetchSpaces: vi.fn(),
   setActiveSpace: vi.fn(),
+  discardUploadGrant: vi.fn(),
+}));
+
+vi.mock("@/core/platform/upload-files", () => ({
+  discardUploadGrant: (...args: unknown[]) => bridgeMocks.discardUploadGrant(...args),
+  openUploadPicker: () => undefined,
 }));
 
 vi.mock("@/shared/avatar-image-service", () => ({
@@ -35,12 +41,17 @@ vi.mock("@/shared/avatar-crop-dialog", () => ({
   }: {
     file: File | null;
     confirmLabel?: string;
-    onConfirm: (edit: { crop: { positionX: number; positionY: number; zoom: number }; file: File; name: string }) => void;
+    onConfirm: (edit: {
+      crop: { positionX: number; positionY: number; zoom: number };
+      file: File;
+      name: string;
+    }) => void;
     onCancel: () => void;
   }) => (file ? (
-    <div>
+    <div data-testid="avatar-crop-dialog">
       <button
         type="button"
+        data-testid="confirm-avatar-crop"
         onClick={() => onConfirm({
           crop: { positionX: 0.5, positionY: 0.5, zoom: 1 },
           file,
@@ -49,10 +60,50 @@ vi.mock("@/shared/avatar-crop-dialog", () => ({
       >
         {confirmLabel ?? "Apply crop"}
       </button>
-      <button type="button" onClick={onCancel}>Cancel crop</button>
+      <button type="button" data-testid="cancel-avatar-crop" onClick={onCancel}>
+        Cancel avatar crop
+      </button>
     </div>
   ) : null),
   AvatarEditPreview: () => <div data-testid="avatar-edit-preview" />,
+}));
+
+vi.mock("@/shared/image-crop-dialog", () => ({
+  ImageCropDialog: ({
+    file,
+    defaultCrop,
+    confirmLabel,
+    onConfirm,
+    onCancel,
+  }: {
+    file: File | null;
+    defaultCrop?: { positionX: number; positionY: number; zoom: number };
+    confirmLabel?: string;
+    onConfirm: (edit: {
+      crop: { positionX: number; positionY: number; zoom: number };
+      file: File;
+      name: string;
+    }) => void;
+    onCancel: () => void;
+  }) => (file ? (
+    <div data-testid="banner-crop-dialog">
+      <button
+        type="button"
+        data-testid="confirm-banner-crop"
+        onClick={() => onConfirm({
+          crop: defaultCrop ?? { positionX: 0.5, positionY: 0.5, zoom: 1 },
+          file,
+          name: file.name,
+        })}
+      >
+        {confirmLabel ?? "Apply crop"}
+      </button>
+      <button type="button" data-testid="cancel-banner-crop" onClick={onCancel}>
+        Cancel banner crop
+      </button>
+    </div>
+  ) : null),
+  ImageEditPreview: () => <div data-testid="banner-edit-preview" />,
 }));
 
 vi.mock("@/core/bridge/spaces", () => ({
@@ -82,7 +133,16 @@ vi.mock("@/stores/space-store", () => ({
     }),
 }));
 
-describe("SpaceGeneralSettings banner upload pipeline", () => {
+function setControlValue(control: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = control instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype
+    : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  setter?.call(control, value);
+  control.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+describe("SpaceGeneralSettings", () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -92,8 +152,12 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
     root = createRoot(container);
     vi.clearAllMocks();
     bridgeMocks.savePendingAvatar.mockResolvedValue(undefined);
+    bridgeMocks.setSpaceAvatar.mockResolvedValue(undefined);
     bridgeMocks.setSpaceBanner.mockResolvedValue(undefined);
+    bridgeMocks.setRoomName.mockResolvedValue(undefined);
+    bridgeMocks.setRoomTopic.mockResolvedValue(undefined);
     bridgeMocks.fetchSpaces.mockResolvedValue(undefined);
+    bridgeMocks.fetchRooms.mockResolvedValue(undefined);
   });
 
   afterEach(async () => {
@@ -101,6 +165,299 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
       root.unmount();
     });
     container.remove();
+  });
+
+  it("renders the two-column profile preview layout, updates live, and wraps Leave Space in SettingsPanel", async () => {
+    await renderSettings(
+      makeSpace({
+        display_name: "Engineering",
+        topic: "All engineering teams",
+        avatar_url: "mxc://example.org/space-avatar",
+        permalink: "https://matrix.to/#/%23eng:example.org",
+      }),
+      vi.fn().mockResolvedValue(undefined),
+      makeSettings({ canonical_alias: "#eng:example.org" }),
+    );
+
+    const grid = container.querySelector('[data-testid="space-profile-grid"]');
+    expect(grid?.hasAttribute("data-room-profile-editor")).toBe(true);
+    expect(grid?.className).toContain("grid");
+    expect(grid?.className).toContain("@[42rem]/settings-main:grid-cols-[19rem_minmax(0,1fr)]");
+
+    const preview = container.querySelector('[data-testid="space-card-preview"]');
+    expect(preview?.textContent).toContain("Engineering");
+    expect(preview?.textContent).toContain("#eng:example.org");
+    expect(preview?.textContent).not.toContain("!space:example.org");
+    expect(preview?.textContent).toContain("All engineering teams");
+
+    const avatarTrigger = preview?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change avatar"]',
+    );
+    expect(avatarTrigger).not.toBeNull();
+    expect(avatarTrigger?.disabled).toBe(false);
+    expect(avatarTrigger?.className).toContain("bg-popover");
+    expect(avatarTrigger?.parentElement?.className).toContain("bg-popover");
+    expect(avatarTrigger?.parentElement?.className).toContain("rounded-[36%]");
+    const avatarEl = avatarTrigger?.querySelector('[data-slot="avatar"]');
+    expect(avatarEl?.className).toContain("bg-popover");
+    expect(avatarEl?.className).toContain("after:hidden");
+    expect(avatarEl?.className).toContain("rounded-[36%]");
+
+    const bannerTrigger = preview?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change banner"]',
+    );
+    expect(bannerTrigger).not.toBeNull();
+    expect(bannerTrigger?.disabled).toBe(false);
+
+    const actions = container.querySelector('[data-testid="space-profile-actions"]');
+    expect(actions?.className).toContain("@[42rem]/settings-main:col-span-2");
+    expect(actions?.textContent).toContain("Save changes");
+    expect(actions?.textContent).toContain("Remove avatar");
+    expect(actions?.textContent).toContain("Remove banner");
+    expect(actions?.textContent).toContain("Cancel");
+
+    const nameInput = container.querySelector<HTMLInputElement>('input:not([type="file"])');
+    const topicInput = container.querySelector<HTMLTextAreaElement>("textarea");
+    expect(nameInput).not.toBeNull();
+    expect(topicInput).not.toBeNull();
+    expect(nameInput?.parentElement?.className).toContain("flex-col");
+    expect(nameInput?.parentElement?.className).toContain("gap-2");
+    expect(topicInput?.parentElement?.className).toContain("flex-col");
+    expect(topicInput?.parentElement?.className).toContain("gap-2");
+    const nameLabel = container.querySelector<HTMLLabelElement>(`label[for="${nameInput!.id}"]`);
+    const topicLabel = container.querySelector<HTMLLabelElement>(`label[for="${topicInput!.id}"]`);
+    expect(nameLabel?.className).toContain("block");
+    expect(topicLabel?.className).toContain("block");
+    expect(nameLabel?.className).not.toContain("leading-none");
+    expect(topicLabel?.className).not.toContain("leading-none");
+
+    await act(async () => {
+      setControlValue(nameInput!, "Platform Org");
+      setControlValue(topicInput!, "Core infrastructure and release engineering");
+    });
+
+    expect(preview?.textContent).toContain("Platform Org");
+    expect(preview?.textContent).toContain("Core infrastructure and release engineering");
+
+    const bannerInput = Array.from(container.querySelectorAll<HTMLInputElement>("input[type='file']"))[1]!;
+    const bannerFile = new File([new Uint8Array([1, 2, 3])], "hero.png", { type: "image/png" });
+    await act(async () => {
+      Object.defineProperty(bannerInput, "files", { value: [bannerFile], configurable: true });
+      bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-banner-crop"]')!.click();
+    });
+    expect(preview?.querySelector('[data-testid="banner-edit-preview"]')).not.toBeNull();
+
+    const cancelBtn = getButton("Cancel");
+    expect(cancelBtn?.disabled).toBe(false);
+    await act(async () => {
+      cancelBtn?.click();
+    });
+
+    expect(preview?.textContent).toContain("Engineering");
+    expect(preview?.textContent).toContain("All engineering teams");
+    expect(preview?.querySelector('[data-testid="banner-edit-preview"]')).toBeNull();
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(bannerFile);
+    expect(cancelBtn?.disabled).toBe(true);
+
+    // Leave Space is rendered inside a SettingsPanel (with data-settings-subheading).
+    const headings = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-subheading]")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(headings).toContain("Space profile");
+    expect(headings).toContain("Leave Space");
+  });
+
+  it("disables editing controls when permissions are read-only without dimming avatar or banner preview", async () => {
+    await renderSettings(
+      makeSpace({
+        avatar_url: "mxc://example.org/space-avatar",
+        banner_url: "mxc://example.org/space-banner",
+      }),
+      vi.fn().mockResolvedValue(undefined),
+      makeSettings({
+        permissions: {
+          ...defaultSpacePermissions,
+          can_edit_avatar: false,
+          can_edit_name: false,
+          can_edit_topic: false,
+        },
+      }),
+    );
+
+    const avatarTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change avatar"]',
+    );
+    expect(avatarTrigger?.disabled).toBe(true);
+    expect(avatarTrigger?.className).toContain("disabled:opacity-100");
+
+    const bannerTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change banner"]',
+    );
+    expect(bannerTrigger?.disabled).toBe(true);
+    expect(bannerTrigger?.className).toContain("disabled:opacity-100");
+
+    const nameInput = container.querySelector<HTMLInputElement>('input:not([type="file"])');
+    const topicInput = container.querySelector<HTMLTextAreaElement>("textarea");
+    expect(nameInput?.disabled).toBe(true);
+    expect(topicInput?.disabled).toBe(true);
+  });
+
+  it("omits the address subtitle when settings has canonical_alias: null even if space.permalink has an old alias, and falls back only while settings is null", async () => {
+    await renderSettings(
+      makeSpace({
+        display_name: "Private Space",
+        permalink: "https://matrix.to/#/%23old:example.org",
+      }),
+      vi.fn().mockResolvedValue(undefined),
+      makeSettings({ canonical_alias: null }),
+    );
+
+    const preview = container.querySelector('[data-testid="space-card-preview"]');
+    expect(preview?.textContent).toContain("Private Space");
+    expect(preview?.textContent).not.toContain("#old:example.org");
+    expect(preview?.textContent).not.toContain("!space:example.org");
+    expect(preview?.textContent).not.toContain("matrix.to");
+
+    // While settings is still loading (null), fall back to roomCanonicalAlias(space).
+    await renderSettings(
+      makeSpace({
+        display_name: "Private Space",
+        permalink: "https://matrix.to/#/%23old:example.org",
+      }),
+      vi.fn().mockResolvedValue(undefined),
+      null,
+    );
+
+    expect(preview?.textContent).toContain("#old:example.org");
+
+    // Non-alias permalinks still omit the subtitle while settings is null.
+    await renderSettings(
+      makeSpace({
+        display_name: "Private Space",
+        permalink: "https://matrix.to/#/!space:example.org?via=example.org",
+      }),
+      vi.fn().mockResolvedValue(undefined),
+      null,
+    );
+
+    expect(preview?.textContent).not.toContain("!space:example.org");
+    expect(preview?.textContent).not.toContain("matrix.to");
+  });
+
+  it("focuses the Name input instead of Change banner when clicking Cancel after editing name", async () => {
+    await renderSettings(makeSpace(), vi.fn().mockResolvedValue(undefined));
+
+    const nameInput = container.querySelector<HTMLInputElement>('input:not([type="file"])')!;
+    const bannerButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Change banner"]',
+    )!;
+
+    await act(async () => {
+      setControlValue(nameInput, "Renamed Space");
+    });
+
+    const cancelButton = getButton("Cancel")!;
+    expect(cancelButton.disabled).toBe(false);
+
+    await act(async () => {
+      cancelButton.click();
+    });
+
+    expect(document.activeElement).toBe(nameInput);
+    expect(document.activeElement).not.toBe(bannerButton);
+  });
+
+  it("clears staged-only avatar and banner without marking server removal and discards upload grants", async () => {
+    await renderSettings(
+      makeSpace({ avatar_url: null, banner_url: null }),
+      vi.fn().mockResolvedValue(undefined),
+    );
+
+    const fileInputs = Array.from(container.querySelectorAll<HTMLInputElement>("input[type='file']"));
+    const avatarInput = fileInputs[0]!;
+    const bannerInput = fileInputs[1]!;
+
+    const avatarFile = new File([new Uint8Array([1, 2])], "avatar.png", { type: "image/png" });
+    const bannerFile = new File([new Uint8Array([3, 4])], "banner.png", { type: "image/png" });
+
+    await act(async () => {
+      Object.defineProperty(avatarInput, "files", { value: [avatarFile], configurable: true });
+      avatarInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-avatar-crop"]')!.click();
+    });
+
+    await act(async () => {
+      Object.defineProperty(bannerInput, "files", { value: [bannerFile], configurable: true });
+      bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-banner-crop"]')!.click();
+    });
+
+    expect(getButton("Save changes")?.disabled).toBe(false);
+    expect(getButton("Remove avatar")?.disabled).toBe(false);
+    expect(getButton("Remove banner")?.disabled).toBe(false);
+
+    await act(async () => {
+      getButton("Remove avatar")!.click();
+    });
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(avatarFile);
+    expect(container.textContent).not.toContain("Avatar will be removed.");
+    expect(getButton("Remove avatar")?.disabled).toBe(true);
+
+    await act(async () => {
+      getButton("Remove banner")!.click();
+    });
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(bannerFile);
+    expect(container.textContent).not.toContain("Banner will be removed.");
+    expect(getButton("Remove banner")?.disabled).toBe(true);
+    expect(getButton("Save changes")?.disabled).toBe(true);
+    expect(getButton("Cancel")?.disabled).toBe(true);
+  });
+
+  it("discards upload grants on crop cancel and unmount", async () => {
+    await renderSettings(makeSpace(), vi.fn().mockResolvedValue(undefined));
+
+    const fileInputs = Array.from(container.querySelectorAll<HTMLInputElement>("input[type='file']"));
+    const avatarInput = fileInputs[0]!;
+    const bannerInput = fileInputs[1]!;
+
+    const canceledBanner = new File([new Uint8Array([1])], "canceled.png", { type: "image/png" });
+    await act(async () => {
+      Object.defineProperty(bannerInput, "files", { value: [canceledBanner], configurable: true });
+      bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-banner-crop"]')!.click();
+    });
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(canceledBanner);
+
+    const pendingAvatar = new File([new Uint8Array([2])], "pending-avatar.png", { type: "image/png" });
+    const pendingBanner = new File([new Uint8Array([3])], "pending-banner.png", { type: "image/png" });
+    await act(async () => {
+      Object.defineProperty(avatarInput, "files", { value: [pendingAvatar], configurable: true });
+      avatarInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-avatar-crop"]')!.click();
+    });
+    await act(async () => {
+      Object.defineProperty(bannerInput, "files", { value: [pendingBanner], configurable: true });
+      bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    bridgeMocks.discardUploadGrant.mockClear();
+    await act(async () => {
+      root.unmount();
+    });
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledTimes(2);
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(pendingAvatar);
+    expect(bridgeMocks.discardUploadGrant).toHaveBeenCalledWith(pendingBanner);
   });
 
   it("saves cropped space banners through savePendingAvatar instead of inline JSON bytes", async () => {
@@ -117,6 +474,9 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
     await act(async () => {
       Object.defineProperty(bannerInput!, "files", { value: [bannerFile], configurable: true });
       bannerInput!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-banner-crop"]')!.click();
     });
 
     const saveButton = getButton("Save changes");
@@ -156,6 +516,9 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
       Object.defineProperty(bannerInput, "files", { value: [bannerFile], configurable: true });
       bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-banner-crop"]')!.click();
+    });
 
     await act(async () => {
       getButton("Save changes")!.click();
@@ -182,15 +545,16 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
       onReloadSettings,
     );
 
-    const removeButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
-      button => button.textContent?.trim() === "Remove",
-    );
-    const removeBannerButton = removeButtons[1];
+    const removeBannerButton = getButton("Remove banner");
     expect(removeBannerButton).toBeTruthy();
+    expect(removeBannerButton?.disabled).toBe(false);
 
     await act(async () => {
       removeBannerButton!.click();
     });
+    expect(container.textContent).toContain("Banner will be removed.");
+    expect(removeBannerButton?.disabled).toBe(true);
+
     await act(async () => {
       getButton("Save changes")!.click();
     });
@@ -237,11 +601,14 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
       avatarInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => {
-      getButton("Apply crop")!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-avatar-crop"]')!.click();
     });
     await act(async () => {
       Object.defineProperty(bannerInput, "files", { value: [bannerFile], configurable: true });
       bannerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="confirm-banner-crop"]')!.click();
     });
 
     // Initial save fails on avatar; banner is not attempted yet.
@@ -294,12 +661,17 @@ describe("SpaceGeneralSettings banner upload pipeline", () => {
     expect(onReloadSettings).toHaveBeenCalledTimes(1);
   });
 
-  async function renderSettings(space: SpaceSummary, onReloadSettings: () => Promise<void>) {
+  async function renderSettings(
+    space: SpaceSummary,
+    onReloadSettings: () => Promise<void>,
+    settings?: SpaceSettingsState | null,
+  ) {
+    const resolvedSettings = settings === undefined ? makeSettings() : settings;
     await act(async () => {
       root.render(
         <SpaceGeneralSettings
           space={space}
-          settings={makeSettings()}
+          settings={resolvedSettings}
           heroColor="#3b82f6"
           onClose={vi.fn()}
           onReloadSettings={onReloadSettings}
@@ -338,7 +710,7 @@ function makeSpace(overrides: Partial<SpaceSummary> = {}): SpaceSummary {
   };
 }
 
-function makeSettings(): SpaceSettingsState {
+function makeSettings(overrides: Partial<SpaceSettingsState> = {}): SpaceSettingsState {
   return {
     permissions: {
       ...defaultSpacePermissions,
@@ -367,5 +739,6 @@ function makeSettings(): SpaceSettingsState {
       successor_room_id: null,
     },
     member_count: 1,
+    ...overrides,
   };
 }

@@ -6,6 +6,7 @@ import type {
   SpaceSettingsState,
   SpaceSummary,
 } from "@/core/types";
+import type { SpaceSettingsContext } from "../context/space-settings-context";
 
 export const defaultSpacePermissions: Permissions = {
   can_send_message: false,
@@ -134,4 +135,14 @@ export function spaceUpgradeDisabledReason({
     return "permission-denied";
   }
   return null;
+}
+
+export function isSpaceAccessRequestsVisible(
+  context: SpaceSettingsContext,
+): boolean {
+  if (context.knockRequests?.requests.length) return true;
+  const isKnockSpace =
+    context.settings?.join_rule === "Knock"
+    || context.settings?.join_rule === "KnockRestricted";
+  return Boolean(isKnockSpace && context.knockRequestsError);
 }

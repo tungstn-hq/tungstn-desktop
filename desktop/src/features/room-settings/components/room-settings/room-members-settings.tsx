@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Ban, RefreshCw, Search, UserPlus, Volume2, VolumeX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { useRoomPeople } from "../../context/room-people-context";
 import { canActOnMember, memberRoleLabel, memberRoleOptions } from "../../model/member-role-options";
 import { RoleChoiceDialog } from "../../tabs/roles/role-choice-dialog";
 
-export function MembersSettings({ canInvite: initialCanInvite, children }: { canInvite: boolean; children?: ReactNode }) {
+export function MembersSettings({ canInvite: initialCanInvite }: { canInvite: boolean }) {
   const { t } = useTranslation();
   const people = useRoomPeople();
   const { clientId, roomId, kind, name, members, levels, moderation, tagContext, loading, saving, reload, save } = people;
@@ -88,7 +88,6 @@ export function MembersSettings({ canInvite: initialCanInvite, children }: { can
 
       <InvitePeopleDialog open={inviteOpen} onOpenChange={setInviteOpen} clientId={clientId}
         roomId={roomId} targetLabel={name} variant={kind} />
-      {children}
       {problem && <p role="alert" className="wrap-anywhere text-sm text-destructive">{problem}</p>}
       {loading && members.length === 0 && (
         <p role="status" className="text-sm text-muted-foreground">{t("roomSettings.members.loading", { defaultValue: "Loading members..." })}</p>

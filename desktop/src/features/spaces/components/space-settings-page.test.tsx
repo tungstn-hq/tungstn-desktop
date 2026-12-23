@@ -4,12 +4,40 @@ import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SpaceSettingsState, SpaceSummary } from "@/core/types";
+import type { RoomKnockRequests, SpaceSettingsState, SpaceSummary } from "@/core/types";
+import { useSpaceStore } from "@/stores/space-store";
 import { defaultSpacePermissions } from "../model/space-settings";
 import { SpaceSettingsPage } from "./space-settings-page";
 
+type CoreEventListener = (event: {
+  domain: string;
+  payload: Record<string, unknown>;
+}) => void;
+
+const coreEventListeners = vi.hoisted(() => new Set<CoreEventListener>());
+
 const spaceBridgeMocks = vi.hoisted(() => ({
   getSpaceSettings: vi.fn(),
+  getSpaceMembers: vi.fn(),
+  getSpaceModerationState: vi.fn(),
+}));
+
+const roomBridgeMocks = vi.hoisted(() => ({
+  getRoomKnockRequests: vi.fn(),
+  acceptKnockRequest: vi.fn(),
+  declineKnockRequest: vi.fn(),
+  banKnockRequest: vi.fn(),
+  getRoomPowerLevels: vi.fn(),
+  getRoomPowerLevelTags: vi.fn(),
+}));
+
+vi.mock("@/core/bridge/events", () => ({
+  onCoreEvent: (listener: CoreEventListener) => {
+    coreEventListeners.add(listener);
+    return () => {
+      coreEventListeners.delete(listener);
+    };
+  },
 }));
 
 vi.mock("@/core/bridge/spaces", async () => {
@@ -18,7 +46,25 @@ vi.mock("@/core/bridge/spaces", async () => {
   );
   return {
     ...actual,
-    getSpaceSettings: () => spaceBridgeMocks.getSpaceSettings(),
+    getSpaceSettings: (...args: unknown[]) => spaceBridgeMocks.getSpaceSettings(...args),
+    getSpaceMembers: (...args: unknown[]) => spaceBridgeMocks.getSpaceMembers(...args),
+    getSpaceModerationState: (...args: unknown[]) =>
+      spaceBridgeMocks.getSpaceModerationState(...args),
+  };
+});
+
+vi.mock("@/core/bridge/rooms", async () => {
+  const actual = await vi.importActual<typeof import("@/core/bridge/rooms")>(
+    "@/core/bridge/rooms",
+  );
+  return {
+    ...actual,
+    getRoomKnockRequests: (...args: unknown[]) => roomBridgeMocks.getRoomKnockRequests(...args),
+    acceptKnockRequest: (...args: unknown[]) => roomBridgeMocks.acceptKnockRequest(...args),
+    declineKnockRequest: (...args: unknown[]) => roomBridgeMocks.declineKnockRequest(...args),
+    banKnockRequest: (...args: unknown[]) => roomBridgeMocks.banKnockRequest(...args),
+    getRoomPowerLevels: (...args: unknown[]) => roomBridgeMocks.getRoomPowerLevels(...args),
+    getRoomPowerLevelTags: (...args: unknown[]) => roomBridgeMocks.getRoomPowerLevelTags(...args),
   };
 });
 
@@ -45,13 +91,66 @@ vi.mock("../tabs/soundboard/space-soundboard-settings-tab", () => ({
 describe("SpaceSettingsPage", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let fetchSpacesMock: ReturnType<typeof vi.fn<(clientId?: string | null) => Promise<void>>>;
+  let originalFetchSpaces: (clientId?: string | null) => Promise<void>;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
+    coreEventListeners.clear();
+    originalFetchSpaces = useSpaceStore.getState().fetchSpaces;
+    fetchSpacesMock = vi
+      .fn<(clientId?: string | null) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    useSpaceStore.setState({ fetchSpaces: fetchSpacesMock });
+
     spaceBridgeMocks.getSpaceSettings.mockReset();
+    spaceBridgeMocks.getSpaceMembers.mockReset();
+    spaceBridgeMocks.getSpaceModerationState.mockReset();
+    roomBridgeMocks.getRoomKnockRequests.mockReset();
+    roomBridgeMocks.acceptKnockRequest.mockReset();
+    roomBridgeMocks.declineKnockRequest.mockReset();
+    roomBridgeMocks.banKnockRequest.mockReset();
+    roomBridgeMocks.getRoomPowerLevels.mockReset();
+    roomBridgeMocks.getRoomPowerLevelTags.mockReset();
+
     spaceBridgeMocks.getSpaceSettings.mockResolvedValue(makeSettings());
+    spaceBridgeMocks.getSpaceMembers.mockResolvedValue([]);
+    spaceBridgeMocks.getSpaceModerationState.mockResolvedValue({
+      banned_users: [],
+      muted_users: [],
+      message_threshold: 0,
+      can_unban: false,
+      can_unmute: false,
+    });
+    roomBridgeMocks.getRoomKnockRequests.mockResolvedValue(makeEmptyKnockRequests());
+    roomBridgeMocks.acceptKnockRequest.mockResolvedValue(undefined);
+    roomBridgeMocks.declineKnockRequest.mockResolvedValue(undefined);
+    roomBridgeMocks.banKnockRequest.mockResolvedValue(undefined);
+    roomBridgeMocks.getRoomPowerLevels.mockResolvedValue({
+      can_edit: true,
+      creator_user_ids: [],
+      current_user_id: "@me:example.org",
+      current_user_is_creator: false,
+      current_user_power_level: 100,
+      defaults: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        ban: 50,
+        kick: 50,
+        invite: 0,
+        redact: 50,
+      },
+      users: [],
+      events: [],
+    });
+    roomBridgeMocks.getRoomPowerLevelTags.mockResolvedValue({
+      source: "None",
+      tags: [],
+      can_edit: false,
+    });
   });
 
   afterEach(async () => {
@@ -59,6 +158,8 @@ describe("SpaceSettingsPage", () => {
       root.unmount();
     });
     container.remove();
+    coreEventListeners.clear();
+    useSpaceStore.setState({ fetchSpaces: originalFetchSpaces });
     vi.restoreAllMocks();
   });
 
@@ -72,6 +173,7 @@ describe("SpaceSettingsPage", () => {
     expect(getButton("Contents")).not.toBeNull();
     expect(getButton("Soundboard")).not.toBeNull();
     expect(getButton("Members")).not.toBeNull();
+    expect(getButton("Access Requests")).toBeNull();
     expect(getButton("Roles")).not.toBeNull();
     expect(getButton("Advanced")).not.toBeNull();
     expect(container.textContent).toContain("Space general panel");
@@ -86,8 +188,8 @@ describe("SpaceSettingsPage", () => {
     expect(sidebarHeader?.textContent).not.toContain("Space name");
     expect(sidebarCategory?.textContent).toBe("Space name");
     expect(
-      container.querySelector("[data-settings-sidebar-category-details]")?.textContent,
-    ).toContain("!space:example.org");
+      container.querySelector("[data-settings-sidebar-category-details]"),
+    ).toBeNull();
     const layout = container.querySelector<HTMLElement>("[data-settings-layout]");
     const main = container.querySelector<HTMLElement>("[data-settings-main]");
     const scroller = container.querySelector<HTMLElement>("[data-scroll-container]");
@@ -159,6 +261,205 @@ describe("SpaceSettingsPage", () => {
     expect(scrollTo.mock.calls.length).toBeGreaterThan(1);
   });
 
+  it("shows Access Requests right after Members without duplicating requests in Members, accepts, and hides when cleared", async () => {
+    roomBridgeMocks.getRoomKnockRequests
+      .mockResolvedValueOnce(makePendingKnockRequests())
+      .mockResolvedValue(makeEmptyKnockRequests());
+
+    await act(async () => {
+      root.render(createElement(SpaceSettingsPage, { space: makeSpace(), onClose: vi.fn() }));
+    });
+
+    await vi.waitFor(() => {
+      expect(getButton("Access Requests")).not.toBeNull();
+    });
+
+    expect(
+      Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section-id]")).map(
+        (section) => section.dataset.settingsSectionId,
+      ),
+    ).toEqual([
+      "general",
+      "visibility",
+      "contents",
+      "soundboard",
+      "members",
+      "access-requests",
+      "roles",
+      "advanced",
+    ]);
+
+    const accessRequestsContent = getSectionContent("access-requests");
+    const membersContent = getSectionContent("members");
+    expect(accessRequestsContent?.textContent).toContain("Alice");
+    expect(accessRequestsContent?.textContent).toContain("@alice:example.org");
+    expect(accessRequestsContent?.textContent).toContain("Please let me join");
+    expect(membersContent?.textContent).not.toContain("Please let me join");
+    expect(
+      (container.textContent ?? "").split("Please let me join").length - 1,
+    ).toBe(1);
+
+    const acceptBtn = accessRequestsContent?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Accept request"]',
+    );
+    expect(acceptBtn).not.toBeNull();
+    expect(
+      accessRequestsContent?.querySelector<HTMLButtonElement>('button[aria-label="Decline request"]'),
+    ).not.toBeNull();
+    expect(
+      accessRequestsContent?.querySelector<HTMLButtonElement>('button[aria-label="Ban requester"]'),
+    ).not.toBeNull();
+
+    const initialMembersCalls = spaceBridgeMocks.getSpaceMembers.mock.calls.length;
+    const initialSettingsCalls = spaceBridgeMocks.getSpaceSettings.mock.calls.length;
+    const initialKnockCalls = roomBridgeMocks.getRoomKnockRequests.mock.calls.length;
+
+    await act(async () => {
+      acceptBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.acceptKnockRequest).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.org",
+        "@alice:example.org",
+      );
+      expect(getButton("Access Requests")).toBeNull();
+    });
+
+    expect(container.querySelector('[data-settings-section-id="access-requests"]')).toBeNull();
+    expect(fetchSpacesMock).toHaveBeenCalledTimes(1);
+    expect(fetchSpacesMock).toHaveBeenCalledWith("client-1");
+    expect(spaceBridgeMocks.getSpaceSettings).toHaveBeenCalledTimes(initialSettingsCalls + 1);
+    expect(spaceBridgeMocks.getSpaceMembers).toHaveBeenCalledTimes(initialMembersCalls + 1);
+    expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalledTimes(initialKnockCalls + 1);
+  });
+
+  it("declines and bans pending space knock requests through roomBridge and reloads", async () => {
+    roomBridgeMocks.getRoomKnockRequests.mockResolvedValue(makePendingKnockRequests());
+
+    await act(async () => {
+      root.render(createElement(SpaceSettingsPage, { space: makeSpace(), onClose: vi.fn() }));
+    });
+
+    await vi.waitFor(() => {
+      expect(getSectionContent("access-requests")).not.toBeNull();
+    });
+
+    const section = getSectionContent("access-requests")!;
+    const declineBtn = section.querySelector<HTMLButtonElement>('button[aria-label="Decline request"]')!;
+    await act(async () => {
+      declineBtn.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.declineKnockRequest).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.org",
+        "@alice:example.org",
+      );
+    });
+
+    const banBtn = section.querySelector<HTMLButtonElement>('button[aria-label="Ban requester"]')!;
+    await act(async () => {
+      banBtn.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.banKnockRequest).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.org",
+        "@alice:example.org",
+      );
+    });
+  });
+
+  it("shows Access Requests with borderless error and Retry on a Knock space, and hides errors on Invite spaces", async () => {
+    spaceBridgeMocks.getSpaceSettings.mockResolvedValue(
+      makeSettings({ join_rule: "Knock", join_rule_raw: "knock" }),
+    );
+    roomBridgeMocks.getRoomKnockRequests
+      .mockRejectedValueOnce(new Error("Homeserver timeout"))
+      .mockResolvedValueOnce(makePendingKnockRequests());
+
+    await act(async () => {
+      root.render(createElement(SpaceSettingsPage, { space: makeSpace(), onClose: vi.fn() }));
+    });
+
+    await vi.waitFor(() => {
+      expect(getButton("Access Requests")).not.toBeNull();
+    });
+
+    const section = getSectionContent("access-requests")!;
+    const alert = section.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toContain("Homeserver timeout");
+    expect(alert?.className).toContain("bg-destructive/10");
+    expect(alert?.className).not.toContain("border ");
+
+    const retryBtn = Array.from(section.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.trim() === "Retry",
+    );
+    expect(retryBtn).toBeDefined();
+
+    await act(async () => {
+      retryBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(section.textContent).toContain("Alice");
+    });
+
+    // Now verify Invite space hides Access Requests when getRoomKnockRequests rejects.
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    spaceBridgeMocks.getSpaceSettings.mockResolvedValue(
+      makeSettings({ join_rule: "Invite", join_rule_raw: "invite" }),
+    );
+    roomBridgeMocks.getRoomKnockRequests.mockRejectedValue(new Error("Access check failed"));
+
+    await act(async () => {
+      root.render(createElement(SpaceSettingsPage, { space: makeSpace(), onClose: vi.fn() }));
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.getRoomKnockRequests).toHaveBeenCalled();
+    });
+    expect(getButton("Access Requests")).toBeNull();
+    expect(container.querySelector('[data-settings-section-id="access-requests"]')).toBeNull();
+  });
+
+  it("refreshes knock requests when a RoomUpdated core event fires for the space", async () => {
+    roomBridgeMocks.getRoomKnockRequests
+      .mockResolvedValueOnce(makeEmptyKnockRequests())
+      .mockResolvedValueOnce(makePendingKnockRequests());
+
+    await act(async () => {
+      root.render(createElement(SpaceSettingsPage, { space: makeSpace(), onClose: vi.fn() }));
+    });
+
+    expect(getButton("Access Requests")).toBeNull();
+
+    await act(async () => {
+      for (const listener of coreEventListeners) {
+        listener({
+          domain: "RoomUpdated",
+          payload: {
+            client_id: "client-1",
+            room_id: "!space:example.org",
+          },
+        });
+      }
+    });
+
+    await vi.waitFor(() => {
+      expect(getButton("Access Requests")).not.toBeNull();
+      expect(getSectionContent("access-requests")?.textContent).toContain("Alice");
+    });
+  });
+
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
@@ -178,8 +479,35 @@ describe("SpaceSettingsPage", () => {
   function getSectionContent(sectionId: string): HTMLElement | null {
     return container.querySelector(`[data-settings-section-content="${sectionId}"]`);
   }
-
 });
+
+function makeEmptyKnockRequests(): RoomKnockRequests {
+  return {
+    can_accept: false,
+    can_ban: false,
+    can_decline: false,
+    requests: [],
+  };
+}
+
+function makePendingKnockRequests(): RoomKnockRequests {
+  return {
+    can_accept: true,
+    can_ban: true,
+    can_decline: true,
+    requests: [
+      {
+        avatar_url: null,
+        display_name: "Alice",
+        event_id: "$knock-1",
+        is_seen: false,
+        reason: "Please let me join",
+        timestamp: 1,
+        user_id: "@alice:example.org",
+      },
+    ],
+  };
+}
 
 function makeSpace(overrides: Partial<SpaceSummary> = {}): SpaceSummary {
   return {

@@ -31,7 +31,12 @@ export function RoomSettingsPage({
       name={room.display_name}
       roomType={room.room_type}
       isDirect={room.is_direct && room.member_count === 2}
-      onPermissionsChanged={context.reloadPermissions}
+      onPermissionsChanged={async () => {
+        await Promise.all([
+          context.reloadPermissions(),
+          context.reloadKnockRequests(),
+        ]);
+      }}
     >
       <SettingsSurface
         categoryLabel={room.display_name}

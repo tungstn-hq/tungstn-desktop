@@ -65,7 +65,10 @@ export function isRoomAdvancedSettingsVisible(
 export function isRoomPeopleSettingsVisible(
   context: RoomSettingsContext,
 ): boolean {
-  return Boolean(context.knockRequests?.requests.length);
+  return Boolean(
+    context.knockRequests?.requests.length
+    || (!context.room.is_direct && context.knockRequestsError),
+  );
 }
 
 export function isRoomBridgeSettingsVisible(

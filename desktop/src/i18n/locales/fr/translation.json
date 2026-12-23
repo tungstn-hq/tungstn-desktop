@@ -832,7 +832,6 @@
     "yourRole": "Votre rôle est {{role}}."
   },
   "roomProfile": {
-    "avatar": "Avatar",
     "name": "Nom",
     "topic": "Sujet"
   },
@@ -937,6 +936,9 @@
         "description": "Choisissez qui peut rejoindre ce salon, lire son historique et le trouver.",
         "title": "Accès et découverte"
       },
+      "accessRequests": {
+        "description": "Consultez les demandes des personnes souhaitant rejoindre ce salon."
+      },
       "advanced": {
         "description": "Consultez la compatibilité et mettez ce salon à niveau.",
         "title": "Compatibilité et mises à niveau"
@@ -960,10 +962,6 @@
       "notifications": {
         "description": "Choisissez le mode et le son de notification de ce salon.",
         "title": "Notifications du salon"
-      },
-      "people": {
-        "description": "Consultez les demandes des personnes souhaitant rejoindre ce salon.",
-        "title": "Demandes en attente"
       },
       "pollHistory": {
         "description": "Consultez les sondages trouvés dans l’historique de ce salon.",
@@ -1007,6 +1005,7 @@
         "accept": "Accepter la demande",
         "ban": "Bannir le demandeur",
         "decline": "Refuser la demande",
+        "readOnly": "Vous pouvez consulter les demandes d’accès en attente, mais vous devez disposer de la permission d’inviter, d’expulser ou de bannir des membres pour y répondre.",
         "title": "Demandes d’accès"
       },
       "loading": "Chargement des membres…",
@@ -1215,12 +1214,12 @@
     },
     "tabs": {
       "access": "Accès",
+      "accessRequests": "Demandes d’accès",
       "advanced": "Avancé",
       "bridges": "Ponts",
       "general": "Général",
       "members": "Membres",
       "notifications": "Notifications",
-      "people": "Personnes",
       "pollHistory": "Historique des sondages",
       "roles": "Rôles",
       "security": "Sécurité",
@@ -2886,12 +2885,18 @@
     "advanced": {
       "address": "Adresse complète",
       "altAliases": "Alias alternatifs",
+      "copyField": "Copier {{label}}",
+      "guestAccess": "Accès invité",
       "history": {
         "openPredecessor": "Ouvrir",
         "openSuccessor": "Ouvrir",
         "predecessor": "Remplace {{spaceId}}",
         "successor": "Remplacement : {{spaceId}}",
         "title": "Historique des mises à niveau"
+      },
+      "identifiers": {
+        "description": "Identifiants Matrix et valeurs d’état actuelles pour cet espace.",
+        "title": "Identifiants et état du protocole"
       },
       "permissions": "Vos permissions",
       "predecessor": "Prédécesseur",
@@ -2914,6 +2919,12 @@
         "title": "Mise à niveau",
         "upgrading": "Mise à niveau…"
       },
+      "version": {
+        "available": "Versions disponibles",
+        "current": "Actuelle : {{version}}",
+        "default": "Par défaut du serveur d’accueil",
+        "title": "Version du salon"
+      },
       "versionUpgrade": {
         "description": "Cet espace utilise une version de salon instable et vous avez la permission de le mettre à niveau.",
         "title": "Mise à niveau recommandée"
@@ -2930,6 +2941,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "Consultez les demandes des personnes souhaitant rejoindre cet espace."
+      },
       "advanced": {
         "description": "Consultez les identifiants de protocole, la compatibilité et mettez cet espace à niveau.",
         "title": "Version et état de l’espace"
@@ -2978,25 +2992,24 @@
     "general": {
       "avatar": {
         "applyCrop": "Appliquer le recadrage",
-        "change": "Changer",
+        "change": "Changer l’avatar",
         "cropDescription": "Choisissez la partie de l’image à utiliser comme avatar de l’espace.",
         "cropTitle": "Positionner l’avatar",
         "markedForRemoval": "L’avatar sera supprimé.",
-        "remove": "Supprimer",
-        "selected": "Sélectionné : {{name}}",
-        "upload": "Importer un avatar"
+        "remove": "Supprimer l’avatar",
+        "selected": "Sélectionné : {{name}}"
       },
       "banner": {
         "clickToChange": "Changer la bannière",
+        "cropDescription": "Choisissez la partie de l’image à utiliser comme bannière de l’espace.",
+        "cropTitle": "Positionner la bannière de l’espace",
         "markedForRemoval": "La bannière sera supprimée.",
-        "remove": "Supprimer",
+        "preview": "Aperçu de la bannière de l’espace",
+        "remove": "Supprimer la bannière",
         "selected": "Sélectionné : {{name}}"
       },
       "errors": {
         "emptyName": "Le nom de l’espace ne peut pas être vide."
-      },
-      "fields": {
-        "banner": "Bannière"
       }
     },
     "leave": {
@@ -3017,15 +3030,17 @@
       "editName": "Modifier le nom",
       "editTopic": "Modifier le sujet",
       "invite": "Inviter des membres",
-      "upgrade": "Mettre à niveau le salon"
+      "upgrade": "Mettre à niveau l’espace"
     },
     "roles": {
       "target": "cet espace"
     },
     "soundboard": {
-      "description": "Les packs de boîte à sons enregistrés dans cet espace sont automatiquement hérités par tous les salons vocaux qu’il contient."
+      "description": "Les packs de boîte à sons enregistrés dans cet espace sont automatiquement hérités par tous les salons vocaux qu’il contient.",
+      "packsHeading": "Packs de boîte à sons de l’espace"
     },
     "tabs": {
+      "accessRequests": "Demandes d’accès",
       "advanced": "Avancé",
       "contents": "Contenu",
       "general": "Général",
@@ -3037,7 +3052,6 @@
     "title": "Paramètres de l’espace",
     "visibility": {
       "directoryVisibilityDescription": "Rendre cet espace public visible dans l’annuaire public des espaces.",
-      "directoryVisibilityRaw": "Valeur actuelle du protocole : {{value}}",
       "fields": {
         "canonicalAlias": "Alias canonique",
         "directoryVisibility": "Répertorier dans l’annuaire des espaces",
@@ -3046,7 +3060,11 @@
         "joinRule": "Règle d’accès"
       },
       "guestAccessDescription": "Permet aux comptes invités de rejoindre l’espace lorsque le serveur d’accueil les prend en charge.",
-      "joinRuleRaw": "Valeur actuelle du protocole : {{value}}"
+      "protocolValue": "Valeur actuelle du protocole : {{value}}",
+      "warnings": {
+        "publicWithoutAlias": "Les espaces publics sont plus faciles à partager et à trouver lorsqu’un alias canonique est défini.",
+        "publicWorldReadable": "Toute personne pouvant trouver cet espace pourra en lire l’historique."
+      }
     }
   },
   "timeline": {

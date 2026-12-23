@@ -832,7 +832,6 @@
     "yourRole": "Tu rol es {{role}}."
   },
   "roomProfile": {
-    "avatar": "Avatar",
     "name": "Nombre",
     "topic": "Tema"
   },
@@ -937,6 +936,9 @@
         "description": "Elige quién puede unirse, leer el historial y encontrar esta sala.",
         "title": "Acceso y visibilidad"
       },
+      "accessRequests": {
+        "description": "Revisa a las personas que esperan para unirse a esta sala."
+      },
       "advanced": {
         "description": "Revisa la compatibilidad y actualiza esta sala.",
         "title": "Compatibilidad y actualizaciones"
@@ -960,10 +962,6 @@
       "notifications": {
         "description": "Elige el modo de notificación y el sonido de esta sala.",
         "title": "Notificaciones de la sala"
-      },
-      "people": {
-        "description": "Revisa a las personas que esperan para unirse a esta sala.",
-        "title": "Solicitudes pendientes"
       },
       "pollHistory": {
         "description": "Revisa las encuestas encontradas en el historial de esta sala.",
@@ -1007,6 +1005,7 @@
         "accept": "Aceptar solicitud",
         "ban": "Vetar solicitante",
         "decline": "Rechazar solicitud",
+        "readOnly": "Puedes ver las solicitudes de acceso pendientes, pero necesitas permiso para invitar, expulsar o vetar miembros para gestionarlas.",
         "title": "Solicitudes de acceso"
       },
       "loading": "Cargando miembros…",
@@ -1215,12 +1214,12 @@
     },
     "tabs": {
       "access": "Acceso",
+      "accessRequests": "Solicitudes de acceso",
       "advanced": "Avanzado",
       "bridges": "Puentes",
       "general": "General",
       "members": "Miembros",
       "notifications": "Notificaciones",
-      "people": "Personas",
       "pollHistory": "Historial de encuestas",
       "roles": "Roles",
       "security": "Seguridad",
@@ -2886,12 +2885,18 @@
     "advanced": {
       "address": "Dirección completa",
       "altAliases": "Alias alternativos",
+      "copyField": "Copiar {{label}}",
+      "guestAccess": "Acceso de invitados",
       "history": {
         "openPredecessor": "Abrir",
         "openSuccessor": "Abrir",
         "predecessor": "Reemplaza a {{spaceId}}",
         "successor": "Reemplazo: {{spaceId}}",
         "title": "Historial de actualizaciones"
+      },
+      "identifiers": {
+        "description": "Identificadores de Matrix y valores de estado actuales de este espacio.",
+        "title": "Identificadores y estado del protocolo"
       },
       "permissions": "Tus permisos",
       "predecessor": "Predecesor",
@@ -2914,6 +2919,12 @@
         "title": "Actualización",
         "upgrading": "Actualizando…"
       },
+      "version": {
+        "available": "Versiones disponibles",
+        "current": "Actual: {{version}}",
+        "default": "Predeterminada del servidor",
+        "title": "Versión de la sala"
+      },
       "versionUpgrade": {
         "description": "Este espacio usa una versión de sala inestable y tienes permiso para actualizarlo.",
         "title": "Actualización recomendada"
@@ -2930,6 +2941,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "Revisa a las personas que esperan para unirse a este espacio."
+      },
       "advanced": {
         "description": "Consulta los identificadores de protocolo, revisa la compatibilidad y actualiza este espacio.",
         "title": "Versión y estado del espacio"
@@ -2978,25 +2992,24 @@
     "general": {
       "avatar": {
         "applyCrop": "Aplicar recorte",
-        "change": "Cambiar",
+        "change": "Cambiar avatar",
         "cropDescription": "Elige la parte de la imagen que se usará como avatar del espacio.",
         "cropTitle": "Ajustar avatar",
         "markedForRemoval": "Se eliminará el avatar.",
-        "remove": "Eliminar",
-        "selected": "Seleccionado: {{name}}",
-        "upload": "Subir avatar"
+        "remove": "Eliminar avatar",
+        "selected": "Seleccionado: {{name}}"
       },
       "banner": {
         "clickToChange": "Cambiar banner",
+        "cropDescription": "Elige la parte de la imagen que se usará como banner del espacio.",
+        "cropTitle": "Ajustar banner del espacio",
         "markedForRemoval": "Se eliminará el banner.",
-        "remove": "Eliminar",
+        "preview": "Vista previa del banner del espacio",
+        "remove": "Eliminar banner",
         "selected": "Seleccionado: {{name}}"
       },
       "errors": {
         "emptyName": "El nombre del espacio no puede estar vacío."
-      },
-      "fields": {
-        "banner": "Banner"
       }
     },
     "leave": {
@@ -3017,15 +3030,17 @@
       "editName": "Editar nombre",
       "editTopic": "Editar tema",
       "invite": "Invitar miembros",
-      "upgrade": "Actualizar sala"
+      "upgrade": "Actualizar espacio"
     },
     "roles": {
       "target": "espacio"
     },
     "soundboard": {
-      "description": "Los paquetes del panel de sonidos guardados en este espacio son heredados automáticamente por todas las salas de voz que contiene."
+      "description": "Los paquetes del panel de sonidos guardados en este espacio son heredados automáticamente por todas las salas de voz que contiene.",
+      "packsHeading": "Paquetes del panel de sonidos del espacio"
     },
     "tabs": {
+      "accessRequests": "Solicitudes de acceso",
       "advanced": "Avanzado",
       "contents": "Contenido",
       "general": "General",
@@ -3037,7 +3052,6 @@
     "title": "Ajustes del espacio",
     "visibility": {
       "directoryVisibilityDescription": "Hace que este espacio público aparezca en el directorio público de espacios.",
-      "directoryVisibilityRaw": "Valor actual del protocolo: {{value}}",
       "fields": {
         "canonicalAlias": "Alias canónico",
         "directoryVisibility": "Mostrar en el directorio de espacios",
@@ -3046,7 +3060,11 @@
         "joinRule": "Regla de acceso"
       },
       "guestAccessDescription": "Permite que se unan usuarios invitados cuando el servidor los admite.",
-      "joinRuleRaw": "Valor actual del protocolo: {{value}}"
+      "protocolValue": "Valor actual del protocolo: {{value}}",
+      "warnings": {
+        "publicWithoutAlias": "Los espacios públicos son más fáciles de compartir y encontrar cuando tienen un alias canónico.",
+        "publicWorldReadable": "Cualquier persona que encuentre este espacio podrá leer su historial."
+      }
     }
   },
   "timeline": {

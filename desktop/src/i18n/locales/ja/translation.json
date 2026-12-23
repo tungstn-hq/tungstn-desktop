@@ -808,7 +808,6 @@
     "yourRole": "現在のロールは {{role}} です。"
   },
   "roomProfile": {
-    "avatar": "アバター",
     "name": "名前",
     "topic": "トピック"
   },
@@ -913,6 +912,9 @@
         "description": "参加できる人、履歴の閲覧範囲、ルームの公開設定を選びます。",
         "title": "参加と公開範囲"
       },
+      "accessRequests": {
+        "description": "このルームへの参加待ちリクエストを確認します。"
+      },
       "advanced": {
         "description": "互換性の確認やルームのアップグレードを行います。",
         "title": "互換性とアップグレード"
@@ -936,10 +938,6 @@
       "notifications": {
         "description": "このルームの通知モードと通知音を選びます。",
         "title": "ルーム通知"
-      },
-      "people": {
-        "description": "このルームへの参加待ちリクエストを確認します。",
-        "title": "保留中のリクエスト"
       },
       "pollHistory": {
         "description": "このルームのタイムラインで見つかった投票を確認します。",
@@ -983,6 +981,7 @@
         "accept": "リクエストを承認",
         "ban": "リクエスト送信者をBAN",
         "decline": "リクエストを拒否",
+        "readOnly": "保留中の参加リクエストを閲覧できますが、処理するにはメンバーの招待、キック、または BAN の権限が必要です。",
         "title": "参加リクエスト"
       },
       "loading": "メンバーを読み込み中…",
@@ -1189,12 +1188,12 @@
     },
     "tabs": {
       "access": "アクセス",
+      "accessRequests": "参加リクエスト",
       "advanced": "詳細",
       "bridges": "ブリッジ",
       "general": "一般",
       "members": "メンバー",
       "notifications": "通知",
-      "people": "参加リクエスト",
       "pollHistory": "投票履歴",
       "roles": "ロール",
       "security": "セキュリティ",
@@ -2834,12 +2833,18 @@
     "advanced": {
       "address": "完全なアドレス",
       "altAliases": "代替エイリアス",
+      "copyField": "{{label}} をコピー",
+      "guestAccess": "ゲストのアクセス",
       "history": {
         "openPredecessor": "開く",
         "openSuccessor": "開く",
         "predecessor": "{{spaceId}} を置き換え",
         "successor": "置き換え先: {{spaceId}}",
         "title": "アップグレード履歴"
+      },
+      "identifiers": {
+        "description": "このスペースの Matrix 識別子と現在の状態値です。",
+        "title": "識別子とプロトコル状態"
       },
       "permissions": "自分の権限",
       "predecessor": "置き換え元",
@@ -2862,6 +2867,12 @@
         "title": "アップグレード",
         "upgrading": "アップグレード中…"
       },
+      "version": {
+        "available": "利用可能なバージョン",
+        "current": "現在: {{version}}",
+        "default": "ホームサーバーのデフォルト",
+        "title": "ルームバージョン"
+      },
       "versionUpgrade": {
         "description": "このスペースは不安定なルームバージョンを使用しています。アップグレード権限があるため更新できます。",
         "title": "アップグレードを推奨"
@@ -2878,6 +2889,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "このスペースへの参加待ちリクエストを確認します。"
+      },
       "advanced": {
         "description": "プロトコル識別子や互換性を確認し、このスペースをアップグレードします。",
         "title": "スペースのバージョンと状態"
@@ -2926,25 +2940,24 @@
     "general": {
       "avatar": {
         "applyCrop": "切り抜きを適用",
-        "change": "変更",
+        "change": "アバターを変更",
         "cropDescription": "スペースのアバターとして使用する画像の範囲を選択してください。",
         "cropTitle": "アバターの位置を調整",
         "markedForRemoval": "アバターは削除されます。",
-        "remove": "削除",
-        "selected": "選択中: {{name}}",
-        "upload": "アバターをアップロード"
+        "remove": "アバターを削除",
+        "selected": "選択中: {{name}}"
       },
       "banner": {
         "clickToChange": "バナーを変更",
+        "cropDescription": "スペースのバナーとして使用する画像の範囲を選択してください。",
+        "cropTitle": "スペースバナーの位置を調整",
         "markedForRemoval": "バナーは削除されます。",
-        "remove": "削除",
+        "preview": "スペースバナーのプレビュー",
+        "remove": "バナーを削除",
         "selected": "選択中: {{name}}"
       },
       "errors": {
         "emptyName": "スペース名は空にできません。"
-      },
-      "fields": {
-        "banner": "バナー"
       }
     },
     "leave": {
@@ -2965,15 +2978,17 @@
       "editName": "名前を編集",
       "editTopic": "トピックを編集",
       "invite": "メンバーを招待",
-      "upgrade": "ルームをアップグレード"
+      "upgrade": "スペースをアップグレード"
     },
     "roles": {
       "target": "スペース"
     },
     "soundboard": {
-      "description": "このスペースに保存されたサウンドボードパックは、配下のすべてのボイスルームに自動的に継承されます。"
+      "description": "このスペースに保存されたサウンドボードパックは、配下のすべてのボイスルームに自動的に継承されます。",
+      "packsHeading": "スペースサウンドボードパック"
     },
     "tabs": {
+      "accessRequests": "参加リクエスト",
       "advanced": "詳細",
       "contents": "内容",
       "general": "一般",
@@ -2985,7 +3000,6 @@
     "title": "スペース設定",
     "visibility": {
       "directoryVisibilityDescription": "この公開スペースを公開スペースディレクトリで検索できるようにします。",
-      "directoryVisibilityRaw": "現在のプロトコル値: {{value}}",
       "fields": {
         "canonicalAlias": "正規エイリアス",
         "directoryVisibility": "スペースディレクトリに掲載",
@@ -2994,7 +3008,11 @@
         "joinRule": "参加ルール"
       },
       "guestAccessDescription": "ホームサーバーがゲストに対応している場合、ゲストユーザーの参加を許可します。",
-      "joinRuleRaw": "現在のプロトコル値: {{value}}"
+      "protocolValue": "現在のプロトコル値: {{value}}",
+      "warnings": {
+        "publicWithoutAlias": "正規エイリアスを設定すると、公開スペースを共有・発見しやすくなります。",
+        "publicWorldReadable": "このスペースを見つけた人は誰でも履歴を閲覧できるようになります。"
+      }
     }
   },
   "timeline": {

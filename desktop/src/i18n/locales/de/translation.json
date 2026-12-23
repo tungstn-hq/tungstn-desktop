@@ -820,7 +820,6 @@
     "yourRole": "Deine Rolle ist {{role}}."
   },
   "roomProfile": {
-    "avatar": "Avatar",
     "name": "Name",
     "topic": "Thema"
   },
@@ -925,6 +924,9 @@
         "description": "Lege fest, wer beitreten, den Verlauf lesen und diesen Raum finden kann.",
         "title": "Beitritt und Auffindbarkeit"
       },
+      "accessRequests": {
+        "description": "Prüfe Personen, die auf den Beitritt zu diesem Raum warten."
+      },
       "advanced": {
         "description": "Prüfe die Kompatibilität und aktualisiere diesen Raum.",
         "title": "Kompatibilität und Upgrades"
@@ -948,10 +950,6 @@
       "notifications": {
         "description": "Wähle den Benachrichtigungsmodus und den Ton für diesen Raum.",
         "title": "Raumbenachrichtigungen"
-      },
-      "people": {
-        "description": "Prüfe Personen, die auf den Beitritt zu diesem Raum warten.",
-        "title": "Ausstehende Anfragen"
       },
       "pollHistory": {
         "description": "Sieh dir Umfragen an, die im Verlauf dieses Raums gefunden wurden.",
@@ -995,6 +993,7 @@
         "accept": "Anfrage annehmen",
         "ban": "Anfragenden sperren",
         "decline": "Anfrage ablehnen",
+        "readOnly": "Du kannst ausstehende Zugriffsanfragen ansehen, benötigst aber die Berechtigung zum Einladen, Entfernen oder Bannen von Mitgliedern, um darauf zu reagieren.",
         "title": "Zugriffsanfragen"
       },
       "loading": "Mitglieder werden geladen…",
@@ -1202,12 +1201,12 @@
     },
     "tabs": {
       "access": "Zugriff",
+      "accessRequests": "Zugriffsanfragen",
       "advanced": "Erweitert",
       "bridges": "Bridges",
       "general": "Allgemein",
       "members": "Mitglieder",
       "notifications": "Benachrichtigungen",
-      "people": "Personen",
       "pollHistory": "Umfrageverlauf",
       "roles": "Rollen",
       "security": "Sicherheit",
@@ -2860,12 +2859,18 @@
     "advanced": {
       "address": "Vollständige Adresse",
       "altAliases": "Alternative Aliase",
+      "copyField": "{{label}} kopieren",
+      "guestAccess": "Gastzugriff",
       "history": {
         "openPredecessor": "Öffnen",
         "openSuccessor": "Öffnen",
         "predecessor": "Ersetzt {{spaceId}}",
         "successor": "Nachfolger: {{spaceId}}",
         "title": "Upgrade-Verlauf"
+      },
+      "identifiers": {
+        "description": "Matrix-Kennungen und aktuelle Statuswerte für diesen Space.",
+        "title": "Kennungen und Protokollstatus"
       },
       "permissions": "Deine Berechtigungen",
       "predecessor": "Vorgänger",
@@ -2888,6 +2893,12 @@
         "title": "Upgrade",
         "upgrading": "Wird aktualisiert…"
       },
+      "version": {
+        "available": "Verfügbare Versionen",
+        "current": "Aktuell: {{version}}",
+        "default": "Homeserver-Standard",
+        "title": "Raumversion"
+      },
       "versionUpgrade": {
         "description": "Dieser Space nutzt eine instabile Raumversion und du hast die Berechtigung für ein Upgrade.",
         "title": "Upgrade empfohlen"
@@ -2904,6 +2915,9 @@
       }
     },
     "cards": {
+      "accessRequests": {
+        "description": "Prüfe Personen, die auf den Beitritt zu diesem Space warten."
+      },
       "advanced": {
         "description": "Prüfe Protokollkennungen und Kompatibilität und aktualisiere diesen Space.",
         "title": "Space-Version und Status"
@@ -2952,25 +2966,24 @@
     "general": {
       "avatar": {
         "applyCrop": "Zuschnitt anwenden",
-        "change": "Ändern",
+        "change": "Avatar ändern",
         "cropDescription": "Wähle den Bildausschnitt für den Space-Avatar.",
         "cropTitle": "Avatar ausrichten",
         "markedForRemoval": "Avatar wird entfernt.",
-        "remove": "Entfernen",
-        "selected": "Ausgewählt: {{name}}",
-        "upload": "Avatar hochladen"
+        "remove": "Avatar entfernen",
+        "selected": "Ausgewählt: {{name}}"
       },
       "banner": {
         "clickToChange": "Banner ändern",
+        "cropDescription": "Wähle den Bildausschnitt für das Space-Banner.",
+        "cropTitle": "Space-Banner ausrichten",
         "markedForRemoval": "Banner wird entfernt.",
-        "remove": "Entfernen",
+        "preview": "Vorschau des Space-Banners",
+        "remove": "Banner entfernen",
         "selected": "Ausgewählt: {{name}}"
       },
       "errors": {
         "emptyName": "Der Space-Name darf nicht leer sein."
-      },
-      "fields": {
-        "banner": "Banner"
       }
     },
     "leave": {
@@ -2991,15 +3004,17 @@
       "editName": "Namen bearbeiten",
       "editTopic": "Thema bearbeiten",
       "invite": "Mitglieder einladen",
-      "upgrade": "Raum aktualisieren"
+      "upgrade": "Space aktualisieren"
     },
     "roles": {
       "target": "Space"
     },
     "soundboard": {
-      "description": "In diesem Space gespeicherte Soundboard-Pakete werden automatisch an alle darin enthaltenen Sprachräume vererbt."
+      "description": "In diesem Space gespeicherte Soundboard-Pakete werden automatisch an alle darin enthaltenen Sprachräume vererbt.",
+      "packsHeading": "Space-Soundboard-Pakete"
     },
     "tabs": {
+      "accessRequests": "Zugriffsanfragen",
       "advanced": "Erweitert",
       "contents": "Inhalte",
       "general": "Allgemein",
@@ -3011,7 +3026,6 @@
     "title": "Space-Einstellungen",
     "visibility": {
       "directoryVisibilityDescription": "Macht diesen öffentlichen Space im öffentlichen Space-Verzeichnis auffindbar.",
-      "directoryVisibilityRaw": "Aktueller Protokollwert: {{value}}",
       "fields": {
         "canonicalAlias": "Kanonischer Alias",
         "directoryVisibility": "Im Space-Verzeichnis listen",
@@ -3020,7 +3034,11 @@
         "joinRule": "Beitrittsregel"
       },
       "guestAccessDescription": "Ermöglicht Gästen den Beitritt, sofern der Homeserver Gäste unterstützt.",
-      "joinRuleRaw": "Aktueller Protokollwert: {{value}}"
+      "protocolValue": "Aktueller Protokollwert: {{value}}",
+      "warnings": {
+        "publicWithoutAlias": "Öffentliche Spaces lassen sich leichter teilen und finden, wenn ein kanonischer Alias festgelegt ist.",
+        "publicWorldReadable": "Jeder, der diesen Space findet, kann dessen Verlauf lesen."
+      }
     }
   },
   "timeline": {

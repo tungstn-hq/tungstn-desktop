@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SoundboardPack } from "@/core/types";
 import {
@@ -7,10 +7,12 @@ import {
   useSoundboardStore,
   type SoundboardUploadSubmitPayload,
 } from "@/features/soundboard";
+import { SettingsPanel, SettingsPanelHeading } from "@/shared/settings-shell";
 import type { SpaceSettingsContext } from "../../context/space-settings-context";
 
 export function SpaceSoundboardSettingsTab({ space }: SpaceSettingsContext) {
   const { t } = useTranslation();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const spaceKey = soundboardRoomStateKey(space.client_id, space.space_id);
   const spaceState = useSoundboardStore((state) => state.roomStateByKey[spaceKey]);
   const loadingSpace = useSoundboardStore(
@@ -37,9 +39,19 @@ export function SpaceSoundboardSettingsTab({ space }: SpaceSettingsContext) {
 
   // Load space soundboard packs once per (client_id, space_id).
   useEffect(() => {
-    void loadRoomSoundboardState(space.client_id, space.space_id).catch(
-      () => undefined,
-    );
+    let active = true;
+    setLoadError(null);
+    void loadRoomSoundboardState(space.client_id, space.space_id)
+      .then(() => {
+        if (active) setLoadError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
   }, [loadRoomSoundboardState, space.client_id, space.space_id]);
 
   // Independently load account soundboard state once per client_id if not yet loaded.
@@ -65,90 +77,106 @@ export function SpaceSoundboardSettingsTab({ space }: SpaceSettingsContext) {
   };
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">
-        {t("spaceSettings.soundboard.description", {
-          defaultValue:
-            "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it.",
-        })}
-      </p>
+    <div className="space-y-10">
+      <SettingsPanel
+        heading={(
+          <SettingsPanelHeading
+            title={t("spaceSettings.soundboard.packsHeading", {
+              defaultValue: "Space Soundboard Packs",
+            })}
+            description={t("spaceSettings.soundboard.description", {
+              defaultValue:
+                "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it.",
+            })}
+          />
+        )}
+      >
+        {loadError ? (
+          <div
+            role="alert"
+            className="break-words rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {loadError}
+          </div>
+        ) : null}
 
-      <SoundboardPackManager
-        clientId={space.client_id}
-        roomId={space.space_id}
-        scope="space"
-        packs={spaceState?.packs ?? []}
-        canEdit={Boolean(spaceState?.can_edit)}
-        loading={loadingSpace}
-        subscribedRefs={accountState?.subscribed_refs ?? []}
-        onSubscribeToggle={handleSubscribeToggle}
-        onCreatePack={async (displayName, attribution) => {
-          await createRoomPack(
-            space.client_id,
-            space.space_id,
-            displayName,
-            null,
-            null,
-            attribution,
-          );
-        }}
-        onUpdatePack={async (packKey, displayName, attribution) => {
-          await updateRoomPack(
-            space.client_id,
-            space.space_id,
+        <SoundboardPackManager
+          clientId={space.client_id}
+          roomId={space.space_id}
+          scope="space"
+          packs={spaceState?.packs ?? []}
+          canEdit={Boolean(spaceState?.can_edit)}
+          loading={loadingSpace}
+          subscribedRefs={accountState?.subscribed_refs ?? []}
+          onSubscribeToggle={handleSubscribeToggle}
+          onCreatePack={async (displayName, attribution) => {
+            await createRoomPack(
+              space.client_id,
+              space.space_id,
+              displayName,
+              null,
+              null,
+              attribution,
+            );
+          }}
+          onUpdatePack={async (packKey, displayName, attribution) => {
+            await updateRoomPack(
+              space.client_id,
+              space.space_id,
+              packKey,
+              displayName,
+              null,
+              null,
+              attribution,
+            );
+          }}
+          onDeletePack={async (packKey) => {
+            await deleteRoomPack(space.client_id, space.space_id, packKey);
+          }}
+          onAddSound={async (packKey, payload: SoundboardUploadSubmitPayload) => {
+            if (!payload.audioBytes) return;
+            await addRoomSound(
+              space.client_id,
+              space.space_id,
+              packKey,
+              payload.shortcode,
+              payload.body,
+              payload.audioBytes,
+              payload.emoji,
+              payload.emojiUrl,
+              payload.volume,
+              payload.durationMs,
+            );
+          }}
+          onUpdateSound={async (
             packKey,
-            displayName,
-            null,
-            null,
-            attribution,
-          );
-        }}
-        onDeletePack={async (packKey) => {
-          await deleteRoomPack(space.client_id, space.space_id, packKey);
-        }}
-        onAddSound={async (packKey, payload: SoundboardUploadSubmitPayload) => {
-          if (!payload.audioBytes) return;
-          await addRoomSound(
-            space.client_id,
-            space.space_id,
-            packKey,
-            payload.shortcode,
-            payload.body,
-            payload.audioBytes,
-            payload.emoji,
-            payload.emojiUrl,
-            payload.volume,
-            payload.durationMs,
-          );
-        }}
-        onUpdateSound={async (
-          packKey,
-          payload: SoundboardUploadSubmitPayload,
-        ) => {
-          await updateRoomSound(
-            space.client_id,
-            space.space_id,
-            packKey,
-            payload.shortcode,
-            payload.body,
-            payload.audioBytes,
-            payload.emoji,
-            payload.clearEmoji,
-            payload.emojiUrl,
-            payload.clearEmojiUrl,
-            payload.volume,
-            payload.durationMs,
-          );
-        }}
-        onDeleteSound={async (packKey, shortcode) => {
-          await deleteRoomSound(
-            space.client_id,
-            space.space_id,
-            packKey,
-            shortcode,
-          );
-        }}
-      />
+            payload: SoundboardUploadSubmitPayload,
+          ) => {
+            await updateRoomSound(
+              space.client_id,
+              space.space_id,
+              packKey,
+              payload.shortcode,
+              payload.body,
+              payload.audioBytes,
+              payload.emoji,
+              payload.clearEmoji,
+              payload.emojiUrl,
+              payload.clearEmojiUrl,
+              payload.volume,
+              payload.durationMs,
+            );
+          }}
+          onDeleteSound={async (packKey, shortcode) => {
+            await deleteRoomSound(
+              space.client_id,
+              space.space_id,
+              packKey,
+              shortcode,
+            );
+          }}
+        />
+      </SettingsPanel>
     </div>
   );
 }

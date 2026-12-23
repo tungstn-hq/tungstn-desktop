@@ -42,7 +42,7 @@ export type RoomSettingsTabId =
   | "soundboard"
   | "members"
   | "notifications"
-  | "people"
+  | "access-requests"
   | "poll-history"
   | "roles"
   | "security";
@@ -117,13 +117,13 @@ export const roomSettingsTabs = [
     Component: RoomMembersSettingsTab,
   },
   {
-    id: "people",
+    id: "access-requests",
     description: {
-      key: "roomSettings.cards.people.description",
+      key: "roomSettings.cards.accessRequests.description",
       defaultValue: "Review people waiting to join this room.",
     },
-    labelKey: "roomSettings.tabs.people",
-    labelDefault: "People",
+    labelKey: "roomSettings.tabs.accessRequests",
+    labelDefault: "Access Requests",
     icon: UserRoundCheck,
     order: 42,
     isVisible: isRoomPeopleSettingsVisible,

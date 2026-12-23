@@ -44,6 +44,7 @@ interface PeopleContext extends PeopleState, PeopleTarget {
   saving: boolean;
   refreshError: string | null;
   reload: () => Promise<void>;
+  reloadPeople: () => Promise<void>;
   save: (write: () => Promise<void>) => Promise<void>;
 }
 
@@ -171,6 +172,10 @@ function ScopedRoomPeople({
     }
   };
 
+  const reloadPeople = useCallback(async () => {
+    await read();
+  }, [read]);
+
   const labels = useMemo(() => defaultTagLabels(t), [t]);
   const tagContext = useMemo(
     () => createTagContext({ tags: data.tags, powerLevels: data.levels, labels }),
@@ -192,6 +197,7 @@ function ScopedRoomPeople({
         saving,
         refreshError,
         reload: refresh,
+        reloadPeople,
         save,
       }}
     >
@@ -204,4 +210,8 @@ export function useRoomPeople(): PeopleContext {
   const context = useContext(RoomPeopleContext);
   if (!context) throw new Error("Room people settings require RoomPeopleProvider");
   return context;
+}
+
+export function useOptionalRoomPeople(): PeopleContext | null {
+  return useContext(RoomPeopleContext);
 }

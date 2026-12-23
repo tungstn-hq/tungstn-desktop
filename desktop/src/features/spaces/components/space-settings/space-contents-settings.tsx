@@ -23,12 +23,12 @@ import {
   type SpaceSettingsState,
   type SpaceSummary,
 } from "@/core/types";
-import { SettingsSubsection } from "@/shared/settings-shell";
+import { SettingsPanel, SettingsPanelHeading } from "@/shared/settings-shell";
 import { SpaceContentsRow } from "../../contents/components/space-contents-row";
 import { useSpaceContents } from "../../contents/controller/use-space-contents";
 import type { VisibleSpaceRoomRow } from "../../contents/model/visible-space-rows";
 import { AddSpaceChildrenDialog } from "../../management/add-space-children-dialog";
-import { ErrorNotice, LoadingNotice, SpaceFact } from "./space-settings-shared";
+import { ErrorNotice, LoadingNotice } from "./space-settings-shared";
 
 export function SpaceContentsSettings({
   space,
@@ -105,7 +105,7 @@ export function SpaceContentsSettings({
     contents = <LoadingNotice />;
   } else if (snapshot.rootError && children.length === 0) {
     contents = (
-      <div className="space-y-3 py-4">
+      <div className="space-y-3">
         <ErrorNotice message={snapshot.rootError.message} />
         <Button
           type="button"
@@ -119,57 +119,75 @@ export function SpaceContentsSettings({
     );
   } else if (children.length === 0) {
     contents = (
-      <p className="py-6 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-border/70 bg-card px-5 py-4 text-sm text-muted-foreground">
         {t("spaceSettings.contents.empty", {
           defaultValue: "This space does not advertise any rooms yet.",
         })}
-      </p>
+      </div>
     );
   } else {
-    contents = children.map((child) => (
-      <SpaceContentsRow
-        key={child.key}
-        variant="manage"
-        busy={actingChildId === child.room.room_id}
-        canRemove={canEdit}
-        clientId={space.client_id}
-        error={errorByChildId.get(child.room.room_id)}
-        row={child}
-        onRemove={setRemoveTarget}
-      />
-    ));
+    contents = (
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+        {children.map((child) => (
+          <SpaceContentsRow
+            key={child.key}
+            variant="manage"
+            busy={actingChildId === child.room.room_id}
+            canRemove={canEdit}
+            clientId={space.client_id}
+            error={errorByChildId.get(child.room.room_id)}
+            row={child}
+            onRemove={setRemoveTarget}
+          />
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <SettingsSubsection>
-        <div className="flex items-center justify-between gap-3">
-          <dl className="grid flex-1 gap-3 sm:grid-cols-2">
-            <SpaceFact
-              label={t("spaceSettings.contents.rooms", {
+    <div className="space-y-10">
+      <SettingsPanel
+        heading={(
+          <SettingsPanelHeading
+            title={t("spaceSettings.cards.contents.title", {
+              defaultValue: "Rooms and subspaces",
+            })}
+          />
+        )}
+        action={canEdit ? (
+          <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" />
+            {t("spaces.contents.add", {
+              defaultValue: "Add room or space",
+            })}
+          </Button>
+        ) : undefined}
+      >
+        <dl className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-4 py-1.5">
+            <dt className="text-sm font-medium text-foreground">
+              {t("spaceSettings.contents.rooms", {
                 defaultValue: "Rooms",
               })}
-              value={String(roomCount)}
-            />
-            <SpaceFact
-              label={t("spaceSettings.contents.subspaces", {
+            </dt>
+            <dd className="text-right text-sm tabular-nums text-muted-foreground">
+              {roomCount}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-1.5">
+            <dt className="text-sm font-medium text-foreground">
+              {t("spaceSettings.contents.subspaces", {
                 defaultValue: "Subspaces",
               })}
-              value={String(spaceCount)}
-            />
-          </dl>
-          {canEdit && (
-            <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
-              <Plus className="mr-1.5 h-4 w-4" />
-              {t("spaces.contents.add", {
-                defaultValue: "Add room or space",
-              })}
-            </Button>
-          )}
-        </div>
-      </SettingsSubsection>
+            </dt>
+            <dd className="text-right text-sm tabular-nums text-muted-foreground">
+              {spaceCount}
+            </dd>
+          </div>
+        </dl>
 
-      <SettingsSubsection divided>{contents}</SettingsSubsection>
+        {contents}
+      </SettingsPanel>
 
       <Dialog
         open={removeTarget !== null}
@@ -222,7 +240,7 @@ export function SpaceContentsSettings({
               onClick={() => void handleConfirmRemove()}
             >
               {removeBusy && (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               )}
               {removeBusy
                 ? t("common.status.removing", {

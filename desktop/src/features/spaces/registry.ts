@@ -1,15 +1,18 @@
 import {
-  Clipboard,
   Info,
+  LockKeyhole,
   Music2,
   Network,
-  Shield,
   ShieldCheck,
+  SlidersHorizontal,
+  UserRoundCheck,
   Users,
 } from "lucide-react";
 import type { SettingsTabDefinition } from "@/shared/settings-shell";
 import type { SpaceSettingsContext } from "./context/space-settings-context";
+import { isSpaceAccessRequestsVisible } from "./model/space-settings";
 import { SpaceAccessSettingsTab } from "./tabs/access/space-access-settings-tab";
+import { SpaceAccessRequestsTab } from "./tabs/access-requests/space-access-requests-tab";
 import { SpaceAdvancedSettingsTab } from "./tabs/advanced/space-advanced-settings-tab";
 import { SpaceContentsSettingsTab } from "./tabs/contents/space-contents-settings-tab";
 import { SpaceGeneralSettingsTab } from "./tabs/general/space-general-settings-tab";
@@ -23,6 +26,7 @@ export type SpaceSettingsTabId =
   | "contents"
   | "soundboard"
   | "members"
+  | "access-requests"
   | "roles"
   | "advanced";
 
@@ -43,7 +47,7 @@ export const spaceSettingsTabs = [
     },
     labelKey: "spaceSettings.tabs.visibility",
     labelDefault: "Access",
-    icon: Shield,
+    icon: LockKeyhole,
     order: 20,
     Component: SpaceAccessSettingsTab,
   },
@@ -84,6 +88,19 @@ export const spaceSettingsTabs = [
     Component: SpaceMembersSettingsTab,
   },
   {
+    id: "access-requests",
+    description: {
+      key: "spaceSettings.cards.accessRequests.description",
+      defaultValue: "Review people waiting to join this space.",
+    },
+    labelKey: "spaceSettings.tabs.accessRequests",
+    labelDefault: "Access Requests",
+    icon: UserRoundCheck,
+    order: 42,
+    isVisible: isSpaceAccessRequestsVisible,
+    Component: SpaceAccessRequestsTab,
+  },
+  {
     id: "roles",
     description: {
       key: "spaceSettings.cards.roles.description",
@@ -103,7 +120,7 @@ export const spaceSettingsTabs = [
     },
     labelKey: "spaceSettings.tabs.advanced",
     labelDefault: "Advanced",
-    icon: Clipboard,
+    icon: SlidersHorizontal,
     order: 50,
     Component: SpaceAdvancedSettingsTab,
   },
