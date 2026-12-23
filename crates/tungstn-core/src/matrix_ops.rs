@@ -93,6 +93,7 @@ mod tests {
             presence: MemberPresence::Unknown,
             power_level: Some(0),
             is_creator: false,
+            membership: crate::room::RoomMembership::Joined,
         }
     }
 

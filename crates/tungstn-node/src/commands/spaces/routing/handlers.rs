@@ -8,11 +8,11 @@ use tungstn_ipc_types::{
 };
 
 use super::requests::{
-    BanSpaceUserRequest, ClientRequest, ClientSpaceRequest, ReorderRequest,
-    SetSpaceAvatarFileRequest, SetSpaceAvatarRequest, SetSpaceBannerRequest,
-    SetSpaceCanonicalAliasRequest, SetSpaceDirectoryVisibilityRequest, SetSpaceGuestAccessRequest,
+    ClientRequest, ClientSpaceRequest, ReorderRequest, SetSpaceAvatarFileRequest,
+    SetSpaceAvatarRequest, SetSpaceBannerRequest, SetSpaceCanonicalAliasRequest,
+    SetSpaceDirectoryVisibilityRequest, SetSpaceGuestAccessRequest,
     SetSpaceHistoryVisibilityRequest, SetSpaceJoinRuleRequest, SpaceAliasRequest,
-    SpaceBranchRequest, SpaceChildRequest, SpaceUserRequest,
+    SpaceBranchRequest, SpaceChildRequest, SpaceUserReasonRequest, SpaceUserRequest,
 };
 use crate::error::Result;
 use crate::state::AppState;
@@ -125,9 +125,23 @@ pub(super) async fn handle_unmute_space_user(
     .await
 }
 
+pub(super) async fn handle_kick_space_user(
+    state: &Arc<AppState>,
+    request: SpaceUserReasonRequest,
+) -> Result<()> {
+    super::super::members::kick_space_user(
+        state,
+        request.client_id,
+        request.space_id,
+        request.user_id,
+        request.reason,
+    )
+    .await
+}
+
 pub(super) async fn handle_ban_space_user(
     state: &Arc<AppState>,
-    request: BanSpaceUserRequest,
+    request: SpaceUserReasonRequest,
 ) -> Result<()> {
     super::super::members::ban_space_user(
         state,

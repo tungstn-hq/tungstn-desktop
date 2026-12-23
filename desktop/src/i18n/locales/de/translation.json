@@ -212,7 +212,8 @@
       "saving": "Wird gespeichert…",
       "stop": "Stoppen",
       "toggleSidebar": "Seitenleiste ein-/ausblenden",
-      "tryAgain": "Erneut versuchen"
+      "tryAgain": "Erneut versuchen",
+      "undo": ""
     },
     "cancel": "Abbrechen",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "Wird abgemeldet…",
       "unknown": "Unbekannt"
     },
-    "unknown": "unbekannt",
     "values": {
       "no": "Nein",
       "yes": "Ja"
@@ -415,16 +415,50 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "",
+      "inviteToSpace": "",
       "roomInvite": "In Raum einladen",
       "spaceInvite": "Personen einladen",
       "spaceInviteContext": "In Space einladen"
     },
+    "chip": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "invalid": "",
+      "remove": ""
+    },
     "dialog": {
-      "description": "Gib eine Matrix-Benutzer-ID wie @benutzer:server.com ein.",
+      "addMorePlaceholder": "",
+      "roomDescription": "",
       "roomTitle": "Personen in {{name}} einladen",
+      "sending": "",
+      "sendingProgress": "",
+      "spaceDescription": "",
       "spaceTitle": "Personen in {{name}} einladen",
       "submit": "Einladung senden",
-      "userIdLabel": "Matrix-Benutzer-ID"
+      "submitMultiple_one": "",
+      "submitMultiple_other": "",
+      "userIdsLabel": ""
+    },
+    "errors": {
+      "allFailed_one": "",
+      "allFailed_other": "",
+      "failed": "",
+      "partial": ""
+    },
+    "hint": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "removeInvalid": "",
+      "skippedNote_one": "",
+      "skippedNote_other": ""
+    },
+    "toast": {
+      "invitedMultiple_one": "",
+      "invitedMultiple_other": "",
+      "invitedSingle": ""
     }
   },
   "nativeShutdown": {
@@ -772,7 +806,30 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "",
+      "text_one": "",
+      "text_other": ""
+    },
+    "actions": {
+      "banFromRoom": "",
+      "banFromSpace": "",
+      "copyMxid": "",
+      "copyMxidFor": "",
+      "memberActions": "",
+      "memberActionsFor": "",
+      "muteInRoom": "",
+      "removeFromRoom": "",
+      "removeFromSpace": "",
+      "restoreMember": "",
+      "revokeInvite": "",
+      "unban": "",
+      "unmute": "",
+      "viewProfile": "",
+      "viewProfileFor": ""
+    },
     "advanced": "Erweiterte Berechtigungen",
+    "alsoMatched": "",
     "applyRole": "Rolle anwenden",
     "audience": {
       "admins": "Administratoren und höher",
@@ -782,22 +839,188 @@
       "moderators": "Moderatoren und höher",
       "named": "{{role}} und höher"
     },
-    "ban": "{{person}} sperren",
-    "banReason": "{{person}} in {{name}} sperren? Du kannst einen Grund angeben.",
+    "badges": {
+      "invited": "",
+      "muted": "",
+      "restricted": "",
+      "you": ""
+    },
+    "banDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomInviteDescription": "",
+      "spaceDescription": "",
+      "spaceInviteDescription": "",
+      "title": ""
+    },
+    "banned": {
+      "by": "",
+      "reason": ""
+    },
+    "bulk": {
+      "actions": {
+        "ban": "",
+        "changeRole": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revokeInvites": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "andMore_one": "",
+      "andMore_other": "",
+      "banConfirm": "",
+      "banRoomDescription": "",
+      "banRoomInviteDescription": "",
+      "banSpaceDescription": "",
+      "banSpaceInviteDescription": "",
+      "banTitle_one": "",
+      "banTitle_other": "",
+      "kickConfirm": "",
+      "kickRoomDescription": "",
+      "kickRoomTitle_one": "",
+      "kickRoomTitle_other": "",
+      "kickSpaceDescription": "",
+      "kickSpaceTitle_one": "",
+      "kickSpaceTitle_other": "",
+      "muteConfirm": "",
+      "muteDescription": "",
+      "muteElevatedNote_one": "",
+      "muteElevatedNote_other": "",
+      "muteTitle_one": "",
+      "muteTitle_other": "",
+      "progress": {
+        "ban": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revoke": "",
+        "role": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "promoteEqualWarning": "",
+      "restoreConfirm": "",
+      "restoreSpaceDescription": "",
+      "restoreTitle_one": "",
+      "restoreTitle_other": "",
+      "revokeConfirm": "",
+      "revokeDescription": "",
+      "revokeTitle_one": "",
+      "revokeTitle_other": "",
+      "roleRoomDescription": "",
+      "roleSpaceDescription": "",
+      "roleTitle_one": "",
+      "roleTitle_other": "",
+      "selectedCount_one": "",
+      "selectedCount_other": "",
+      "toast": {
+        "banAll_one": "",
+        "banAll_other": "",
+        "banPartial": "",
+        "muteAll_one": "",
+        "muteAll_other": "",
+        "mutePartial": "",
+        "removeAll_one": "",
+        "removeAll_other": "",
+        "removePartial": "",
+        "restoreAll_one": "",
+        "restoreAll_other": "",
+        "restorePartial": "",
+        "revokeAll_one": "",
+        "revokeAll_other": "",
+        "revokePartial": "",
+        "roleAll_one": "",
+        "roleAll_other": "",
+        "rolePartial": "",
+        "unbanAll_one": "",
+        "unbanAll_other": "",
+        "unbanPartial": "",
+        "unmuteAll_one": "",
+        "unmuteAll_other": "",
+        "unmutePartial": ""
+      },
+      "unbanConfirm": "",
+      "unbanDescription": "",
+      "unbanTitle_one": "",
+      "unbanTitle_other": "",
+      "unmuteAnnouncementDescription": "",
+      "unmuteConfirm": "",
+      "unmuteDescription": "",
+      "unmuteTitle_one": "",
+      "unmuteTitle_other": ""
+    },
     "changed": "Diese Einstellung wurde geändert, während du sie bearbeitet hast. Schließe und öffne sie erneut, um den aktuellen Wert zu prüfen.",
     "changePerson": "Rolle für {{person}} ändern",
-    "changeRole": "Rolle ändern",
+    "clearSearch": "",
+    "crossSegmentMatch_one": "",
+    "crossSegmentMatch_other": "",
     "current": "Derzeit {{value}}",
-    "customRole": "{{role}} (Stufe {{level}})",
+    "filters": {
+      "allRoles": "",
+      "mutedOnly": "",
+      "roleLabel": ""
+    },
     "find": "Mitglied suchen",
-    "membersReadOnly": "Mit deiner Rolle kannst du Mitglieder sehen. Um die Rolle eines Mitglieds zu ändern, benötigst du die Berechtigung zum Verwalten von Rollen.",
-    "mute": "{{person}} stummschalten",
+    "headingCount_one": "",
+    "headingCount_other": "",
+    "headingLoading": "",
+    "kickDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomTitle": "",
+      "spaceDescription": "",
+      "spaceTitle": ""
+    },
+    "meta": {
+      "invitedCount_one": "",
+      "invitedCount_other": "",
+      "membersCount_one": "",
+      "membersCount_other": "",
+      "yourRole": ""
+    },
+    "moderation": {
+      "reasonLabel": "",
+      "reasonPlaceholder": "",
+      "spaceReasonPlaceholder": ""
+    },
+    "muted": {
+      "announcementSubtext": "",
+      "roomSubtext": "",
+      "spaceSubtext": ""
+    },
+    "muteElevated": {
+      "confirm": "",
+      "description": "",
+      "muting": "",
+      "title": ""
+    },
     "noMatches": "Keine Mitglieder gefunden.",
+    "noSearchMatches": "",
     "promoteEqualTitle": "{{person}} auf deine Stufe befördern?",
     "promoteEqualWarning": "Wenn du {{person}} die Rolle „{{role}}“ gibst, entspricht das deiner eigenen Berechtigungsstufe. Du kannst die Rolle danach weder herabstufen noch die Person entfernen.",
     "refresh": "Mitglieder und Berechtigungen aktualisieren",
     "refreshAfterSave": "Änderung gespeichert. Aktualisiere, um die neuesten Einstellungen zu sehen. {{reason}}",
-    "roleScope": "Dies ändert die Rolle von {{id}} nur in {{name}}.",
+    "revokeInviteDialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "roleLocked": {
+      "higherOrEqual": "",
+      "noPermission": "",
+      "roomCreator": "",
+      "self": "",
+      "spaceCreator": ""
+    },
+    "roleMenu": {
+      "spaceScope": ""
+    },
+    "roles": {
+      "muted": "",
+      "restricted": ""
+    },
     "rules": {
       "allowed": "Du hast diese Berechtigung.",
       "apply": "Berechtigung anwenden",
@@ -814,10 +1037,54 @@
       "topic": "Wer darf das Thema bearbeiten?"
     },
     "search": "Nach Name oder Matrix-ID suchen",
-    "unban": "{{id}} wieder beitreten lassen?",
-    "unmute": "Stummschaltung für {{person}} aufheben",
-    "waitForUpdate": "Warte, bis die aktuelle Aktualisierung abgeschlossen ist.",
-    "yourRole": "Deine Rolle ist {{role}}."
+    "segments": {
+      "ariaLabel": "",
+      "banned": "",
+      "invited": "",
+      "members": "",
+      "muted": "",
+      "restricted": ""
+    },
+    "select": {
+      "clear": "",
+      "done": "",
+      "enter": "",
+      "selectAllShown_one": "",
+      "selectAllShown_other": "",
+      "toggleRow": ""
+    },
+    "showingCount": "",
+    "sort": {
+      "homeserver": "",
+      "label": "",
+      "name": "",
+      "role": ""
+    },
+    "spaceScopeShort": "",
+    "toast": {
+      "banned": "",
+      "copiedMxid": "",
+      "muted": "",
+      "removed": "",
+      "restored": "",
+      "revokedInvite": "",
+      "roleChanged": "",
+      "unbanned": "",
+      "unmuted": ""
+    },
+    "unbanDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "spaceDescription": "",
+      "title": "",
+      "unbanning": ""
+    },
+    "unmuteAnnouncement": {
+      "description": "",
+      "title": "",
+      "unmuting": ""
+    },
+    "waitForUpdate": "Warte, bis die aktuelle Aktualisierung abgeschlossen ist."
   },
   "roomProfile": {
     "name": "Name",
@@ -996,7 +1263,6 @@
         "readOnly": "Du kannst ausstehende Zugriffsanfragen ansehen, benötigst aber die Berechtigung zum Einladen, Entfernen oder Bannen von Mitgliedern, um darauf zu reagieren.",
         "title": "Zugriffsanfragen"
       },
-      "loading": "Mitglieder werden geladen…",
       "roles": {
         "administrator": "Administrator",
         "creator": "Ersteller",
@@ -1127,16 +1393,6 @@
         "type": "Ereignistyp"
       },
       "loading": "Rollen werden geladen…",
-      "moderation": {
-        "bannedTitle": "Gesperrte Benutzer",
-        "description": "Prüfe stummgeschaltete und gesperrte Benutzer für diesen {{target}}.",
-        "mutedDetails": "Stufe {{level}}; Nachrichtenschwelle {{threshold}}",
-        "mutedTitle": "Stummgeschaltete Benutzer",
-        "title": "Moderation",
-        "unban": "Entsperren",
-        "unmute": "Stummschaltung aufheben"
-      },
-      "target": "Raum",
       "users": {
         "description": "Bearbeite Benutzer mit expliziten Matrix-Berechtigungsstufen.",
         "editPower": "Benutzer-Berechtigungsstufe",
@@ -3005,9 +3261,6 @@
       "editTopic": "Thema bearbeiten",
       "invite": "Mitglieder einladen",
       "upgrade": "Space aktualisieren"
-    },
-    "roles": {
-      "target": "Space"
     },
     "soundboard": {
       "description": "In diesem Space gespeicherte Soundboard-Pakete werden automatisch an alle darin enthaltenen Sprachräume vererbt.",

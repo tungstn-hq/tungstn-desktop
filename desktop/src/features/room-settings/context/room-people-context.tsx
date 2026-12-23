@@ -18,6 +18,8 @@ import {
 } from "@/features/room-members";
 import { subscribeWorkspaceGeneration, workspaceGeneration } from "@/stores/workspace-generation";
 
+export const PEOPLE_EVENT_RELOAD_DEBOUNCE_MS = 250;
+
 interface PeopleState {
   members: MemberInfo[];
   levels: RoomPowerLevelState | null;
@@ -38,14 +40,21 @@ interface PeopleTarget {
   isDirect?: boolean;
 }
 
-interface PeopleContext extends PeopleState, PeopleTarget {
+export interface PeopleContext extends PeopleState, PeopleTarget {
   tagContext: TagContext;
+  /** True only before the first snapshot settles. Background refreshes never flip this back to true. */
   loading: boolean;
+  initialLoading: boolean;
+  refreshing: boolean;
   saving: boolean;
+  canKick: boolean;
+  pendingUserIds: ReadonlySet<string>;
   refreshError: string | null;
   reload: () => Promise<void>;
   reloadPeople: () => Promise<void>;
   save: (write: () => Promise<void>) => Promise<void>;
+  runMemberAction: (userId: string, write: () => Promise<void>) => Promise<void>;
+  runBatchAction: (userIds: readonly string[], write: () => Promise<void>) => Promise<void>;
 }
 
 const RoomPeopleContext = createContext<PeopleContext | null>(null);
@@ -95,16 +104,58 @@ function ScopedRoomPeople({
 }: ProviderProps & { generation: number }) {
   const { t } = useTranslation();
   const [data, setData] = useState(empty);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingUserIds, setPendingUserIds] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const initialLoadingRef = useRef(true);
   const writing = useRef(false);
   const mounted = useRef(false);
   const revision = useRef(0);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingUserCounts = useRef<Map<string, number>>(new Map());
+  const queuedMemberActions = useRef(0);
+  const anyQueuedWriteSucceeded = useRef(false);
+  const mutationQueue = useRef<Promise<void>>(Promise.resolve());
+
+  const clearScheduledRead = useCallback(() => {
+    if (debounceTimer.current !== null) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+  }, []);
+
+  const syncPendingUsers = useCallback(() => {
+    if (!mounted.current) return;
+    setPendingUserIds(new Set(pendingUserCounts.current.keys()));
+  }, []);
+
+  const addPendingUsers = useCallback((userIds: readonly string[]) => {
+    for (const userId of userIds) {
+      pendingUserCounts.current.set(userId, (pendingUserCounts.current.get(userId) ?? 0) + 1);
+    }
+    syncPendingUsers();
+  }, [syncPendingUsers]);
+
+  const removePendingUsers = useCallback((userIds: readonly string[]) => {
+    for (const userId of userIds) {
+      const next = (pendingUserCounts.current.get(userId) ?? 0) - 1;
+      if (next <= 0) {
+        pendingUserCounts.current.delete(userId);
+      } else {
+        pendingUserCounts.current.set(userId, next);
+      }
+    }
+    syncPendingUsers();
+  }, [syncPendingUsers]);
 
   const read = useCallback(async () => {
+    clearScheduledRead();
     const request = ++revision.current;
-    setLoading(true);
+    if (!initialLoadingRef.current) {
+      setRefreshing(true);
+    }
     const fetchTags = readOptionalTagFetcher();
     const [members, levels, tags, moderation] = await Promise.allSettled([
       kind === "room" ? roomBridge.getRoomMembers(clientId, roomId) : spaceBridge.getSpaceMembers(clientId, roomId),
@@ -119,58 +170,150 @@ function ScopedRoomPeople({
     const moderationError = readError(moderation);
     setData((previous) => ({
       members: members.status === "fulfilled" ? members.value : previous.members,
-      levels: levels.status === "fulfilled" ? levels.value : null,
+      levels: levels.status === "fulfilled" ? levels.value : previous.levels,
       tags: tags.status === "fulfilled" ? tags.value : previous.tags,
-      moderation: moderation.status === "fulfilled" ? moderation.value : null,
+      moderation: moderation.status === "fulfilled" ? moderation.value : previous.moderation,
       membersError,
       levelsError,
       tagsError,
       moderationError,
     }));
-    setLoading(false);
-    return membersError ?? levelsError ?? tagsError ?? moderationError;
-  }, [clientId, kind, roomId]);
+    const readProblem = membersError ?? levelsError ?? tagsError ?? moderationError;
+    if (!readProblem) {
+      setRefreshError(null);
+    }
+    initialLoadingRef.current = false;
+    setInitialLoading(false);
+    setRefreshing(false);
+    return readProblem;
+  }, [clearScheduledRead, clientId, kind, roomId]);
+
+  const scheduleEventRead = useCallback(() => {
+    clearScheduledRead();
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
+      if (!mounted.current) return;
+      void read();
+    }, PEOPLE_EVENT_RELOAD_DEBOUNCE_MS);
+  }, [clearScheduledRead, read]);
 
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = onCoreEvent((event) => {
       if (event.domain === "ResyncNeeded" || (event.domain === "RoomUpdated"
         && event.payload.client_id === clientId && event.payload.room_id === roomId)) {
-        void read();
+        scheduleEventRead();
       }
     });
     void read();
     return () => {
       mounted.current = false;
       revision.current++;
+      clearScheduledRead();
       unsubscribe();
     };
-  }, [clientId, read, roomId]);
+  }, [clearScheduledRead, clientId, read, roomId, scheduleEventRead]);
 
-  async function refresh(afterWrite = false) {
+  const refresh = useCallback(async (afterWrite = false) => {
+    clearScheduledRead();
     const [people, permissions] = await Promise.allSettled([read(), onPermissionsChanged()]);
     if (!mounted.current) return;
     const problem = readError(permissions) ?? (people.status === "fulfilled" ? people.value : readError(people));
     setRefreshError(afterWrite && problem
       ? t("roomPeople.refreshAfterSave", { defaultValue: "Change saved. Refresh to see the latest settings. {{reason}}", reason: problem })
       : problem ?? null);
-  }
+  }, [clearScheduledRead, onPermissionsChanged, read, t]);
 
-  const save = async (write: () => Promise<void>) => {
-    if (!mounted.current || generation !== workspaceGeneration() || writing.current || loading) {
+  const enqueueMutation = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = mutationQueue.current.then(task, task);
+    mutationQueue.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }, []);
+
+  const save = useCallback(async (write: () => Promise<void>) => {
+    if (!mounted.current || generation !== workspaceGeneration() || writing.current || initialLoadingRef.current) {
       throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
     }
+    clearScheduledRead();
     writing.current = true;
     setSaving(true);
     try {
-      await write();
+      await enqueueMutation(async () => {
+        if (!mounted.current || generation !== workspaceGeneration()) {
+          throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+        }
+        await write();
+      });
       invalidateRoomPermissionsCache(clientId, roomId);
       if (mounted.current) await refresh(true);
     } finally {
       writing.current = false;
       if (mounted.current) setSaving(false);
     }
-  };
+  }, [clearScheduledRead, clientId, enqueueMutation, generation, refresh, roomId, t]);
+
+  const runMemberAction = useCallback(async (userId: string, write: () => Promise<void>) => {
+    if (!mounted.current || generation !== workspaceGeneration()) {
+      throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+    }
+    if (pendingUserCounts.current.has(userId)) {
+      throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+    }
+    clearScheduledRead();
+    queuedMemberActions.current += 1;
+    addPendingUsers([userId]);
+    try {
+      await enqueueMutation(async () => {
+        if (!mounted.current || generation !== workspaceGeneration()) {
+          throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+        }
+        await write();
+      });
+      anyQueuedWriteSucceeded.current = true;
+      invalidateRoomPermissionsCache(clientId, roomId);
+    } finally {
+      queuedMemberActions.current = Math.max(0, queuedMemberActions.current - 1);
+      removePendingUsers([userId]);
+      if (queuedMemberActions.current === 0) {
+        const shouldRefresh = anyQueuedWriteSucceeded.current;
+        anyQueuedWriteSucceeded.current = false;
+        if (shouldRefresh && mounted.current) {
+          await refresh(true);
+        }
+      }
+    }
+  }, [addPendingUsers, clearScheduledRead, clientId, enqueueMutation, generation, refresh, removePendingUsers, roomId, t]);
+
+  const runBatchAction = useCallback(async (userIds: readonly string[], write: () => Promise<void>) => {
+    if (!mounted.current || generation !== workspaceGeneration()) {
+      throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+    }
+    clearScheduledRead();
+    queuedMemberActions.current += 1;
+    addPendingUsers(userIds);
+    try {
+      await enqueueMutation(async () => {
+        if (!mounted.current || generation !== workspaceGeneration()) {
+          throw new Error(t("roomPeople.waitForUpdate", { defaultValue: "Wait for the current update to finish." }));
+        }
+        await write();
+      });
+    } finally {
+      queuedMemberActions.current = Math.max(0, queuedMemberActions.current - 1);
+      removePendingUsers(userIds);
+      anyQueuedWriteSucceeded.current = true;
+      invalidateRoomPermissionsCache(clientId, roomId);
+      if (queuedMemberActions.current === 0) {
+        anyQueuedWriteSucceeded.current = false;
+        if (mounted.current) {
+          await refresh(true);
+        }
+      }
+    }
+  }, [addPendingUsers, clearScheduledRead, clientId, enqueueMutation, generation, refresh, removePendingUsers, roomId, t]);
 
   const reloadPeople = useCallback(async () => {
     await read();
@@ -181,6 +324,12 @@ function ScopedRoomPeople({
     () => createTagContext({ tags: data.tags, powerLevels: data.levels, labels }),
     [data.levels, data.tags, labels],
   );
+  const canKick = useMemo(() => {
+    if (!data.levels) return false;
+    if (data.levels.current_user_is_creator) return true;
+    return data.levels.current_user_power_level !== null
+      && data.levels.current_user_power_level >= data.levels.defaults.kick;
+  }, [data.levels]);
 
   return (
     <RoomPeopleContext.Provider
@@ -193,12 +342,18 @@ function ScopedRoomPeople({
         kind,
         roomType,
         isDirect,
-        loading,
+        loading: initialLoading,
+        initialLoading,
+        refreshing,
         saving,
+        canKick,
+        pendingUserIds,
         refreshError,
         reload: refresh,
         reloadPeople,
         save,
+        runMemberAction,
+        runBatchAction,
       }}
     >
       {children}

@@ -66,6 +66,20 @@ pub(super) async fn unmute_space_user(
         .map_err(sanitize_err("Failed to unmute user"))
 }
 
+pub(super) async fn kick_space_user(
+    state: &AppState,
+    client_id: String,
+    space_id: String,
+    user_id: String,
+    reason: Option<String>,
+) -> Result<()> {
+    find_known_space_handle(state, &client_id, &space_id)?
+        .room_members()
+        .kick_user(&user_id, reason.as_deref())
+        .await
+        .map_err(sanitize_err("Failed to remove user from space"))
+}
+
 pub(super) async fn ban_space_user(
     state: &AppState,
     client_id: String,

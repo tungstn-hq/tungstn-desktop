@@ -4,7 +4,6 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import * as roomBridge from "@/core/bridge/rooms";
-import * as spaceBridge from "@/core/bridge/spaces";
 import { useRoomPeople } from "../../context/room-people-context";
 import {
   buildRoomPowerLevelDefaultsPatch, defaultsToDraft, hasInvalidPowerLevelDraft, parsePowerLevelDraft,
@@ -13,7 +12,7 @@ import {
 import { PowerLevelTagsSection } from "./power-level-tags-section";
 import { RoomPermissionRules } from "./room-permission-rules";
 import {
-  RoomPowerLevelDefaultsSection, RoomPowerLevelEventOverridesSection, RoomModerationSection, RoomUserPowerLevelsSection,
+  RoomPowerLevelDefaultsSection, RoomPowerLevelEventOverridesSection, RoomUserPowerLevelsSection,
 } from "./room-roles-settings-sections";
 import { ErrorNotice } from "./room-roles-settings-shared";
 
@@ -24,7 +23,7 @@ interface PowerLevelSettingsProps {
 
 export function PowerLevelSettings({ eventDatalistId, eventOptions }: PowerLevelSettingsProps) {
   const { t } = useTranslation();
-  const { clientId, roomId, kind, levels, moderation, saving, loading, refreshError, levelsError, tagsError, moderationError, reload, save } = useRoomPeople();
+  const { clientId, roomId, levels, saving, loading, refreshError, levelsError, tagsError, reload, save } = useRoomPeople();
   const [defaultEdits, setDefaultEdits] = useState<Partial<Record<RoomPowerLevelDefaultKey, string>>>({});
   const [eventEdits, setEventEdits] = useState<Record<string, string>>({});
   const [userEdits, setUserEdits] = useState<Record<string, string>>({});
@@ -47,7 +46,7 @@ export function PowerLevelSettings({ eventDatalistId, eventOptions }: PowerLevel
     }
   }
 
-  const problem = error ?? refreshError ?? levelsError ?? tagsError ?? moderationError;
+  const problem = error ?? refreshError ?? levelsError ?? tagsError;
   const notice = problem && (
     <div className="space-y-2">
       <ErrorNotice message={problem} />
@@ -130,19 +129,6 @@ export function PowerLevelSettings({ eventDatalistId, eventOptions }: PowerLevel
           />
         </CollapsibleContent>
       </Collapsible>
-      {moderation && (moderation.muted_users.length > 0 || moderation.banned_users.length > 0) && (
-        <RoomModerationSection
-          actingKey={actingKey} isActing={busy} moderationState={moderation} targetKind={kind}
-          onUnmuteUser={(id) => void apply(`moderation:unmute:${id}`, () => kind === "space"
-            ? spaceBridge.unmuteSpaceUser(clientId, roomId, id) : roomBridge.unmuteRoomUser(clientId, roomId, id))}
-          onUnbanUser={(id) => {
-            if (window.confirm(t("roomPeople.unban", { defaultValue: "Allow {{id}} to join again?", id }))) {
-              void apply(`moderation:unban:${id}`, () => kind === "space"
-                ? spaceBridge.unbanSpaceUser(clientId, roomId, id) : roomBridge.unbanRoomUser(clientId, roomId, id));
-            }
-          }}
-        />
-      )}
     </div>
   );
 }

@@ -46,27 +46,32 @@ export function PowerLevelTagsSection() {
   const canEditTags = Boolean(tags?.can_edit);
   const busy = loading || saving || deleting;
 
+  const joinedMembers = useMemo(
+    () => members.filter((member) => (member.membership ?? "Joined") === "Joined"),
+    [members],
+  );
+
   const memberCountByLevel = useMemo(() => {
     const counts = new Map<number, number>();
-    for (const member of members) {
+    for (const member of joinedMembers) {
       const effective = memberEffectivePowerLevel(member, levels);
       if (effective.isCreator || effective.level === null) continue;
       counts.set(effective.level, (counts.get(effective.level) ?? 0) + 1);
     }
     return counts;
-  }, [levels, members]);
+  }, [joinedMembers, levels]);
 
   const creatorCount = useMemo(() => {
     if (!levels || levels.creator_user_ids.length === 0) return 0;
-    const activeCreatorMembers = members.filter(
+    const activeCreatorMembers = joinedMembers.filter(
       (member) => memberEffectivePowerLevel(member, levels).isCreator,
     ).length;
     return Math.max(activeCreatorMembers, levels.creator_user_ids.length);
-  }, [levels, members]);
+  }, [joinedMembers, levels]);
 
   const untaggedLevels = useMemo(
-    () => untaggedLevelsInUse(members, levels, storedTags),
-    [levels, members, storedTags],
+    () => untaggedLevelsInUse(joinedMembers, levels, storedTags),
+    [joinedMembers, levels, storedTags],
   );
 
   const existingLevels = useMemo(

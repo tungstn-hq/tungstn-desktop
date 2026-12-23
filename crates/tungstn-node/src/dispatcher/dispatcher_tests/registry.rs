@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 304);
+    assert_eq!(declared.len(), 305);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -77,7 +77,7 @@ fn command_ids_preserve_the_public_and_private_contract() {
     let core = CORE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
     let private_ids = PRIVATE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
 
-    assert_eq!(CORE_COMMAND_IDS.len(), 284);
+    assert_eq!(CORE_COMMAND_IDS.len(), 285);
     assert_eq!(
         core.len(),
         CORE_COMMAND_IDS.len(),
@@ -245,6 +245,7 @@ fn command_ids_preserve_the_public_and_private_contract() {
             public("get_space_moderation_state"),
             public("mute_space_user"),
             public("unmute_space_user"),
+            public("kick_space_user"),
             public("ban_space_user"),
             public("unban_space_user"),
             public("set_space_avatar"),

@@ -108,7 +108,7 @@ export const roomSettingsTabs = [
     id: "members",
     description: {
       key: "roomSettings.cards.members.description",
-      defaultValue: "Find a person and manage their role in this room.",
+      defaultValue: "See who is in this room and manage member roles when permitted.",
     },
     labelKey: "roomSettings.tabs.members",
     labelDefault: "Members",

@@ -10,7 +10,19 @@ function isInsideUnmanagedDialog(target: EventTarget | null): boolean {
     return false;
   }
   const dialog = target.closest("[role='dialog'], [role='alertdialog']");
-  return dialog !== null && !dialog.hasAttribute("data-settings-overlay");
+  if (dialog !== null && !dialog.hasAttribute("data-settings-overlay")) {
+    return true;
+  }
+  return target.closest("[role='menu'], [role='listbox']") !== null;
+}
+
+function hasOpenFloatingOverlay(): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  return document.querySelector(
+    "[role='dialog']:not([data-settings-overlay]):not([data-shortcut-overview]), [role='alertdialog'], [role='menu'], [role='listbox'], [data-slot='popover-content'][data-state='open']",
+  ) !== null;
 }
 
 export const closeDialogCommand: AppCommand = {
@@ -28,6 +40,7 @@ export const closeDialogCommand: AppCommand = {
     return (
       canCloseSettingsOverlay(shell)
       && !isInsideUnmanagedDialog(ctx.target)
+      && !hasOpenFloatingOverlay()
     );
   },
   run: () => {

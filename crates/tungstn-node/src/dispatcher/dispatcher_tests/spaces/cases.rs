@@ -4,7 +4,7 @@ use super::{
     ADD_SPACE_CHILD, ADD_SPACE_LOCAL_ALIAS, BAN_SPACE_USER, CLOSE_SPACE_BRANCH, CommandCase,
     ExpectedOutcome, GET_SPACE_BRANCH_SNAPSHOT, GET_SPACE_MEMBERS, GET_SPACE_MODERATION_STATE,
     GET_SPACE_RAIL_SNAPSHOT, GET_SPACE_ROOM_FILTERS, GET_SPACE_SETTINGS, GET_SPACES,
-    MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
+    KICK_SPACE_USER, MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
     REMOVE_SPACE_LOCAL_ALIAS, RESET_SPACE_BRANCH, SET_SPACE_AVATAR, SET_SPACE_BANNER,
     SET_SPACE_CANONICAL_ALIAS, SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS,
     SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, UNBAN_SPACE_USER,
@@ -100,7 +100,7 @@ fn list_and_child_cases() -> [CommandCase; 6] {
     ]
 }
 
-fn member_and_moderation_cases() -> [CommandCase; 7] {
+fn member_and_moderation_cases() -> [CommandCase; 8] {
     [
         CommandCase {
             command: GET_SPACE_SETTINGS,
@@ -152,6 +152,22 @@ fn member_and_moderation_cases() -> [CommandCase; 7] {
             }),
             positional_args: json!(["missing-client", "!space:example.org", "@alice:example.org"]),
             arity: 3,
+            outcome: client_not_found(),
+        },
+        CommandCase {
+            command: KICK_SPACE_USER,
+            object_args: json!({
+                "clientId": "missing-client",
+                "spaceId": "!space:example.org",
+                "userId": "@alice:example.org"
+            }),
+            positional_args: json!([
+                "missing-client",
+                "!space:example.org",
+                "@alice:example.org",
+                null
+            ]),
+            arity: 4,
             outcome: client_not_found(),
         },
         CommandCase {

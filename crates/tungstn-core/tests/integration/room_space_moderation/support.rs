@@ -124,6 +124,7 @@ impl ModerationApi {
 pub(super) enum PermissionFixture {
     Allowed,
     EqualLevelTarget,
+    CanBanButCannotKick,
     OwnUserCannotBan,
 }
 
@@ -138,6 +139,7 @@ pub(super) fn base_power_levels_json(own_user_id: &str, fixture: PermissionFixtu
     let (own_power_level, target_power_level) = match fixture {
         PermissionFixture::Allowed => (100, 25),
         PermissionFixture::EqualLevelTarget => (100, 100),
+        PermissionFixture::CanBanButCannotKick => (51, 25),
         PermissionFixture::OwnUserCannotBan => (50, 25),
     };
 

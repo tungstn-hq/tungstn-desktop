@@ -218,6 +218,14 @@ describe("RoomSettingsPage", () => {
     expect(container.querySelector("[data-settings-scroll-padding]")).not.toBeNull();
     expect(getSectionHeader("general")?.classList.contains("sticky")).toBe(true);
     expect(getSectionHeader("general")?.classList.contains("top-0")).toBe(true);
+    expect(getSectionHeader("general")?.classList.contains("h-14")).toBe(true);
+    expect(getSectionHeader("general")?.classList.contains("border-b")).toBe(true);
+    expect(
+      getSectionHeader("general")?.firstElementChild?.classList.contains("h-full"),
+    ).toBe(true);
+    expect(
+      getSectionHeader("general")?.firstElementChild?.classList.contains("h-14"),
+    ).toBe(false);
     expect(
       getSectionHeader("general")?.firstElementChild?.classList.contains("max-w-6xl"),
     ).toBe(true);

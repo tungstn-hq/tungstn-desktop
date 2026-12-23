@@ -77,6 +77,7 @@ function makeMember(overrides: Partial<MemberInfo> = {}): MemberInfo {
     presence: MemberPresence.Unknown,
     power_level: 0,
     is_creator: false,
+    membership: "Joined",
     ...overrides,
   };
 }
@@ -347,9 +348,11 @@ describe("PowerLevelTagsSection", () => {
         listener({ domain: "RoomUpdated", payload: { client_id: "client-1", room_id: "!room:example.org" } });
       }
     });
-    expect(findButton("Add role name", container)).toBeNull();
-    expect(container.textContent).toContain("you need permission to edit them");
-    expect(container.querySelector("[aria-label='Change role for Robin']")).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(findButton("Add role name", container)).toBeNull();
+      expect(container.textContent).toContain("you need permission to edit them");
+      expect(container.querySelector("[aria-label='Change role for Robin']")).not.toBeNull();
+    });
   });
 
   it("shows read-only Creator row in v12 rooms, supports spaces, and warns before equal-level promotion", async () => {
@@ -371,12 +374,21 @@ describe("PowerLevelTagsSection", () => {
     // Cannot change Creator's role
     expect(container.querySelector("[aria-label='Change role for Founder']")).toBeNull();
 
-    // Promoting Robin to level 100 (Alex's own level) shows equal-level warning
-    await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='Change role for Robin']")!.click());
-    const roleDialog = document.querySelector("[role='dialog']")!;
-    await act(async () => findButton("Admin", roleDialog)!.click());
-    expect(roleDialog.textContent).toContain("matches your own power level");
-    await act(async () => findButton("Cancel", roleDialog)!.click());
+    // Promoting Robin to level 100 (Alex's own level) shows equal-level AlertDialog warning
+    const roleTrigger = container.querySelector<HTMLButtonElement>("[aria-label='Change role for Robin']")!;
+    await act(async () => {
+      roleTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false }));
+    });
+    const adminItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
+      .find((item) => item.textContent?.includes("Admin"))!;
+    expect(adminItem).toBeDefined();
+    await act(async () => adminItem.click());
+
+    const alertDialog = document.querySelector("[role='alertdialog']")!;
+    expect(alertDialog).not.toBeNull();
+    expect(alertDialog.textContent).toContain("matches your own power level");
+    expect(alertDialog.textContent).toContain("@helper:example.org");
+    await act(async () => findButton("Cancel", alertDialog)!.click());
 
     // Space roles settings reuse the same Role names editor
     await renderSettings("space");

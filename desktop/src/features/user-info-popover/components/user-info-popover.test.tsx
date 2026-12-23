@@ -11,6 +11,7 @@ import { UserInfoPopover } from "./user-info-popover";
 const mocks = vi.hoisted(() => ({
   getUserProfile: vi.fn(),
   getRoomMembers: vi.fn(),
+  getSpaceMembers: vi.fn(),
   getRoomPowerLevels: vi.fn(),
   getRoomPowerLevelTags: vi.fn(),
   getIgnoredDeviceTrustOverrides: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock("@/core/bridge/rooms", () => ({
   getRoomMembers: mocks.getRoomMembers,
   getRoomPowerLevels: mocks.getRoomPowerLevels,
   getRoomPowerLevelTags: mocks.getRoomPowerLevelTags,
+}));
+
+vi.mock("@/core/bridge/spaces", () => ({
+  getSpaceMembers: mocks.getSpaceMembers,
 }));
 
 vi.mock("@/core/bridge/verification", () => ({
@@ -76,6 +81,8 @@ describe("UserInfoPopover verification", () => {
     });
     mocks.getRoomMembers.mockReset();
     mocks.getRoomMembers.mockResolvedValue([]);
+    mocks.getSpaceMembers.mockReset();
+    mocks.getSpaceMembers.mockResolvedValue([]);
     mocks.getRoomPowerLevels.mockReset();
     mocks.getRoomPowerLevels.mockResolvedValue(null);
     mocks.getRoomPowerLevelTags.mockReset();
@@ -418,5 +425,40 @@ describe("UserInfoPopover verification", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
     }
+  });
+
+  it("loads members from spaceBridge instead of roomBridge when opened from a Space", async () => {
+    mocks.roomStoreState.activeRoomId = "!space:example.org";
+    mocks.roomStoreState.rooms = [{ room_id: "!space:example.org" }];
+    mocks.getUserProfile.mockReturnValue(new Promise(() => undefined));
+    mocks.getSpaceMembers.mockResolvedValue([
+      {
+        avatar_url: null,
+        display_name: "Space Admin",
+        presence: "Online",
+        role: "Administrator",
+        power_level: 100,
+        is_creator: false,
+        membership: "Joined",
+        user_id: "@spaceadmin:example.org",
+      },
+    ]);
+
+    await act(async () => {
+      root.render(createElement(UserInfoPopover, {
+        userId: "@spaceadmin:example.org",
+        clientId: "client-1",
+        kind: "space",
+        anchorRect: new DOMRect(20, 20, 40, 40),
+        onClose: vi.fn(),
+      }));
+    });
+
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Space Admin");
+      expect(document.body.textContent).toContain("Administrator");
+    });
+    expect(mocks.getSpaceMembers).toHaveBeenCalledWith("client-1", "!space:example.org");
+    expect(mocks.getRoomMembers).not.toHaveBeenCalled();
   });
 });

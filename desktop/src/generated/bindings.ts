@@ -1542,6 +1542,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async kickSpaceUser(clientId: string, spaceId: string, userId: string, reason: string | null): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("kick_space_user", { clientId, spaceId, userId, reason }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async banSpaceUser(clientId: string, spaceId: string, userId: string, reason: string | null): Promise<Result<null, CommandError>> {
         try {
             return { status: "ok", data: await invoke("ban_space_user", { clientId, spaceId, userId, reason }) };
@@ -2769,7 +2777,7 @@ export type MemberCardBackground = { animated: boolean; url: string; version: nu
 
 export type MemberCardBackgroundState = "absent" | "valid" | "invalid" | "unsupported_version"
 
-export type MemberInfo = { avatar_url: string | null; display_name: string | null; is_creator: boolean; power_level: number | null; presence: MemberPresence; role: MemberRole; user_id: string }
+export type MemberInfo = { avatar_url: string | null; display_name: string | null; is_creator: boolean; membership?: RoomMembership; power_level: number | null; presence: MemberPresence; role: MemberRole; user_id: string }
 
 /**
  * Presence state of a user.

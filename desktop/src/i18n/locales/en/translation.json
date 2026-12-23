@@ -212,7 +212,8 @@
       "saving": "Saving...",
       "stop": "Stop",
       "toggleSidebar": "Toggle Sidebar",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "undo": "Undo"
     },
     "cancel": "Cancel",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "Signing out…",
       "unknown": "Unknown"
     },
-    "unknown": "unknown",
     "values": {
       "no": "No",
       "yes": "Yes"
@@ -415,16 +415,50 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "Invite people",
+      "inviteToSpace": "Invite people",
       "roomInvite": "Invite to room",
       "spaceInvite": "Invite people",
       "spaceInviteContext": "Invite to space"
     },
+    "chip": {
+      "alreadyInRoom": "Already in room",
+      "alreadyInSpace": "Already in space",
+      "banned": "Banned — unban first",
+      "invalid": "Invalid Matrix ID",
+      "remove": "Remove {{userId}}"
+    },
     "dialog": {
-      "description": "Enter a Matrix user ID like @user:server.com.",
+      "addMorePlaceholder": "Add another Matrix ID…",
+      "roomDescription": "Enter one or more Matrix user IDs like @user:server.com. Press Enter, Tab, or comma to add multiple.",
       "roomTitle": "Invite people to {{name}}",
+      "sending": "Sending invite…",
+      "sendingProgress": "Sending {{current}} of {{total}}…",
+      "spaceDescription": "Inviting people lets them join this space and access rooms open to space members. Invite-only rooms still require separate invites.",
       "spaceTitle": "Invite people to {{name}}",
       "submit": "Send invite",
-      "userIdLabel": "Matrix user ID"
+      "submitMultiple_one": "Send {{count}} invites",
+      "submitMultiple_other": "Send {{count}} invites",
+      "userIdsLabel": "Matrix user IDs"
+    },
+    "errors": {
+      "allFailed_one": "Could not invite {{count}} people. Review the errors below.",
+      "allFailed_other": "Could not invite {{count}} people. Review the errors below.",
+      "failed": "Invite failed.",
+      "partial": "Invited {{succeeded}} of {{total}} people. {{failed}} could not be invited."
+    },
+    "hint": {
+      "alreadyInRoom": "This user is already in this room or invited.",
+      "alreadyInSpace": "This user is already in this space or invited.",
+      "banned": "This user is currently banned — unban them before inviting.",
+      "removeInvalid": "Remove or fix invalid Matrix IDs before sending invites.",
+      "skippedNote_one": "{{count}} user will be skipped because they are already a member or banned.",
+      "skippedNote_other": "{{count}} users will be skipped because they are already members or banned."
+    },
+    "toast": {
+      "invitedMultiple_one": "Invited {{count}} people",
+      "invitedMultiple_other": "Invited {{count}} people",
+      "invitedSingle": "Invited {{userId}}"
     }
   },
   "nativeShutdown": {
@@ -772,7 +806,30 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "Review requests",
+      "text_one": "{{count}} person waiting to join",
+      "text_other": "{{count}} people waiting to join"
+    },
+    "actions": {
+      "banFromRoom": "Ban from room",
+      "banFromSpace": "Ban from space",
+      "copyMxid": "Copy Matrix ID",
+      "copyMxidFor": "Copy Matrix ID for {{person}}",
+      "memberActions": "Member actions",
+      "memberActionsFor": "Actions for {{person}}",
+      "muteInRoom": "Mute in this room",
+      "removeFromRoom": "Remove from room",
+      "removeFromSpace": "Remove from space",
+      "restoreMember": "Restore",
+      "revokeInvite": "Revoke invite",
+      "unban": "Unban",
+      "unmute": "Unmute",
+      "viewProfile": "View profile",
+      "viewProfileFor": "View profile for {{person}}"
+    },
     "advanced": "Advanced permissions",
+    "alsoMatched": "Also found:",
     "applyRole": "Apply role",
     "audience": {
       "admins": "Administrators and above",
@@ -782,22 +839,188 @@
       "moderators": "Moderators and above",
       "named": "{{role}} and above"
     },
-    "ban": "Ban {{person}}",
-    "banReason": "Ban {{person}} from {{name}}? You can enter a reason.",
+    "badges": {
+      "invited": "Invited",
+      "muted": "Muted",
+      "restricted": "Restricted",
+      "you": "You"
+    },
+    "banDialog": {
+      "confirm": "Ban member",
+      "roomDescription": "They will be removed and prevented from rejoining this room unless unbanned.",
+      "roomInviteDescription": "Their pending invite will be revoked and they will be prevented from joining this room unless unbanned.",
+      "spaceDescription": "They will be removed and prevented from rejoining this space unless unbanned. This bans them from this space only — they remain in rooms they already joined unless removed there, though they won’t be able to join new space-restricted rooms.",
+      "spaceInviteDescription": "Their pending invite will be revoked and they will be prevented from joining this space unless unbanned. This bans them from this space only — they remain in any rooms they already joined unless removed there.",
+      "title": "Ban {{person}} from {{name}}?"
+    },
+    "banned": {
+      "by": "Banned by {{actor}}",
+      "reason": "Reason: {{reason}}"
+    },
+    "bulk": {
+      "actions": {
+        "ban": "Ban",
+        "changeRole": "Change role",
+        "mute": "Mute",
+        "remove": "Remove",
+        "restore": "Restore",
+        "revokeInvites": "Revoke invites",
+        "unban": "Unban",
+        "unmute": "Unmute"
+      },
+      "andMore_one": "and {{count}} more",
+      "andMore_other": "and {{count}} more",
+      "banConfirm": "Ban selected",
+      "banRoomDescription": "Selected people will be removed and prevented from rejoining this room unless unbanned.",
+      "banRoomInviteDescription": "Their pending invites will be revoked and they will be prevented from joining this room unless unbanned.",
+      "banSpaceDescription": "Selected people will be removed and prevented from rejoining this space unless unbanned. This bans them from this space only — they remain in rooms they already joined unless removed there.",
+      "banSpaceInviteDescription": "Their pending invites will be revoked and they will be prevented from joining this space unless unbanned. This bans them from this space only — they remain in any rooms they already joined unless removed there.",
+      "banTitle_one": "Ban {{count}} person from {{name}}?",
+      "banTitle_other": "Ban {{count}} people from {{name}}?",
+      "kickConfirm": "Remove selected",
+      "kickRoomDescription": "They can rejoin if invited or allowed by access rules.",
+      "kickRoomTitle_one": "Remove {{count}} person from {{name}}?",
+      "kickRoomTitle_other": "Remove {{count}} people from {{name}}?",
+      "kickSpaceDescription": "They can rejoin if invited or allowed by access rules. This removes them from this space only — they remain in rooms they already joined unless removed there.",
+      "kickSpaceTitle_one": "Remove {{count}} person from {{name}}?",
+      "kickSpaceTitle_other": "Remove {{count}} people from {{name}}?",
+      "muteConfirm": "Mute selected",
+      "muteDescription": "They will no longer be able to send messages in {{name}} until unmuted.",
+      "muteElevatedNote_one": "Includes {{count}} elevated member whose role will also be removed. Unmuting later returns them to a regular member.",
+      "muteElevatedNote_other": "Includes {{count}} elevated members whose roles will also be removed. Unmuting later returns them to regular members.",
+      "muteTitle_one": "Mute {{count}} person?",
+      "muteTitle_other": "Mute {{count}} people?",
+      "progress": {
+        "ban": "Banning {{current}} of {{total}}…",
+        "mute": "Muting {{current}} of {{total}}…",
+        "remove": "Removing {{current}} of {{total}}…",
+        "restore": "Restoring {{current}} of {{total}}…",
+        "revoke": "Revoking {{current}} of {{total}}…",
+        "role": "Updating {{current}} of {{total}}…",
+        "unban": "Unbanning {{current}} of {{total}}…",
+        "unmute": "Unmuting {{current}} of {{total}}…"
+      },
+      "promoteEqualWarning": "Giving these people the {{role}} role matches your own power level. You will not be able to lower their role or remove them afterward.",
+      "restoreConfirm": "Restore selected",
+      "restoreSpaceDescription": "Selected people will be restored to the default space member role.",
+      "restoreTitle_one": "Restore {{count}} restricted person?",
+      "restoreTitle_other": "Restore {{count}} restricted people?",
+      "revokeConfirm": "Revoke invites",
+      "revokeDescription": "Selected people will no longer be able to accept these invitations.",
+      "revokeTitle_one": "Revoke {{count}} invite?",
+      "revokeTitle_other": "Revoke {{count}} invites?",
+      "roleRoomDescription": "Choose a new role for the selected members in {{name}}.",
+      "roleSpaceDescription": "Choose a new role in {{name}}. This applies to this space only, not individual rooms.",
+      "roleTitle_one": "Change role for {{count}} person",
+      "roleTitle_other": "Change role for {{count}} people",
+      "selectedCount_one": "{{count}} selected",
+      "selectedCount_other": "{{count}} selected",
+      "toast": {
+        "banAll_one": "Banned {{count}} person",
+        "banAll_other": "Banned {{count}} people",
+        "banPartial": "Banned {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "muteAll_one": "Muted {{count}} person",
+        "muteAll_other": "Muted {{count}} people",
+        "mutePartial": "Muted {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "removeAll_one": "Removed {{count}} person",
+        "removeAll_other": "Removed {{count}} people",
+        "removePartial": "Removed {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "restoreAll_one": "Restored {{count}} person",
+        "restoreAll_other": "Restored {{count}} people",
+        "restorePartial": "Restored {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "revokeAll_one": "Revoked {{count}} invite",
+        "revokeAll_other": "Revoked {{count}} invites",
+        "revokePartial": "Revoked {{succeeded}} of {{total}} invites ({{failed}} failed)",
+        "roleAll_one": "Updated {{count}} person to {{role}}",
+        "roleAll_other": "Updated {{count}} people to {{role}}",
+        "rolePartial": "Updated {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "unbanAll_one": "Unbanned {{count}} person",
+        "unbanAll_other": "Unbanned {{count}} people",
+        "unbanPartial": "Unbanned {{succeeded}} of {{total}} people ({{failed}} failed)",
+        "unmuteAll_one": "Unmuted {{count}} person",
+        "unmuteAll_other": "Unmuted {{count}} people",
+        "unmutePartial": "Unmuted {{succeeded}} of {{total}} people ({{failed}} failed)"
+      },
+      "unbanConfirm": "Unban selected",
+      "unbanDescription": "They will be able to rejoin {{name}} if invited or allowed by access rules.",
+      "unbanTitle_one": "Unban {{count}} person?",
+      "unbanTitle_other": "Unban {{count}} people?",
+      "unmuteAnnouncementDescription": "This room restricts posting by default. Unmuting these members will grant them permission to send messages.",
+      "unmuteConfirm": "Unmute selected",
+      "unmuteDescription": "Selected members will be restored to the default member role.",
+      "unmuteTitle_one": "Unmute {{count}} person?",
+      "unmuteTitle_other": "Unmute {{count}} people?"
+    },
     "changed": "This setting changed while you were editing. Close and reopen it to review the current value.",
     "changePerson": "Change role for {{person}}",
-    "changeRole": "Change role",
+    "clearSearch": "Clear search",
+    "crossSegmentMatch_one": "{{count}} match in {{segment}} — View",
+    "crossSegmentMatch_other": "{{count}} matches in {{segment}} — View",
     "current": "Currently {{value}}",
-    "customRole": "{{role}} (level {{level}})",
+    "filters": {
+      "allRoles": "All roles",
+      "mutedOnly": "Muted",
+      "roleLabel": "Filter by role"
+    },
     "find": "Find a member",
-    "membersReadOnly": "Your role lets you view members. You need permission to manage roles before you can change someone’s role.",
-    "mute": "Mute {{person}}",
+    "headingCount_one": "Members ({{count}})",
+    "headingCount_other": "Members ({{count}})",
+    "headingLoading": "Members",
+    "kickDialog": {
+      "confirm": "Remove",
+      "roomDescription": "They can rejoin if invited or allowed by access rules.",
+      "roomTitle": "Remove {{person}} from {{name}}?",
+      "spaceDescription": "They can rejoin if invited or allowed by access rules. This removes them from this space only — they remain in rooms they already joined unless removed there, though they won’t be able to join new space-restricted rooms.",
+      "spaceTitle": "Remove {{person}} from {{name}}?"
+    },
+    "meta": {
+      "invitedCount_one": "{{count}} invited",
+      "invitedCount_other": "{{count}} invited",
+      "membersCount_one": "{{count}} member",
+      "membersCount_other": "{{count}} members",
+      "yourRole": "Your role: {{role}}"
+    },
+    "moderation": {
+      "reasonLabel": "Reason (optional)",
+      "reasonPlaceholder": "Add a note visible to room moderators",
+      "spaceReasonPlaceholder": "Add a note visible to space moderators"
+    },
+    "muted": {
+      "announcementSubtext": "Cannot send messages in this room · Unmuting grants permission to send messages",
+      "roomSubtext": "Cannot send messages in this room",
+      "spaceSubtext": "Restricted from sending events in this space"
+    },
+    "muteElevated": {
+      "confirm": "Mute member",
+      "description": "Muting {{person}} will also remove their {{role}} role. Unmuting later will return them to a regular member.",
+      "muting": "Muting…",
+      "title": "Mute {{person}}?"
+    },
     "noMatches": "No members found.",
+    "noSearchMatches": "No members match “{{query}}”.",
     "promoteEqualTitle": "Promote {{person}} to your level?",
     "promoteEqualWarning": "Giving {{person}} the {{role}} role matches your own power level. You will not be able to lower their role or remove them afterward.",
     "refresh": "Refresh members and permissions",
     "refreshAfterSave": "Change saved. Refresh to see the latest settings. {{reason}}",
-    "roleScope": "This changes the role of {{id}} in {{name}} only.",
+    "revokeInviteDialog": {
+      "confirm": "Revoke invite",
+      "description": "They will no longer be able to accept this invitation. You can invite them again later.",
+      "title": "Revoke invite for {{person}}?"
+    },
+    "roleLocked": {
+      "higherOrEqual": "Matches or exceeds your power level",
+      "noPermission": "You don’t have permission to change this role",
+      "roomCreator": "Room creator (permanent in room v12)",
+      "self": "This is you",
+      "spaceCreator": "Space creator (permanent)"
+    },
+    "roleMenu": {
+      "spaceScope": "Changes role in this space only"
+    },
+    "roles": {
+      "muted": "Muted",
+      "restricted": "Restricted"
+    },
     "rules": {
       "allowed": "You have this permission.",
       "apply": "Apply permission",
@@ -813,11 +1036,55 @@
       "spaceScope": "Choose the minimum role for everyone in {{name}}. Rooms in this space have their own permissions.",
       "topic": "Who can edit the topic?"
     },
-    "search": "Search by name or Matrix ID",
-    "unban": "Allow {{id}} to join again?",
-    "unmute": "Unmute {{person}}",
-    "waitForUpdate": "Wait for the current update to finish.",
-    "yourRole": "Your role is {{role}}."
+    "search": "Search by name, Matrix ID, or :homeserver",
+    "segments": {
+      "ariaLabel": "Member categories",
+      "banned": "Banned",
+      "invited": "Invited",
+      "members": "Members",
+      "muted": "Muted",
+      "restricted": "Restricted"
+    },
+    "select": {
+      "clear": "Clear",
+      "done": "Done",
+      "enter": "Select",
+      "selectAllShown_one": "Select all shown ({{count}})",
+      "selectAllShown_other": "Select all shown ({{count}})",
+      "toggleRow": "Select {{person}}"
+    },
+    "showingCount": "Showing {{shown}} of {{total}} members",
+    "sort": {
+      "homeserver": "Homeserver",
+      "label": "Sort members",
+      "name": "Name (A–Z)",
+      "role": "Role"
+    },
+    "spaceScopeShort": "This applies to this space only, not individual rooms.",
+    "toast": {
+      "banned": "Banned {{person}}",
+      "copiedMxid": "Copied {{userId}}",
+      "muted": "Muted {{person}}",
+      "removed": "Removed {{person}}",
+      "restored": "Restored {{person}}",
+      "revokedInvite": "Revoked invite for {{person}}",
+      "roleChanged": "Updated {{person}} to {{role}}",
+      "unbanned": "Unbanned {{person}}",
+      "unmuted": "Unmuted {{person}}"
+    },
+    "unbanDialog": {
+      "confirm": "Unban",
+      "roomDescription": "They will be able to rejoin {{name}} if invited or allowed by access rules.",
+      "spaceDescription": "They will be able to rejoin {{name}} if invited or allowed by access rules.",
+      "title": "Unban {{person}}?",
+      "unbanning": "Unbanning…"
+    },
+    "unmuteAnnouncement": {
+      "description": "This room restricts posting by default. Unmuting {{person}} will grant them permission to send messages in {{name}}.",
+      "title": "Unmute {{person}}?",
+      "unmuting": "Unmuting…"
+    },
+    "waitForUpdate": "Wait for the current update to finish."
   },
   "roomProfile": {
     "name": "Name",
@@ -996,7 +1263,6 @@
         "readOnly": "You can view pending access requests, but you need permission to invite, kick, or ban members to act on them.",
         "title": "Access Requests"
       },
-      "loading": "Loading members...",
       "roles": {
         "administrator": "Administrator",
         "creator": "Creator",
@@ -1127,16 +1393,6 @@
         "type": "Event type"
       },
       "loading": "Loading roles...",
-      "moderation": {
-        "bannedTitle": "Banned users",
-        "description": "Review muted and banned users for this {{target}}.",
-        "mutedDetails": "Power {{level}}; message threshold {{threshold}}",
-        "mutedTitle": "Muted users",
-        "title": "Moderation",
-        "unban": "Unban",
-        "unmute": "Unmute"
-      },
-      "target": "room",
       "users": {
         "description": "Edit users with explicit Matrix power levels.",
         "editPower": "User power level",
@@ -3005,9 +3261,6 @@
       "editTopic": "Edit topic",
       "invite": "Invite members",
       "upgrade": "Upgrade space"
-    },
-    "roles": {
-      "target": "space"
     },
     "soundboard": {
       "description": "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it.",

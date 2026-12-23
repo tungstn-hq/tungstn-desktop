@@ -80,8 +80,8 @@ describe("RoomRolesSettingsTab", () => {
     roomBridgeMocks.getRoomMembers.mockReset();
     roomBridgeMocks.setMemberRole.mockReset().mockResolvedValue(undefined);
     roomBridgeMocks.getRoomMembers.mockResolvedValue([
-      { user_id: "@blair:example.org", display_name: "Blair", role: "Member", power_level: 0, is_creator: false },
-      { user_id: "@admin:example.org", display_name: "Alex", role: "Administrator", power_level: 100, is_creator: false },
+      { user_id: "@blair:example.org", display_name: "Blair", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+      { user_id: "@admin:example.org", display_name: "Alex", avatar_url: null, role: "Administrator", presence: "Unknown", power_level: 100, is_creator: false, membership: "Joined" },
     ]);
     roomBridgeMocks.getRoomModerationState.mockReset();
     roomBridgeMocks.getRoomPowerLevels.mockReset();
@@ -202,30 +202,111 @@ describe("RoomRolesSettingsTab", () => {
     expect(roomBridgeMocks.setMemberRole).not.toHaveBeenCalled();
   });
 
-  it("filters members by ID, keeps failed edits open, and refreshes one person after retry", async () => {
+  it("does not render moderation lists in Roles (moderation lives in Members)", async () => {
+    roomBridgeMocks.getRoomModerationState.mockResolvedValue(
+      makeModerationState({
+        muted_users: [
+          {
+            avatar_url: null,
+            can_ban: true,
+            can_mute: false,
+            can_unban: false,
+            can_unmute: true,
+            display_name: "Quiet Member",
+            power_level: -1,
+            reason: null,
+            acted_by: null,
+            acted_by_display_name: null,
+            user_id: "@quiet:example.org",
+          },
+        ],
+        banned_users: [
+          {
+            avatar_url: null,
+            can_ban: false,
+            can_mute: false,
+            can_unban: true,
+            can_unmute: false,
+            display_name: "Banned User",
+            power_level: null,
+            reason: "Spam",
+            acted_by: "@admin:example.org",
+            acted_by_display_name: "Alex",
+            user_id: "@banned:example.org",
+          },
+        ],
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <RoomPeopleProvider
+          clientId="client-1"
+          roomId="!room:example.org"
+          kind="room"
+          name="Workshop"
+          onPermissionsChanged={reloadPermissionsMock}
+        >
+          <RoomRolesSettingsTab />
+        </RoomPeopleProvider>,
+      );
+    });
+
+    expect(container.textContent).not.toContain("Muted users");
+    expect(container.textContent).not.toContain("Banned users");
+    expect(container.textContent).not.toContain("@banned:example.org");
+  });
+
+  it("filters members by ID, surfaces failed role edits, and refreshes one person after retry", async () => {
+    const members = [
+      { user_id: "@admin:example.org", display_name: "Alex", avatar_url: null, role: "Administrator", presence: "Unknown", power_level: 100, is_creator: false, membership: "Joined" },
+      { user_id: "@blair:example.org", display_name: "Blair", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+      { user_id: "@casey:example.org", display_name: "Casey", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+      { user_id: "@devon:example.org", display_name: "Devon", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+      { user_id: "@ellis:example.org", display_name: "Ellis", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+      { user_id: "@finley:example.org", display_name: "Finley", avatar_url: null, role: "Member", presence: "Unknown", power_level: 0, is_creator: false, membership: "Joined" },
+    ];
+    roomBridgeMocks.getRoomMembers.mockResolvedValue(members);
     roomBridgeMocks.setRoomUserPowerLevel
       .mockRejectedValueOnce(new Error("Server refused the change"))
       .mockImplementation(async () => {
         roomBridgeMocks.getRoomMembers.mockResolvedValue([
-          { user_id: "@blair:example.org", display_name: "Blair", role: "Moderator", power_level: 50, is_creator: false },
+          ...members.filter((m) => m.user_id !== "@blair:example.org"),
+          { user_id: "@blair:example.org", display_name: "Blair", avatar_url: null, role: "Moderator", presence: "Unknown", power_level: 50, is_creator: false, membership: "Joined" },
         ]);
       });
+
     await renderRolesTab();
-    await act(async () => setInputValue(container.querySelector("input[type=search]")!, "@BLAIR"));
+    const searchInput = container.querySelector<HTMLInputElement>('input[role="searchbox"]')!;
+    expect(searchInput).not.toBeNull();
+    await act(async () => setInputValue(searchInput, "@blair"));
     expect(container.querySelector("ul")!.textContent).not.toContain("Alex");
-    const trigger = container.querySelector<HTMLButtonElement>("[aria-label='Change role for Blair']")!;
-    await click(trigger);
-    await click(dialogButton("Moderator"));
-    await click(dialogButton("Cancel"));
-    expect(roomBridgeMocks.setRoomUserPowerLevel).not.toHaveBeenCalled();
-    await click(trigger);
-    await click(dialogButton("Moderator"));
-    await click(dialogButton("Apply role"));
-    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Server refused the change");
-    await click(dialogButton("Apply role"));
-    expect(roomBridgeMocks.setRoomUserPowerLevel).toHaveBeenLastCalledWith("client-1", "!room:example.org", "@blair:example.org", 50);
+
+    const openRoleMenu = async () => {
+      const trigger = container.querySelector<HTMLButtonElement>("[aria-label='Change role for Blair']")!;
+      expect(trigger).not.toBeNull();
+      await act(async () => {
+        trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false }));
+      });
+      const modItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
+        .find((item) => item.textContent?.includes("Moderator"))!;
+      expect(modItem).toBeDefined();
+      await act(async () => {
+        modItem.click();
+      });
+    };
+
+    await openRoleMenu();
+    await vi.waitFor(() => {
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("Server refused the change");
+    });
+
+    await openRoleMenu();
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.setRoomUserPowerLevel).toHaveBeenLastCalledWith("client-1", "!room:example.org", "@blair:example.org", 50);
+      expect(container.querySelector("ul")!.textContent).toContain("Moderator");
+    });
     expect(roomBridgeMocks.setMemberRole).not.toHaveBeenCalled();
-    expect(container.querySelector("ul")!.textContent).toContain("Moderator");
   });
 
   it("explains personal access with a custom threshold and presents read-only roles", async () => {
@@ -260,23 +341,46 @@ describe("RoomRolesSettingsTab", () => {
     expect(container.textContent).not.toContain("Refresh unavailable");
   });
 
-  it("ignores another room's update and an older response after a demotion", async () => {
-    let finishOld!: (value: RoomPowerLevelState) => void;
-    roomBridgeMocks.getRoomPowerLevels.mockResolvedValueOnce(makePowerLevels())
-      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
-      .mockResolvedValueOnce(makePowerLevels({ can_edit: false, current_user_power_level: 0 }));
-    await renderRolesTab();
-    const roomUpdated = (roomId: string) => subscribers.forEach((listener) => listener({
-      domain: "RoomUpdated", payload: { client_id: "client-1", room_id: roomId },
-    }));
-    await act(async () => roomUpdated("!other:example.org"));
-    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
-    await act(async () => roomUpdated("!room:example.org"));
-    await act(async () => roomUpdated("!room:example.org"));
-    await act(async () => finishOld(makePowerLevels()));
-    expect(container.querySelector("[aria-label='Change role for Blair']")).toBeNull();
-    expect(container.querySelector("[aria-label='Change permission. Who can invite people?']")).toBeNull();
-    expect(container.textContent).toContain("You can view these permissions");
+  it("ignores another room's update, debounces bursts, and ignores an older response after a demotion", async () => {
+    vi.useFakeTimers();
+    try {
+      let finishOld!: (value: RoomPowerLevelState) => void;
+      roomBridgeMocks.getRoomPowerLevels.mockResolvedValueOnce(makePowerLevels())
+        .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
+        .mockResolvedValueOnce(makePowerLevels({ can_edit: false, current_user_power_level: 0 }));
+      await renderRolesTab();
+      const roomUpdated = (roomId: string) => subscribers.forEach((listener) => listener({
+        domain: "RoomUpdated", payload: { client_id: "client-1", room_id: roomId },
+      }));
+      await act(async () => {
+        roomUpdated("!other:example.org");
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
+
+      // Rapid burst coalesces into a single debounced refresh (starts slow request #2).
+      await act(async () => {
+        roomUpdated("!room:example.org");
+        roomUpdated("!room:example.org");
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(2);
+
+      // Next debounced refresh supersedes request #2 with the demoted snapshot (#3).
+      await act(async () => {
+        roomUpdated("!room:example.org");
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(3);
+
+      // Late completion of older request #2 must not overwrite the demoted snapshot.
+      await act(async () => finishOld(makePowerLevels()));
+      expect(container.querySelector("[aria-label='Change role for Blair']")).toBeNull();
+      expect(container.querySelector("[aria-label='Change permission. Who can invite people?']")).toBeNull();
+      expect(container.textContent).toContain("You can view these permissions");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   async function click(element: HTMLElement) {

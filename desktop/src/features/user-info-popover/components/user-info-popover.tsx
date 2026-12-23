@@ -8,6 +8,7 @@ import {
   useUsernameViewerPolicy,
 } from "@/features/profile";
 import * as roomBridge from "@/core/bridge/rooms";
+import * as spaceBridge from "@/core/bridge/spaces";
 import * as verificationBridge from "@/core/bridge/verification";
 import type { UserProfile } from "@/generated/bindings";
 import { useRoomStore } from "@/stores/room-store";
@@ -208,6 +209,8 @@ export interface UserInfoPopoverProps {
   clientId: string;
   anchorRect: DOMRect;
   onClose: () => void;
+  kind?: "room" | "space";
+  initialMember?: MemberInfo | null;
 }
 
 export function UserInfoPopover({
@@ -215,6 +218,8 @@ export function UserInfoPopover({
   clientId,
   anchorRect,
   onClose,
+  kind = "room",
+  initialMember = null,
 }: UserInfoPopoverProps) {
   const { t } = useTranslation();
   const sourceRoomId = useContext(UserMenuRoomContext);
@@ -223,7 +228,7 @@ export function UserInfoPopover({
     (state) => state.requestUserVerification,
   );
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [member, setMember]   = useState<MemberInfo | null>(null);
+  const [member, setMember]   = useState<MemberInfo | null>(initialMember);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [trustOverrides, setTrustOverrides] = useState<IgnoredDeviceTrustOverride[]>([]);
   const [resettingDeviceId, setResettingDeviceId] = useState<string | null>(null);
@@ -232,7 +237,7 @@ export function UserInfoPopover({
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const [identityVerificationState, setIdentityVerificationState] =
     useState<UserIdentityVerificationState | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialMember === null);
   const [bannerHovered, setBannerHovered] = useState(false);
   const [bannerLoadedUrl, setBannerLoadedUrl] = useState<string | null>(null);
   const [bannerFailedUrl, setBannerFailedUrl] = useState<string | null>(null);
@@ -246,6 +251,7 @@ export function UserInfoPopover({
   const effectiveRoomId = sourceRoomId ?? rooms.find((r) => r.room_id === activeRoomId)?.room_id ?? null;
   const { tagByUserId } = useRoomPowerLevelTags(clientId, effectiveRoomId, {
     enabled: Boolean(effectiveRoomId),
+    kind,
   });
   const viewer = useUsernameViewerPolicy();
   const resolvedTag = tagByUserId.get(userId) ?? null;
@@ -266,11 +272,20 @@ export function UserInfoPopover({
     const { activeRoomId, rooms } = useRoomStore.getState();
     const roomId = sourceRoomId ?? rooms.find((r) => r.room_id === activeRoomId)?.room_id;
 
-    const memberPromise = roomId
-      ? roomBridge.getRoomMembers(clientId, roomId).then(
-          (members) => members.find((m) => m.user_id === userId) ?? null,
-        ).catch(() => null)
-      : Promise.resolve(null);
+    let memberPromise: Promise<MemberInfo | null> = Promise.resolve(initialMember);
+    if (roomId) {
+      let fetchMembers: ((cId: string, rId: string) => Promise<MemberInfo[]>) | null = null;
+      if (kind === "space" && typeof spaceBridge.getSpaceMembers === "function") {
+        fetchMembers = spaceBridge.getSpaceMembers;
+      } else if (kind !== "space" && typeof roomBridge.getRoomMembers === "function") {
+        fetchMembers = roomBridge.getRoomMembers;
+      }
+      if (fetchMembers) {
+        memberPromise = fetchMembers(clientId, roomId)
+          .then((members) => members.find((m) => m.user_id === userId) ?? initialMember)
+          .catch(() => initialMember);
+      }
+    }
 
     let cancelled = false;
     void memberPromise.then((roomMember) => {
@@ -306,7 +321,7 @@ export function UserInfoPopover({
     return () => {
       cancelled = true;
     };
-  }, [userId, clientId, sourceRoomId]);
+  }, [userId, clientId, sourceRoomId, kind, initialMember]);
 
   const handleResetTrustOverride = async (deviceId: string) => {
     if (resettingDeviceId) return;
@@ -348,7 +363,12 @@ export function UserInfoPopover({
 
   // Close on Escape.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);

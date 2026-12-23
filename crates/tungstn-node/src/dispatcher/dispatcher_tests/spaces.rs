@@ -8,7 +8,7 @@ use crate::commands::spaces::routing::{
     ADD_SPACE_CHILD, ADD_SPACE_LOCAL_ALIAS, BAN_SPACE_USER, CLOSE_SPACE_BRANCH,
     GET_SPACE_BRANCH_SNAPSHOT, GET_SPACE_MEMBERS, GET_SPACE_MODERATION_STATE,
     GET_SPACE_RAIL_SNAPSHOT, GET_SPACE_ROOM_FILTERS, GET_SPACE_SETTINGS, GET_SPACES,
-    MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
+    KICK_SPACE_USER, MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
     REMOVE_SPACE_LOCAL_ALIAS, RESET_SPACE_BRANCH, SET_SPACE_AVATAR, SET_SPACE_BANNER,
     SET_SPACE_CANONICAL_ALIAS, SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS,
     SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, UNBAN_SPACE_USER,
@@ -171,6 +171,24 @@ async fn option_and_default_fields_preserve_object_and_positional_behavior() {
     let (state, data_dir) = test_state("space-option-contract");
 
     for (command, args) in [
+        (
+            KICK_SPACE_USER,
+            json!({
+                "clientId": "missing-client",
+                "spaceId": "!space:example.org",
+                "userId": "@alice:example.org",
+                "reason": null
+            }),
+        ),
+        (
+            KICK_SPACE_USER,
+            json!([
+                "missing-client",
+                "!space:example.org",
+                "@alice:example.org",
+                "cleanup"
+            ]),
+        ),
         (
             BAN_SPACE_USER,
             json!({

@@ -1,46 +1,54 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { UserMenuRoomContext } from "@/components/user-context-menu";
+import {
+  UserInfoPopoverContext,
+  useOptionalUserInfoPopover,
+  useUserInfoPopover,
+  type UserInfoPopoverContextValue,
+  type UserInfoPopoverOpenOptions,
+} from "@/components/user-info-popover-trigger";
+import type { MemberInfo } from "@/core/types";
 import { UserInfoPopover } from "./user-info-popover";
-
-// ── Types ──────────────────────────────────────────────────────────────────
 
 interface PopoverTarget {
   userId: string;
   clientId: string;
   roomId: string | null;
+  kind: "room" | "space";
+  initialMember: MemberInfo | null;
   anchorRect: DOMRect;
 }
 
-interface UserInfoPopoverContextValue {
-  open: (userId: string, clientId: string, anchorRect: DOMRect, roomId?: string | null) => void;
-}
-
-// ── Context ────────────────────────────────────────────────────────────────
-
-const UserInfoPopoverContext = createContext<UserInfoPopoverContextValue | null>(null);
-
-export function useUserInfoPopover(): UserInfoPopoverContextValue {
-  const ctx = useContext(UserInfoPopoverContext);
-  if (!ctx) throw new Error("useUserInfoPopover must be used within UserInfoPopoverProvider");
-  return ctx;
-}
-
-// ── Provider ───────────────────────────────────────────────────────────────
-//
-// Mount once at the chat-view level. All triggers (mention badges, sender
-// avatars, member sidebar rows) call `open()` from this context — guaranteeing
-// only one popover instance exists at a time.
+export { useOptionalUserInfoPopover, useUserInfoPopover };
+export type { UserInfoPopoverContextValue, UserInfoPopoverOpenOptions };
 
 export function UserInfoPopoverProvider({
   children,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const [target, setTarget] = useState<PopoverTarget | null>(null);
   const defaultRoomId = useContext(UserMenuRoomContext);
 
-  const open = useCallback((userId: string, clientId: string, anchorRect: DOMRect, roomId = defaultRoomId) => {
-    setTarget({ userId, clientId, anchorRect, roomId });
+  const open = useCallback((
+    userId: string,
+    clientId: string,
+    anchorRect: DOMRect,
+    roomIdOrOptions?: string | null | UserInfoPopoverOpenOptions,
+  ) => {
+    let roomId: string | null = defaultRoomId;
+    let kind: "room" | "space" = "room";
+    let initialMember: MemberInfo | null = null;
+
+    if (typeof roomIdOrOptions === "string" || roomIdOrOptions === null) {
+      roomId = roomIdOrOptions;
+    } else if (roomIdOrOptions !== undefined) {
+      roomId = roomIdOrOptions.roomId !== undefined ? roomIdOrOptions.roomId : defaultRoomId;
+      kind = roomIdOrOptions.kind ?? "room";
+      initialMember = roomIdOrOptions.initialMember ?? null;
+    }
+
+    setTarget({ userId, clientId, anchorRect, roomId, kind, initialMember });
   }, [defaultRoomId]);
 
   const close = useCallback(() => setTarget(null), []);
@@ -52,9 +60,11 @@ export function UserInfoPopoverProvider({
       {target && (
         <UserMenuRoomContext.Provider value={target.roomId}>
           <UserInfoPopover
-            key={JSON.stringify([target.clientId, target.roomId, target.userId])}
+            key={JSON.stringify([target.clientId, target.kind, target.roomId, target.userId])}
             userId={target.userId}
             clientId={target.clientId}
+            kind={target.kind}
+            initialMember={target.initialMember}
             anchorRect={target.anchorRect}
             onClose={close}
           />

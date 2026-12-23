@@ -94,7 +94,7 @@ mod space_user_request {
 }
 pub(super) use space_user_request::A as SpaceUserRequest;
 
-mod ban_space_user_request {
+mod space_user_reason_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub(in crate::commands::spaces::routing) struct A {
@@ -104,7 +104,7 @@ mod ban_space_user_request {
         pub(in crate::commands::spaces::routing) reason: Option<String>,
     }
 }
-pub(super) use ban_space_user_request::A as BanSpaceUserRequest;
+pub(super) use space_user_reason_request::A as SpaceUserReasonRequest;
 
 mod set_space_avatar_request {
     #[derive(serde::Deserialize)]

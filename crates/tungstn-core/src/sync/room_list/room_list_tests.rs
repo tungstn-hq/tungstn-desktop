@@ -1028,3 +1028,95 @@ async fn thread_list_activity_excludes_own_room_mentions_but_marks_peer_room_men
     service.stop_event_handlers().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn member_events_emit_room_updated_and_suppress_hidden_vault_rooms() -> crate::Result<()> {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (service, events) = test_service(client.clone()).await?;
+    let mut receiver = events.subscribe();
+    service.register_event_handlers();
+
+    let visible_room = room_id!("!member-sync:example.org");
+    let hidden_vault = room_id!("!hidden-member-vault:example.org");
+    server.sync_joined_room(&client, visible_room).await;
+    server.sync_joined_room(&client, hidden_vault).await;
+    service
+        .session
+        .replace_hidden_vault_rooms(std::collections::HashSet::from([hidden_vault.to_owned()]));
+
+    // Drain any RoomUpdated events emitted while bootstrapping rooms.
+    while receiver.try_recv().is_ok() {}
+
+    let factory = EventFactory::new().room(visible_room).sender(User::Bob);
+    let target = matrix_sdk::ruma::owned_user_id!("@charlie:example.org");
+    let transitions = [
+        ("join", MembershipState::Join, None),
+        ("profile", MembershipState::Join, Some("Charlie Updated")),
+        ("invite", MembershipState::Invite, None),
+        ("knock", MembershipState::Knock, None),
+        ("leave", MembershipState::Leave, None),
+        ("ban", MembershipState::Ban, None),
+    ];
+
+    for (index, (label, membership, display_name)) in transitions.into_iter().enumerate() {
+        let mut builder = factory.member(&target).membership(membership).event_id(
+            matrix_sdk::ruma::OwnedEventId::try_from(format!("$member-{label}-{index}"))
+                .expect("valid synthetic event id"),
+        );
+        if let Some(name) = display_name {
+            builder = builder.display_name(name);
+        }
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(visible_room).add_timeline_event(builder),
+            )
+            .await;
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let AppEvent::RoomUpdated { client_id, room_id } =
+                    receiver.recv().await.expect("room observer remains active")
+                    && room_id == visible_room.as_str()
+                {
+                    assert_eq!(client_id, TEST_CLIENT_ID);
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("member event '{label}' should emit RoomUpdated"));
+    }
+
+    // Member events in a hidden vault room must not emit RoomUpdated.
+    let vault_factory = EventFactory::new().room(hidden_vault).sender(User::Bob);
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(hidden_vault).add_timeline_event(
+                vault_factory
+                    .member(&target)
+                    .membership(MembershipState::Join)
+                    .event_id(event_id!("$vault-member-join")),
+            ),
+        )
+        .await;
+    let unexpected = tokio::time::timeout(Duration::from_millis(150), async {
+        loop {
+            if let Ok(AppEvent::RoomUpdated { room_id, .. }) = receiver.recv().await
+                && room_id == hidden_vault.as_str()
+            {
+                return true;
+            }
+        }
+    })
+    .await;
+    assert!(
+        unexpected.is_err(),
+        "hidden vault room member events must not emit RoomUpdated"
+    );
+
+    service.stop_event_handlers().await;
+    Ok(())
+}

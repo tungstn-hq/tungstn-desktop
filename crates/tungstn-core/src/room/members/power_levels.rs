@@ -100,12 +100,12 @@ impl RoomMembers {
     ) -> Result<()> {
         let user_id: OwnedUserId = user_id.parse()?;
         let mut power_levels = self.room.power_levels_or_default().await;
-        ensure_can_edit_power_levels(&power_levels, self.room.own_user_id())?;
-        if !power_levels.user_can_change_user_power_level(self.room.own_user_id(), &user_id) {
-            return Err(CoreError::msg("You cannot edit this user's power level"));
-        }
-
-        apply_user_power_level_patch(&mut power_levels, user_id, power_level)?;
+        apply_authorized_user_power_level_patch(
+            &mut power_levels,
+            self.room.own_user_id(),
+            user_id,
+            power_level,
+        )?;
 
         self.room
             .send_state_event(power_levels_content(power_levels)?)
@@ -124,11 +124,42 @@ fn power_level_int(value: i64) -> Result<Int> {
         .map_err(|error| CoreError::msg(format!("Invalid Matrix power level: {error}")))
 }
 
+fn apply_authorized_user_power_level_patch(
+    power_levels: &mut RoomPowerLevels,
+    own_user_id: &UserId,
+    user_id: OwnedUserId,
+    power_level: Option<i64>,
+) -> Result<()> {
+    ensure_can_edit_power_levels(power_levels, own_user_id)?;
+    if matches!(power_levels.for_user(&user_id), UserPowerLevel::Infinite)
+        || !power_levels.user_can_change_user_power_level(own_user_id, &user_id)
+    {
+        return Err(CoreError::msg("You cannot edit this user's power level"));
+    }
+
+    if let Some(value) = power_level {
+        let value = power_level_int(value)?;
+        if value != power_levels.users_default
+            && UserPowerLevel::Int(value) > power_levels.for_user(own_user_id)
+        {
+            return Err(CoreError::msg(
+                "You cannot assign a power level higher than your own",
+            ));
+        }
+    }
+
+    apply_user_power_level_patch(power_levels, user_id, power_level)
+}
+
 fn apply_user_power_level_patch(
     power_levels: &mut RoomPowerLevels,
     user_id: OwnedUserId,
     power_level: Option<i64>,
 ) -> Result<()> {
+    if matches!(power_levels.for_user(&user_id), UserPowerLevel::Infinite) {
+        return Err(CoreError::msg("You cannot edit this user's power level"));
+    }
+
     match power_level {
         Some(value) => {
             let value = power_level_int(value)?;
@@ -248,7 +279,10 @@ mod tests {
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, owned_user_id};
 
-    use super::{apply_user_power_level_patch, power_level_state_from_parts};
+    use super::{
+        apply_authorized_user_power_level_patch, apply_user_power_level_patch,
+        power_level_state_from_parts, power_levels_content,
+    };
 
     #[test]
     fn power_level_state_exposes_defaults_events_and_explicit_users() {
@@ -322,5 +356,88 @@ mod tests {
             Some(&int!(75))
         );
         assert_eq!(power_levels.users.get(&alice), Some(&int!(9)));
+    }
+
+    #[test]
+    fn user_power_level_patch_removes_default_and_none_entries_from_users_map() {
+        let admin = owned_user_id!("@admin:example.org");
+        let alice = owned_user_id!("@alice:example.org");
+        let mut power_levels = RoomPowerLevels::new(
+            RoomPowerLevelsSource::None,
+            &AuthorizationRules::V11,
+            vec![admin.clone()],
+        );
+        power_levels.users_default = int!(10);
+        power_levels.users.insert(alice.clone(), int!(-1));
+
+        apply_authorized_user_power_level_patch(&mut power_levels, &admin, alice.clone(), None)
+            .expect("clearing explicit entry should succeed");
+        assert!(!power_levels.users.contains_key(&alice));
+
+        power_levels.users.insert(alice.clone(), int!(-1));
+        apply_authorized_user_power_level_patch(&mut power_levels, &admin, alice.clone(), Some(10))
+            .expect("setting to users_default should remove redundant entry");
+        assert!(!power_levels.users.contains_key(&alice));
+    }
+
+    #[test]
+    fn user_power_level_patch_rejects_v12_privileged_creators_and_escalation_above_actor() {
+        let creator = owned_user_id!("@creator:example.org");
+        let admin = owned_user_id!("@admin:example.org");
+        let moderator = owned_user_id!("@mod:example.org");
+        let alice = owned_user_id!("@alice:example.org");
+        let mut power_levels = RoomPowerLevels::new(
+            RoomPowerLevelsSource::None,
+            &AuthorizationRules::V12,
+            vec![creator.clone()],
+        );
+        power_levels.users.insert(admin.clone(), int!(100));
+        power_levels.users.insert(moderator.clone(), int!(50));
+        power_levels
+            .events
+            .insert(TimelineEventType::RoomPowerLevels, int!(50));
+
+        // Neither an admin nor the creator themselves can write a v12 creator into `users`.
+        assert!(
+            apply_authorized_user_power_level_patch(
+                &mut power_levels,
+                &admin,
+                creator.clone(),
+                Some(50),
+            )
+            .is_err()
+        );
+        assert!(
+            apply_authorized_user_power_level_patch(
+                &mut power_levels,
+                &creator,
+                creator.clone(),
+                Some(50),
+            )
+            .is_err()
+        );
+        assert!(!power_levels.users.contains_key(&creator));
+
+        // A moderator with PL 50 cannot escalate another user above 50.
+        assert!(
+            apply_authorized_user_power_level_patch(
+                &mut power_levels,
+                &moderator,
+                alice.clone(),
+                Some(75),
+            )
+            .is_err()
+        );
+
+        // A v12 privileged creator has Infinite power level and can assign any valid integer level.
+        apply_authorized_user_power_level_patch(
+            &mut power_levels,
+            &creator,
+            alice.clone(),
+            Some(100),
+        )
+        .expect("v12 creator can promote non-creator to PL 100");
+        assert_eq!(power_levels.users.get(&alice), Some(&int!(100)));
+        assert!(power_levels_content(power_levels).is_ok());
     }
 }

@@ -201,16 +201,16 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
                 <SecuritySetupHost />
                 <VerificationHost />
 
-                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <div
-                        aria-hidden={hideWorkspaceBehindSettings || undefined}
-                        inert={hideWorkspaceBehindSettings || undefined}
-                        className={cn(
-                            "flex min-h-0 flex-1 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
-                            hideWorkspaceBehindSettings && "pointer-events-none opacity-0",
-                        )}
-                    >
-                        <UserInfoPopoverProvider>
+                <UserInfoPopoverProvider>
+                    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                        <div
+                            aria-hidden={hideWorkspaceBehindSettings || undefined}
+                            inert={hideWorkspaceBehindSettings || undefined}
+                            className={cn(
+                                "flex min-h-0 flex-1 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
+                                hideWorkspaceBehindSettings && "pointer-events-none opacity-0",
+                            )}
+                        >
                             <NavigationSurface
                                 onJoinClick={openJoinOrCreateDialog}
                                 onNewChatClick={openNewChatDialog}
@@ -244,11 +244,11 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
                                     />
                                 </main>
                             </NavigationSurface>
-                        </UserInfoPopoverProvider>
-                    </div>
+                        </div>
 
-                    {settingsOverlayActive && <SettingsOverlaysComponent />}
-                </div>
+                        {settingsOverlayActive && <SettingsOverlaysComponent />}
+                    </div>
+                </UserInfoPopoverProvider>
             </div>
 
             <CommandPalette />

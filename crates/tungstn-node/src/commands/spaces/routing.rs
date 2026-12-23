@@ -86,10 +86,17 @@ crate::command_registry::declare_async_commands! {
         response: (),
         handler: handlers::handle_unmute_space_user
     },
+    KICK_SPACE_USER {
+        visibility: Public,
+        id: "kick_space_user",
+        request: requests::SpaceUserReasonRequest,
+        response: (),
+        handler: handlers::handle_kick_space_user
+    },
     BAN_SPACE_USER {
         visibility: Public,
         id: "ban_space_user",
-        request: requests::BanSpaceUserRequest,
+        request: requests::SpaceUserReasonRequest,
         response: (),
         handler: handlers::handle_ban_space_user
     },

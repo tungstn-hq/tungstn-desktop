@@ -202,10 +202,15 @@ describe("SettingsPage", () => {
     expect(hasClass(bottomFade, "h-12")).toBe(true);
     expect(hasClass(bottomFade, "bg-linear-to-b")).toBe(true);
     expect(hasClass(sidebarHeader, "h-14")).toBe(true);
+    expect(hasClass(sidebarHeader, "border-b")).toBe(true);
     expect(manageAccountsHeader).not.toBeNull();
     expect(profileHeader).not.toBeNull();
     expect(hasClass(manageAccountsHeader, "sticky")).toBe(true);
     expect(hasClass(manageAccountsHeader, "top-0")).toBe(true);
+    expect(hasClass(manageAccountsHeader, "h-14")).toBe(true);
+    expect(hasClass(manageAccountsHeader, "border-b")).toBe(true);
+    expect(manageAccountsHeader?.firstElementChild?.classList.contains("h-full")).toBe(true);
+    expect(manageAccountsHeader?.firstElementChild?.classList.contains("h-14")).toBe(false);
     expect(hasClass(manageAccountsHeader, "px-4")).toBe(false);
     expect(hasClass(manageAccountsHeader, "-mx-6")).toBe(false);
     expect(hasClass(manageAccountsHeader, "max-w-6xl")).toBe(false);

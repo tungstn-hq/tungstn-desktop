@@ -166,6 +166,7 @@ fn member_and_moderation_responses_preserve_serialization_contracts() {
         presence: MemberPresence::Online,
         power_level: Some(50),
         is_creator: false,
+        membership: RoomMembership::Joined,
     };
     assert_eq!(
         serde_json::to_value(vec![member]).expect("space members should serialize"),
@@ -176,7 +177,8 @@ fn member_and_moderation_responses_preserve_serialization_contracts() {
             "role": "Moderator",
             "presence": "Online",
             "power_level": 50,
-            "is_creator": false
+            "is_creator": false,
+            "membership": "Joined"
         }])
     );
 

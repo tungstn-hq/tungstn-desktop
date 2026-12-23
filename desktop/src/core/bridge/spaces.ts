@@ -89,6 +89,15 @@ export async function unmuteSpaceUser(
   unwrap(await commands.unmuteSpaceUser(clientId, spaceId, userId));
 }
 
+export async function kickSpaceUser(
+  clientId: string,
+  spaceId: string,
+  userId: string,
+  reason?: string | null,
+): Promise<void> {
+  unwrap(await commands.kickSpaceUser(clientId, spaceId, userId, reason ?? null));
+}
+
 export async function banSpaceUser(
   clientId: string,
   spaceId: string,

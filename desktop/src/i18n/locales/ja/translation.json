@@ -212,7 +212,8 @@
       "saving": "保存中…",
       "stop": "停止",
       "toggleSidebar": "サイドバーを切り替え",
-      "tryAgain": "もう一度試す"
+      "tryAgain": "もう一度試す",
+      "undo": ""
     },
     "cancel": "キャンセル",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "ログアウト中…",
       "unknown": "不明"
     },
-    "unknown": "不明",
     "values": {
       "no": "いいえ",
       "yes": "はい"
@@ -408,16 +408,46 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "",
+      "inviteToSpace": "",
       "roomInvite": "ルームに招待",
       "spaceInvite": "ユーザーを招待",
       "spaceInviteContext": "スペースに招待"
     },
+    "chip": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "invalid": "",
+      "remove": ""
+    },
     "dialog": {
-      "description": "@user:server.com の形式で Matrix ユーザー ID を入力してください。",
+      "addMorePlaceholder": "",
+      "roomDescription": "",
       "roomTitle": "{{name}} に招待",
+      "sending": "",
+      "sendingProgress": "",
+      "spaceDescription": "",
       "spaceTitle": "{{name}} に招待",
       "submit": "招待を送信",
-      "userIdLabel": "Matrix ユーザー ID"
+      "submitMultiple_other": "",
+      "userIdsLabel": ""
+    },
+    "errors": {
+      "allFailed_other": "",
+      "failed": "",
+      "partial": ""
+    },
+    "hint": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "removeInvalid": "",
+      "skippedNote_other": ""
+    },
+    "toast": {
+      "invitedMultiple_other": "",
+      "invitedSingle": ""
     }
   },
   "nativeShutdown": {
@@ -760,7 +790,29 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "",
+      "text_other": ""
+    },
+    "actions": {
+      "banFromRoom": "",
+      "banFromSpace": "",
+      "copyMxid": "",
+      "copyMxidFor": "",
+      "memberActions": "",
+      "memberActionsFor": "",
+      "muteInRoom": "",
+      "removeFromRoom": "",
+      "removeFromSpace": "",
+      "restoreMember": "",
+      "revokeInvite": "",
+      "unban": "",
+      "unmute": "",
+      "viewProfile": "",
+      "viewProfileFor": ""
+    },
     "advanced": "高度な権限",
+    "alsoMatched": "",
     "applyRole": "ロールを適用",
     "audience": {
       "admins": "管理者以上",
@@ -770,22 +822,164 @@
       "moderators": "モデレーター以上",
       "named": "{{role}} 以上"
     },
-    "ban": "{{person}} をBAN",
-    "banReason": "{{person}} を {{name}} からBANしますか？理由を入力できます。",
+    "badges": {
+      "invited": "",
+      "muted": "",
+      "restricted": "",
+      "you": ""
+    },
+    "banDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomInviteDescription": "",
+      "spaceDescription": "",
+      "spaceInviteDescription": "",
+      "title": ""
+    },
+    "banned": {
+      "by": "",
+      "reason": ""
+    },
+    "bulk": {
+      "actions": {
+        "ban": "",
+        "changeRole": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revokeInvites": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "andMore_other": "",
+      "banConfirm": "",
+      "banRoomDescription": "",
+      "banRoomInviteDescription": "",
+      "banSpaceDescription": "",
+      "banSpaceInviteDescription": "",
+      "banTitle_other": "",
+      "kickConfirm": "",
+      "kickRoomDescription": "",
+      "kickRoomTitle_other": "",
+      "kickSpaceDescription": "",
+      "kickSpaceTitle_other": "",
+      "muteConfirm": "",
+      "muteDescription": "",
+      "muteElevatedNote_other": "",
+      "muteTitle_other": "",
+      "progress": {
+        "ban": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revoke": "",
+        "role": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "promoteEqualWarning": "",
+      "restoreConfirm": "",
+      "restoreSpaceDescription": "",
+      "restoreTitle_other": "",
+      "revokeConfirm": "",
+      "revokeDescription": "",
+      "revokeTitle_other": "",
+      "roleRoomDescription": "",
+      "roleSpaceDescription": "",
+      "roleTitle_other": "",
+      "selectedCount_other": "",
+      "toast": {
+        "banAll_other": "",
+        "banPartial": "",
+        "muteAll_other": "",
+        "mutePartial": "",
+        "removeAll_other": "",
+        "removePartial": "",
+        "restoreAll_other": "",
+        "restorePartial": "",
+        "revokeAll_other": "",
+        "revokePartial": "",
+        "roleAll_other": "",
+        "rolePartial": "",
+        "unbanAll_other": "",
+        "unbanPartial": "",
+        "unmuteAll_other": "",
+        "unmutePartial": ""
+      },
+      "unbanConfirm": "",
+      "unbanDescription": "",
+      "unbanTitle_other": "",
+      "unmuteAnnouncementDescription": "",
+      "unmuteConfirm": "",
+      "unmuteDescription": "",
+      "unmuteTitle_other": ""
+    },
     "changed": "編集している間にこの設定が変更されました。一度閉じて開き直し、現在の値を確認してください。",
     "changePerson": "{{person}} のロールを変更",
-    "changeRole": "ロールを変更",
+    "clearSearch": "",
+    "crossSegmentMatch_other": "",
     "current": "現在: {{value}}",
-    "customRole": "{{role}}（レベル {{level}}）",
+    "filters": {
+      "allRoles": "",
+      "mutedOnly": "",
+      "roleLabel": ""
+    },
     "find": "メンバーを検索",
-    "membersReadOnly": "現在のロールではメンバー一覧を閲覧できます。他のメンバーのロールを変更するには、ロールの管理権限が必要です。",
-    "mute": "{{person}} をミュート",
+    "headingCount_other": "",
+    "headingLoading": "",
+    "kickDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomTitle": "",
+      "spaceDescription": "",
+      "spaceTitle": ""
+    },
+    "meta": {
+      "invitedCount_other": "",
+      "membersCount_other": "",
+      "yourRole": ""
+    },
+    "moderation": {
+      "reasonLabel": "",
+      "reasonPlaceholder": "",
+      "spaceReasonPlaceholder": ""
+    },
+    "muted": {
+      "announcementSubtext": "",
+      "roomSubtext": "",
+      "spaceSubtext": ""
+    },
+    "muteElevated": {
+      "confirm": "",
+      "description": "",
+      "muting": "",
+      "title": ""
+    },
     "noMatches": "メンバーが見つかりません。",
+    "noSearchMatches": "",
     "promoteEqualTitle": "{{person}} を自分と同じレベルに昇格しますか？",
     "promoteEqualWarning": "{{person}} に {{role}} ロールを付与すると、ご自身の権限レベルと同じになります。以降、このメンバーのロールを下げたり除外したりできなくなります。",
     "refresh": "メンバーと権限を更新",
     "refreshAfterSave": "変更を保存しました。最新の設定を表示するには更新してください。{{reason}}",
-    "roleScope": "{{name}} 内での {{id}} のロールのみを変更します。",
+    "revokeInviteDialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "roleLocked": {
+      "higherOrEqual": "",
+      "noPermission": "",
+      "roomCreator": "",
+      "self": "",
+      "spaceCreator": ""
+    },
+    "roleMenu": {
+      "spaceScope": ""
+    },
+    "roles": {
+      "muted": "",
+      "restricted": ""
+    },
     "rules": {
       "allowed": "この権限を持っています。",
       "apply": "権限を適用",
@@ -802,10 +996,53 @@
       "topic": "トピックを編集できるユーザー"
     },
     "search": "名前または Matrix ID で検索",
-    "unban": "{{id}} の再参加を許可しますか？",
-    "unmute": "{{person}} のミュートを解除",
-    "waitForUpdate": "現在の更新が完了するまでお待ちください。",
-    "yourRole": "現在のロールは {{role}} です。"
+    "segments": {
+      "ariaLabel": "",
+      "banned": "",
+      "invited": "",
+      "members": "",
+      "muted": "",
+      "restricted": ""
+    },
+    "select": {
+      "clear": "",
+      "done": "",
+      "enter": "",
+      "selectAllShown_other": "",
+      "toggleRow": ""
+    },
+    "showingCount": "",
+    "sort": {
+      "homeserver": "",
+      "label": "",
+      "name": "",
+      "role": ""
+    },
+    "spaceScopeShort": "",
+    "toast": {
+      "banned": "",
+      "copiedMxid": "",
+      "muted": "",
+      "removed": "",
+      "restored": "",
+      "revokedInvite": "",
+      "roleChanged": "",
+      "unbanned": "",
+      "unmuted": ""
+    },
+    "unbanDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "spaceDescription": "",
+      "title": "",
+      "unbanning": ""
+    },
+    "unmuteAnnouncement": {
+      "description": "",
+      "title": "",
+      "unmuting": ""
+    },
+    "waitForUpdate": "現在の更新が完了するまでお待ちください。"
   },
   "roomProfile": {
     "name": "名前",
@@ -984,7 +1221,6 @@
         "readOnly": "保留中の参加リクエストを閲覧できますが、処理するにはメンバーの招待、キック、または BAN の権限が必要です。",
         "title": "参加リクエスト"
       },
-      "loading": "メンバーを読み込み中…",
       "roles": {
         "administrator": "管理者",
         "creator": "作成者",
@@ -1114,16 +1350,6 @@
         "type": "イベント種別"
       },
       "loading": "ロールを読み込み中…",
-      "moderation": {
-        "bannedTitle": "BANされたユーザー",
-        "description": "この{{target}}でミュート中・BANされたユーザーを確認します。",
-        "mutedDetails": "権限 {{level}} / メッセージしきい値 {{threshold}}",
-        "mutedTitle": "ミュート中のユーザー",
-        "title": "モデレーション",
-        "unban": "BANを解除",
-        "unmute": "ミュートを解除"
-      },
-      "target": "ルーム",
       "users": {
         "description": "Matrix の権限レベルが個別に設定されているユーザーを編集します。",
         "editPower": "ユーザーの権限レベル",
@@ -2979,9 +3205,6 @@
       "editTopic": "トピックを編集",
       "invite": "メンバーを招待",
       "upgrade": "スペースをアップグレード"
-    },
-    "roles": {
-      "target": "スペース"
     },
     "soundboard": {
       "description": "このスペースに保存されたサウンドボードパックは、配下のすべてのボイスルームに自動的に継承されます。",

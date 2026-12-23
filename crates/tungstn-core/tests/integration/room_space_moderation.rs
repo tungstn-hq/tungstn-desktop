@@ -176,7 +176,16 @@ async fn all_moderation_apis_preserve_kick_ban_and_unban_permission_preflights()
             .await
             .expect_err("equal-level target ban should fail");
         assert_eq!(ban_error.to_string(), "You cannot ban this user", "{api:?}");
-        assert_no_mutations(&fixture, api, "denied kick/ban").await;
+        let equal_unban_error = api
+            .unban(&fixture, TARGET_USER_ID)
+            .await
+            .expect_err("equal-level target unban should fail");
+        assert_eq!(
+            equal_unban_error.to_string(),
+            "You cannot unban this user",
+            "{api:?}"
+        );
+        assert_no_mutations(&fixture, api, "denied kick/ban/unban").await;
 
         let fixture = joined_space_fixture(PermissionFixture::Allowed, MembershipState::Join).await;
         let self_kick_error = api
@@ -197,7 +206,30 @@ async fn all_moderation_apis_preserve_kick_ban_and_unban_permission_preflights()
             "You cannot ban this user",
             "{api:?}"
         );
-        assert_no_mutations(&fixture, api, "denied self kick/ban").await;
+        let self_unban_error = api
+            .unban(&fixture, &fixture.own_user_id)
+            .await
+            .expect_err("self unban should fail");
+        assert_eq!(
+            self_unban_error.to_string(),
+            "You cannot unban this user",
+            "{api:?}"
+        );
+        assert_no_mutations(&fixture, api, "denied self kick/ban/unban").await;
+
+        let fixture =
+            joined_space_fixture(PermissionFixture::CanBanButCannotKick, MembershipState::Ban)
+                .await;
+        let kick_gated_unban_error = api
+            .unban(&fixture, TARGET_USER_ID)
+            .await
+            .expect_err("unban below kick threshold should fail per Matrix spec");
+        assert_eq!(
+            kick_gated_unban_error.to_string(),
+            "You cannot unban this user",
+            "{api:?}"
+        );
+        assert_no_mutations(&fixture, api, "denied kick-gated unban").await;
 
         let fixture =
             joined_space_fixture(PermissionFixture::OwnUserCannotBan, MembershipState::Ban).await;
@@ -225,7 +257,7 @@ async fn all_moderation_apis_preserve_kick_ban_and_unban_permission_preflights()
             .expect_err("insufficient-level unban should fail");
         assert_eq!(
             unban_error.to_string(),
-            "You cannot unban users in this room",
+            "You cannot unban this user",
             "{api:?}"
         );
         assert_no_mutations(&fixture, api, "denied kick/ban/unban").await;

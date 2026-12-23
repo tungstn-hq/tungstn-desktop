@@ -79,7 +79,7 @@ export const spaceSettingsTabs = [
     id: "members",
     description: {
       key: "spaceSettings.cards.members.description",
-      defaultValue: "Find a person and manage their role in this space.",
+      defaultValue: "See who is in this space and manage space roles. Roles and removals apply to this space only, not individual rooms.",
     },
     labelKey: "spaceSettings.tabs.members",
     labelDefault: "Members",

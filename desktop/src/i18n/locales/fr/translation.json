@@ -212,7 +212,8 @@
       "saving": "Enregistrement…",
       "stop": "Arrêter",
       "toggleSidebar": "Afficher/masquer la barre latérale",
-      "tryAgain": "Réessayer"
+      "tryAgain": "Réessayer",
+      "undo": ""
     },
     "cancel": "Annuler",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "Déconnexion…",
       "unknown": "Inconnu"
     },
-    "unknown": "inconnu",
     "values": {
       "no": "Non",
       "yes": "Oui"
@@ -422,16 +422,54 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "",
+      "inviteToSpace": "",
       "roomInvite": "Inviter dans le salon",
       "spaceInvite": "Inviter des personnes",
       "spaceInviteContext": "Inviter dans l’espace"
     },
+    "chip": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "invalid": "",
+      "remove": ""
+    },
     "dialog": {
-      "description": "Saisissez un identifiant Matrix comme @utilisateur:serveur.com.",
+      "addMorePlaceholder": "",
+      "roomDescription": "",
       "roomTitle": "Inviter des personnes dans {{name}}",
+      "sending": "",
+      "sendingProgress": "",
+      "spaceDescription": "",
       "spaceTitle": "Inviter des personnes dans {{name}}",
       "submit": "Envoyer l’invitation",
-      "userIdLabel": "Identifiant Matrix"
+      "submitMultiple_one": "",
+      "submitMultiple_many": "",
+      "submitMultiple_other": "",
+      "userIdsLabel": ""
+    },
+    "errors": {
+      "allFailed_one": "",
+      "allFailed_many": "",
+      "allFailed_other": "",
+      "failed": "",
+      "partial": ""
+    },
+    "hint": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "removeInvalid": "",
+      "skippedNote_one": "",
+      "skippedNote_many": "",
+      "skippedNote_other": ""
+    },
+    "toast": {
+      "invitedMultiple_one": "",
+      "invitedMultiple_many": "",
+      "invitedMultiple_other": "",
+      "invitedSingle": ""
     }
   },
   "nativeShutdown": {
@@ -784,7 +822,31 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "",
+      "text_one": "",
+      "text_many": "",
+      "text_other": ""
+    },
+    "actions": {
+      "banFromRoom": "",
+      "banFromSpace": "",
+      "copyMxid": "",
+      "copyMxidFor": "",
+      "memberActions": "",
+      "memberActionsFor": "",
+      "muteInRoom": "",
+      "removeFromRoom": "",
+      "removeFromSpace": "",
+      "restoreMember": "",
+      "revokeInvite": "",
+      "unban": "",
+      "unmute": "",
+      "viewProfile": "",
+      "viewProfileFor": ""
+    },
     "advanced": "Permissions avancées",
+    "alsoMatched": "",
     "applyRole": "Appliquer le rôle",
     "audience": {
       "admins": "Administrateurs et au-dessus",
@@ -794,22 +856,212 @@
       "moderators": "Modérateurs et au-dessus",
       "named": "{{role}} et au-dessus"
     },
-    "ban": "Bannir {{person}}",
-    "banReason": "Bannir {{person}} de {{name}} ? Vous pouvez indiquer un motif.",
+    "badges": {
+      "invited": "",
+      "muted": "",
+      "restricted": "",
+      "you": ""
+    },
+    "banDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomInviteDescription": "",
+      "spaceDescription": "",
+      "spaceInviteDescription": "",
+      "title": ""
+    },
+    "banned": {
+      "by": "",
+      "reason": ""
+    },
+    "bulk": {
+      "actions": {
+        "ban": "",
+        "changeRole": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revokeInvites": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "andMore_one": "",
+      "andMore_many": "",
+      "andMore_other": "",
+      "banConfirm": "",
+      "banRoomDescription": "",
+      "banRoomInviteDescription": "",
+      "banSpaceDescription": "",
+      "banSpaceInviteDescription": "",
+      "banTitle_one": "",
+      "banTitle_many": "",
+      "banTitle_other": "",
+      "kickConfirm": "",
+      "kickRoomDescription": "",
+      "kickRoomTitle_one": "",
+      "kickRoomTitle_many": "",
+      "kickRoomTitle_other": "",
+      "kickSpaceDescription": "",
+      "kickSpaceTitle_one": "",
+      "kickSpaceTitle_many": "",
+      "kickSpaceTitle_other": "",
+      "muteConfirm": "",
+      "muteDescription": "",
+      "muteElevatedNote_one": "",
+      "muteElevatedNote_many": "",
+      "muteElevatedNote_other": "",
+      "muteTitle_one": "",
+      "muteTitle_many": "",
+      "muteTitle_other": "",
+      "progress": {
+        "ban": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revoke": "",
+        "role": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "promoteEqualWarning": "",
+      "restoreConfirm": "",
+      "restoreSpaceDescription": "",
+      "restoreTitle_one": "",
+      "restoreTitle_many": "",
+      "restoreTitle_other": "",
+      "revokeConfirm": "",
+      "revokeDescription": "",
+      "revokeTitle_one": "",
+      "revokeTitle_many": "",
+      "revokeTitle_other": "",
+      "roleRoomDescription": "",
+      "roleSpaceDescription": "",
+      "roleTitle_one": "",
+      "roleTitle_many": "",
+      "roleTitle_other": "",
+      "selectedCount_one": "",
+      "selectedCount_many": "",
+      "selectedCount_other": "",
+      "toast": {
+        "banAll_one": "",
+        "banAll_many": "",
+        "banAll_other": "",
+        "banPartial": "",
+        "muteAll_one": "",
+        "muteAll_many": "",
+        "muteAll_other": "",
+        "mutePartial": "",
+        "removeAll_one": "",
+        "removeAll_many": "",
+        "removeAll_other": "",
+        "removePartial": "",
+        "restoreAll_one": "",
+        "restoreAll_many": "",
+        "restoreAll_other": "",
+        "restorePartial": "",
+        "revokeAll_one": "",
+        "revokeAll_many": "",
+        "revokeAll_other": "",
+        "revokePartial": "",
+        "roleAll_one": "",
+        "roleAll_many": "",
+        "roleAll_other": "",
+        "rolePartial": "",
+        "unbanAll_one": "",
+        "unbanAll_many": "",
+        "unbanAll_other": "",
+        "unbanPartial": "",
+        "unmuteAll_one": "",
+        "unmuteAll_many": "",
+        "unmuteAll_other": "",
+        "unmutePartial": ""
+      },
+      "unbanConfirm": "",
+      "unbanDescription": "",
+      "unbanTitle_one": "",
+      "unbanTitle_many": "",
+      "unbanTitle_other": "",
+      "unmuteAnnouncementDescription": "",
+      "unmuteConfirm": "",
+      "unmuteDescription": "",
+      "unmuteTitle_one": "",
+      "unmuteTitle_many": "",
+      "unmuteTitle_other": ""
+    },
     "changed": "Ce paramètre a changé pendant que vous le modifiiez. Fermez-le puis rouvrez-le pour consulter la valeur actuelle.",
     "changePerson": "Modifier le rôle de {{person}}",
-    "changeRole": "Modifier le rôle",
+    "clearSearch": "",
+    "crossSegmentMatch_one": "",
+    "crossSegmentMatch_many": "",
+    "crossSegmentMatch_other": "",
     "current": "Actuellement {{value}}",
-    "customRole": "{{role}} (niveau {{level}})",
+    "filters": {
+      "allRoles": "",
+      "mutedOnly": "",
+      "roleLabel": ""
+    },
     "find": "Trouver un membre",
-    "membersReadOnly": "Votre rôle vous permet de consulter les membres. Vous devez disposer de la permission de gérer les rôles pour modifier celui d’un membre.",
-    "mute": "Mettre {{person}} en sourdine",
+    "headingCount_one": "",
+    "headingCount_many": "",
+    "headingCount_other": "",
+    "headingLoading": "",
+    "kickDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomTitle": "",
+      "spaceDescription": "",
+      "spaceTitle": ""
+    },
+    "meta": {
+      "invitedCount_one": "",
+      "invitedCount_many": "",
+      "invitedCount_other": "",
+      "membersCount_one": "",
+      "membersCount_many": "",
+      "membersCount_other": "",
+      "yourRole": ""
+    },
+    "moderation": {
+      "reasonLabel": "",
+      "reasonPlaceholder": "",
+      "spaceReasonPlaceholder": ""
+    },
+    "muted": {
+      "announcementSubtext": "",
+      "roomSubtext": "",
+      "spaceSubtext": ""
+    },
+    "muteElevated": {
+      "confirm": "",
+      "description": "",
+      "muting": "",
+      "title": ""
+    },
     "noMatches": "Aucun membre trouvé.",
+    "noSearchMatches": "",
     "promoteEqualTitle": "Promouvoir {{person}} à votre niveau ?",
     "promoteEqualWarning": "Le rôle {{role}} attribué à {{person}} correspond à votre propre niveau de pouvoir. Vous ne pourrez plus abaisser son rôle ni retirer cette personne par la suite.",
     "refresh": "Actualiser les membres et les permissions",
     "refreshAfterSave": "Modification enregistrée. Actualisez pour voir les derniers paramètres. {{reason}}",
-    "roleScope": "Cela modifie uniquement le rôle de {{id}} dans {{name}}.",
+    "revokeInviteDialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "roleLocked": {
+      "higherOrEqual": "",
+      "noPermission": "",
+      "roomCreator": "",
+      "self": "",
+      "spaceCreator": ""
+    },
+    "roleMenu": {
+      "spaceScope": ""
+    },
+    "roles": {
+      "muted": "",
+      "restricted": ""
+    },
     "rules": {
       "allowed": "Vous disposez de cette permission.",
       "apply": "Appliquer la permission",
@@ -826,10 +1078,55 @@
       "topic": "Qui peut modifier le sujet ?"
     },
     "search": "Rechercher par nom ou identifiant Matrix",
-    "unban": "Autoriser {{id}} à revenir ?",
-    "unmute": "Retirer la sourdine de {{person}}",
-    "waitForUpdate": "Attendez la fin de la mise à jour en cours.",
-    "yourRole": "Votre rôle est {{role}}."
+    "segments": {
+      "ariaLabel": "",
+      "banned": "",
+      "invited": "",
+      "members": "",
+      "muted": "",
+      "restricted": ""
+    },
+    "select": {
+      "clear": "",
+      "done": "",
+      "enter": "",
+      "selectAllShown_one": "",
+      "selectAllShown_many": "",
+      "selectAllShown_other": "",
+      "toggleRow": ""
+    },
+    "showingCount": "",
+    "sort": {
+      "homeserver": "",
+      "label": "",
+      "name": "",
+      "role": ""
+    },
+    "spaceScopeShort": "",
+    "toast": {
+      "banned": "",
+      "copiedMxid": "",
+      "muted": "",
+      "removed": "",
+      "restored": "",
+      "revokedInvite": "",
+      "roleChanged": "",
+      "unbanned": "",
+      "unmuted": ""
+    },
+    "unbanDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "spaceDescription": "",
+      "title": "",
+      "unbanning": ""
+    },
+    "unmuteAnnouncement": {
+      "description": "",
+      "title": "",
+      "unmuting": ""
+    },
+    "waitForUpdate": "Attendez la fin de la mise à jour en cours."
   },
   "roomProfile": {
     "name": "Nom",
@@ -1008,7 +1305,6 @@
         "readOnly": "Vous pouvez consulter les demandes d’accès en attente, mais vous devez disposer de la permission d’inviter, d’expulser ou de bannir des membres pour y répondre.",
         "title": "Demandes d’accès"
       },
-      "loading": "Chargement des membres…",
       "roles": {
         "administrator": "Administrateur",
         "creator": "Créateur",
@@ -1140,16 +1436,6 @@
         "type": "Type d’événement"
       },
       "loading": "Chargement des rôles…",
-      "moderation": {
-        "bannedTitle": "Utilisateurs bannis",
-        "description": "Consultez les utilisateurs en sourdine et bannis pour {{target}}.",
-        "mutedDetails": "Pouvoir {{level}} ; seuil d’envoi {{threshold}}",
-        "mutedTitle": "Utilisateurs en sourdine",
-        "title": "Modération",
-        "unban": "Débannir",
-        "unmute": "Retirer la sourdine"
-      },
-      "target": "ce salon",
       "users": {
         "description": "Modifiez les utilisateurs ayant un niveau de pouvoir Matrix explicite.",
         "editPower": "Niveau de pouvoir de l’utilisateur",
@@ -3031,9 +3317,6 @@
       "editTopic": "Modifier le sujet",
       "invite": "Inviter des membres",
       "upgrade": "Mettre à niveau l’espace"
-    },
-    "roles": {
-      "target": "cet espace"
     },
     "soundboard": {
       "description": "Les packs de boîte à sons enregistrés dans cet espace sont automatiquement hérités par tous les salons vocaux qu’il contient.",

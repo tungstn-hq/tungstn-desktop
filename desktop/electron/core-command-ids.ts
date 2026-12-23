@@ -203,6 +203,7 @@ export const CORE_COMMAND_IDS = [
   "get_space_moderation_state",
   "mute_space_user",
   "unmute_space_user",
+  "kick_space_user",
   "ban_space_user",
   "unban_space_user",
   "set_space_avatar",

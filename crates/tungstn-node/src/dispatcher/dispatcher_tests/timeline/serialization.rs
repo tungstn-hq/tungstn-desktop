@@ -3,8 +3,8 @@ use tungstn_core::timeline::{
     EventContent, EventStatus, LocalSendState, ReactionGroup, TimelineEventData, TimelineItemData,
 };
 use tungstn_ipc_types::{
-    MemberInfo, MemberPresence, MemberRole, TimelinePaginationDirection, TimelinePaginationResult,
-    TimelineSubscription,
+    MemberInfo, MemberPresence, MemberRole, RoomMembership, TimelinePaginationDirection,
+    TimelinePaginationResult, TimelineSubscription,
 };
 
 fn populated_event() -> TimelineEventData {
@@ -369,6 +369,7 @@ fn member_voice_and_unit_responses_preserve_bare_response_shapes() {
         presence: MemberPresence::Online,
         power_level: Some(50),
         is_creator: false,
+        membership: RoomMembership::Joined,
     };
 
     assert_eq!(
@@ -380,7 +381,8 @@ fn member_voice_and_unit_responses_preserve_bare_response_shapes() {
             "role": "Moderator",
             "presence": "Online",
             "power_level": 50,
-            "is_creator": false
+            "is_creator": false,
+            "membership": "Joined"
         }])
     );
     assert_eq!(

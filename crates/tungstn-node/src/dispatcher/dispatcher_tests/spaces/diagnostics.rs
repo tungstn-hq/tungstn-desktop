@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::{
-    BAN_SPACE_USER, GET_SPACES, SET_SPACE_AVATAR, SET_SPACE_CANONICAL_ALIAS,
+    BAN_SPACE_USER, GET_SPACES, KICK_SPACE_USER, SET_SPACE_AVATAR, SET_SPACE_CANONICAL_ALIAS,
     SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS, SET_SPACE_HISTORY_VISIBILITY,
     SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, assert_invalid_arguments, command_cases, test_state,
 };
@@ -135,6 +135,16 @@ async fn optional_string_and_byte_fields_preserve_exact_diagnostics() {
     let (state, data_dir) = test_state("spaces-option-field-contract");
 
     for (command, args, expected_message) in [
+        (
+            KICK_SPACE_USER,
+            json!({
+                "clientId": "missing-client",
+                "spaceId": "!space:example.org",
+                "userId": "@alice:example.org",
+                "reason": 42
+            }),
+            "Invalid arguments: invalid type: integer `42`, expected a string",
+        ),
         (
             BAN_SPACE_USER,
             json!({

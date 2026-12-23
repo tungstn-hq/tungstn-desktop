@@ -212,7 +212,8 @@
       "saving": "正在保存…",
       "stop": "停止",
       "toggleSidebar": "切换侧边栏",
-      "tryAgain": "重试"
+      "tryAgain": "重试",
+      "undo": ""
     },
     "cancel": "取消",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "正在退出登录…",
       "unknown": "未知"
     },
-    "unknown": "未知",
     "values": {
       "no": "否",
       "yes": "是"
@@ -408,16 +408,46 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "",
+      "inviteToSpace": "",
       "roomInvite": "邀请加入房间",
       "spaceInvite": "邀请成员",
       "spaceInviteContext": "邀请加入空间"
     },
+    "chip": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "invalid": "",
+      "remove": ""
+    },
     "dialog": {
-      "description": "请输入 Matrix 用户 ID，例如 @user:server.com。",
+      "addMorePlaceholder": "",
+      "roomDescription": "",
       "roomTitle": "邀请成员加入 {{name}}",
+      "sending": "",
+      "sendingProgress": "",
+      "spaceDescription": "",
       "spaceTitle": "邀请成员加入 {{name}}",
       "submit": "发送邀请",
-      "userIdLabel": "Matrix 用户 ID"
+      "submitMultiple_other": "",
+      "userIdsLabel": ""
+    },
+    "errors": {
+      "allFailed_other": "",
+      "failed": "",
+      "partial": ""
+    },
+    "hint": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "removeInvalid": "",
+      "skippedNote_other": ""
+    },
+    "toast": {
+      "invitedMultiple_other": "",
+      "invitedSingle": ""
     }
   },
   "nativeShutdown": {
@@ -760,7 +790,29 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "",
+      "text_other": ""
+    },
+    "actions": {
+      "banFromRoom": "",
+      "banFromSpace": "",
+      "copyMxid": "",
+      "copyMxidFor": "",
+      "memberActions": "",
+      "memberActionsFor": "",
+      "muteInRoom": "",
+      "removeFromRoom": "",
+      "removeFromSpace": "",
+      "restoreMember": "",
+      "revokeInvite": "",
+      "unban": "",
+      "unmute": "",
+      "viewProfile": "",
+      "viewProfileFor": ""
+    },
     "advanced": "高级权限",
+    "alsoMatched": "",
     "applyRole": "应用角色",
     "audience": {
       "admins": "管理员及以上",
@@ -770,22 +822,164 @@
       "moderators": "版主及以上",
       "named": "{{role}} 及以上"
     },
-    "ban": "封禁 {{person}}",
-    "banReason": "确定在 {{name}} 中封禁 {{person}} 吗？你可以填写原因。",
+    "badges": {
+      "invited": "",
+      "muted": "",
+      "restricted": "",
+      "you": ""
+    },
+    "banDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomInviteDescription": "",
+      "spaceDescription": "",
+      "spaceInviteDescription": "",
+      "title": ""
+    },
+    "banned": {
+      "by": "",
+      "reason": ""
+    },
+    "bulk": {
+      "actions": {
+        "ban": "",
+        "changeRole": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revokeInvites": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "andMore_other": "",
+      "banConfirm": "",
+      "banRoomDescription": "",
+      "banRoomInviteDescription": "",
+      "banSpaceDescription": "",
+      "banSpaceInviteDescription": "",
+      "banTitle_other": "",
+      "kickConfirm": "",
+      "kickRoomDescription": "",
+      "kickRoomTitle_other": "",
+      "kickSpaceDescription": "",
+      "kickSpaceTitle_other": "",
+      "muteConfirm": "",
+      "muteDescription": "",
+      "muteElevatedNote_other": "",
+      "muteTitle_other": "",
+      "progress": {
+        "ban": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revoke": "",
+        "role": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "promoteEqualWarning": "",
+      "restoreConfirm": "",
+      "restoreSpaceDescription": "",
+      "restoreTitle_other": "",
+      "revokeConfirm": "",
+      "revokeDescription": "",
+      "revokeTitle_other": "",
+      "roleRoomDescription": "",
+      "roleSpaceDescription": "",
+      "roleTitle_other": "",
+      "selectedCount_other": "",
+      "toast": {
+        "banAll_other": "",
+        "banPartial": "",
+        "muteAll_other": "",
+        "mutePartial": "",
+        "removeAll_other": "",
+        "removePartial": "",
+        "restoreAll_other": "",
+        "restorePartial": "",
+        "revokeAll_other": "",
+        "revokePartial": "",
+        "roleAll_other": "",
+        "rolePartial": "",
+        "unbanAll_other": "",
+        "unbanPartial": "",
+        "unmuteAll_other": "",
+        "unmutePartial": ""
+      },
+      "unbanConfirm": "",
+      "unbanDescription": "",
+      "unbanTitle_other": "",
+      "unmuteAnnouncementDescription": "",
+      "unmuteConfirm": "",
+      "unmuteDescription": "",
+      "unmuteTitle_other": ""
+    },
     "changed": "此设置在你编辑期间已发生变更。请关闭并重新打开以查看当前值。",
     "changePerson": "更改 {{person}} 的角色",
-    "changeRole": "更改角色",
+    "clearSearch": "",
+    "crossSegmentMatch_other": "",
     "current": "当前为 {{value}}",
-    "customRole": "{{role}}（等级 {{level}}）",
+    "filters": {
+      "allRoles": "",
+      "mutedOnly": "",
+      "roleLabel": ""
+    },
     "find": "查找成员",
-    "membersReadOnly": "你当前的角色仅允许查看成员，需要管理角色的权限才能更改他人的角色。",
-    "mute": "禁言 {{person}}",
+    "headingCount_other": "",
+    "headingLoading": "",
+    "kickDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomTitle": "",
+      "spaceDescription": "",
+      "spaceTitle": ""
+    },
+    "meta": {
+      "invitedCount_other": "",
+      "membersCount_other": "",
+      "yourRole": ""
+    },
+    "moderation": {
+      "reasonLabel": "",
+      "reasonPlaceholder": "",
+      "spaceReasonPlaceholder": ""
+    },
+    "muted": {
+      "announcementSubtext": "",
+      "roomSubtext": "",
+      "spaceSubtext": ""
+    },
+    "muteElevated": {
+      "confirm": "",
+      "description": "",
+      "muting": "",
+      "title": ""
+    },
     "noMatches": "未找到成员。",
+    "noSearchMatches": "",
     "promoteEqualTitle": "将 {{person}} 提升至与你相同的等级？",
     "promoteEqualWarning": "将 {{person}} 设为“{{role}}”后，其权限等级将与你相同。此后你将无法降级该成员或将其移出。",
     "refresh": "刷新成员与权限",
     "refreshAfterSave": "更改已保存。请刷新以查看最新设置。{{reason}}",
-    "roleScope": "此操作仅会更改 {{id}} 在 {{name}} 中的角色。",
+    "revokeInviteDialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "roleLocked": {
+      "higherOrEqual": "",
+      "noPermission": "",
+      "roomCreator": "",
+      "self": "",
+      "spaceCreator": ""
+    },
+    "roleMenu": {
+      "spaceScope": ""
+    },
+    "roles": {
+      "muted": "",
+      "restricted": ""
+    },
     "rules": {
       "allowed": "你拥有此权限。",
       "apply": "应用权限",
@@ -802,10 +996,53 @@
       "topic": "谁可以编辑主题？"
     },
     "search": "按名称或 Matrix ID 搜索",
-    "unban": "允许 {{id}} 重新加入？",
-    "unmute": "解除 {{person}} 的禁言",
-    "waitForUpdate": "请等待当前更新完成。",
-    "yourRole": "你的角色是 {{role}}。"
+    "segments": {
+      "ariaLabel": "",
+      "banned": "",
+      "invited": "",
+      "members": "",
+      "muted": "",
+      "restricted": ""
+    },
+    "select": {
+      "clear": "",
+      "done": "",
+      "enter": "",
+      "selectAllShown_other": "",
+      "toggleRow": ""
+    },
+    "showingCount": "",
+    "sort": {
+      "homeserver": "",
+      "label": "",
+      "name": "",
+      "role": ""
+    },
+    "spaceScopeShort": "",
+    "toast": {
+      "banned": "",
+      "copiedMxid": "",
+      "muted": "",
+      "removed": "",
+      "restored": "",
+      "revokedInvite": "",
+      "roleChanged": "",
+      "unbanned": "",
+      "unmuted": ""
+    },
+    "unbanDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "spaceDescription": "",
+      "title": "",
+      "unbanning": ""
+    },
+    "unmuteAnnouncement": {
+      "description": "",
+      "title": "",
+      "unmuting": ""
+    },
+    "waitForUpdate": "请等待当前更新完成。"
   },
   "roomProfile": {
     "name": "名称",
@@ -984,7 +1221,6 @@
         "readOnly": "你可以查看待处理的加入申请，但需要邀请、踢出或封禁成员的权限才能处理。",
         "title": "加入申请"
       },
-      "loading": "正在加载成员…",
       "roles": {
         "administrator": "管理员",
         "creator": "创建者",
@@ -1114,16 +1350,6 @@
         "type": "事件类型"
       },
       "loading": "正在加载角色…",
-      "moderation": {
-        "bannedTitle": "已封禁用户",
-        "description": "查看此{{target}}中被禁言和被封禁的用户。",
-        "mutedDetails": "权限等级 {{level}}；发言门槛 {{threshold}}",
-        "mutedTitle": "已禁言用户",
-        "title": "管理",
-        "unban": "解除封禁",
-        "unmute": "解除禁言"
-      },
-      "target": "房间",
       "users": {
         "description": "编辑具有指定 Matrix 权限等级的用户。",
         "editPower": "用户权限等级",
@@ -2979,9 +3205,6 @@
       "editTopic": "编辑主题",
       "invite": "邀请成员",
       "upgrade": "升级空间"
-    },
-    "roles": {
-      "target": "空间"
     },
     "soundboard": {
       "description": "存储在此空间中的音效包将自动被其中的所有语音房间继承。",

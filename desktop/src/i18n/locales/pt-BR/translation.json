@@ -212,7 +212,8 @@
       "saving": "Salvando…",
       "stop": "Parar",
       "toggleSidebar": "Alternar barra lateral",
-      "tryAgain": "Tentar novamente"
+      "tryAgain": "Tentar novamente",
+      "undo": ""
     },
     "cancel": "Cancelar",
     "conjunction": {
@@ -240,7 +241,6 @@
       "signingOut": "Saindo…",
       "unknown": "Desconhecido"
     },
-    "unknown": "desconhecido",
     "values": {
       "no": "Não",
       "yes": "Sim"
@@ -422,16 +422,54 @@
   },
   "invite": {
     "actions": {
+      "inviteToRoom": "",
+      "inviteToSpace": "",
       "roomInvite": "Convidar para a sala",
       "spaceInvite": "Convidar pessoas",
       "spaceInviteContext": "Convidar para o espaço"
     },
+    "chip": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "invalid": "",
+      "remove": ""
+    },
     "dialog": {
-      "description": "Digite um ID de usuário Matrix como @usuario:servidor.com.",
+      "addMorePlaceholder": "",
+      "roomDescription": "",
       "roomTitle": "Convidar pessoas para {{name}}",
+      "sending": "",
+      "sendingProgress": "",
+      "spaceDescription": "",
       "spaceTitle": "Convidar pessoas para {{name}}",
       "submit": "Enviar convite",
-      "userIdLabel": "ID de usuário Matrix"
+      "submitMultiple_one": "",
+      "submitMultiple_many": "",
+      "submitMultiple_other": "",
+      "userIdsLabel": ""
+    },
+    "errors": {
+      "allFailed_one": "",
+      "allFailed_many": "",
+      "allFailed_other": "",
+      "failed": "",
+      "partial": ""
+    },
+    "hint": {
+      "alreadyInRoom": "",
+      "alreadyInSpace": "",
+      "banned": "",
+      "removeInvalid": "",
+      "skippedNote_one": "",
+      "skippedNote_many": "",
+      "skippedNote_other": ""
+    },
+    "toast": {
+      "invitedMultiple_one": "",
+      "invitedMultiple_many": "",
+      "invitedMultiple_other": "",
+      "invitedSingle": ""
     }
   },
   "nativeShutdown": {
@@ -784,7 +822,31 @@
     }
   },
   "roomPeople": {
+    "accessRequestsBanner": {
+      "action": "",
+      "text_one": "",
+      "text_many": "",
+      "text_other": ""
+    },
+    "actions": {
+      "banFromRoom": "",
+      "banFromSpace": "",
+      "copyMxid": "",
+      "copyMxidFor": "",
+      "memberActions": "",
+      "memberActionsFor": "",
+      "muteInRoom": "",
+      "removeFromRoom": "",
+      "removeFromSpace": "",
+      "restoreMember": "",
+      "revokeInvite": "",
+      "unban": "",
+      "unmute": "",
+      "viewProfile": "",
+      "viewProfileFor": ""
+    },
     "advanced": "Permissões avançadas",
+    "alsoMatched": "",
     "applyRole": "Aplicar cargo",
     "audience": {
       "admins": "Administradores e superiores",
@@ -794,22 +856,212 @@
       "moderators": "Moderadores e superiores",
       "named": "{{role}} e superiores"
     },
-    "ban": "Banir {{person}}",
-    "banReason": "Banir {{person}} de {{name}}? Você pode informar um motivo.",
+    "badges": {
+      "invited": "",
+      "muted": "",
+      "restricted": "",
+      "you": ""
+    },
+    "banDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomInviteDescription": "",
+      "spaceDescription": "",
+      "spaceInviteDescription": "",
+      "title": ""
+    },
+    "banned": {
+      "by": "",
+      "reason": ""
+    },
+    "bulk": {
+      "actions": {
+        "ban": "",
+        "changeRole": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revokeInvites": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "andMore_one": "",
+      "andMore_many": "",
+      "andMore_other": "",
+      "banConfirm": "",
+      "banRoomDescription": "",
+      "banRoomInviteDescription": "",
+      "banSpaceDescription": "",
+      "banSpaceInviteDescription": "",
+      "banTitle_one": "",
+      "banTitle_many": "",
+      "banTitle_other": "",
+      "kickConfirm": "",
+      "kickRoomDescription": "",
+      "kickRoomTitle_one": "",
+      "kickRoomTitle_many": "",
+      "kickRoomTitle_other": "",
+      "kickSpaceDescription": "",
+      "kickSpaceTitle_one": "",
+      "kickSpaceTitle_many": "",
+      "kickSpaceTitle_other": "",
+      "muteConfirm": "",
+      "muteDescription": "",
+      "muteElevatedNote_one": "",
+      "muteElevatedNote_many": "",
+      "muteElevatedNote_other": "",
+      "muteTitle_one": "",
+      "muteTitle_many": "",
+      "muteTitle_other": "",
+      "progress": {
+        "ban": "",
+        "mute": "",
+        "remove": "",
+        "restore": "",
+        "revoke": "",
+        "role": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "promoteEqualWarning": "",
+      "restoreConfirm": "",
+      "restoreSpaceDescription": "",
+      "restoreTitle_one": "",
+      "restoreTitle_many": "",
+      "restoreTitle_other": "",
+      "revokeConfirm": "",
+      "revokeDescription": "",
+      "revokeTitle_one": "",
+      "revokeTitle_many": "",
+      "revokeTitle_other": "",
+      "roleRoomDescription": "",
+      "roleSpaceDescription": "",
+      "roleTitle_one": "",
+      "roleTitle_many": "",
+      "roleTitle_other": "",
+      "selectedCount_one": "",
+      "selectedCount_many": "",
+      "selectedCount_other": "",
+      "toast": {
+        "banAll_one": "",
+        "banAll_many": "",
+        "banAll_other": "",
+        "banPartial": "",
+        "muteAll_one": "",
+        "muteAll_many": "",
+        "muteAll_other": "",
+        "mutePartial": "",
+        "removeAll_one": "",
+        "removeAll_many": "",
+        "removeAll_other": "",
+        "removePartial": "",
+        "restoreAll_one": "",
+        "restoreAll_many": "",
+        "restoreAll_other": "",
+        "restorePartial": "",
+        "revokeAll_one": "",
+        "revokeAll_many": "",
+        "revokeAll_other": "",
+        "revokePartial": "",
+        "roleAll_one": "",
+        "roleAll_many": "",
+        "roleAll_other": "",
+        "rolePartial": "",
+        "unbanAll_one": "",
+        "unbanAll_many": "",
+        "unbanAll_other": "",
+        "unbanPartial": "",
+        "unmuteAll_one": "",
+        "unmuteAll_many": "",
+        "unmuteAll_other": "",
+        "unmutePartial": ""
+      },
+      "unbanConfirm": "",
+      "unbanDescription": "",
+      "unbanTitle_one": "",
+      "unbanTitle_many": "",
+      "unbanTitle_other": "",
+      "unmuteAnnouncementDescription": "",
+      "unmuteConfirm": "",
+      "unmuteDescription": "",
+      "unmuteTitle_one": "",
+      "unmuteTitle_many": "",
+      "unmuteTitle_other": ""
+    },
     "changed": "Esta configuração foi alterada enquanto você editava. Feche e abra novamente para revisar o valor atual.",
     "changePerson": "Alterar cargo de {{person}}",
-    "changeRole": "Alterar cargo",
+    "clearSearch": "",
+    "crossSegmentMatch_one": "",
+    "crossSegmentMatch_many": "",
+    "crossSegmentMatch_other": "",
     "current": "Atualmente {{value}}",
-    "customRole": "{{role}} (nível {{level}})",
+    "filters": {
+      "allRoles": "",
+      "mutedOnly": "",
+      "roleLabel": ""
+    },
     "find": "Encontrar um membro",
-    "membersReadOnly": "Seu cargo permite visualizar membros. Você precisa de permissão para gerenciar cargos antes de alterar o cargo de alguém.",
-    "mute": "Silenciar {{person}}",
+    "headingCount_one": "",
+    "headingCount_many": "",
+    "headingCount_other": "",
+    "headingLoading": "",
+    "kickDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "roomTitle": "",
+      "spaceDescription": "",
+      "spaceTitle": ""
+    },
+    "meta": {
+      "invitedCount_one": "",
+      "invitedCount_many": "",
+      "invitedCount_other": "",
+      "membersCount_one": "",
+      "membersCount_many": "",
+      "membersCount_other": "",
+      "yourRole": ""
+    },
+    "moderation": {
+      "reasonLabel": "",
+      "reasonPlaceholder": "",
+      "spaceReasonPlaceholder": ""
+    },
+    "muted": {
+      "announcementSubtext": "",
+      "roomSubtext": "",
+      "spaceSubtext": ""
+    },
+    "muteElevated": {
+      "confirm": "",
+      "description": "",
+      "muting": "",
+      "title": ""
+    },
     "noMatches": "Nenhum membro encontrado.",
+    "noSearchMatches": "",
     "promoteEqualTitle": "Promover {{person}} ao seu nível?",
     "promoteEqualWarning": "Atribuir o cargo {{role}} a {{person}} iguala o seu próprio nível de permissão. Depois disso, você não poderá rebaixar o cargo nem remover essa pessoa.",
     "refresh": "Atualizar membros e permissões",
     "refreshAfterSave": "Alteração salva. Atualize para ver as configurações mais recentes. {{reason}}",
-    "roleScope": "Isso altera o cargo de {{id}} apenas em {{name}}.",
+    "revokeInviteDialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "roleLocked": {
+      "higherOrEqual": "",
+      "noPermission": "",
+      "roomCreator": "",
+      "self": "",
+      "spaceCreator": ""
+    },
+    "roleMenu": {
+      "spaceScope": ""
+    },
+    "roles": {
+      "muted": "",
+      "restricted": ""
+    },
     "rules": {
       "allowed": "Você tem esta permissão.",
       "apply": "Aplicar permissão",
@@ -826,10 +1078,55 @@
       "topic": "Quem pode editar o tópico?"
     },
     "search": "Pesquisar por nome ou ID Matrix",
-    "unban": "Permitir que {{id}} entre novamente?",
-    "unmute": "Remover silenciamento de {{person}}",
-    "waitForUpdate": "Aguarde a conclusão da atualização atual.",
-    "yourRole": "Seu cargo é {{role}}."
+    "segments": {
+      "ariaLabel": "",
+      "banned": "",
+      "invited": "",
+      "members": "",
+      "muted": "",
+      "restricted": ""
+    },
+    "select": {
+      "clear": "",
+      "done": "",
+      "enter": "",
+      "selectAllShown_one": "",
+      "selectAllShown_many": "",
+      "selectAllShown_other": "",
+      "toggleRow": ""
+    },
+    "showingCount": "",
+    "sort": {
+      "homeserver": "",
+      "label": "",
+      "name": "",
+      "role": ""
+    },
+    "spaceScopeShort": "",
+    "toast": {
+      "banned": "",
+      "copiedMxid": "",
+      "muted": "",
+      "removed": "",
+      "restored": "",
+      "revokedInvite": "",
+      "roleChanged": "",
+      "unbanned": "",
+      "unmuted": ""
+    },
+    "unbanDialog": {
+      "confirm": "",
+      "roomDescription": "",
+      "spaceDescription": "",
+      "title": "",
+      "unbanning": ""
+    },
+    "unmuteAnnouncement": {
+      "description": "",
+      "title": "",
+      "unmuting": ""
+    },
+    "waitForUpdate": "Aguarde a conclusão da atualização atual."
   },
   "roomProfile": {
     "name": "Nome",
@@ -1008,7 +1305,6 @@
         "readOnly": "Você pode visualizar as solicitações de acesso pendentes, mas precisa de permissão para convidar, expulsar ou banir membros para agir sobre elas.",
         "title": "Solicitações de acesso"
       },
-      "loading": "Carregando membros…",
       "roles": {
         "administrator": "Administrador",
         "creator": "Criador",
@@ -1140,16 +1436,6 @@
         "type": "Tipo de evento"
       },
       "loading": "Carregando cargos…",
-      "moderation": {
-        "bannedTitle": "Usuários banidos",
-        "description": "Veja os usuários silenciados e banidos ({{target}}).",
-        "mutedDetails": "Nível {{level}}; limite para mensagens {{threshold}}",
-        "mutedTitle": "Usuários silenciados",
-        "title": "Moderação",
-        "unban": "Desbanir",
-        "unmute": "Remover silenciamento"
-      },
-      "target": "sala",
       "users": {
         "description": "Edite usuários com níveis de permissão Matrix explícitos.",
         "editPower": "Nível de permissão do usuário",
@@ -3031,9 +3317,6 @@
       "editTopic": "Editar tópico",
       "invite": "Convidar membros",
       "upgrade": "Atualizar espaço"
-    },
-    "roles": {
-      "target": "espaço"
     },
     "soundboard": {
       "description": "Os pacotes de soundboard armazenados neste espaço são herdados automaticamente por todas as salas de voz dentro dele.",

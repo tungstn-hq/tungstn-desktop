@@ -2017,6 +2017,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async kickSpaceUser(clientId: string, spaceId: string, userId: string, reason: string | null): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("kick_space_user", { clientId, spaceId, userId, reason }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async banSpaceUser(clientId: string, spaceId: string, userId: string, reason: string | null): Promise<Result<null, CommandError>> {
         try {
             return { status: "ok", data: await invoke("ban_space_user", { clientId, spaceId, userId, reason }) };

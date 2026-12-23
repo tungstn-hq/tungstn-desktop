@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use matrix_sdk::room::Room as MatrixRoom;
 use matrix_sdk::room::RoomMemberRole;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::events::{MessageLikeEventType, StateEventType};
 use matrix_sdk::ruma::{OwnedUserId, int};
@@ -20,7 +21,7 @@ use crate::error::Result;
 use crate::matrix_ops::{room_members_via_ops, room_permissions_via_ops};
 use crate::models::member::{MemberInfo, MemberPresence, MemberRole};
 use crate::models::permissions::Permissions;
-use crate::room::{LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE};
+use crate::room::{LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE, RoomMembership};
 
 /// Focused room membership and power-level API.
 ///
@@ -81,6 +82,17 @@ fn map_member_role(role: RoomMemberRole) -> MemberRole {
     }
 }
 
+fn map_member_membership(membership: &MembershipState) -> RoomMembership {
+    match membership {
+        MembershipState::Join => RoomMembership::Joined,
+        MembershipState::Invite => RoomMembership::Invited,
+        MembershipState::Knock => RoomMembership::Knocked,
+        MembershipState::Leave => RoomMembership::Left,
+        MembershipState::Ban => RoomMembership::Banned,
+        _ => RoomMembership::Unknown,
+    }
+}
+
 fn member_map_entry(
     user_id: String,
     display_name: Option<String>,
@@ -96,6 +108,7 @@ fn member_info_from_parts(
     avatar_url: Option<String>,
     role: RoomMemberRole,
     power_level: UserPowerLevel,
+    membership: &MembershipState,
 ) -> MemberInfo {
     let is_creator = matches!(power_level, UserPowerLevel::Infinite);
     MemberInfo {
@@ -110,6 +123,7 @@ fn member_info_from_parts(
             user_power_level_i64(power_level)
         },
         is_creator,
+        membership: map_member_membership(membership),
     }
 }
 
@@ -123,6 +137,7 @@ fn map_member_info(member: matrix_sdk::room::RoomMember) -> MemberInfo {
             .and_then(|url| crate::media::validated_mxc(url.as_str()).map(str::to_owned)),
         member.suggested_role_for_power_level(),
         power_level,
+        member.membership(),
     )
 }
 
@@ -208,11 +223,14 @@ pub async fn build_member_map_for_room(
 #[cfg(test)]
 mod tests {
     use super::{
-        map_member_role, member_info_from_parts, member_map_entry, permissions_from_power_levels,
+        map_member_membership, map_member_role, member_info_from_parts, member_map_entry,
+        permissions_from_power_levels,
     };
 
     use crate::models::member::{MemberPresence, MemberRole};
+    use crate::room::RoomMembership;
     use matrix_sdk::room::RoomMemberRole;
+    use matrix_sdk::ruma::events::room::member::MembershipState;
     use matrix_sdk::ruma::events::room::power_levels::{
         RoomPowerLevels, RoomPowerLevelsSource, UserPowerLevel,
     };
@@ -254,6 +272,34 @@ mod tests {
     }
 
     #[test]
+    fn maps_every_matrix_membership_state_to_room_membership() {
+        assert_eq!(
+            map_member_membership(&MembershipState::Join),
+            RoomMembership::Joined
+        );
+        assert_eq!(
+            map_member_membership(&MembershipState::Invite),
+            RoomMembership::Invited
+        );
+        assert_eq!(
+            map_member_membership(&MembershipState::Knock),
+            RoomMembership::Knocked
+        );
+        assert_eq!(
+            map_member_membership(&MembershipState::Leave),
+            RoomMembership::Left
+        );
+        assert_eq!(
+            map_member_membership(&MembershipState::Ban),
+            RoomMembership::Banned
+        );
+        assert_eq!(
+            map_member_membership(&MembershipState::from("org.example.custom")),
+            RoomMembership::Unknown
+        );
+    }
+
+    #[test]
     fn member_info_from_parts_preserves_profile_fields_and_defaults_presence() {
         let member = member_info_from_parts(
             "@alice:example.com".to_owned(),
@@ -261,6 +307,7 @@ mod tests {
             Some("mxc://avatar".to_owned()),
             RoomMemberRole::Moderator,
             UserPowerLevel::Int(int!(50)),
+            &MembershipState::Join,
         );
 
         assert_eq!(member.user_id, "@alice:example.com");
@@ -270,6 +317,17 @@ mod tests {
         assert_eq!(member.presence, MemberPresence::Unknown);
         assert_eq!(member.power_level, Some(50));
         assert!(!member.is_creator);
+        assert_eq!(member.membership, RoomMembership::Joined);
+
+        let invited = member_info_from_parts(
+            "@bob:example.com".to_owned(),
+            None,
+            None,
+            RoomMemberRole::User,
+            UserPowerLevel::Int(int!(0)),
+            &MembershipState::Invite,
+        );
+        assert_eq!(invited.membership, RoomMembership::Invited);
     }
 
     #[test]
@@ -290,10 +348,12 @@ mod tests {
             None,
             RoomMemberRole::Creator,
             power_levels.for_user(&creator),
+            &MembershipState::Join,
         );
         assert_eq!(creator_member.role, MemberRole::Administrator);
         assert_eq!(creator_member.power_level, None);
         assert!(creator_member.is_creator);
+        assert_eq!(creator_member.membership, RoomMembership::Joined);
     }
 
     #[test]

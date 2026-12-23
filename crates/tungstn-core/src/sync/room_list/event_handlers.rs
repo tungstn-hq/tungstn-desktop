@@ -30,6 +30,7 @@ impl SyncEventHandlers {
             service.register_receipt_handler(),
             service.register_power_levels_handler(),
             service.register_power_level_tags_handler(),
+            service.register_member_handler(),
             service.register_pins_handler(),
             service.register_call_member_handler(),
             service.register_message_handler(),
@@ -205,6 +206,30 @@ impl RoomListObserver {
         let events = self.events.clone();
         let handle = self.session.client.add_event_handler(
             move |_: matrix_sdk::ruma::events::room::power_levels::SyncRoomPowerLevelsEvent,
+                  room: matrix_sdk::Room| {
+                let session = session.clone();
+                let client_id = client_id.clone();
+                let events = events.clone();
+                async move {
+                    if session.is_hidden_vault_room(room.room_id()) {
+                        return;
+                    }
+                    events.emit(AppEvent::RoomUpdated {
+                        client_id,
+                        room_id: room.room_id().to_string(),
+                    });
+                }
+            },
+        );
+        self.event_handler_drop_guard(handle)
+    }
+
+    fn register_member_handler(&self) -> EventHandlerDropGuard {
+        let session = self.session.clone();
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        let handle = self.session.client.add_event_handler(
+            move |_: matrix_sdk::ruma::events::room::member::SyncRoomMemberEvent,
                   room: matrix_sdk::Room| {
                 let session = session.clone();
                 let client_id = client_id.clone();
