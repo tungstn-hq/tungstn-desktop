@@ -51,6 +51,42 @@ impl<'a> ErrorProjection<'a> {
         command_error.message = self.user_message.to_owned();
         command_error
     }
+
+    fn project_expected_remote_lookup(self, error: CoreError) -> CommandError {
+        let is_expected_non_api = matches!(
+            error,
+            CoreError::ProfileRateLimited { .. } | CoreError::Network(_)
+        );
+        let is_matrix_api = matches!(error, CoreError::MatrixApi { .. });
+        let mut command_error = project_core_error(error);
+        let is_expected = is_expected_non_api
+            || (is_matrix_api
+                && matches!(
+                    command_error.http_status_code,
+                    Some(403 | 404 | 429 | 502 | 503 | 504)
+                ));
+        if is_expected {
+            tracing::debug!(
+                error_kind = ?command_error.kind,
+                error_code = ?command_error.code,
+                matrix_error_code = ?command_error.matrix_error_code,
+                http_status_code = ?command_error.http_status_code,
+                "{}",
+                self.log_message
+            );
+        } else {
+            tracing::error!(
+                error_kind = ?command_error.kind,
+                error_code = ?command_error.code,
+                matrix_error_code = ?command_error.matrix_error_code,
+                http_status_code = ?command_error.http_status_code,
+                "{}",
+                self.log_message
+            );
+        }
+        command_error.message = self.user_message.to_owned();
+        command_error
+    }
 }
 
 pub(in crate::commands) fn map_command_error(
@@ -123,6 +159,12 @@ pub(in crate::commands) fn sanitize_err(
     move |error| ErrorProjection::redacted(context).project_redacted(error)
 }
 
+pub(in crate::commands) fn sanitize_expected_remote_lookup_err(
+    context: &'static str,
+) -> impl FnOnce(CoreError) -> CommandError {
+    move |error| ErrorProjection::redacted(context).project_expected_remote_lookup(error)
+}
+
 #[cfg(test)]
 mod projection_contracts {
     use std::{
@@ -159,7 +201,7 @@ mod projection_contracts {
         }
     }
 
-    fn capture_error_log<T>(action: impl FnOnce() -> T) -> (T, String) {
+    fn capture_logs_at_level<T>(level: tracing::Level, action: impl FnOnce() -> T) -> (T, String) {
         // Other test threads may register the same callsite before this scoped capture.
         tungstn_core::init_logging();
         let logs = CapturedLogs::default();
@@ -167,7 +209,7 @@ mod projection_contracts {
             .with_ansi(false)
             .without_time()
             .with_target(false)
-            .with_max_level(tracing::Level::ERROR)
+            .with_max_level(level)
             .with_writer(logs.clone())
             .finish();
         let result = tracing::subscriber::with_default(subscriber, action);
@@ -175,6 +217,10 @@ mod projection_contracts {
             String::from_utf8(logs.0.lock().expect("read captured tracing output").clone())
                 .expect("tracing output is UTF-8");
         (result, output)
+    }
+
+    fn capture_error_log<T>(action: impl FnOnce() -> T) -> (T, String) {
+        capture_logs_at_level(tracing::Level::ERROR, action)
     }
 
     #[test]
@@ -358,5 +404,169 @@ mod projection_contracts {
         assert!(logs.contains("Failed to restore persisted session"));
         assert!(!logs.contains(SECRET_CONTEXT));
         assert!(!logs.contains(SECRET_CAUSE));
+    }
+
+    #[test]
+    fn expected_remote_lookup_errors_log_at_debug_and_preserve_redacted_wire_payload() {
+        const SECRET_DETAIL: &str =
+            "https://remote.example/_matrix/client/v3/profile/@secret:remote.example?token=abc";
+
+        let expected_cases = [
+            (
+                CoreError::ProfileRateLimited {
+                    retry_after_ms: 90_000,
+                },
+                ErrorKind::MatrixApi,
+                Some("M_LIMIT_EXCEEDED"),
+                Some(429_u16),
+                Some(90_000_u64),
+            ),
+            (
+                CoreError::Network(format!("Request timed out {SECRET_DETAIL}")),
+                ErrorKind::Network,
+                None,
+                None,
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_FORBIDDEN".to_owned(),
+                    code: Some("403".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_FORBIDDEN"),
+                Some(403),
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_NOT_FOUND".to_owned(),
+                    code: Some("404".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_NOT_FOUND"),
+                Some(404),
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_LIMIT_EXCEEDED".to_owned(),
+                    code: Some("429".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_LIMIT_EXCEEDED"),
+                Some(429),
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_UNKNOWN".to_owned(),
+                    code: Some("502".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_UNKNOWN"),
+                Some(502),
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_UNKNOWN".to_owned(),
+                    code: Some("503".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_UNKNOWN"),
+                Some(503),
+                None,
+            ),
+            (
+                CoreError::MatrixApi {
+                    kind: "M_UNKNOWN".to_owned(),
+                    code: Some("504".to_owned()),
+                    msg: SECRET_DETAIL.to_owned(),
+                },
+                ErrorKind::MatrixApi,
+                Some("M_UNKNOWN"),
+                Some(504),
+                None,
+            ),
+        ];
+
+        for (error, expected_kind, expected_matrix_code, expected_status, expected_retry_after) in
+            expected_cases
+        {
+            let (projected, logs) = capture_logs_at_level(tracing::Level::DEBUG, || {
+                sanitize_expected_remote_lookup_err("Failed to load user profile")(error)
+            });
+            let serialized = serde_json::to_string(&projected).expect("serialize error");
+
+            assert_eq!(
+                std::mem::discriminant(&projected.kind),
+                std::mem::discriminant(&expected_kind)
+            );
+            assert_eq!(projected.matrix_error_code.as_deref(), expected_matrix_code);
+            assert_eq!(projected.http_status_code, expected_status);
+            assert_eq!(projected.retry_after_ms, expected_retry_after);
+            assert_eq!(projected.message, "Failed to load user profile");
+            assert!(!serialized.contains(SECRET_DETAIL));
+            assert!(
+                logs.contains("DEBUG") && logs.contains("Failed to load user profile"),
+                "expected DEBUG log, got: {logs}"
+            );
+            assert!(
+                !logs.contains("ERROR"),
+                "did not expect ERROR log, got: {logs}"
+            );
+            assert!(!logs.contains(SECRET_DETAIL), "logs leaked secret: {logs}");
+        }
+    }
+
+    #[test]
+    fn unexpected_remote_lookup_errors_still_log_at_error_and_redact_details() {
+        const SECRET_DETAIL: &str = "internal-secret-token=xyz";
+
+        let unexpected_cases = [
+            CoreError::ClientNotFound(SECRET_DETAIL.to_owned()),
+            CoreError::session_invalidated(false, SECRET_DETAIL),
+            CoreError::InvalidInput(SECRET_DETAIL.to_owned()),
+            CoreError::Storage(rusqlite::Error::InvalidQuery),
+            CoreError::Crypto(SECRET_DETAIL.to_owned()),
+            CoreError::Io(std::io::Error::other(SECRET_DETAIL)),
+            CoreError::Other(anyhow::Error::msg(SECRET_DETAIL)),
+            CoreError::MatrixApi {
+                kind: "M_BAD_JSON".to_owned(),
+                code: Some("400".to_owned()),
+                msg: SECRET_DETAIL.to_owned(),
+            },
+            CoreError::MatrixApi {
+                kind: "M_UNAUTHORIZED".to_owned(),
+                code: Some("401".to_owned()),
+                msg: SECRET_DETAIL.to_owned(),
+            },
+            CoreError::MatrixApi {
+                kind: "M_UNKNOWN".to_owned(),
+                code: Some("500".to_owned()),
+                msg: SECRET_DETAIL.to_owned(),
+            },
+        ];
+
+        for error in unexpected_cases {
+            let (projected, logs) = capture_logs_at_level(tracing::Level::DEBUG, || {
+                sanitize_expected_remote_lookup_err("Failed to load user profile")(error)
+            });
+            let serialized = serde_json::to_string(&projected).expect("serialize error");
+
+            assert_eq!(projected.message, "Failed to load user profile");
+            assert!(!serialized.contains(SECRET_DETAIL));
+            assert!(
+                logs.contains("ERROR") && logs.contains("Failed to load user profile"),
+                "expected ERROR log, got: {logs}"
+            );
+            assert!(!logs.contains(SECRET_DETAIL), "logs leaked secret: {logs}");
+        }
     }
 }

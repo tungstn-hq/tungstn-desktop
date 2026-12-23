@@ -511,3 +511,82 @@ async fn profile_field_support_gates_banner_and_member_card_keys_independently()
         })
     );
 }
+
+#[tokio::test]
+async fn get_user_profile_makes_single_attempt_on_502_and_429_even_with_client_retries() {
+    use std::time::Instant;
+
+    use matrix_sdk::config::RequestConfig;
+
+    let server = MatrixMockServer::new().await;
+    let client = server
+        .client_builder()
+        .server_versions(vec![MatrixVersion::V1_16])
+        .on_builder(|builder| builder.request_config(RequestConfig::new().retry_limit(3)))
+        .build()
+        .await;
+    let handle = ProfileHandle::new(
+        Arc::new(ClientSession::new("test".into(), client, None)),
+        Arc::new(tokio::sync::Mutex::new(())),
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/v3/profile/@down:remote.example"))
+        .respond_with(ResponseTemplate::new(502).set_body_json(json!({
+            "errcode": "M_UNKNOWN",
+            "error": "Bad Gateway"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let err_502 = handle
+        .get_user_profile("@down:remote.example")
+        .await
+        .expect_err("502 should fail without retrying");
+    assert!(
+        matches!(
+            err_502,
+            crate::error::CoreError::MatrixApi {
+                ref code,
+                ..
+            } if code.as_deref() == Some("502")
+        ),
+        "unexpected error for 502: {err_502:?}"
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/v3/profile/@limited:remote.example"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("Retry-After", "60")
+                .set_body_json(json!({
+                    "errcode": "M_LIMIT_EXCEEDED",
+                    "error": "Too Many Requests",
+                    "retry_after_ms": 60000
+                })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let started = Instant::now();
+    let err_429 = handle
+        .get_user_profile("@limited:remote.example")
+        .await
+        .expect_err("429 should fail immediately without sleeping or retrying");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "429 profile lookup should not sleep before returning: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        matches!(
+            err_429,
+            crate::error::CoreError::ProfileRateLimited {
+                retry_after_ms: 60_000
+            }
+        ),
+        "unexpected error for 429: {err_429:?}"
+    );
+}

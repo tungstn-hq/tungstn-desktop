@@ -3,7 +3,9 @@
 pub(crate) mod routing;
 mod soundboard;
 
-use super::error_projection::{map_command_error, map_emoticon_error, sanitize_err};
+use super::error_projection::{
+    map_command_error, map_emoticon_error, sanitize_err, sanitize_expected_remote_lookup_err,
+};
 use super::staged_upload::{read_avatar_file, read_emoticon_file};
 use crate::error::Result;
 use crate::state::AppState;
@@ -272,7 +274,9 @@ async fn get_user_profile(
         profile.get_user_profile(&user_id).await
     }
     .await
-    .map_err(sanitize_err("Failed to load user profile"))
+    .map_err(sanitize_expected_remote_lookup_err(
+        "Failed to load user profile",
+    ))
 }
 
 async fn get_profile_field_support(

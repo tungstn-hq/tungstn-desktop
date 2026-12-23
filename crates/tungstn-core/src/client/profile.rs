@@ -1,9 +1,11 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::error::Result;
 use mime::Mime;
 use serde_json::json;
 
+use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma;
 use matrix_sdk::ruma::api::client::profile::get_profile;
 use matrix_sdk::ruma::api::error::ErrorKind;
@@ -22,6 +24,13 @@ mod username_style;
 
 const PROFILE_BIO_KEY: &str = "chat.tungstn.profile_bio";
 const PROFILE_STATUS_KEY: &str = "chat.tungstn.profile_status";
+const PROFILE_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn profile_lookup_request_config() -> RequestConfig {
+    RequestConfig::new()
+        .disable_retry()
+        .timeout(PROFILE_LOOKUP_TIMEOUT)
+}
 
 /// Profile operations bound to one authenticated client generation.
 ///
@@ -148,6 +157,7 @@ impl ProfileHandle {
             .session
             .client
             .send(get_profile::v3::Request::new(ruma_user_id.to_owned()))
+            .with_request_config(profile_lookup_request_config())
             .await
             .map_err(profile_lookup_error)?;
 

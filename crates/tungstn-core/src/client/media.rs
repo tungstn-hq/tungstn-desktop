@@ -218,4 +218,62 @@ mod tests {
             Err(MediaFetchError::InvalidThumbnailMethod)
         ));
     }
+
+    #[tokio::test]
+    async fn media_handle_with_bounded_fetcher_makes_single_attempt_on_502() {
+        use matrix_sdk::{
+            config::RequestConfig, ruma::api::MatrixVersion, test_utils::mocks::MatrixMockServer,
+        };
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![MatrixVersion::V1_11])
+            .on_builder(|builder| {
+                builder
+                    .request_config(RequestConfig::new().retry_limit(3))
+                    .media_fetcher(Arc::new(crate::auth::client_factory::BoundedMediaFetcher))
+            })
+            .build()
+            .await;
+        let handle = MediaHandle::new(Arc::new(ClientSession::new("test".into(), client, None)));
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/thumbnail/remote.example/avatar502",
+            ))
+            .respond_with(ResponseTemplate::new(502).set_body_string("Bad Gateway"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch_thumbnail(
+                "mxc://remote.example/avatar502",
+                96,
+                96,
+                Some("crop"),
+                false,
+            )
+            .await
+            .expect_err("thumbnail 502 should fail without SDK retries");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/remote.example/original502",
+            ))
+            .respond_with(ResponseTemplate::new(502).set_body_string("Bad Gateway"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch("mxc://remote.example/original502")
+            .await
+            .expect_err("file 502 should fail without SDK retries");
+    }
 }

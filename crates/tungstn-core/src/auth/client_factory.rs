@@ -1,9 +1,10 @@
-use std::{future::Future, path::PathBuf, pin::Pin, time::Duration};
+use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 
 use matrix_sdk::{
-    Client as MatrixClient, ThreadingSupport,
+    BoxFuture, Client as MatrixClient, SharedObservable, ThreadingSupport, TransmissionProgress,
     config::RequestConfig,
     encryption::{BackupDownloadStrategy, EncryptionSettings},
+    media::{DefaultMediaFetcher, MediaFetcher, MediaFormat, MediaRequestParameters},
     sliding_sync::VersionBuilder as SlidingSyncVersionBuilder,
 };
 use matrix_sdk_base::crypto::CollectStrategy;
@@ -86,6 +87,54 @@ const DEFAULT_REQUEST_RETRY_LIMIT: usize = 3;
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const HTTP2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const HTTP2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
+const MEDIA_THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(15);
+const MEDIA_FILE_TIMEOUT: Duration = Duration::from_secs(120);
+
+static DEFAULT_MEDIA_FETCHER: DefaultMediaFetcher = DefaultMediaFetcher;
+
+/// Single-shot media fetcher with bounded per-format HTTP timeouts.
+///
+/// Replaces the SDK's unbounded media timeout and disables automatic retries
+/// so unreachable federated media fails fast instead of stalling queues.
+#[derive(Debug, Default)]
+pub(crate) struct BoundedMediaFetcher;
+
+impl BoundedMediaFetcher {
+    pub(crate) fn request_config_for(format: &MediaFormat) -> RequestConfig {
+        let timeout = match format {
+            MediaFormat::Thumbnail(_) => MEDIA_THUMBNAIL_TIMEOUT,
+            MediaFormat::File => MEDIA_FILE_TIMEOUT,
+        };
+        RequestConfig::new().timeout(timeout).disable_retry()
+    }
+}
+
+impl MediaFetcher for BoundedMediaFetcher {
+    fn fetch_media_content<'a>(
+        &'a self,
+        client: &'a MatrixClient,
+        request: &'a MediaRequestParameters,
+        progress: Option<SharedObservable<TransmissionProgress>>,
+    ) -> BoxFuture<'a, std::result::Result<Vec<u8>, matrix_sdk::Error>> {
+        let request_config = Self::request_config_for(&request.format);
+        self.fetch_media_content_with_config(client, request, request_config, progress)
+    }
+
+    fn fetch_media_content_with_config<'a>(
+        &'a self,
+        client: &'a MatrixClient,
+        request: &'a MediaRequestParameters,
+        request_config: RequestConfig,
+        progress: Option<SharedObservable<TransmissionProgress>>,
+    ) -> BoxFuture<'a, std::result::Result<Vec<u8>, matrix_sdk::Error>> {
+        DEFAULT_MEDIA_FETCHER.fetch_media_content_with_config(
+            client,
+            request,
+            request_config,
+            progress,
+        )
+    }
+}
 
 fn sdk_request_config() -> RequestConfig {
     RequestConfig::new()
@@ -132,6 +181,7 @@ impl AuthenticationClientFactory for SdkAuthenticationClientFactory {
             let builder = MatrixClient::builder()
                 .http_client(http)
                 .request_config(sdk_request_config())
+                .media_fetcher(Arc::new(BoundedMediaFetcher))
                 .handle_refresh_tokens()
                 // Let SDK LatestEvents recover previews when the cached timeline is empty.
                 .with_enable_automatic_back_pagination(true)
@@ -191,6 +241,8 @@ mod tests {
         assert_eq!(DEFAULT_REQUEST_TIMEOUT, Duration::from_secs(30));
         assert_eq!(HTTP2_KEEP_ALIVE_INTERVAL, Duration::from_secs(10));
         assert_eq!(HTTP2_KEEP_ALIVE_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(MEDIA_THUMBNAIL_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(MEDIA_FILE_TIMEOUT, Duration::from_secs(120));
         assert!(matches!(
             room_key_recipient_strategy(),
             CollectStrategy::ErrorOnVerifiedUserProblem
@@ -201,6 +253,101 @@ mod tests {
                 with_subscriptions: false
             }
         ));
+    }
+
+    #[test]
+    fn bounded_media_fetcher_configures_single_shot_per_format_timeouts() {
+        use matrix_sdk::{
+            media::{MediaFormat, MediaThumbnailSettings},
+            ruma::uint,
+        };
+
+        let thumb_config = BoundedMediaFetcher::request_config_for(&MediaFormat::Thumbnail(
+            MediaThumbnailSettings::new(uint!(96), uint!(96)),
+        ));
+        let thumb_debug = format!("{thumb_config:?}");
+        assert!(
+            thumb_debug.contains("timeout: Some(15s)"),
+            "thumb_debug={thumb_debug}"
+        );
+        assert!(
+            thumb_debug.contains("retry_limit: 0"),
+            "thumb_debug={thumb_debug}"
+        );
+
+        let file_config = BoundedMediaFetcher::request_config_for(&MediaFormat::File);
+        let file_debug = format!("{file_config:?}");
+        assert!(
+            file_debug.contains("timeout: Some(120s)"),
+            "file_debug={file_debug}"
+        );
+        assert!(
+            file_debug.contains("retry_limit: 0"),
+            "file_debug={file_debug}"
+        );
+    }
+
+    #[tokio::test]
+    async fn bounded_media_fetcher_performs_single_attempt_on_502_with_retry_client() {
+        use matrix_sdk::{
+            media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+            ruma::{api::MatrixVersion, events::room::MediaSource, owned_mxc_uri, uint},
+            test_utils::mocks::MatrixMockServer,
+        };
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![MatrixVersion::V1_11])
+            .on_builder(|builder| {
+                builder
+                    .request_config(RequestConfig::new().retry_limit(3))
+                    .media_fetcher(Arc::new(BoundedMediaFetcher))
+            })
+            .build()
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/thumbnail/remote.example/thumb502",
+            ))
+            .respond_with(ResponseTemplate::new(502).set_body_string("Bad Gateway"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let thumb_request = MediaRequestParameters {
+            source: MediaSource::Plain(owned_mxc_uri!("mxc://remote.example/thumb502")),
+            format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(96), uint!(96))),
+        };
+        client
+            .media()
+            .get_media_content(&thumb_request, false)
+            .await
+            .expect_err("502 thumbnail fetch should fail after one attempt");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/remote.example/file502",
+            ))
+            .respond_with(ResponseTemplate::new(502).set_body_string("Bad Gateway"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let file_request = MediaRequestParameters {
+            source: MediaSource::Plain(owned_mxc_uri!("mxc://remote.example/file502")),
+            format: MediaFormat::File,
+        };
+        client
+            .media()
+            .get_media_content(&file_request, false)
+            .await
+            .expect_err("502 file fetch should fail after one attempt");
     }
 
     #[test]
