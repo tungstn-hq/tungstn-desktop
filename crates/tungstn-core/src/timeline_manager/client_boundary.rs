@@ -1,0 +1,85 @@
+use crate::{error::Result, room::RoomHandle};
+
+use super::{TimelineManager, TimelineOpen, TimelineOpenReservation};
+
+impl TimelineOpenReservation {
+    fn validate_account(&self, room: &RoomHandle) -> Result<()> {
+        if self.inner.key().client_id() != room.client_id.as_str() {
+            return Err(crate::error::CoreError::msg(
+                "Timeline reservation does not match the requested account",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl TimelineManager {
+    /// Open a live timeline from a previously allocated reservation.
+    pub async fn open_reserved_timeline(
+        &self,
+        reservation: TimelineOpenReservation,
+        room: RoomHandle,
+    ) -> Result<TimelineOpen> {
+        self.open_reserved_timeline_with_options(reservation, room, false)
+            .await
+    }
+
+    /// Open a live timeline from a previously allocated reservation, optionally
+    /// bypassing and evicting any warm detached timeline handle.
+    pub async fn open_reserved_timeline_with_options(
+        &self,
+        reservation: TimelineOpenReservation,
+        room: RoomHandle,
+        force_refresh: bool,
+    ) -> Result<TimelineOpen> {
+        reservation.validate_account(&room)?;
+        let own_user_id = room.own_user_id();
+        let room = room.matrix_room();
+        self.open_reserved_matrix_timeline(reservation, room, own_user_id, force_refresh)
+            .await
+    }
+
+    /// Prepare a contiguous live timeline through the retained reading window.
+    /// The installed subscription stays authoritative until preparation succeeds.
+    pub async fn open_reserved_live_timeline_at(
+        &self,
+        reservation: TimelineOpenReservation,
+        room: RoomHandle,
+        anchor_event_id: &str,
+    ) -> Result<TimelineOpen> {
+        reservation.validate_account(&room)?;
+        let own_user_id = room.own_user_id();
+        self.open_timeline_with_focus(
+            reservation,
+            room.matrix_room(),
+            own_user_id,
+            matrix_sdk_ui::timeline::TimelineFocus::Live {
+                hide_threaded_events: true,
+            },
+            Some(anchor_event_id),
+            false,
+        )
+        .await
+    }
+
+    /// Open an event-focused timeline from a previously allocated reservation.
+    pub async fn open_reserved_timeline_around_event(
+        &self,
+        reservation: TimelineOpenReservation,
+        room: RoomHandle,
+        event_id: &str,
+        num_context_events: u16,
+    ) -> Result<TimelineOpen> {
+        reservation.validate_account(&room)?;
+        let own_user_id = room.own_user_id();
+        let room = room.matrix_room();
+        self.open_reserved_matrix_timeline_around_event(
+            reservation,
+            room,
+            own_user_id,
+            event_id,
+            num_context_events,
+        )
+        .await
+    }
+}

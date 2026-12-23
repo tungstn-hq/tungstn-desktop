@@ -1,0 +1,124 @@
+[
+  {
+    "id": "commandPalette.toggle",
+    "title": "Toggle command palette",
+    "domain": "commandPalette"
+  },
+  {
+    "id": "composer.focus",
+    "title": "Focus message composer",
+    "domain": "composer"
+  },
+  {
+    "id": "dialog.close",
+    "title": "Close dialog",
+    "domain": "dialog"
+  },
+  {
+    "id": "inbox.open",
+    "title": "Open Inbox",
+    "domain": "room"
+  },
+  {
+    "id": "room.openNextUnread",
+    "title": "Open next unread room",
+    "domain": "room"
+  },
+  {
+    "id": "room.searchMessages",
+    "title": "Search messages",
+    "domain": "room"
+  },
+  {
+    "id": "settings.close",
+    "title": "Close settings",
+    "domain": "settings"
+  },
+  {
+    "id": "settings.open",
+    "title": "Open settings",
+    "domain": "settings"
+  },
+  {
+    "id": "shortcuts.show",
+    "title": "Show keyboard shortcuts",
+    "domain": "dialog"
+  },
+  {
+    "id": "voice.toggleMute",
+    "title": "Toggle mute",
+    "domain": "voice",
+    "globalShortcut": {
+      "description": "Toggle voice mute",
+      "preferredTrigger": "CTRL+SHIFT+m"
+    }
+  },
+  {
+    "id": "voice.toggleDeafen",
+    "title": "Toggle deafen",
+    "domain": "voice",
+    "globalShortcut": {
+      "description": "Toggle voice deafen",
+      "preferredTrigger": "CTRL+SHIFT+d"
+    }
+  },
+  {
+    "id": "voice.leaveCall",
+    "title": "Leave call",
+    "domain": "voice",
+    "globalShortcut": {
+      "description": "Leave voice call",
+      "preferredTrigger": "CTRL+SHIFT+h"
+    }
+  },
+  {
+    "id": "voice.pushToTalk",
+    "title": "Push to talk",
+    "domain": "voice"
+  },
+  {
+    "id": "soundboard.favorite.1",
+    "title": "Play favorite sound 1",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.2",
+    "title": "Play favorite sound 2",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.3",
+    "title": "Play favorite sound 3",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.4",
+    "title": "Play favorite sound 4",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.5",
+    "title": "Play favorite sound 5",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.6",
+    "title": "Play favorite sound 6",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.7",
+    "title": "Play favorite sound 7",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.favorite.8",
+    "title": "Play favorite sound 8",
+    "domain": "soundboard"
+  },
+  {
+    "id": "soundboard.stopAll",
+    "title": "Stop all soundboard audio",
+    "domain": "soundboard"
+  }
+]

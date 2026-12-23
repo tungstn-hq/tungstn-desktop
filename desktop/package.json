@@ -1,0 +1,315 @@
+{
+    "name": "tungstn-desktop",
+    "private": true,
+    "version": "2026.12.0",
+    "description": "Tungstn desktop client",
+    "author": "polyv0x",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/tungstn-hq/tungstn-desktop.git"
+    },
+    "main": "electron-dist/main.js",
+    "license": "GPL-3.0-only",
+    "packageManager": "pnpm@11.6.0",
+    "engines": {
+        "node": ">=22",
+        "pnpm": ">=11.6.0"
+    },
+    "scripts": {
+        "dev": "vite",
+        "dev:rust": "node scripts/dev-rust.mjs",
+        "dev:rust:prepare": "node scripts/dev-rust.mjs --build-once",
+        "icons:generate": "./scripts/generate-icons.sh",
+        "electron:compile": "tsc -p tsconfig.electron.json",
+        "electron:dev": "node scripts/prune-rust-cache.mjs --optional && pnpm electron:compile && pnpm dev:rust:prepare && concurrently -k -n vite,electron,rust \"pnpm dev\" \"wait-on http://localhost:5173 && node scripts/electron-dev.mjs\" \"node scripts/dev-rust.mjs --postpone\"",
+        "electron-builder:signed": "node scripts/electron-builder-with-signing.mjs",
+        "sidecar:build": "node scripts/prune-rust-cache.mjs --optional && cargo xtask build-sidecars",
+        "sidecar:bundle": "node scripts/sidecar-bundle.mjs --release",
+        "rust:cache:prune": "node scripts/prune-rust-cache.mjs",
+        "rust:cache:prune:dry-run": "node scripts/prune-rust-cache.mjs --dry-run",
+        "profile:native-video-receiver": "node scripts/profile-native-video-receiver.mjs",
+        "typecheck": "tsc --noEmit",
+        "typecheck:electron": "tsc -p tsconfig.electron.json --noEmit",
+        "lint": "pnpm lint:frontend",
+        "lint:frontend": "node scripts/lint-frontend.mjs --strict",
+        "lint:frontend:strict": "node scripts/lint-frontend.mjs --strict",
+        "format:check": "node scripts/check-format.mjs",
+        "test": "vitest run",
+        "smoke:production": "pnpm build && node scripts/startup-smoke.mjs",
+        "check": "pnpm username-fonts:check && pnpm format:check && pnpm url-tracking:check && pnpm licenses:check:frontend && pnpm generated:headers && pnpm i18n:check && pnpm i18n:types:check && pnpm lint:frontend && pnpm typecheck && pnpm electron:compile && pnpm test",
+        "build": "pnpm username-fonts:check && pnpm typecheck && pnpm electron:compile && vite build",
+        "i18n:check": "i18next-cli extract --sync-primary --ci --dry-run --quiet",
+        "i18n:extract": "i18next-cli extract --sync-primary --quiet",
+        "i18n:lint": "i18next-cli lint",
+        "i18n:status": "i18next-cli status",
+        "i18n:types": "i18next-cli types",
+        "i18n:types:check": "node scripts/check-i18n-types.mjs",
+        "generated:headers": "node scripts/check-generated.mjs",
+        "build:ci-package": "pnpm username-fonts:check && pnpm electron:compile && vite build",
+        "package": "pnpm build && pnpm sidecar:build && pnpm sidecar:bundle && pnpm electron-builder:signed",
+        "package:ci": "pnpm build && pnpm sidecar:build && pnpm sidecar:bundle && pnpm electron-builder:signed --publish never",
+        "preview": "vite preview",
+        "native-video:ffmpeg": "python3 scripts/build-linux-ffmpeg.py",
+        "native-video:ffmpeg:macos": "python3 scripts/build-macos-ffmpeg.py",
+        "native-video:fixture": "electron scripts/linux-video-harness.cjs",
+        "licenses:generate": "node scripts/generate-third-party-notices.mjs",
+        "licenses:check": "node scripts/generate-third-party-notices.mjs --check",
+        "licenses:check:frontend": "node scripts/generate-third-party-notices.mjs --check --skip-cargo",
+        "url-tracking:update": "node scripts/update-url-tracking-rules.mjs",
+        "url-tracking:check": "node scripts/update-url-tracking-rules.mjs --check",
+        "username-fonts:check": "node scripts/check-username-fonts.mjs"
+    },
+    "build": {
+        "appId": "chat.tungstn.desktop",
+        "productName": "Tungstn Desktop",
+        "publish": null,
+        "files": [
+            "dist/**/*",
+            "!dist/mac{,-*}{,/**/*}",
+            "!dist/*-unpacked{,/**/*}",
+            "!dist/*.{dmg,zip,exe,AppImage,blockmap,yml,yaml}",
+            "electron-dist/**/*",
+            "!electron-dist/**/*.test.*",
+            "src/i18n/locales/*/translation.json",
+            "shared/**/*",
+            "!shared/**/*.test.*",
+            "!**/*.map",
+            "!**/*.d.cts",
+            "!**/*.d.mts"
+        ],
+        "asarUnpack": [
+            "**/node_modules/sharp/**/*",
+            "**/node_modules/@img/**/*"
+        ],
+        "protocols": [
+            {
+                "name": "Tungstn",
+                "schemes": [
+                    "tungstn"
+                ]
+            }
+        ],
+        "extraResources": [
+            {
+                "from": "../target/release/image-tools",
+                "to": "image-tools"
+            },
+            {
+                "from": "../LICENSE",
+                "to": "licenses/LICENSE"
+            },
+            {
+                "from": "../LICENSING.md",
+                "to": "licenses/LICENSING.md"
+            },
+            {
+                "from": "../LICENSES/",
+                "to": "licenses/LICENSES"
+            },
+            {
+                "from": "assets/icons/",
+                "to": "icons",
+                "filter": [
+                    "icon.ico",
+                    "linux-512x512.png",
+                    "linux-tray-icon.png",
+                    "linux-tray-icon-light.png",
+                    "linux-tray-icon-dark.png"
+                ]
+            },
+            {
+                "from": "vendor/url-tracking/",
+                "to": "licenses/url-tracking",
+                "filter": [
+                    "LICENSE",
+                    "README.md",
+                    "metadata.json",
+                    "coverage.json"
+                ]
+            },
+            {
+                "from": "vendor/username-fonts/",
+                "to": "licenses/username-fonts",
+                "filter": [
+                    "manifest.json",
+                    "**/OFL.txt"
+                ]
+            }
+        ],
+        "appImage": {
+            "executableArgs": [
+                "--enable-sandbox"
+            ]
+        },
+        "linux": {
+            "icon": "assets/icons/linux-512x512.png",
+            "target": [
+                "AppImage"
+            ],
+            "extraResources": [
+                {
+                    "from": "../target/release/tungstn-node",
+                    "to": "tungstn-node"
+                },
+                {
+                    "from": "../target/release/tungstn-system-helper",
+                    "to": "tungstn-system-helper"
+                },
+                {
+                    "from": "../target/release/tungstn-video-worker",
+                    "to": "tungstn-video-worker"
+                },
+                {
+                    "from": "../target/release/tungstn-media-presenter.node",
+                    "to": "tungstn-media-presenter.node"
+                },
+                {
+                    "to": "tungstn-video-decode-worker",
+                    "from": "../target/release/tungstn-video-decode-worker"
+                },
+                {
+                    "to": "native-video-ffmpeg",
+                    "from": "../target/release/native-video-ffmpeg"
+                },
+                {
+                    "from": "../target/release/tungstn-sharp-audit.so",
+                    "to": "tungstn-sharp-audit.so"
+                }
+            ]
+        },
+        "mac": {
+            "icon": "assets/icons/icon.icns",
+            "target": [
+                "dmg",
+                "zip"
+            ],
+            "notarize": false,
+            "hardenedRuntime": false,
+            "entitlements": "build/entitlements.mac.plist",
+            "entitlementsInherit": "build/entitlements.mac.inherit.plist",
+            "extraResources": [
+                {
+                    "from": "../target/release/Tungstn Node.app",
+                    "to": "Tungstn Node.app"
+                },
+                {
+                    "from": "../target/release/Tungstn System Helper.app",
+                    "to": "Tungstn System Helper.app"
+                },
+                {
+                    "from": "../target/release/tungstn-media-presenter.node",
+                    "to": "tungstn-media-presenter.node"
+                }
+            ],
+            "extendInfo": {
+                "NSAudioCaptureUsageDescription": "Tungstn captures source audio when you include audio while sharing your screen.",
+                "NSCameraUsageDescription": "Tungstn uses the camera when you turn on video in a voice room.",
+                "NSInputMonitoringUsageDescription": "Tungstn uses Input Monitoring to detect configured global keyboard and mouse shortcuts while the app is in the background.",
+                "NSMicrophoneUsageDescription": "Tungstn uses the microphone when you join a voice room."
+            }
+        },
+        "win": {
+            "icon": "assets/icons/icon.ico",
+            "target": "nsis",
+            "extraResources": [
+                {
+                    "from": "../target/release/tungstn-node.exe",
+                    "to": "tungstn-node.exe"
+                },
+                {
+                    "from": "../target/release/tungstn-system-helper.exe",
+                    "to": "tungstn-system-helper.exe"
+                },
+                {
+                    "from": "../target/release/tungstn-video-worker.exe",
+                    "to": "tungstn-video-worker.exe"
+                },
+                {
+                    "from": "../target/release/tungstn-video-decode-worker.exe",
+                    "to": "tungstn-video-decode-worker.exe"
+                },
+                {
+                    "from": "../target/release/tungstn-media-presenter.node",
+                    "to": "tungstn-media-presenter.node"
+                }
+            ]
+        },
+        "nsis": {
+            "oneClick": false,
+            "allowToChangeInstallationDirectory": true
+        },
+        "afterPack": "scripts/after-pack.cjs",
+        "artifactName": "Tungstn-${version}-${os}-${arch}.${ext}"
+    },
+    "dependencies": {
+        "@adguard/tsurlfilter": "6.1.0",
+        "@chenglou/pretext": "^0.0.9",
+        "@dnd-kit/core": "^6.3.1",
+        "@dnd-kit/modifiers": "^9.0.0",
+        "@dnd-kit/sortable": "^10.0.0",
+        "@dnd-kit/utilities": "^3.2.2",
+        "@emoji-mart/data": "^1.2.1",
+        "@emoji-mart/react": "^1.1.1",
+        "@radix-ui/react-accordion": "^1.3.1",
+        "@radix-ui/react-aspect-ratio": "^1.2.0",
+        "@radix-ui/react-checkbox": "^1.4.1",
+        "@radix-ui/react-dialog": "^1.3.1",
+        "@radix-ui/react-label": "^2.1.17",
+        "@radix-ui/react-radio-group": "^1.5.1",
+        "@radix-ui/react-switch": "^1.4.1",
+        "@radix-ui/react-tabs": "^1.2.1",
+        "@virtuoso.dev/masonry": "^1.4.3",
+        "@zxcvbn-ts/core": "^3.0.4",
+        "@zxcvbn-ts/language-common": "^3.0.4",
+        "@zxcvbn-ts/language-en": "^3.0.2",
+        "class-variance-authority": "^0.7.1",
+        "clsx": "^2.1.1",
+        "cmdk": "^1.1.1",
+        "dompurify": "^3.5.0",
+        "electron-updater": "6.8.12",
+        "emoji-mart": "^5.6.0",
+        "fzf": "0.5.2",
+        "highlight.js": "^11.12.0",
+        "i18next": "^26.7.2",
+        "js-yaml": "4.3.2",
+        "linkify-html": "4.3.3",
+        "linkifyjs": "4.3.3",
+        "livekit-client": "2.21.0",
+        "lucide-react": "^0.577.0",
+        "markdown-it": "14.3.3",
+        "mime": "2.6.0",
+        "next-themes": "^0.4.6",
+        "qrcode": "1.5.4",
+        "radix-ui": "^1.8.1",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "react-i18next": "^17.1.13",
+        "sharp": "^0.35.5",
+        "sonner": "^2.0.8",
+        "tailwind-merge": "^3.7.0",
+        "tw-animate-css": "^1.4.0",
+        "virtua": "^0.48.8",
+        "zustand": "^5.1.0"
+    },
+    "devDependencies": {
+        "@adguard/agtree": "4.4.0",
+        "@tailwindcss/vite": "^4.3.5",
+        "@types/markdown-it": "14.1.2",
+        "@types/node": "^24.19.2",
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.0",
+        "concurrently": "^9.2.5",
+        "electron": "45.8.0",
+        "electron-builder": "^26.18.1",
+        "happy-dom": "^21.0.4",
+        "i18next-cli": "1.56.11",
+        "jsqr": "1.4.0",
+        "node-addon-api": "^8.9.2",
+        "tailwindcss": "^4.3.5",
+        "typescript": "^5.9.3",
+        "vite": "^8.3.8",
+        "vitest": "^4.1.12",
+        "wait-on": "^8.0.5"
+    }
+}

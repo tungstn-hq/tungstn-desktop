@@ -1,0 +1,38 @@
+[package]
+name = "tungstn-media-presenter-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+napi = { version = "3.12.1", default-features = false, features = ["napi8"] }
+napi-derive = "3.5.6"
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
+
+[build-dependencies]
+napi-build = "2.4.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+mach2 = "0.6.0"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFBase", "std"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2-core-foundation", "std"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Standalone Rust receiver tests run outside Electron's Node-API host.
+napi = { version = "3.12.1", default-features = false, features = ["dyn-symbols"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFDictionary", "CFNumber", "CFString"] }

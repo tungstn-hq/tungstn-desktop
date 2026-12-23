@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+import { expectAccountMediaUrl } from "./media-message-test-harness";
+import { createElement } from "react";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanupMediaRendererElectronApi,
+  cleanupMediaRendererTestRoot,
+  createMediaRendererTestRoot,
+  flushPromises,
+  installMediaRendererElectronApi,
+  installObjectUrlMock,
+  mockFetchMediaSource,
+  mockGetMediaDownloadStatus,
+  mockOpenMediaDownload,
+  mockShowMediaDownload,
+  resetMediaRendererMocks,
+  restoreObjectUrlMock,
+  type MediaRendererTestRoot,
+  type ObjectUrlMockState,
+} from "./media-message-test-harness";
+import { VideoMessage } from "./media/video-message";
+
+describe("VideoMessage", () => {
+  let testRoot: MediaRendererTestRoot;
+  let objectUrlMock: ObjectUrlMockState;
+
+  beforeEach(() => {
+    testRoot = createMediaRendererTestRoot();
+    resetMediaRendererMocks();
+    mockFetchMediaSource.mockResolvedValue({
+      data: window.btoa("video bytes"),
+      mimeType: "application/octet-stream",
+    });
+    installMediaRendererElectronApi();
+    objectUrlMock = installObjectUrlMock("blob:encrypted-video");
+  });
+
+  afterEach(async () => {
+    await cleanupMediaRendererTestRoot(testRoot);
+    restoreObjectUrlMock(objectUrlMock);
+    cleanupMediaRendererElectronApi();
+  });
+
+  it("renders plain MXC videos through app-local playback URLs", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/video",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+      const src = video?.getAttribute("src") ?? "";
+      const parsed = new URL(src);
+      expect(parsed.protocol).toBe("tungstn-media-playback:");
+      expect(parsed.searchParams.get("source")).toBe("mxc://example.org/video");
+      expect(parsed.searchParams.get("clientId")).toBe("client-1");
+      expect(parsed.searchParams.get("mimeType")).toBe("video/mp4");
+      expect(video?.hasAttribute("crossorigin")).toBe(false);
+    });
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+  });
+
+  it("renders videos inside a predetermined aspect-ratio frame", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          clientId: "client-1",
+          body: "clip.mp4",
+          url: "mxc://example/video",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const frame = testRoot.container.querySelector<HTMLElement>("div[style]");
+      const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(frame?.style.width).toBe("400px");
+      expect(frame?.style.aspectRatio).toBe("400 / 225");
+      expect(video?.getAttribute("width")).toBe("400");
+      expect(video?.getAttribute("height")).toBe("225");
+    });
+  });
+
+  it("passes video thumbnails as posters", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          clientId: "client-1",
+          body: "clip.mp4",
+          url: "mxc://example/video",
+          thumbnailUrl: "mxc://example/video-thumb",
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expectAccountMediaUrl(video?.getAttribute("poster"), "mxc://example/video-thumb");
+    });
+  });
+
+  it("renders encrypted videos as Blob URLs using the event MIME type", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-video" } });
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          clientId: "client-1",
+          body: "secret.webm",
+          url: "",
+          sourceJson,
+          mimeType: "video/webm",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(video?.getAttribute("src")).toBe("blob:encrypted-video");
+    });
+    expect(mockFetchMediaSource).toHaveBeenCalledWith("client-1", sourceJson);
+    const blob = (URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Blob | undefined;
+    expect(blob?.type).toBe("video/webm");
+  });
+
+  it("uses saved video downloads for preview and file actions", async () => {
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "clip.mp4",
+      localUrl: "tungstn-media-download://local/clip",
+      size: 4096,
+    });
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          clientId: "client-1",
+          body: "clip.mp4",
+          url: "mxc://example/video",
+          thumbnailUrl: "mxc://example/video-thumb",
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(video?.getAttribute("src")).toBe("tungstn-media-download://local/clip");
+      expect(video?.getAttribute("poster")).toBeNull();
+    });
+
+    const open = testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']");
+    const showInFolder = testRoot.container.querySelector<HTMLButtonElement>("[data-video-show-in-folder='true']");
+    expect(open).not.toBeNull();
+    expect(showInFolder).not.toBeNull();
+
+    await act(async () => {
+      open?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      showInFolder?.click();
+      await Promise.resolve();
+    });
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls[0]?.[0];
+    expect(mockOpenMediaDownload).toHaveBeenCalledWith(mediaKey);
+    expect(mockShowMediaDownload).toHaveBeenCalledWith(mediaKey);
+  });
+});

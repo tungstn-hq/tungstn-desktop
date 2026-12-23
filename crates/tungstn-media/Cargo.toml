@@ -1,0 +1,19 @@
+[package]
+name = "tungstn-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cros-codecs = { workspace = true, optional = true }
+bytes.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[features]
+av1-parser = ["dep:cros-codecs"]

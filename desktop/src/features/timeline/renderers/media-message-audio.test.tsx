@@ -1,0 +1,382 @@
+// @vitest-environment happy-dom
+import { createElement } from "react";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanupMediaRendererElectronApi,
+  cleanupMediaRendererTestRoot,
+  createMediaRendererTestRoot,
+  emitMediaDownloadFinished,
+  flushPromises,
+  installMediaElementMocks,
+  installMediaRendererElectronApi,
+  installObjectUrlMock,
+  mockFetchMedia,
+  mockFetchMediaSource,
+  mockGetMediaDownloadStatus,
+  mockOpenMediaDownload,
+  mockRegisterMediaDownloadIntent,
+  mockShowMediaDownload,
+  resetMediaRendererMocks,
+  restoreMediaElementMocks,
+  restoreObjectUrlMock,
+  type MediaElementMockState,
+  type MediaRendererTestRoot,
+  type ObjectUrlMockState,
+} from "./media-message-test-harness";
+import { AudioMessage } from "./media/audio-message";
+import { normalizeTrackerPlaybackPosition } from "./media/tracker-audio-playback";
+
+describe("AudioMessage", () => {
+  let testRoot: MediaRendererTestRoot;
+  let container: HTMLDivElement;
+  let root: MediaRendererTestRoot["root"];
+  let mediaElementMocks: MediaElementMockState;
+  let objectUrlMock: ObjectUrlMockState;
+
+  beforeEach(() => {
+    testRoot = createMediaRendererTestRoot();
+    container = testRoot.container;
+    root = testRoot.root;
+    resetMediaRendererMocks();
+    installMediaRendererElectronApi();
+    mediaElementMocks = installMediaElementMocks();
+    objectUrlMock = installObjectUrlMock("blob:encrypted-image");
+  });
+
+  afterEach(async () => {
+    await cleanupMediaRendererTestRoot(testRoot);
+    restoreMediaElementMocks(mediaElementMocks);
+    restoreObjectUrlMock(objectUrlMock);
+    cleanupMediaRendererElectronApi();
+  });
+
+  it.each(["track.mp3", "chip.xm"])("isolates and sanitizes the filename in %s", async filename => {
+    await act(async () => {
+      root.render(createElement(AudioMessage, {
+        clientId: "client-1", body: "\u202e" + filename, url: "mxc://example/audio", previewMedia: true,
+      }));
+    });
+    expect(container.textContent).not.toContain("\u202e");
+    expect(container.querySelector("[dir=ltr] bdi")?.textContent).toBe(filename.split(".")[0]);
+  });
+
+  it("uses an audio icon for audio fallback file messages", async () => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "voice-note.mp3",
+          url: "mxc://example/audio",
+          previewMedia: false,
+        }),
+      );
+    });
+
+    expect(container.textContent).toContain("voice-note.mp3");
+    expect(container.querySelector(".lucide-audio-lines")).not.toBeNull();
+    expect(container.querySelector(".lucide-paperclip")).toBeNull();
+  });
+
+  it("renders natively playable audio without fetching media bytes immediately", async () => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "voice-note.mp3",
+          url: "mxc://example/audio",
+          mimeType: "audio/mpeg",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const audio = container.querySelector<HTMLAudioElement>("audio");
+    expect(audio).not.toBeNull();
+    expect(audio?.getAttribute("src")).toBeNull();
+    expect(audio?.getAttribute("preload")).toBe("none");
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    const playerShell = container.querySelector<HTMLElement>("[data-audio-player-shell='native']");
+    expect(playerShell).not.toBeNull();
+    expect(playerShell?.className).toContain("min-w-[min(20rem,100%)]");
+    expect(playerShell?.className).toContain("overflow-hidden");
+    expect(container.querySelector("[data-audio-download-action='true']")).not.toBeNull();
+  });
+
+  it("uses saved native audio downloads for preview and file actions", async () => {
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "voice-note.mp3",
+      localUrl: "tungstn-media-download://local/voice-note",
+      size: 2048,
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "voice-note.mp3",
+          url: "mxc://example/audio",
+          mimeType: "audio/mpeg",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const audio = container.querySelector<HTMLAudioElement>("audio");
+    expect(audio).not.toBeNull();
+    expect(audio?.getAttribute("src")).toBeNull();
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+
+    const play = container.querySelector<HTMLButtonElement>("button");
+    await act(async () => {
+      play?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(audio?.getAttribute("src")).toBe("tungstn-media-download://local/voice-note");
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+
+    const open = container.querySelector<HTMLButtonElement>("[data-audio-download-action='true']");
+    const showInFolder = container.querySelector<HTMLButtonElement>("[data-audio-show-in-folder='true']");
+    expect(open).not.toBeNull();
+    expect(showInFolder).not.toBeNull();
+
+    await act(async () => {
+      open?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      showInFolder?.click();
+      await Promise.resolve();
+    });
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls[0]?.[0];
+    expect(mockOpenMediaDownload).toHaveBeenCalledWith(mediaKey);
+    expect(mockShowMediaDownload).toHaveBeenCalledWith(mediaKey);
+  });
+
+  it("downloads native audio previews through the shared media download flow", async () => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "voice-note.mp3",
+          url: "mxc://example/audio",
+          mimeType: "audio/mpeg",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const download = container.querySelector<HTMLButtonElement>("[data-audio-download-action='true']");
+    expect(download).not.toBeNull();
+    await vi.waitFor(() => expect(download?.disabled).toBe(false));
+
+    await act(async () => {
+      download?.click();
+      await Promise.resolve();
+    });
+
+    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example/audio");
+    await flushPromises();
+    expect(mockRegisterMediaDownloadIntent).toHaveBeenCalledWith({
+      ticket: expect.any(String),
+      filename: "voice-note.mp3",
+      mediaKey: expect.stringMatching(/^client-1~(sha256|fnv1a):/),
+    });
+
+    const iframe = document.querySelector<HTMLIFrameElement>("[data-file-download-iframe='true']");
+    await act(async () => {
+      iframe?.dispatchEvent(new Event("load"));
+      await Promise.resolve();
+    });
+    const intent = mockRegisterMediaDownloadIntent.mock.calls[0]?.[0] as { mediaKey: string };
+    await act(async () => {
+      emitMediaDownloadFinished({
+        filename: "voice-note.mp3",
+        mediaKey: intent.mediaKey,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+  });
+
+  it("opens native audio volume controls before muting only the clicked preview", async () => {
+    await act(async () => {
+      root.render(
+        createElement("div", null,
+          createElement(AudioMessage, {
+            clientId: "client-1",
+            body: "first.mp3",
+            url: "mxc://example/first-audio",
+            mimeType: "audio/mpeg",
+            size: 2048,
+            previewMedia: true,
+          }),
+          createElement(AudioMessage, {
+            clientId: "client-1",
+            body: "second.mp3",
+            url: "mxc://example/second-audio",
+            mimeType: "audio/mpeg",
+            size: 4096,
+            previewMedia: true,
+          }),
+        ),
+      );
+    });
+    await flushPromises();
+
+    const audioElements = [...container.querySelectorAll<HTMLAudioElement>("audio")];
+    const volumeButtons = [...container.querySelectorAll<HTMLButtonElement>("[data-audio-volume-trigger='true']")];
+    expect(audioElements).toHaveLength(2);
+    expect(volumeButtons).toHaveLength(2);
+
+    await act(async () => {
+      volumeButtons[0]?.click();
+      await Promise.resolve();
+    });
+
+    expect(audioElements[0]?.muted).toBe(false);
+    expect(audioElements[1]?.muted).toBe(false);
+    expect(volumeButtons[0]?.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector("[data-audio-volume-slider='true'][data-orientation='vertical']")).not.toBeNull();
+
+    await act(async () => {
+      volumeButtons[0]?.click();
+      await Promise.resolve();
+    });
+
+    expect(audioElements[0]?.muted).toBe(true);
+    expect(audioElements[1]?.muted).toBe(false);
+    expect(volumeButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-audio-volume-slider='true'][data-orientation='vertical']")).not.toBeNull();
+  });
+
+  it("loads encrypted native audio only after clicking Play", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-audio" } });
+
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "secret.mp3",
+          url: "",
+          sourceJson,
+          mimeType: "audio/mpeg",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+
+    const audio = container.querySelector<HTMLAudioElement>("audio");
+    expect(audio).not.toBeNull();
+    expect(audio?.getAttribute("src")).toBeNull();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    const playButton = container.querySelector<HTMLButtonElement>("button");
+    await vi.waitFor(() => expect(playButton?.disabled).toBe(false));
+
+    await act(async () => {
+      playButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockFetchMediaSource).toHaveBeenCalledWith("client-1", sourceJson);
+    expect(container.querySelector<HTMLAudioElement>("audio")?.getAttribute("src")).toBe("blob:encrypted-image");
+  });
+
+  it("renders tracker module audio with the tracker player shell", async () => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "chip.xm",
+          url: "mxc://example/chip",
+          mimeType: "audio/x-xm",
+          size: 8192,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    expect(container.querySelector("audio")).toBeNull();
+    expect(container.textContent).toContain("chip.xm");
+    expect(container.textContent).toContain("Tracker module");
+    const playerShell = container.querySelector<HTMLElement>("[data-audio-player-shell='tracker']");
+    expect(playerShell).not.toBeNull();
+    expect(playerShell?.className).toContain("min-w-[min(20rem,100%)]");
+    expect(playerShell?.className).toContain("overflow-hidden");
+    await vi.waitFor(() => expect(container.textContent).toContain("Play"));
+    expect(container.querySelector("input[type='range']")).toBeNull();
+    expect(container.querySelector("[data-tracker-audio-seek='true']")).not.toBeNull();
+    expect(container.querySelector("[data-tracker-audio-download-action='true']")).not.toBeNull();
+    const volumeButton = container.querySelector<HTMLButtonElement>("[data-tracker-audio-volume-trigger='true']");
+    expect(volumeButton).not.toBeNull();
+    expect(volumeButton?.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      volumeButton?.click();
+      await Promise.resolve();
+    });
+
+    expect(volumeButton?.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector("[data-tracker-audio-volume-slider='true'][data-orientation='vertical']")).not.toBeNull();
+
+    await act(async () => {
+      volumeButton?.click();
+      await Promise.resolve();
+    });
+
+    expect(volumeButton?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-tracker-audio-volume-slider='true'][data-orientation='vertical']")).not.toBeNull();
+
+    const loopButton = container.querySelector<HTMLButtonElement>("button[aria-label='Enable loop']");
+    expect(loopButton).not.toBeNull();
+    expect(loopButton?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => {
+      loopButton?.click();
+    });
+    expect(loopButton?.getAttribute("aria-pressed")).toBe("true");
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+  });
+
+  it("normalizes accumulated tracker loop progress into the current pass", () => {
+    expect(normalizeTrackerPlaybackPosition(12, 30)).toBe(12);
+    expect(normalizeTrackerPlaybackPosition(30, 30)).toBe(30);
+    expect(normalizeTrackerPlaybackPosition(72, 30)).toBe(12);
+    expect(normalizeTrackerPlaybackPosition(90, 30)).toBe(0);
+    expect(normalizeTrackerPlaybackPosition(Number.NaN, 30)).toBe(0);
+  });
+
+  it("falls back to the file renderer for unsupported audio files", async () => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "recording.aiff",
+          url: "mxc://example/aiff",
+          mimeType: "audio/aiff",
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+
+    expect(container.querySelector("audio")).toBeNull();
+    expect(container.querySelector(".lucide-audio-lines")).not.toBeNull();
+    expect(container.textContent).toContain("recording.aiff");
+    expect(container.textContent).toContain("Download");
+  });
+});

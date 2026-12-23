@@ -1,0 +1,3 @@
+# Keep cognitive-complexity findings focused on severe regressions (see docs/architecture-rules.md).
+msrv = "1.97"
+cognitive-complexity-threshold = 50

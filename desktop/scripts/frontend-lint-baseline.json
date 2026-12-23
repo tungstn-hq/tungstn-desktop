@@ -1,0 +1,11 @@
+{
+  "oversizedFiles": {
+    "src/components/ui/sortable.tsx": "Generated shadcn/Dice UI sortable primitive; keep aligned with the registry unless we decide to own and split it.",
+    "src/features/room-list/components/sidebar.test.tsx": "Room-list sidebar follow-up: split rail behavior, ordering, and navigation-memory coverage into focused test files.",
+    "src/features/room-settings/tabs/roles/room-roles-settings-sections.tsx": "Settings modularization follow-up: split moderation rows and power-level sections into smaller colocated components.",
+    "src/features/settings/components/security-settings-dialogs.tsx": "Recovery UX follow-up: split cross-signing/recovery-key and reset-identity dialogs into focused colocated modules.",
+    "src/features/settings/components/security-settings-panels.tsx": "Recovery UX follow-up: split the encryption/recovery status rows from password and session panels.",
+    "src/features/settings/components/security-settings.tsx": "Recovery UX follow-up: extract the cross-signing/recovery flow state machine into a reducer or hook.",
+    "src/features/voice/session/session-join-actions.ts": "Voice join follow-up: extract post-connect participant and microphone reconciliation plus attempt cleanup into focused session modules."
+  }
+}

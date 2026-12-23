@@ -1,0 +1,41 @@
+diff --git a/out/differentialDownloader/multipleRangeDownloader.js b/out/differentialDownloader/multipleRangeDownloader.js
+index 4780966b54eac73434779c260f7a751ccc5737c3..bcd759129f4382cac7e67c2a52630051eab9f384 100644
+--- a/out/differentialDownloader/multipleRangeDownloader.js
++++ b/out/differentialDownloader/multipleRangeDownloader.js
+@@ -128,12 +128,35 @@ const MAX_REDIRECTS = 10;
+  */
+ function requestRange(differentialDownloader, target, range, onResponse, reject) {
+     const { httpExecutor } = differentialDownloader;
++    const { cancellationToken } = differentialDownloader.options;
+     const send = (requestOptions, redirectCount) => {
+-        const request = httpExecutor.createRequest(requestOptions, (response) => onResponse(response, request));
++        if (cancellationToken.cancelled) {
++            reject(new builder_util_runtime_1.CancellationError());
++            return;
++        }
++        function cancel() {
++            reject(new builder_util_runtime_1.CancellationError());
++            request.abort();
++        }
++        function cleanup() {
++            cancellationToken.removeListener("cancel", cancel);
++        }
++        const request = httpExecutor.createRequest(requestOptions, response => {
++            response.once("end", cleanup);
++            response.once("close", cleanup);
++            response.once("error", cleanup);
++            onResponse(response, request);
++        });
++        // Electron can close the writable request before receiving the response body.
++        // Keep the range cancellable until its response finishes or the request fails.
++        cancellationToken.once("cancel", cancel);
++        request.once("error", cleanup);
++        request.once("abort", cleanup);
+         // an event listener: whatever goes wrong is passed to reject, a throw would escape as an uncaught exception
+         request.on("redirect", (_statusCode, _method, redirectUrl) => {
+             var _a;
+             // no way to modify request options (followRedirect() would resend every header), abort old and make a new one
++            cleanup();
+             request.abort();
+             if (redirectCount >= MAX_REDIRECTS) {
+                 reject(new Error(`Too many redirects (> ${MAX_REDIRECTS})`));

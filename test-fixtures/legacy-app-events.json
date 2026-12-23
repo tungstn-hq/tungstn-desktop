@@ -1,0 +1,49 @@
+{
+  "TimelineUpdate": {
+    "client_id": "reader",
+    "room_id": "!room:example.org",
+    "generation": 7,
+    "diffs": []
+  },
+  "CommandRequested": {
+    "command_id": "voice.toggleMute"
+  },
+  "Notification": {
+    "client_id": "reader",
+    "id": "$mention",
+    "room_id": "!room:example.org",
+    "sender_id": "@alice:example.org",
+    "sender_name": "Alice",
+    "room_name": "General",
+    "body": "Hello",
+    "sender_avatar_url": null,
+    "room_avatar_url": null,
+    "mentions_user": true,
+    "is_direct": false,
+    "is_noisy": true,
+    "is_call": false,
+    "timestamp": 43
+  },
+  "RtcCallIncoming": {
+    "client_id": "reader",
+    "room_id": "!call:example.org",
+    "notification_event_id": "$call",
+    "caller_id": "@alice:example.org",
+    "lifetime_ms": 30000
+  },
+  "GlobalShortcutsStatusChanged": {
+    "state": "Ready",
+    "message": null,
+    "version": 1,
+    "canConfigure": true,
+    "shortcuts": [
+      {
+        "commandId": "voice.toggleMute",
+        "description": "Toggle mute",
+        "preferredTrigger": null,
+        "triggerDescription": "Ctrl+M",
+        "bound": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,92 @@
+# Contributing to Tungstn
+
+Thank you for your interest in contributing to Tungstn. Before opening a pull request, read [docs/architecture-rules.md](docs/architecture-rules.md) for module ownership, layer boundaries (`desktop -> node -> core`), and Rust lint rules.
+
+## Development Setup
+
+1. Install the required toolchains:
+   - **Rust `1.97.0`** with `rustfmt` and `clippy` (pinned in [rust-toolchain.toml](rust-toolchain.toml))
+   - **Node.js `22+`** and **`pnpm` `11.6.0+`** (CI uses Node `22` and `pnpm@11.6.0`)
+   - **Python `3`** (for Exiv2 staging and pinned FFmpeg builds)
+   - Platform prerequisites documented in [README.md](README.md#prerequisites) (Linux dev libraries, Xcode `26.2` on macOS, or MSVC on Windows)
+2. Verify your host environment:
+   ```sh
+   cargo xtask doctor
+   ```
+3. Install frontend dependencies:
+   ```sh
+   pnpm --dir desktop install --frozen-lockfile
+   ```
+4. Launch the development app (Vite + Electron + Rust sidecars):
+   ```sh
+   pnpm --dir desktop electron:dev
+   ```
+
+## Supply-Chain & Dependency Rules
+
+- `desktop/pnpm-workspace.yaml` enforces a 30-day minimum release age (`minimumReleaseAgeStrict: true`), `trustPolicy: no-downgrade`, `blockExoticSubdeps: true`, and `strictDepBuilds: true`. Avoid adding new dependencies or age exceptions unless necessary and justified in the PR description.
+- GitHub Actions workflow pins are checked by `.github/check-action-pins.rb` (40-character commit SHAs for `uses:`, SHA-256 digests for `docker://`).
+- If you add, remove, or update any runtime npm package or Cargo crate, regenerate the bundled third-party notice inventories:
+  ```sh
+  pnpm --dir desktop licenses:generate
+  ```
+- If you change native release inputs (Electron, `sharp`/`sharp-libvips`, `@adguard/tsurlfilter`, `@adguard/scriptlets`, `chiptune3`/`libopenmpt`, WebRTC, or FFmpeg), update the corresponding source pins in `desktop/scripts/desktop-source-inputs.json` or the FFmpeg build scripts (`build-linux-ffmpeg.py`, `build-macos-ffmpeg.py`) and verify [LICENSING.md](LICENSING.md).
+
+## Required Checks
+
+Run the checks relevant to your change before opening a PR:
+
+```sh
+# Full Rust + frontend gate
+cargo xtask check
+
+# Rust only (Exiv2 staging, pinned FFmpeg on Linux/macOS, fmt, clippy, tests, rustdoc, bindings)
+cargo xtask check-rust
+
+# Frontend only (fonts, formatting, URL tracking, generated headers, notices, i18n, lint, typecheck, vitest)
+cargo xtask check-frontend
+# or:
+pnpm --dir desktop check
+```
+
+### Regenerating Generated Files
+
+Never hand-edit generated files — regenerate them from their source of truth:
+
+- **Rust ↔ TypeScript IPC bindings** (`desktop/src/generated/bindings.ts`, `desktop/electron/core-command-ids.ts`):
+  ```sh
+  cargo test -p tungstn-node export_bindings
+  ```
+- **Bundled open-source notices** (`LICENSES/openmpt/LICENSE.txt`, `LICENSES/third-party-npm.json`, `LICENSES/third-party-cargo.json`):
+  ```sh
+  pnpm --dir desktop licenses:generate
+  pnpm --dir desktop licenses:check
+  ```
+- **Localization catalogs & types** (`desktop/src/i18n/locales/*/translation.json`, `desktop/src/generated/i18next.d.ts`, `desktop/src/generated/resources.d.ts`):
+  ```sh
+  pnpm --dir desktop i18n:extract
+  pnpm --dir desktop i18n:types
+  ```
+  See [desktop/src/i18n/README.md](desktop/src/i18n/README.md) for the full localization workflow and Weblate configuration.
+- **AdGuard URL tracking filter rules** (`desktop/vendor/url-tracking/`):
+  ```sh
+  pnpm --dir desktop url-tracking:update
+  pnpm --dir desktop url-tracking:check
+  ```
+  See [desktop/vendor/url-tracking/README.md](desktop/vendor/url-tracking/README.md) for the compatibility policy.
+
+## Pull Request Guidelines
+
+- Keep pull requests focused and follow the checklist in [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md).
+- Keep business logic inside `crates/tungstn-core`; `crates/tungstn-node` commands should remain thin dispatch adapters that return sanitized errors.
+- Add or update regression tests for behavior changes, IPC boundaries, persistence, or lifecycle code.
+- Compiler, Clippy, and rustdoc warnings are denied workspace-wide (`CARGO_BUILD_WARNINGS=deny` / `.cargo/config.toml`). Use narrow, item-scoped `#[expect(lint, reason = "...")]` attributes rather than blanket suppressions.
+- Frontend files over 800 lines emit advisory cohesion review notes; treat them as prompts to inspect responsibility rather than splitting cohesive code mechanically.
+
+## Security Issues
+
+Do not submit security vulnerabilities via public issues or pull requests. See [SECURITY.md](SECURITY.md).
+
+## Licensing
+
+By contributing code to Tungstn, you agree that your contributions may be distributed under the repository's licensing terms: `GPL-3.0-or-later` for Tungstn-authored source code and `GPL-3.0-only` for the combined desktop application. See [LICENSE](LICENSE) and [LICENSING.md](LICENSING.md) for details.

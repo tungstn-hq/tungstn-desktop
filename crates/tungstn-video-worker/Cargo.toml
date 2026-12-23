@@ -1,0 +1,40 @@
+[package]
+name = "tungstn-video-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+ffmpeg-videotoolbox = ["tungstn-video-macos/ffmpeg-videotoolbox"]
+
+[dependencies]
+bytes.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["codec", "rt"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+tungstn-media = { path = "../tungstn-media" }
+tungstn-media-worker-protocol = { path = "../tungstn-media-worker-protocol" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tungstn-audio-linux = { path = "../tungstn-audio-linux" }
+tungstn-video-linux = { path = "../tungstn-video-linux" }
+
+[dev-dependencies]
+tungstn-core = { path = "../tungstn-core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tungstn-audio-macos = { path = "../tungstn-audio-macos" }
+tungstn-video-macos = { path = "../tungstn-video-macos" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tungstn-audio-windows = { path = "../tungstn-audio-windows" }
+tungstn-video-windows = { path = "../tungstn-video-windows" }
+serde_json.workspace = true

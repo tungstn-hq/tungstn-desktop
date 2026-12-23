@@ -1,0 +1,19 @@
+* text=auto eol=lf
+
+# Preserve the checksummed upstream snapshot, including its CRLF line endings.
+desktop/vendor/url-tracking/adguard-url-tracking.txt -text -whitespace
+
+# Preserve checksummed upstream font binaries and license notices verbatim.
+desktop/vendor/username-fonts/**/*.ttf binary
+desktop/vendor/username-fonts/**/OFL.txt -text -whitespace
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.dmg binary
+*.exe binary
+*.gz binary
+*.zip binary

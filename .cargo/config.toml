@@ -1,0 +1,56 @@
+[alias]
+xtask = "run -p xtask --"
+# Requires cargo-sweep 0.8: `cargo install --locked cargo-sweep --version 0.8.0`.
+prune-cache = "sweep --maxsize 20GiB"
+prune-cache-dry-run = "sweep --dry-run --maxsize 20GiB"
+
+[build]
+# Cargo 1.97 denies warnings from local packages without changing rustc flags or cache keys.
+warnings = "deny"
+
+# LiveKit's Windows libwebrtc archive is built with /MT. Use the same static
+# C runtime for Rust and native dependencies to avoid MSVC RuntimeLibrary
+# mismatches between the archive and its C++ bindings.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+rustdocflags = ["-C", "target-feature=+crt-static"]
+
+# LiveKit's static libwebrtc archive contains Objective-C categories. The final
+# executable must retain those category object files or WebRTC aborts at runtime
+# with unrecognized selectors such as `stringForAbslStringView:`.
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-args=-ObjC"]
+rustdocflags = ["-C", "link-args=-ObjC"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-args=-ObjC"]
+rustdocflags = ["-C", "link-args=-ObjC"]
+
+[profile.dev]
+# Preserve source locations for useful backtraces without retaining full DWARF
+# for Tungstn's large native-media dependency graph.
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+incremental = false
+
+[profile.test]
+debug = "line-tables-only"
+incremental = false
+
+[profile.test.package."*"]
+debug = false
+incremental = false
+
+[cache]
+# Cargo's global registry/git cache has built-in garbage collection. Run it
+# daily; project-local target artifacts are capped separately with cargo-sweep.
+auto-clean-frequency = "1 day"
+
+[net]
+# Use the system `git` CLI instead of Cargo's bundled libgit2/SecureTransport
+# backend, which stalls and aborts on macOS when fetching git submodules from
+# chromium.googlesource.com (such as rust-sdks' yuv-sys/libyuv).
+git-fetch-with-cli = true

@@ -1,0 +1,34 @@
+[package]
+name = "tungstn-video-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+qualification = ["dep:cros-codecs"]
+
+[[example]]
+name = "rate_fixture"
+required-features = ["qualification"]
+
+[dependencies]
+cros-codecs = { workspace = true, optional = true }
+tungstn-media = { path = "../tungstn-media", features = ["av1-parser"] }
+thiserror.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+uuid = { workspace = true, features = ["v4"] }
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-core = "=0.62.2"
+windows = { version = "=0.62.2", features = ["Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Security_Authorization_AppCapabilityAccess", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging"] }

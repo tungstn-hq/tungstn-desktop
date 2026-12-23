@@ -1,0 +1,3092 @@
+[
+  {
+    "name": "font only",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "default deletes",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "solid normalized",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "solid",
+        "color": "#aabbcc"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "solid",
+        "color": "#AABBCC"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "2 stops 0",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "2 stops 4000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "2 stops 6000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "2 stops 10000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "4 stops 0",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "4 stops 4000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "4 stops 6000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "4 stops 10000",
+    "input": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "pacifico",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF",
+          "#EEEEEE",
+          "#DDEEFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "unsupported",
+    "input": {
+      "version": 2,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "unsupported_version",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root None",
+    "input": null,
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root []",
+    "input": [],
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root True",
+    "input": true,
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root css",
+    "input": "css",
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root {}",
+    "input": {},
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root {'version': '1'}",
+    "input": {
+      "version": "1"
+    },
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "invalid root {'version': True}",
+    "input": {
+      "version": true
+    },
+    "state": "invalid",
+    "style": null,
+    "strict": false
+  },
+  {
+    "name": "unknown font",
+    "input": {
+      "version": 1,
+      "font": "__proto__",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "extra properties",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "css": "body { color: red }",
+      "style": {
+        "position": "fixed"
+      },
+      "className": "injected"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color red",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "red"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color #FFF",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "#FFF"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color #11223344",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "#11223344"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color url(https://evil.example)",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "url(https://evil.example)"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color var(--foreground)",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "var(--foreground)"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color #FFFFFF!important",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "#FFFFFF!important"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color ; } @import \"bad\"",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "; } @import \"bad\""
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid color rgb(0,0,0)",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "solid",
+        "color": "rgb(0,0,0)"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid angle -1",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": -1,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid angle 360",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 360,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid angle 1.5",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 1.5,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid angle 90",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": "90",
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid angle False",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": false,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "invalid animation static",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 0,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 5
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#AABBCC",
+          "#FFFFFF"
+        ],
+        "angle_deg": 0,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "shift with linear",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "shift with ease_in",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "shift with ease_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "shift with ease_in_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "shift unknown easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": "steps(1000)"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "shift invalid duration",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 1,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "shift non-string easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "shift",
+          "duration_ms": 6000,
+          "easing": {
+            "css": "injected"
+          }
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_right with linear",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_right with ease_in",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_right with ease_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_right with ease_in_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_right unknown easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": "steps(1000)"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_right invalid duration",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 1,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_right non-string easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_right",
+          "duration_ms": 6000,
+          "easing": {
+            "css": "injected"
+          }
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_left with linear",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_left with ease_in",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_left with ease_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_left with ease_in_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "loop_left unknown easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": "steps(1000)"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_left invalid duration",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 1,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "loop_left non-string easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "loop_left",
+          "duration_ms": 6000,
+          "easing": {
+            "css": "injected"
+          }
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_out with linear",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_out with ease_in",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_out with ease_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_out with ease_in_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_out unknown easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": "steps(1000)"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_out invalid duration",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 1,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_out non-string easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_out",
+          "duration_ms": 6000,
+          "easing": {
+            "css": "injected"
+          }
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_in with linear",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 4000,
+          "easing": "linear"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_in with ease_in",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": "ease_in"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_in with ease_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 10000,
+          "easing": "ease_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_in with ease_in_out",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": "ease_in_out"
+        }
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "radial_in unknown easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": "steps(1000)"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_in invalid duration",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 1,
+          "easing": "linear"
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "radial_in non-string easing",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "radial_in",
+          "duration_ms": 6000,
+          "easing": {
+            "css": "injected"
+          }
+        }
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "gradient",
+        "colors": [
+          "#BAADE1",
+          "#F472B6",
+          "#001EFF"
+        ],
+        "angle_deg": 90,
+        "animation": {
+          "kind": "none"
+        }
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "audiowide font round trip",
+    "input": {
+      "version": 1,
+      "font": "audiowide",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "audiowide",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "righteous font round trip",
+    "input": {
+      "version": 1,
+      "font": "righteous",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "righteous",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "kalam font round trip",
+    "input": {
+      "version": 1,
+      "font": "kalam",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "kalam",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "rye font round trip",
+    "input": {
+      "version": 1,
+      "font": "rye",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "rye",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "berkshire_swash font round trip",
+    "input": {
+      "version": 1,
+      "font": "berkshire_swash",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "berkshire_swash",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "soft_glow hover-only round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "soft_glow"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "soft_glow"
+    },
+    "strict": true
+  },
+  {
+    "name": "shine_sweep hover-only round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "shine_sweep"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "shine_sweep"
+    },
+    "strict": true
+  },
+  {
+    "name": "tiny_lift hover-only round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "tiny_lift"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "tiny_lift"
+    },
+    "strict": true
+  },
+  {
+    "name": "color_echo hover-only round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "color_echo"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "color_echo"
+    },
+    "strict": true
+  },
+  {
+    "name": "hover fallback unknown",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "unknown"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "hover fallback url(https://example.com)",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "url(https://example.com)"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "hover fallback 42",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": 42
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "hover fallback None",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": null
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "spring_pop hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "spring_pop"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "spring_pop"
+    },
+    "strict": true
+  },
+  {
+    "name": "prism_snap hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "prism_snap"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "prism_snap"
+    },
+    "strict": true
+  },
+  {
+    "name": "micro_tilt hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "micro_tilt"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "micro_tilt"
+    },
+    "strict": true
+  },
+  {
+    "name": "soft_text_roll hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "soft_text_roll"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "soft_text_roll"
+    },
+    "strict": true
+  },
+  {
+    "name": "weight_bloom excluded hover",
+    "input": {
+      "version": 1,
+      "font": "press_start_2p",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "weight_bloom"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "press_start_2p",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "dimensional_roll hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "dimensional_roll"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "dimensional_roll"
+    },
+    "strict": true
+  },
+  {
+    "name": "focus_snap excluded hover",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "focus_snap"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "underline_reveal excluded hover",
+    "input": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "underline_reveal"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bungee",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  },
+  {
+    "name": "liquid_fill hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "liquid_fill"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "liquid_fill"
+    },
+    "strict": true
+  },
+  {
+    "name": "diagonal_color_wipe hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "diagonal_color_wipe"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "diagonal_color_wipe"
+    },
+    "strict": true
+  },
+  {
+    "name": "duotone_split hover round trip",
+    "input": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "default",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": true
+  },
+  {
+    "name": "fredoka font",
+    "input": {
+      "version": 1,
+      "font": "fredoka",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "fredoka",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "monoton font",
+    "input": {
+      "version": 1,
+      "font": "monoton",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "monoton",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "limelight font",
+    "input": {
+      "version": 1,
+      "font": "limelight",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "limelight",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "lilita_one font",
+    "input": {
+      "version": 1,
+      "font": "lilita_one",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "lilita_one",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "rubik_puddles font",
+    "input": {
+      "version": 1,
+      "font": "rubik_puddles",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "rubik_puddles",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "rubik_moonrocks font",
+    "input": {
+      "version": 1,
+      "font": "rubik_moonrocks",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "rubik_moonrocks",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "one custom hover color",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#abcdef"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#ABCDEF"
+      ]
+    },
+    "strict": true
+  },
+  {
+    "name": "two custom hover colors",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#aabbcc",
+        "#ff8800"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#AABBCC",
+        "#FF8800"
+      ]
+    },
+    "strict": true
+  },
+  {
+    "name": "null hover colors",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": null
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": true
+  },
+  {
+    "name": "empty hover colors",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": []
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "too many hover colors",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#FFFFFF",
+        "#FFFFFF",
+        "#FFFFFF"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "hover CSS injection",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "url(https://example.org)",
+        "#FFFFFF"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "short hover hex",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#fff"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "hover color is not a string",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": [
+        "#FFFFFF",
+        123
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "hover colors is not an array",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split",
+      "hover_colors": "#FFFFFF"
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "duotone_split"
+    },
+    "strict": false
+  },
+  {
+    "name": "colors without hover",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover_colors": [
+        "#aabbcc"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": true
+  },
+  {
+    "name": "unknown hover discards colors",
+    "input": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      },
+      "hover": "future",
+      "hover_colors": [
+        "#aabbcc"
+      ]
+    },
+    "state": "valid",
+    "style": {
+      "version": 1,
+      "font": "bangers",
+      "paint": {
+        "kind": "default"
+      }
+    },
+    "strict": false
+  }
+]

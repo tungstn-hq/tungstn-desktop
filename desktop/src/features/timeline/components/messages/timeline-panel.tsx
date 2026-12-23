@@ -1,0 +1,774 @@
+import type { ReadingPosition } from "../../state/reading-position";
+import type { TimelineThreadCard } from "../chat/thread-room-projection";
+import { useTimelineReadInteraction } from "./use-timeline-read-interaction";
+import { useUsernameGroupHover } from "./use-username-group-hover";
+import { readViewportAnchor, useDurableReadingPosition, type ViewportAnchor } from "./use-durable-reading-position";
+import {
+    forwardRef,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type UIEvent,
+} from "react";
+import type { MemberInfo, TimelineEventData, TimelineItemData } from "@/core/types";
+import { cn } from "@/lib/utils";
+import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
+import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
+import {
+    EMOJI_MART_FREQUENT_CHANGED_EVENT,
+    getEmojiMartFrequentReactionKeys,
+} from "../emoji-mart-frequent";
+import { useReplyDetails } from "./use-reply-details";
+import { MessagePanel } from "./message-panel";
+import { TimelinePredecessorBanner, type TimelinePredecessor } from "./timeline-predecessor-banner";
+import { useTimelinePredecessorBanner } from "./use-timeline-predecessor-banner";
+import { buildMessageListBaseItems } from "./message-panel-rows";
+import type { TimelineMessageItemSharedProps } from "./message-item";
+import { MessageDeleteDialog, type MessageRedactionRequest } from "./message-actions";
+import { ScrollPanel, type ScrollToTokenOptions } from "./scroll-panel";
+import type { ViewportAnchorPurpose } from "./scroll-panel-anchors";
+import { useTimelineEventHighlight } from "./use-timeline-event-highlight";
+import { useTimelinePagination, type TimelinePaginator } from "./use-timeline-pagination";
+import { projectTimelineReadMarker, type TimelineReadMarker } from "./timeline-read-marker";
+import { useTimelineReactionPicker } from "./use-timeline-reaction-picker";
+import {
+    useTimelineViewportState,
+    type TimelineReadProgressTargets,
+} from "./use-timeline-viewport-state";
+import {
+    JumpToPresentNotice,
+    ReactionPickerOverlay,
+    TimelineLoadOlderNotice,
+    TimelineLoadingOverlay,
+    TimelineSpinner,
+    UnreadThreadsNotice,
+    useDelayedTrue,
+} from "./timeline-panel-presentation";
+import { captureVisibleTimelineSnapshot } from "./timeline-fill-policy";
+import {
+    currentRoomSwitchIdentity,
+    markRoomSwitchPhase,
+} from "@/core/performance/room-switch-performance";
+import { useLiveTimelineBottomPin } from "./use-live-timeline-bottom-pin";
+import { useInitialTimelinePresentation } from "./use-initial-timeline-presentation";
+import { INITIAL_TIMELINE_LOADING_INDICATOR_DELAY_MS } from "./initial-timeline-presentation";
+import { CHAT_SKELETON } from "./message-list.constants";
+
+const JUMP_TO_PRESENT_STABILITY_DELAY_MS = 80;
+
+export interface TimelinePanelHandle {
+    readVisible?: () => void;
+    captureReadingPosition?: () => ReadingPosition | undefined;
+    isAtBottom?: () => boolean;
+    getViewportAnchor?: () => ViewportAnchor | null;
+    restoreViewportAnchor?: (anchor: ViewportAnchor, purpose?: ViewportAnchorPurpose) => boolean;
+    findRow?: (eventId: string) => HTMLElement | undefined;
+    scrollToBottom: () => void;
+    scrollToEvent: (eventId: string, options?: TimelineScrollToEventOptions) => boolean;
+}
+
+export interface TimelineScrollToEventOptions {
+    smooth?: boolean;
+    viewportOffset?: number;
+    verifyCenter?: boolean;
+}
+
+export type { TimelineReadProgressTargets } from "./use-timeline-viewport-state";
+export type { TimelinePredecessor } from "./timeline-predecessor-banner";
+
+export interface UnreadThreadNoticeItem {
+    rootId: string;
+    activityKey: string;
+    hasMention: boolean;
+}
+
+export interface TimelineUnreadThreadsNotice {
+    threads: readonly UnreadThreadNoticeItem[];
+    dismissedByRoot: ReadonlyMap<string, string>;
+    onOpenThread: (rootId: string, trigger: HTMLButtonElement) => void;
+    onOpenList: () => void;
+    onDismiss: (threads: readonly UnreadThreadNoticeItem[]) => void;
+}
+
+export interface TimelinePanelProps {
+    readOnly?: boolean;
+    paginationEnabled?: boolean;
+    permissions?: TimelineMessageItemSharedProps["permissions"];
+    suspendRoomScroll?: boolean;
+    threadRootId?: string;
+    unconfirmedThreadEntryId?: string;
+    threadCards?: ReadonlyMap<string, TimelineThreadCard>;
+    unreadThreadsNotice?: TimelineUnreadThreadsNotice;
+    onOpenThread?: (rootId: string, trigger: HTMLElement, compose?: { reply: TimelineEventData | null }) => void;
+    backPaginating?: boolean;
+    autoplayGifs: boolean;
+    canRedactOthers: boolean;
+    clientId: string;
+    collapseImagesByDefault: boolean;
+    emojiEntries: EffectiveEmoticonEntry[];
+    emoticonMap: ReadonlyMap<string, RenderedEmoticon>;
+    tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
+    isDirectRoom?: boolean;
+    eventById: Map<string, TimelineEventData>;
+    events: TimelineEventData[];
+    editingEventId?: string | null;
+    editMembers?: MemberInfo[];
+    editMembersLoading?: boolean;
+    loadEditMembers?: () => Promise<MemberInfo[]>;
+    editMentionLabelMap?: ReadonlyMap<string, string>;
+    fetchReplyDetails: (
+        clientId: string,
+        roomId: string,
+        replyingEventId: string,
+    ) => Promise<void>;
+    focusedEventId: string | null;
+    forwardPaginating?: boolean;
+    hitEnd: boolean;
+    hitStart: boolean;
+    ignoredUserIds?: ReadonlySet<string>;
+    isLiveTimeline: boolean;
+    presentationPending: boolean;
+    isViewingHistory: boolean;
+    items: TimelineItemData[];
+    readMarker: TimelineReadMarker | null;
+    onJumpToPresent: () => void;
+    onRenderReady?: () => void;
+    onPositionReady?: (ready: boolean) => void;
+    onViewportScroll?: () => void;
+    positionBlocked?: boolean;
+    revealBlocked?: boolean;
+    captureBlocked?: boolean;
+    suppressLoadingIndicator?: boolean;
+    onRequestEventFocus?: (eventId: string) => void;
+    onReadInteraction?: (targets: TimelineReadProgressTargets) => void;
+    confirmedThreadReadIds?: ReadonlySet<string>;
+    onVisibleFullyReadChange?: (eventId: string | null) => void;
+    onBeginEdit: (event: TimelineEventData) => void;
+    onRedact: (eventId: string) => void;
+    onReply: (event: TimelineEventData) => void;
+    onCancelEdit?: () => void;
+    onSaveEdit?: (event: TimelineEventData, body: string) => Promise<void>;
+    onToggleReaction: (eventId: string, key: string) => void;
+    paginateBackward: TimelinePaginator;
+    paginateForward: TimelinePaginator;
+    unpaginateAroundScrollToken: (
+        clientId: string,
+        roomId: string,
+        backwards: boolean,
+        scrollToken: string,
+    ) => void;
+    previewMedia: boolean;
+    previewUrls: boolean;
+    autoLoadRemoteGifLinks?: boolean;
+    predecessor?: TimelinePredecessor;
+    presentationGeneration?: number;
+    roomId: string;
+    showStateEvents: boolean;
+    viewKey: string;
+}
+
+export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>(function TimelinePanel(
+    {
+        canRedactOthers,
+        autoplayGifs,
+        backPaginating = false,
+        clientId,
+        collapseImagesByDefault,
+        emojiEntries,
+        emoticonMap,
+        tagByUserId,
+        isDirectRoom = false,
+        eventById,
+        events,
+        editingEventId = null,
+        editMembers,
+        editMembersLoading,
+        loadEditMembers,
+        editMentionLabelMap,
+        fetchReplyDetails,
+        focusedEventId,
+        forwardPaginating = false,
+        hitEnd,
+        hitStart,
+        ignoredUserIds,
+        isLiveTimeline,
+        presentationPending,
+        isViewingHistory,
+        items,
+        readMarker,
+        onJumpToPresent,
+        onRenderReady,
+        onPositionReady,
+        onViewportScroll,
+        positionBlocked = false,
+        revealBlocked = false,
+        captureBlocked = false,
+        suppressLoadingIndicator = false,
+        readOnly = false,
+        paginationEnabled = !readOnly,
+        permissions,
+        suspendRoomScroll = false,
+        threadRootId,
+        unconfirmedThreadEntryId,
+        threadCards,
+        unreadThreadsNotice,
+        onOpenThread,
+        onRequestEventFocus,
+        onReadInteraction, confirmedThreadReadIds,
+        onVisibleFullyReadChange,
+        onBeginEdit,
+        onRedact,
+        onReply,
+        onCancelEdit,
+        onSaveEdit,
+        onToggleReaction,
+        paginateBackward,
+        paginateForward,
+        unpaginateAroundScrollToken,
+        previewMedia,
+        previewUrls,
+        autoLoadRemoteGifLinks = false,
+        predecessor,
+        presentationGeneration = 0,
+        roomId,
+        showStateEvents,
+        viewKey,
+    },
+    ref,
+) {
+    const usernameGroupHover = useUsernameGroupHover();
+    const scrollPanelRef = useRef<ScrollPanel | null>(null);
+    useLayoutEffect(() => {
+        // The parked row can change identity while the thread is open. Resume the
+        // panel's current anchor when the room takes back its viewport.
+        if (!suspendRoomScroll) scrollPanelRef.current?.resumeReading();
+    }, [suspendRoomScroll]);
+    const focusNavigation = useRef(positionBlocked);
+    if (positionBlocked) focusNavigation.current = true;
+    const presentationKey = `${presentationGeneration}:${viewKey}`;
+    const [fillSettledPresentationKey, setFillSettledPresentationKey] = useState<string | null>(null);
+    const [redactionRequest, setRedactionRequest] = useState<MessageRedactionRequest | null>(null);
+    const panelElement = useRef<HTMLDivElement>(null);
+    const returnFocus = useRef<(() => void) | null>(null);
+    const redactionView = useRef(viewKey);
+    const confirmed = useRef(false);
+    const [emojiFrequentVersion, setEmojiFrequentVersion] = useState(0);
+    const { highlightedEventId, highlightEvent } = useTimelineEventHighlight({
+        focusedEventId,
+        viewKey,
+    });
+    const activeRemoteEventIds = useMemo(() => {
+        const ids = new Set<string>();
+        for (const item of items) {
+            if (item.type === "Event" && item.event.remote_event_id) ids.add(item.event.remote_event_id);
+        }
+        return ids;
+    }, [items]);
+    const trackedUnreadThreadIds = useMemo(() => {
+        if (!unreadThreadsNotice || unreadThreadsNotice.threads.length === 0) return undefined;
+        const tracked = new Set<string>();
+        for (const entry of unreadThreadsNotice.threads) {
+            if (activeRemoteEventIds.has(entry.rootId)) tracked.add(entry.rootId);
+        }
+        return tracked.size > 0 ? tracked : undefined;
+    }, [activeRemoteEventIds, unreadThreadsNotice]);
+    const acceptsVisibleFullyRead = useCallback((id: string) => {
+        if (threadRootId) return false;
+        const row = eventById.get(id);
+        return Boolean(row?.is_remote && !row.thread_root_event_id);
+    }, [eventById, threadRootId]);
+    const {
+        isFarFromBottom,
+        markAtBottom,
+        measuredTrackedEventIds,
+        scheduleViewportStateUpdate,
+        visibleTrackedEventIds,
+    } = useTimelineViewportState({
+        acceptsVisibleFullyRead,
+        eventsLength: events.length,
+        isViewingHistory,
+        items,
+        onVisibleFullyReadChange,
+        scrollPanelRef,
+        showStateEvents,
+        trackedEventIds: trackedUnreadThreadIds,
+    });
+    const offViewUnreadThreads = useMemo(() => {
+        if (!unreadThreadsNotice || unreadThreadsNotice.threads.length === 0) return [];
+        return unreadThreadsNotice.threads.filter((entry) => (
+            !activeRemoteEventIds.has(entry.rootId)
+            || (
+                visibleTrackedEventIds !== null
+                && measuredTrackedEventIds !== null
+                && measuredTrackedEventIds.has(entry.rootId)
+                && !visibleTrackedEventIds.has(entry.rootId)
+            )
+        ));
+    }, [activeRemoteEventIds, measuredTrackedEventIds, unreadThreadsNotice, visibleTrackedEventIds]);
+    const showUnreadThreadsNotice = Boolean(
+        !readOnly
+        && unreadThreadsNotice
+        && offViewUnreadThreads.length > 0
+        && !offViewUnreadThreads.every((entry) => {
+            const dismissedKey = unreadThreadsNotice.dismissedByRoot.get(entry.rootId);
+            if (!dismissedKey) return false;
+            if (dismissedKey === entry.activityKey) return true;
+            if (!dismissedKey.startsWith(":")) return false;
+            const separator = entry.activityKey.lastIndexOf(":");
+            return separator >= 0 && entry.activityKey.slice(separator) === dismissedKey;
+        }),
+    );
+    const handleOpenUnreadThreadsNotice = useCallback((trigger: HTMLButtonElement) => {
+        if (!unreadThreadsNotice || offViewUnreadThreads.length === 0) return;
+        if (offViewUnreadThreads.length === 1) {
+            unreadThreadsNotice.onOpenThread(offViewUnreadThreads[0]!.rootId, trigger);
+            return;
+        }
+        unreadThreadsNotice.onOpenList();
+    }, [offViewUnreadThreads, unreadThreadsNotice]);
+    const handleDismissUnreadThreadsNotice = useCallback(() => {
+        if (!unreadThreadsNotice || offViewUnreadThreads.length === 0) return;
+        unreadThreadsNotice.onDismiss(offViewUnreadThreads);
+    }, [offViewUnreadThreads, unreadThreadsNotice]);
+    const { readVisible, interactionProps } = useTimelineReadInteraction({
+        report: onReadInteraction, scrollPanelRef, viewKey, eventById, threadRootId, confirmedThreadReadIds,
+    });
+    const fillEnabled = paginationEnabled && !presentationPending && !suspendRoomScroll;
+    const allowForwardFill = isViewingHistory || Boolean(threadRootId);
+    const followBottom = !isViewingHistory && (!threadRootId || hitEnd);
+    const {
+        backwardFillPaused,
+        handleFillRequest,
+        handleUnfillRequest,
+        observeViewportScroll,
+        requestManualBackwardFill,
+    } = useTimelinePagination({
+        clientId,
+        hitEnd,
+        hitStart,
+        allowForwardFill,
+        enabled: fillEnabled,
+        serialize: Boolean(threadRootId),
+        items,
+        showStateEvents,
+        ignoredUserIds,
+        presentationGeneration,
+        paginateBackward,
+        paginateForward,
+        roomId,
+        scrollPanelRef,
+        unpaginateAroundScrollToken,
+        viewKey,
+    });
+    const visibleEventCount = useMemo(
+        () => captureVisibleTimelineSnapshot(items, showStateEvents, ignoredUserIds).count,
+        [ignoredUserIds, items, showStateEvents],
+    );
+    const displayItems = useMemo(() => projectTimelineReadMarker(items, readMarker), [items, readMarker]);
+    const togglePickedReaction = useCallback((id: string, key: string) => {
+        const event = eventById.get(id);
+        if (!event?.is_remote || event.is_redacted || id === unconfirmedThreadEntryId) return;
+        if (readOnly && (!threadRootId || id === threadRootId || event.thread_root_event_id !== threadRootId)) return;
+        const own = event.reactions.some((group) => group.key === key && group.includes_self);
+        const permission = own ? "can_redact_own" : "can_react";
+        const allowed = permissions === undefined ? !readOnly : permissions?.[permission];
+        if (allowed) onToggleReaction(id, key);
+    }, [eventById, onToggleReaction, permissions, readOnly, threadRootId, unconfirmedThreadEntryId]);
+    const {
+        closePicker,
+        openPicker,
+        pickerState,
+        selectReaction,
+    } = useTimelineReactionPicker(togglePickedReaction);
+    const showBackPaginationSpinner = useDelayedTrue(
+        backPaginating && !hitStart,
+        CHAT_SKELETON.revealDelayMs,
+    );
+    const showForwardPaginationSpinner = useDelayedTrue(
+        forwardPaginating && allowForwardFill && !hitEnd,
+        CHAT_SKELETON.revealDelayMs,
+    );
+
+    const listItems = useMemo(() => buildMessageListBaseItems({
+        ignoredUserIds,
+        items,
+        showSkeletons: false,
+        showStateEvents,
+    }), [ignoredUserIds, items, showStateEvents]);
+
+    useReplyDetails({
+        clientId,
+        roomId,
+        listItems,
+        fetchReplyDetails,
+    });
+
+    useEffect(() => {
+        const bumpVersion = () => setEmojiFrequentVersion((version) => version + 1);
+        const handleStorage = (event: StorageEvent) => {
+            if (event.key && !event.key.startsWith("emoji-mart.")) return;
+            bumpVersion();
+        };
+
+        window.addEventListener(EMOJI_MART_FREQUENT_CHANGED_EVENT, bumpVersion);
+        window.addEventListener("storage", handleStorage);
+        return () => {
+            window.removeEventListener(EMOJI_MART_FREQUENT_CHANGED_EVENT, bumpVersion);
+            window.removeEventListener("storage", handleStorage);
+        };
+    }, []);
+
+    useEffect(() => {
+        closePicker();
+    }, [closePicker, viewKey]);
+
+    const quickReactionKeys = useMemo(
+        () => getEmojiMartFrequentReactionKeys({ roomEmoticonMap: emoticonMap }),
+        [emojiFrequentVersion, emoticonMap],
+    );
+
+    const scrollToEvent = useCallback((eventId: string, options: TimelineScrollToEventOptions = {}) => {
+        const scrollOptions: ScrollToTokenOptions = {
+            smooth: options.smooth,
+            offsetBase: options.verifyCenter ? 0.5 : 0,
+            pixelOffset: options.verifyCenter ? -48 : -12,
+        };
+        const panel = scrollPanelRef.current;
+        const found = options.viewportOffset === undefined
+            ? panel?.scrollToToken(eventId, scrollOptions) ?? false
+            : panel?.restoreViewportAnchor(eventId, options.viewportOffset) ?? false;
+        if (found) highlightEvent(eventId);
+        return found;
+    }, [highlightEvent]);
+
+    const scrollToBottom = useCallback(() => {
+        scrollPanelRef.current?.scrollToBottom();
+        markAtBottom();
+    }, [markAtBottom]);
+
+    const scrollToReply = useCallback((eventId: string) => {
+        const found = scrollToEvent(eventId, { smooth: false, verifyCenter: true });
+        if (!found) onRequestEventFocus?.(eventId);
+    }, [onRequestEventFocus, scrollToEvent]);
+
+    const findRow = useCallback((id: string) => Array.from(scrollPanelRef.current?.getScrollNode()
+        ?.querySelectorAll<HTMLElement>("[data-timeline-remote-event-id]") ?? []).find((row) => row.dataset.timelineRemoteEventId === id), []);
+
+    const requestRedaction = useCallback((request: MessageRedactionRequest) => {
+        confirmed.current = false;
+        redactionView.current = viewKey;
+        const rows = Array.from(scrollPanelRef.current?.getScrollNode()?.querySelectorAll<HTMLElement>(
+            "[data-timeline-remote-event-id][tabindex]",
+        ) ?? []);
+        const index = rows.findIndex((row) => row.dataset.timelineRemoteEventId === request.eventId);
+        const neighborId = (rows[index + 1] ?? rows[index - 1])?.dataset.timelineRemoteEventId;
+        returnFocus.current = () => {
+            const sameRow = findRow(request.eventId);
+            const invokingControl = request.trigger.isConnected ? request.trigger : sameRow?.querySelector<HTMLElement>("[data-message-delete]");
+            // The toolbar is rebuilt when power levels refresh. Keep cancellation
+            // focused on its persistent reply and confirmation on a surviving row.
+            const target = confirmed.current ? (neighborId && findRow(neighborId)) : (sameRow ?? invokingControl);
+            (target || panelElement.current)?.focus({ preventScroll: true });
+        };
+        setRedactionRequest(request);
+    }, [findRow, viewKey]);
+    const redactionRow = redactionRequest && redactionView.current === viewKey && eventById.get(redactionRequest.eventId);
+    const validRequest = redactionRow && !redactionRow.is_redacted && redactionRow.content.type !== "Redacted" ? redactionRequest : null;
+    const canConfirm = Boolean(validRequest && (validRequest.own
+        ? permissions === undefined || permissions?.can_redact_own
+        : canRedactOthers));
+    useEffect(() => {
+        if (redactionRequest && !validRequest) setRedactionRequest(null);
+    }, [redactionRequest, validRequest]);
+    const restoreRedactionFocus = useCallback(() => {
+        returnFocus.current?.();
+        returnFocus.current = null;
+    }, []);
+    const handleRedactionDialogOpenChange = useCallback((open: boolean) => {
+        if (!open) setRedactionRequest(null);
+    }, []);
+
+    const handleConfirmRedaction = useCallback((eventId: string) => {
+        if (!canConfirm || eventId !== validRequest?.eventId) return;
+        confirmed.current = true;
+        onRedact(eventId);
+        setRedactionRequest(null);
+    }, [canConfirm, onRedact, validRequest]);
+
+    const sharedProps = useMemo<TimelineMessageItemSharedProps>(() => ({
+        clientId,
+        roomId,
+        roomEmoticonMap: emoticonMap,
+        tagByUserId,
+        isDirectRoom,
+        readOnly, threadRootId, unconfirmedThreadEntryId, threadCards, onOpenThread, permissions,
+        autoplayGifs,
+        collapseImagesByDefault,
+        previewMedia,
+        previewUrls,
+        autoLoadRemoteGifLinks,
+        showStateEvents,
+        quickReactionKeys,
+        onToggleReaction,
+        onReply,
+        onBeginEdit,
+        onScrollToReply: scrollToReply,
+        onOpenPicker: openPicker,
+        onRedact,
+        onRequestRedact: requestRedaction,
+        canRedactOthers,
+        editingEventId,
+        editEmojiEntries: emojiEntries,
+        editMembers,
+        editMembersLoading,
+        loadEditMembers,
+        editMentionLabelMap,
+        onCancelEdit,
+        onSaveEdit,
+    }), [
+        readOnly, threadRootId, unconfirmedThreadEntryId, threadCards, onOpenThread, permissions,
+        canRedactOthers,
+        requestRedaction,
+        autoplayGifs,
+        collapseImagesByDefault,
+        clientId,
+        editMembers,
+        editMembersLoading,
+        loadEditMembers,
+        editMentionLabelMap,
+        editingEventId,
+        emojiEntries,
+        emoticonMap,
+        tagByUserId,
+        isDirectRoom,
+        onBeginEdit,
+        onCancelEdit,
+        onRedact,
+        onReply,
+        onSaveEdit,
+        onToggleReaction,
+        openPicker,
+        previewMedia,
+        previewUrls,
+        autoLoadRemoteGifLinks,
+        quickReactionKeys,
+        roomId,
+        scrollToReply,
+        showStateEvents,
+    ]);
+
+    const maskInitialFill = !readOnly || (Boolean(threadRootId) && isLiveTimeline && !isViewingHistory);
+    const initialFillPending = maskInitialFill && !suspendRoomScroll && fillSettledPresentationKey !== presentationKey;
+    useLayoutEffect(() => { onRenderReady?.(); }, [items, listItems, initialFillPending, onRenderReady]);
+    const handleFillStateSettled = useCallback(() => {
+        setFillSettledPresentationKey((current) => current === presentationKey
+            ? current
+            : presentationKey);
+    }, [presentationKey]);
+    const liveDestinationPlacementPending = useLiveTimelineBottomPin({
+        placementBlocked: presentationPending || initialFillPending || revealBlocked,
+        isLiveTimeline: isLiveTimeline && !focusNavigation.current,
+        presentationGeneration,
+        scrollToBottom,
+        viewKey,
+    });
+    const initialPresentationPending = useInitialTimelinePresentation({
+        destinationPlacementPending: liveDestinationPlacementPending,
+        sourcePending: presentationPending || initialFillPending || positionBlocked || revealBlocked,
+        presentationGeneration,
+        viewKey,
+    });
+    const predecessorBanner = useTimelinePredecessorBanner({
+        enabled: Boolean(predecessor),
+        hitStart,
+        initialPresentationPending,
+        items,
+        panelElementRef: panelElement,
+        scrollPanelRef,
+        viewKey,
+    });
+    const positionReady = !initialPresentationPending && !positionBlocked && !liveDestinationPlacementPending;
+    const capturePosition = useDurableReadingPosition({ clientId, roomId, events, canFollowLatest: followBottom, threadRootId,
+        positionBlocked: (readOnly && !threadRootId) || suspendRoomScroll || presentationPending || captureBlocked || !positionReady, scrollPanelRef });
+
+    useImperativeHandle(ref, () => ({
+        readVisible,
+        captureReadingPosition: capturePosition,
+        isAtBottom: () => scrollPanelRef.current?.isAtBottom() ?? false,
+        getViewportAnchor: () => {
+            const panel = scrollPanelRef.current;
+            const node = panel?.getScrollNode();
+            if (!panel || !node) return null;
+            const restored = panel.getScrollState().viewportAnchor;
+            return readViewportAnchor(node, false, restored?.awaitingNewer ? undefined : restored, threadRootId);
+        },
+        restoreViewportAnchor: ({ eventId, viewportOffset }, purpose) =>
+            scrollPanelRef.current?.restoreViewportAnchor(eventId, viewportOffset, purpose) ?? false,
+        findRow,
+        scrollToBottom,
+        scrollToEvent,
+    }), [capturePosition, findRow, readVisible, scrollToBottom, scrollToEvent, threadRootId]);
+
+    const handleScroll = useCallback((_event: UIEvent<HTMLDivElement>) => {
+        if (pickerState) closePicker();
+        observeViewportScroll();
+        scheduleViewportStateUpdate();
+        capturePosition();
+        onViewportScroll?.();
+    }, [capturePosition, closePicker, observeViewportScroll, onViewportScroll, pickerState, scheduleViewportStateUpdate]);
+
+    useLayoutEffect(() => {
+        onPositionReady?.(positionReady);
+        if (positionReady) scheduleViewportStateUpdate();
+    }, [onPositionReady, positionReady, scheduleViewportStateUpdate]);
+    const showInitialLoadingIndicator = useDelayedTrue(
+        initialPresentationPending && !suppressLoadingIndicator,
+        INITIAL_TIMELINE_LOADING_INDICATOR_DELAY_MS,
+    );
+    const showLoadOlderNotice =
+        !initialPresentationPending
+        && !suppressLoadingIndicator
+        && !hitStart
+        && !backPaginating
+        && paginationEnabled
+        && !suspendRoomScroll
+        && backwardFillPaused;
+    const showLiveJumpToPresent = useDelayedTrue(
+        !presentationPending
+        && !isViewingHistory
+        && !liveDestinationPlacementPending
+        && isFarFromBottom,
+        JUMP_TO_PRESENT_STABILITY_DELAY_MS,
+    );
+
+    useLayoutEffect(() => {
+        if (initialPresentationPending) return;
+        markRoomSwitchPhase("timeline-first-commit", {
+            ...currentRoomSwitchIdentity(roomId),
+            generation: presentationGeneration,
+            roomId,
+            rowCount: items.length,
+        });
+    }, [initialPresentationPending, items.length, presentationGeneration, roomId, viewKey]);
+
+    useEffect(() => {
+        if (initialPresentationPending) return;
+        markRoomSwitchPhase("timeline-settled", {
+            ...currentRoomSwitchIdentity(roomId),
+            generation: presentationGeneration,
+            roomId,
+            rowCount: items.length,
+        });
+    }, [initialPresentationPending, items.length, presentationGeneration, roomId, viewKey]);
+
+    return (
+        <div
+            ref={panelElement}
+            tabIndex={-1}
+            className="relative min-h-0 flex-1 [contain:layout_paint_style]"
+            aria-busy={initialPresentationPending}
+            {...usernameGroupHover}
+            {...interactionProps}
+            data-timeline-presentation-count={items.length}
+            data-timeline-presentation-settled={initialPresentationPending ? "false" : "true"}
+        >
+            <div
+                aria-hidden={initialPresentationPending ? "true" : undefined}
+                className={cn(
+                    "absolute inset-0 motion-reduce:transition-none",
+                    initialPresentationPending
+                        ? "pointer-events-none opacity-0 transition-none"
+                        : "opacity-100 transition-opacity duration-100 ease-out",
+                )}
+                data-timeline-content-layer
+                inert={initialPresentationPending || undefined}
+            >
+                <ScrollPanel
+                    key={viewKey}
+                    ref={scrollPanelRef}
+                    className="h-full select-text overflow-y-auto [overflow-anchor:none]"
+                    fillEnabled={fillEnabled}
+                    threadRootId={threadRootId}
+                    presentationGeneration={presentationGeneration}
+                    listClassName="m-0 list-none p-0 pb-4"
+                    onFillRequest={handleFillRequest}
+                    onFillStateSettled={handleFillStateSettled}
+                    onScroll={handleScroll}
+                    onUnfillRequest={handleUnfillRequest}
+                    startAtBottom={followBottom && !focusNavigation.current}
+                    stickyBottom={followBottom && !suspendRoomScroll}
+                >
+                    {showBackPaginationSpinner && <TimelineSpinner position="top" />}
+                    {showLoadOlderNotice && visibleEventCount > 0 && (
+                        <TimelineLoadOlderNotice
+                            variant="top"
+                            onLoadOlder={requestManualBackwardFill}
+                        />
+                    )}
+                    <MessagePanel
+                        eventById={eventById}
+                        hasPredecessor={Boolean(predecessor)}
+                        highlightedEventId={highlightedEventId}
+                        hitStart={hitStart}
+                        ignoredUserIds={ignoredUserIds}
+                        items={displayItems}
+                        pickerEventId={pickerState?.eventId ?? null}
+                        sharedProps={sharedProps}
+                        showStateEvents={showStateEvents}
+                    />
+                    {showForwardPaginationSpinner && <TimelineSpinner position="bottom" />}
+                </ScrollPanel>
+            </div>
+
+            {predecessor && (
+                <TimelinePredecessorBanner
+                    bannerRef={predecessorBanner.bannerRef}
+                    initialPresentationPending={initialPresentationPending}
+                    predecessor={predecessor}
+                    visible={predecessorBanner.startMarkerVisible}
+                />
+            )}
+
+            {showUnreadThreadsNotice && !initialPresentationPending && (
+                <UnreadThreadsNotice
+                    count={offViewUnreadThreads.length}
+                    hasMention={offViewUnreadThreads.some((entry) => entry.hasMention)}
+                    offsetForPredecessorBanner={predecessorBanner.startMarkerVisible}
+                    onOpen={handleOpenUnreadThreadsNotice}
+                    onDismiss={handleDismissUnreadThreadsNotice}
+                />
+            )}
+
+            <TimelineLoadingOverlay visible={showInitialLoadingIndicator} />
+
+            {showLoadOlderNotice && visibleEventCount === 0 && (
+                <TimelineLoadOlderNotice
+                    variant="empty"
+                    onLoadOlder={requestManualBackwardFill}
+                />
+            )}
+
+            {!readOnly && !initialPresentationPending && (isViewingHistory || showLiveJumpToPresent) && (
+                <JumpToPresentNotice onClick={isViewingHistory ? onJumpToPresent : scrollToBottom} />
+            )}
+
+            <ReactionPickerOverlay
+                clientId={clientId}
+                pickerState={pickerState}
+                emojiEntries={emojiEntries}
+                onSelect={selectReaction}
+            />
+            <MessageDeleteDialog
+                request={validRequest}
+                canConfirm={canConfirm}
+                onReturnFocus={restoreRedactionFocus}
+                onOpenChange={handleRedactionDialogOpenChange}
+                onConfirm={handleConfirmRedaction}
+            />
+        </div>
+    );
+});

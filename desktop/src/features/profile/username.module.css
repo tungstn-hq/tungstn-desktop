@@ -1,0 +1,398 @@
+/* Static, leaf-scoped presentation. Profile data never supplies CSS source. */
+@font-face {
+  font-family: "tungstn-username-bungee";
+  src: url("../../../vendor/username-fonts/bungee/Bungee-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.bungee { font-family: "tungstn-username-bungee", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-bangers";
+  src: url("../../../vendor/username-fonts/bangers/Bangers-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.bangers { font-family: "tungstn-username-bangers", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-pixelify-sans";
+  src: url("../../../vendor/username-fonts/press_start_2p/PixelifySans[wght].ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.pixel { font-family: "tungstn-username-pixelify-sans", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-rubik-glitch";
+  src: url("../../../vendor/username-fonts/rubik_glitch/RubikGlitch-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.glitch { font-family: "tungstn-username-rubik-glitch", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-rubik-wet-paint";
+  src: url("../../../vendor/username-fonts/rubik_wet_paint/RubikWetPaint-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.paint { font-family: "tungstn-username-rubik-wet-paint", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-creepster";
+  src: url("../../../vendor/username-fonts/creepster/Creepster-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.horror { font-family: "tungstn-username-creepster", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-pirata-one";
+  src: url("../../../vendor/username-fonts/pirata_one/PirataOne-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.gothic { font-family: "tungstn-username-pirata-one", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-pacifico";
+  src: url("../../../vendor/username-fonts/pacifico/Pacifico-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.surf { font-family: "tungstn-username-pacifico", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+
+@font-face {
+  font-family: "tungstn-username-audiowide";
+  src: url("../../../vendor/username-fonts/audiowide/Audiowide-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.audiowide { font-family: "tungstn-username-audiowide", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-righteous";
+  src: url("../../../vendor/username-fonts/righteous/Righteous-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.righteous { font-family: "tungstn-username-righteous", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-kalam";
+  src: url("../../../vendor/username-fonts/kalam/Kalam-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.kalam { font-family: "tungstn-username-kalam", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-rye";
+  src: url("../../../vendor/username-fonts/rye/Rye-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.rye { font-family: "tungstn-username-rye", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-berkshire_swash";
+  src: url("../../../vendor/username-fonts/berkshire_swash/BerkshireSwash-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.berkshire_swash { font-family: "tungstn-username-berkshire_swash", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+
+@font-face {
+  font-family: "tungstn-username-fredoka";
+  src: url("../../../vendor/username-fonts/fredoka/Fredoka[wdth,wght].ttf") format("truetype");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+.fredoka { font-family: "tungstn-username-fredoka", system-ui, sans-serif; font-weight: 600; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-monoton";
+  src: url("../../../vendor/username-fonts/monoton/Monoton-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.monoton { font-family: "tungstn-username-monoton", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-limelight";
+  src: url("../../../vendor/username-fonts/limelight/Limelight-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.limelight { font-family: "tungstn-username-limelight", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-lilita_one";
+  src: url("../../../vendor/username-fonts/lilita_one/LilitaOne-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.lilita_one { font-family: "tungstn-username-lilita_one", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-rubik_puddles";
+  src: url("../../../vendor/username-fonts/rubik_puddles/RubikPuddles-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.rubik_puddles { font-family: "tungstn-username-rubik_puddles", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+@font-face {
+  font-family: "tungstn-username-rubik_moonrocks";
+  src: url("../../../vendor/username-fonts/rubik_moonrocks/RubikMoonrocks-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+.rubik_moonrocks { font-family: "tungstn-username-rubik_moonrocks", system-ui, sans-serif; font-weight: 400; font-synthesis: none; }
+
+.solid, .gradient { color: var(--tungstn-username-color); }
+@property --tungstn-username-phase {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+@supports (background-clip: text) and (background-image: linear-gradient(90deg in srgb-linear, #000000, #FFFFFF)) {
+  .gradient {
+    background-image: var(--tungstn-username-gradient);
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-size: 100% 100%;
+    background-position: 50% 50%;
+  }
+  .cyclic { background-size: 100% 100%; }
+  .shift { background-size: 200% 200%; }
+  .shift { animation: tungstn-username-shift var(--tungstn-username-duration) var(--tungstn-username-easing) infinite; }
+  .forward { animation: tungstn-username-forward var(--tungstn-username-duration) var(--tungstn-username-easing) infinite; }
+  .reverse { animation: tungstn-username-reverse var(--tungstn-username-duration) var(--tungstn-username-easing) infinite; }
+}
+@keyframes tungstn-username-shift {
+  0%, 100% { background-position: var(--tungstn-username-start); }
+  50% { background-position: var(--tungstn-username-end); }
+}
+@keyframes tungstn-username-forward {
+  from { --tungstn-username-phase: 0%; }
+  to { --tungstn-username-phase: 100%; }
+}
+@keyframes tungstn-username-reverse {
+  from { --tungstn-username-phase: 0%; }
+  to { --tungstn-username-phase: -100%; }
+}
+.name::selection {
+  background: var(--color-primary, Highlight);
+  color: var(--color-primary-foreground, HighlightText);
+  -webkit-text-fill-color: var(--color-primary-foreground, HighlightText);
+}
+.name [data-slot="fuzzy-highlight"] {
+  background: var(--color-primary, Highlight);
+  color: var(--color-primary-foreground, HighlightText);
+  -webkit-text-fill-color: var(--color-primary-foreground, HighlightText);
+}
+@media (prefers-reduced-motion: reduce) { .shift, .forward, .reverse { animation: none; } }
+@media (forced-colors: active) {
+  .name { color: CanvasText; -webkit-text-fill-color: CanvasText; background-image: none; animation: none; }
+  .name::selection { background: Highlight; color: HighlightText; -webkit-text-fill-color: HighlightText; }
+  .name [data-slot="fuzzy-highlight"] { background: Highlight; color: HighlightText; -webkit-text-fill-color: HighlightText; }
+}
+
+/* Effects are opt-in, CSS-only, and independent of the gradient animation. */
+.hoverLift, .hoverEcho { transition: filter 150ms ease, transform 150ms ease; }
+/* Render only the halo on a separate layer. The SVG filter removes the letter
+   shapes (plus half a pixel) from the blur, preserving the crisp foreground. */
+.hoverGlow { position: relative; isolation: isolate; overflow: visible; }
+.glowDefinition { position: absolute; pointer-events: none; }
+.hoverGlow::before {
+  content: attr(data-hover-text) / "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  color: var(--tungstn-username-hover-color, var(--tungstn-username-color, currentColor));
+  -webkit-text-fill-color: currentColor;
+  filter: var(--tungstn-username-glow-filter);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+@supports (background-clip: text) and (background-image: linear-gradient(90deg in srgb-linear, #000000, #FFFFFF)) {
+  .hoverGlow::before {
+    /* Color the halo's source before blurring; one color stays a solid glow. */
+    background-image: linear-gradient(90deg in srgb-linear, currentColor, var(--tungstn-username-hover-secondary, currentColor));
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+.hoverShine { position: relative; }
+.hoverShine::after {
+  content: attr(data-hover-text) / "";
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 35%, color-mix(in srgb, var(--tungstn-username-hover-color, #FFFFFF) 60%, transparent) 49%, transparent 63%);
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @media (hover: hover) {
+    .hoverGlow:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::before { opacity: 1; }
+    .hoverLift:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) { transform: translateY(-1px); filter: drop-shadow(0 2px 2px var(--tungstn-username-hover-color, #00000055)); }
+    .hoverEcho:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) { filter: drop-shadow(1px 1px 0 var(--tungstn-username-hover-color, var(--tungstn-username-echo, currentColor))); }
+    .hoverShine:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { animation: tungstn-username-shine 300ms ease-out both; }
+  }
+  :where(button, a, [role="button"]):focus-visible .hoverGlow::before { opacity: 1; }
+  :where(button, a, [role="button"]):focus-visible .hoverLift { transform: translateY(-1px); filter: drop-shadow(0 2px 2px var(--tungstn-username-hover-color, #00000055)); }
+  :where(button, a, [role="button"]):focus-visible .hoverEcho { filter: drop-shadow(1px 1px 0 var(--tungstn-username-hover-color, var(--tungstn-username-echo, currentColor))); }
+  :where(button, a, [role="button"]):focus-visible .hoverShine::after { animation: tungstn-username-shine 300ms ease-out both; }
+}
+@keyframes tungstn-username-shine {
+  0% { background-position: 100% 0; opacity: 0; }
+  20%, 80% { opacity: 1; }
+  100% { background-position: 0% 0; opacity: 0; }
+}
+
+.hoverSpring { transform-origin: left center; transition: transform 280ms linear(0, .55, .92, 1.12, 1.04, .98, 1); }
+.hoverPrism, .hoverTilt, .hoverRoll, .hoverDimensional { position: relative; color: var(--tungstn-username-color, inherit); }
+.hoverMotion { display: block; max-width: 100%; height: 100%; transform-origin: left center; }
+.hoverRoll::after, .hoverDimensional::after {
+  content: attr(data-hover-text) / "";
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  color: var(--tungstn-username-color, inherit);
+  opacity: 0;
+}
+/* One animation clock drives the real text and hover copies. Motion wrappers
+   and pseudo-elements keep their own transform/clip animations. */
+.hoverGradient { background-position: 50% 50%; background-size: 100% 100%; }
+.hoverGradient.shift { background-size: 200% 200%; }
+.hoverGradient.cyclic { background-size: 100% 100%; }
+.hoverGradient .hoverMotion { background-position: inherit; background-size: inherit; }
+.hoverGradient .hoverMotion > .gradient { background-position: inherit; background-size: inherit; }
+.hoverGradient::after {
+  background-image: var(--tungstn-username-gradient);
+  background-size: inherit;
+  background-position: inherit;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hoverDimensional { perspective: 220px; }
+.hoverDimensional .hoverMotion, .hoverDimensional::after { transform-origin: center; backface-visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @media (hover: hover) {
+    .hoverSpring:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) { transform: scale(1.035); }
+    .hoverPrism:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) .hoverMotion { animation: tungstn-username-prism 240ms ease-out; }
+    .hoverTilt:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) .hoverMotion { animation: tungstn-username-tilt 240ms ease-out; }
+    .hoverRoll:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) .hoverMotion { animation: tungstn-username-roll-out 240ms cubic-bezier(.2, .7, .2, 1); }
+    .hoverRoll:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { animation: tungstn-username-roll-in 240ms cubic-bezier(.2, .7, .2, 1); }
+    .hoverDimensional:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) .hoverMotion { animation: tungstn-username-dimension-out 260ms ease-out; }
+    .hoverDimensional:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { animation: tungstn-username-dimension-in 260ms ease-out; }
+  }
+  :where(button, a, [role="button"]):focus-visible .hoverSpring { transform: scale(1.035); }
+  :where(button, a, [role="button"]):focus-visible .hoverPrism .hoverMotion { animation: tungstn-username-prism 240ms ease-out; }
+  :where(button, a, [role="button"]):focus-visible .hoverTilt .hoverMotion { animation: tungstn-username-tilt 240ms ease-out; }
+  :where(button, a, [role="button"]):focus-visible .hoverRoll .hoverMotion { animation: tungstn-username-roll-out 240ms cubic-bezier(.2, .7, .2, 1); }
+  :where(button, a, [role="button"]):focus-visible .hoverRoll::after { animation: tungstn-username-roll-in 240ms cubic-bezier(.2, .7, .2, 1); }
+  :where(button, a, [role="button"]):focus-visible .hoverDimensional .hoverMotion { animation: tungstn-username-dimension-out 260ms ease-out; }
+  :where(button, a, [role="button"]):focus-visible .hoverDimensional::after { animation: tungstn-username-dimension-in 260ms ease-out; }
+}
+@keyframes tungstn-username-prism {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  35% { filter: drop-shadow(-1px 0 0 color-mix(in srgb, var(--tungstn-username-hover-color, #45C6DC) 50%, transparent)) drop-shadow(1px 0 0 color-mix(in srgb, var(--tungstn-username-hover-secondary, #EE78A9) 50%, transparent)); }
+}
+@keyframes tungstn-username-tilt {
+  0%, 100% { transform: rotate(0); }
+  40% { transform: rotate(-2deg); }
+}
+@keyframes tungstn-username-roll-out { to { transform: translateY(-100%); } }
+@keyframes tungstn-username-roll-in {
+  from { transform: translateY(100%); opacity: 1; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes tungstn-username-dimension-out { to { transform: rotateX(85deg); opacity: 0; } }
+@keyframes tungstn-username-dimension-in {
+  from { transform: rotateX(-85deg); opacity: 0; }
+  to { transform: rotateX(0); opacity: 1; }
+}
+
+.hoverLiquid, .hoverDiagonal, .hoverDuotone { position: relative; }
+.hoverLiquid::after, .hoverDiagonal::after, .hoverDuotone::before, .hoverDuotone::after {
+  content: attr(data-hover-text) / "";
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  background: none;
+  color: var(--tungstn-username-hover-color);
+  -webkit-text-fill-color: var(--tungstn-username-hover-color);
+}
+.hoverLiquid::after {
+  clip-path: polygon(0% 120%, 15% 110%, 30% 120%, 45% 110%, 60% 120%, 75% 110%, 90% 120%, 100% 110%, 100% 100%, 0% 100%);
+}
+.hoverDiagonal::after {
+  clip-path: polygon(-20% 0%, 0% 0%, -20% 100%, -40% 100%);
+  transition: clip-path 220ms cubic-bezier(.2, .7, .2, 1);
+}
+.hoverDuotone .hoverMotion { transition: opacity 240ms ease; }
+.hoverDuotone::before, .hoverDuotone::after { opacity: 0; transition: transform 240ms ease, opacity 240ms ease; }
+.hoverDuotone::before { clip-path: inset(0 0 48% 0); }
+.hoverDuotone::after {
+  clip-path: inset(48% 0 0 0);
+  color: var(--tungstn-username-hover-secondary);
+  -webkit-text-fill-color: var(--tungstn-username-hover-secondary);
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @media (hover: hover) {
+    .hoverLiquid:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { animation: tungstn-username-liquid 300ms ease-out both; }
+    .hoverDiagonal:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { clip-path: polygon(-20% 0%, 140% 0%, 120% 100%, -40% 100%); }
+    .hoverDuotone:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName) .hoverMotion { opacity: .2; }
+    .hoverDuotone:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::before { opacity: 1; transform: translateX(-1.5px); }
+    .hoverDuotone:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { opacity: 1; transform: translateX(1.5px); }
+  }
+  :where(button, a, [role="button"]):focus-visible .hoverLiquid::after { animation: tungstn-username-liquid 300ms ease-out both; }
+  :where(button, a, [role="button"]):focus-visible .hoverDiagonal::after { clip-path: polygon(-20% 0%, 140% 0%, 120% 100%, -40% 100%); }
+  :where(button, a, [role="button"]):focus-visible .hoverDuotone .hoverMotion { opacity: .2; }
+  :where(button, a, [role="button"]):focus-visible .hoverDuotone::before { opacity: 1; transform: translateX(-1.5px); }
+  :where(button, a, [role="button"]):focus-visible .hoverDuotone::after { opacity: 1; transform: translateX(1.5px); }
+}
+@keyframes tungstn-username-liquid {
+  0% { clip-path: polygon(0% 120%, 15% 110%, 30% 120%, 45% 110%, 60% 120%, 75% 110%, 90% 120%, 100% 110%, 100% 100%, 0% 100%); }
+  50% { clip-path: polygon(0% 45%, 15% 60%, 30% 45%, 45% 60%, 60% 45%, 75% 60%, 90% 45%, 100% 60%, 100% 100%, 0% 100%); }
+  100% { clip-path: polygon(0% -10%, 15% 0%, 30% -10%, 45% 0%, 60% -10%, 75% 0%, 90% -10%, 100% 0%, 100% 100%, 0% 100%); }
+}
+
+/* Color overlays tint a moving gradient instead of hiding its animation. */
+.hoverAnimated.hoverLiquid::after, .hoverAnimated.hoverDiagonal::after { opacity: .65; }
+.hoverAnimated.hoverDuotone .hoverMotion { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @media (hover: hover) {
+    .hoverAnimated.hoverDuotone:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::before, .hoverAnimated.hoverDuotone:is(:hover, :where([data-username-active]) .interactiveName, :where([data-username-hover]:is(:hover, :focus-within)) .interactiveName)::after { opacity: .65; }
+  }
+  :where(button, a, [role="button"]):focus-visible .hoverAnimated.hoverDuotone::before,
+  :where(button, a, [role="button"]):focus-visible .hoverAnimated.hoverDuotone::after { opacity: .65; }
+}
+
+/* Timeline and footer names stay still until their surrounding group is active. */
+.interactiveName { animation-play-state: paused; }
+:where([data-username-active], [data-username-hover]:focus-within) .interactiveName { animation-play-state: running; }
+@media (hover: hover) {
+  .interactiveName:hover, :where([data-username-hover]:hover) .interactiveName { animation-play-state: running; }
+}

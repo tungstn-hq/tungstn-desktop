@@ -1,0 +1,88 @@
+[package]
+name = "tungstn-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# Enabled by downstream dev-dependencies for explicitly registered mock listeners.
+loopback-test-fixtures = []
+
+[lints]
+workspace = true
+
+[dependencies]
+tungstn-ipc-types = { path = "../tungstn-ipc-types" }
+tungstn-image-upload = { path = "../tungstn-image-upload" }
+tungstn-media = { path = "../tungstn-media" }
+tungstn-media-worker-protocol = { path = "../tungstn-media-worker-protocol" }
+livekit.workspace = true
+# Match the LiveKit SDK fork so its process-wide transport registry is shared.
+livekit-net = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
+async-trait = "0.1"
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
+matrix-sdk.workspace = true
+matrix-sdk-base.workspace = true
+eyeball-im = "0.9.1"
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+rusqlite.workspace = true
+# Enable bundled SQLCipher directly on `libsqlite3-sys` (rather than `rusqlite/bundled-sqlcipher`)
+# so `rusqlite`'s weak `sqlite-wasm-rs?/sqlcipher` dep does not pollute `Cargo.lock`.
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = ["bundled-sqlcipher"] }
+uuid = { workspace = true, features = ["serde"] }
+url.workspace = true
+mime.workspace = true
+chrono.workspace = true
+directories.workspace = true
+parking_lot.workspace = true
+ammonia.workspace = true
+html5ever = "0.35"
+aws-lc-rs = "1.17"
+sha2.workspace = true
+matrix-sdk-ui.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+base64 = "0.22"
+unicode-segmentation = "1"
+zeroize.workspace = true
+tempfile = "3"
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Ensure the SDK sample codec sources never enter Linux receive/sender binaries.
+webrtc-sys = { version = "=0.4.0", features = ["disable-nvidia-samples"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Use the patched AWS-LC SQLCipher provider on Windows instead of vendored OpenSSL,
+# which collides at link time with BoringSSL statically bundled in libwebrtc.
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = ["bundled-sqlcipher-aws-lc"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.6.0"
+objc2 = "0.6.4"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFBase", "CFDictionary", "CFNumber", "CFString", "std"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2-core-foundation", "std"] }
+
+[dev-dependencies]
+matrix-sdk = { workspace = true, features = ["testing"] }
+matrix-sdk-sqlite.workspace = true
+matrix-sdk-test.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6.5"
+rcgen = { version = "=0.14.9", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = "0.26.4"

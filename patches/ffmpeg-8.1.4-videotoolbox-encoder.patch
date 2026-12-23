@@ -1,0 +1,152 @@
+--- a/libavcodec/videotoolboxenc.c
++++ b/libavcodec/videotoolboxenc.c
+@@ -40,6 +40,7 @@
+ #include "h264_sei.h"
+ #include "hwconfig.h"
+ #include "internal.h"
++#include "videotoolbox.h"
+ 
+ #if !HAVE_KCMVIDEOCODECTYPE_HEVC
+ enum { kCMVideoCodecType_HEVC = 'hvc1' };
+@@ -275,6 +276,7 @@
+     int frames_before;
+     int frames_after;
+     int constant_bit_rate;
++    int tungstn_complete_on_submit;
+ 
+     int allow_sw;
+     int require_sw;
+@@ -814,6 +816,8 @@
+     }
+ 
+     if (!sample_buffer) {
++        /* A native rate-control drop still owns its callback node. */
++        vtenc_free_buf_node(info);
+         return;
+     }
+ 
+@@ -1105,7 +1109,8 @@
+     CFMutableDictionaryRef pixel_buffer_info = NULL;
+     int cv_color_format;
+     int status = get_cv_pixel_format(avctx,
+-                                     avctx->pix_fmt,
++                                     avctx->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX ?
++                                         avctx->sw_pix_fmt : avctx->pix_fmt,
+                                      avctx->color_range,
+                                      &cv_color_format,
+                                      NULL);
+@@ -1149,6 +1154,13 @@
+                          height_num);
+     vt_release_num(&height_num);
+ 
++    if (avctx->pix_fmt == AV_PIX_FMT_VIDEOTOOLBOX) {
++        CFDictionaryRef surface = CFDictionaryCreate(NULL, NULL, NULL, 0,
++            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++        if (!surface) goto pbinfo_nomem;
++        CFDictionarySetValue(pixel_buffer_info, kCVPixelBufferIOSurfacePropertiesKey, surface);
++        CFRelease(surface);
++    }
+     add_color_attr(avctx, pixel_buffer_info);
+ 
+     *dict = pixel_buffer_info;
+@@ -1776,7 +1788,7 @@
+                              kCFBooleanTrue);
+     }
+ 
+-    if (avctx->pix_fmt != AV_PIX_FMT_VIDEOTOOLBOX) {
++    if (avctx->pix_fmt != AV_PIX_FMT_VIDEOTOOLBOX || vtctx->tungstn_complete_on_submit) {
+         status = create_cv_pixel_buffer_info(avctx, &pixel_buffer_info);
+         if (status)
+             goto init_cleanup;
+@@ -1854,6 +1866,8 @@
+         CFRelease(has_b_frames_cfbool);
+     }
+     avctx->has_b_frames = vtctx->has_b_frames;
++    if (vtctx->tungstn_complete_on_submit && vtctx->has_b_frames)
++        return AVERROR(EINVAL);
+ 
+     return 0;
+ }
+@@ -2563,7 +2577,8 @@
+         vtctx->session,
+         cv_img,
+         time,
+-        kCMTimeInvalid,
++        vtctx->tungstn_complete_on_submit ?
++            CMTimeMake(avctx->framerate.den, avctx->framerate.num) : kCMTimeInvalid,
+         frame_dict,
+         node,
+         NULL
+@@ -2615,6 +2630,21 @@
+         }
+ 
+         vtctx->frame_ct_in++;
++        /* Private worker contract: finish this input before returning to
++         * libavcodec's input-driven encode wrapper. No EOS, reset or synthetic
++         * input is needed when a screen source becomes quiet. The application
++         * invokes this on its bounded encoder thread, never the capture queue.
++         * CompleteFrames also finishes dropped inputs, unlike waiting solely
++         * for a queued output packet. */
++        if (vtctx->tungstn_complete_on_submit) {
++            status = VTCompressionSessionCompleteFrames(vtctx->session,
++                CMTimeMake(frame->pts * avctx->time_base.num, avctx->time_base.den));
++            if (status) {
++                av_log(avctx, AV_LOG_ERROR, "Error completing input: %d\n", status);
++                status = AVERROR_EXTERNAL;
++                goto end_nopkt;
++            }
++        }
+     } else if(!vtctx->flushing) {
+         vtctx->flushing = true;
+ 
+@@ -2863,6 +2893,8 @@
+ 
+ #define OFFSET(x) offsetof(VTEncContext, x)
+ static const AVOption h264_options[] = {
++    { "tungstn_complete_on_submit", "Complete each input on the isolated encoder thread",
++      OFFSET(tungstn_complete_on_submit), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VE },
+     { "profile", "Profile", OFFSET(profile), AV_OPT_TYPE_INT, { .i64 = AV_PROFILE_UNKNOWN }, AV_PROFILE_UNKNOWN, INT_MAX, VE, .unit = "profile" },
+     { "baseline",             "Baseline Profile",             0, AV_OPT_TYPE_CONST, { .i64 = AV_PROFILE_H264_BASELINE             }, INT_MIN, INT_MAX, VE, .unit = "profile" },
+     { "constrained_baseline", "Constrained Baseline Profile", 0, AV_OPT_TYPE_CONST, { .i64 = AV_PROFILE_H264_CONSTRAINED_BASELINE }, INT_MIN, INT_MAX, VE, .unit = "profile" },
+@@ -3010,3 +3042,15 @@
+     .p.wrapper_name   = "videotoolbox",
+     .hw_configs       = vt_encode_hw_configs,
+ };
++
++/* Private integration hook; the worker may use public VT session properties and
++ * its compatible pool. The session is borrowed, remains FFmpeg-owned, and must
++ * never be invalidated or used concurrently with libavcodec operations. */
++VTCompressionSessionRef av_tungstn_vtenc_session(AVCodecContext *avctx)
++{
++    if (!avctx || !avctx->codec || !avctx->priv_data ||
++        strcmp(avctx->codec->name, "h264_videotoolbox") ||
++        !avcodec_is_open(avctx))
++        return NULL;
++    return ((VTEncContext *)avctx->priv_data)->session;
++}
+--- a/libavcodec/videotoolbox.h
++++ b/libavcodec/videotoolbox.h
+@@ -82,4 +82,12 @@
+  * @}
+  */
+ 
++/* Tungstn private encoder integration, isolated from Electron/libwebrtc.
++ * This is not an upstream FFmpeg API. Serialize all access with codec operations.
++ * The borrowed session permits property queries/updates and pool retention only;
++ * never encode, complete, invalidate, release, or replace it through this hook.
++ */
++#define TUNGSTN_VIDEOTOOLBOX_ENCODER_CONTRACT 1
++VTCompressionSessionRef av_tungstn_vtenc_session(AVCodecContext *avctx);
++
+ #endif /* AVCODEC_VIDEOTOOLBOX_H */
+--- a/configure
++++ b/configure
+@@ -6096,7 +6096,7 @@
+     darwin)
+         enabled ppc && add_asflags -force_cpusubtype_ALL
+         install_name_dir_default='$(SHLIBDIR)'
+-        SHFLAGS='-dynamiclib -Wl,-single_module -Wl,-install_name,$(INSTALL_NAME_DIR)/$(SLIBNAME_WITH_MAJOR),-current_version,$(LIBVERSION),-compatibility_version,$(LIBMAJOR)'
++        SHFLAGS='-dynamiclib -Wl,-install_name,$(INSTALL_NAME_DIR)/$(SLIBNAME_WITH_MAJOR),-current_version,$(LIBVERSION),-compatibility_version,$(LIBMAJOR)'
+         enabled x86_32 && append SHFLAGS -Wl,-read_only_relocs,suppress
+         strip="${strip} -x"
+         add_ldflags -Wl,-dynamic,-search_paths_first

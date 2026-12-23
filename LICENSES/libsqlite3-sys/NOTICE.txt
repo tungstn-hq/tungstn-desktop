@@ -1,0 +1,39 @@
+libsqlite3-sys 0.40.0 (locally vendored & patched)
+Upstream project: https://github.com/rusqlite/rusqlite
+Upstream archive: crates.io libsqlite3-sys 0.40.0
+  SHA-256: b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215
+Vendored path:    patches/libsqlite3-sys-0.40.0/
+License:          MIT
+
+Summary of local Tungstn patch (per Cargo.toml and patches/libsqlite3-sys-0.40.0/TUNGSTN.md):
+  Pins `sqlcipher-src` to `=421.0.0` (SQLCipher 4.21.0 / SQLite 3.54.1),
+  retaining SQLCipher 4.21.0 rather than downgrading to upstream `0.40.0`'s
+  `=420.0.0` while preserving the SQLite 3.54.1 / `RUSTSEC-2026-0502` fix. Adds
+  an opt-in `bundled-sqlcipher-aws-lc` feature that implements SQLCipher's
+  `sqlcipher_provider` interface using `aws-lc-rs` (version-prefixed AWS-LC
+  symbols) on Windows instead of statically linking vendored OpenSSL, avoiding
+  MSVC link-time symbol collisions with BoringSSL statically embedded in
+  `libwebrtc` while preserving SQLCipher 4 encryption format compatibility.
+  Omits the unused non-SQLCipher `sqlite3/` amalgamation because Tungstn
+  exclusively builds SQLCipher via `sqlcipher-src`.
+
+--- Verbatim MIT License (patches/libsqlite3-sys-0.40.0/LICENSE) ---
+Copyright (c) 2014 The rusqlite developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

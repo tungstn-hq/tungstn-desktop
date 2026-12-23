@@ -1,0 +1,3691 @@
+{
+  "app": {
+    "name": ""
+  },
+  "auth": {
+    "accountCreationFallback": {
+      "description": "",
+      "title": "",
+      "unsupportedSignIn": ""
+    },
+    "accountProvider": "",
+    "actions": {
+      "backToSignIn": "",
+      "connecting": "",
+      "continueWith": "",
+      "createAccount": "",
+      "forgotPassword": "",
+      "logOut": "",
+      "openHomeserver": "",
+      "requestAnotherResetEmail": "",
+      "requestingResetEmail": "",
+      "requestResetEmail": "",
+      "resetPassword": "",
+      "resettingPassword": "",
+      "signIn": "",
+      "signingIn": "",
+      "signInWithBrowser": "",
+      "useAnotherServer": ""
+    },
+    "browserSignIn": {
+      "alternative": "",
+      "alternativesDescription": "",
+      "failed": "",
+      "otherOptions": "",
+      "waiting": ""
+    },
+    "checkingProvider": "",
+    "createAccountInBrowser": {
+      "returnDescription": "",
+      "title": "",
+      "waiting": ""
+    },
+    "fields": {
+      "accountOrServer": "",
+      "accountServer": "",
+      "confirmNewPassword": "",
+      "email": "",
+      "emailToken": "",
+      "newPassword": "",
+      "password": "",
+      "username": ""
+    },
+    "logout": {
+      "browser": "",
+      "checking": "",
+      "cleanupAccount": "",
+      "cleanupTitle": "",
+      "continue": "",
+      "description": "",
+      "draftsIncomplete": "",
+      "failed": "",
+      "localIncomplete": "",
+      "localUnknown": "",
+      "recoveryEnabled": "",
+      "recoveryMissing": "",
+      "recoverySaved": "",
+      "recoveryUnknown": "",
+      "reviewRecovery": "",
+      "saveRecovery": "",
+      "serverUnconfirmed": "",
+      "title": ""
+    },
+    "noSupportedSignIn": "",
+    "qrFlow": {
+      "approve": "",
+      "back": "",
+      "cancelHint": "",
+      "checkFailed": "",
+      "closed": "",
+      "codeHint": "",
+      "codeInvalid": "",
+      "codeLabel": "",
+      "codeUnconfirmed": "",
+      "continued": "",
+      "continueFailed": "",
+      "continuing": "",
+      "ended": "",
+      "image": "",
+      "peer": "",
+      "preview": "",
+      "previewAction": "",
+      "receiving": "",
+      "retryCheck": "",
+      "retryContinue": "",
+      "scan": "",
+      "server": "",
+      "show": "",
+      "startFailed": "",
+      "starting": "",
+      "submit": "",
+      "submitted": "",
+      "title": "",
+      "unavailable": "",
+      "unsupportedProgress": ""
+    },
+    "qrReview": {
+      "acknowledge": "",
+      "acknowledgement": "",
+      "available": "",
+      "cancelled": "",
+      "cancelling": "",
+      "checkFailed": "",
+      "description": "",
+      "failed": "",
+      "localCleanup": "",
+      "reauthentication": "",
+      "releaseFailed": "",
+      "remoteCleanup": "",
+      "review": "",
+      "signedIn": "",
+      "title": "",
+      "unknown": ""
+    },
+    "resetPassword": {
+      "doneDescription": "",
+      "doneTitle": "",
+      "emailSentDescription": "",
+      "emailSentTitle": "",
+      "errors": {
+        "emailNotSent": "",
+        "emailRequired": "",
+        "passwordMismatch": "",
+        "passwordRequired": "",
+        "tokenRequired": "",
+        "weakPassword": ""
+      },
+      "requestDescription": "",
+      "requestTitle": "",
+      "tokenDescription": "",
+      "tokenTitle": ""
+    },
+    "restore": {
+      "unavailable": "Tungstn konnte nicht alle gespeicherten Konten wiederherstellen. Prüfe, ob du auf deinen Profilordner zugreifen kannst, und versuche es erneut."
+    },
+    "serverEntryHint": "",
+    "serverUnavailable": "",
+    "sso": {
+      "cleanupFailed": "Eine ungenutzte Anmeldesitzung für {{userId}} konnte nicht vom Server entfernt werden. Öffne die Sicherheitseinstellungen für dieses Konto oder eine andere angemeldete App und entferne die Sitzung {{deviceId}}. Diese App hat deren Anmeldedaten nicht gespeichert."
+    },
+    "status": {
+      "loggingOut": ""
+    },
+    "subtitle": {
+      "chooseProvider": "",
+      "createAccount": "",
+      "resetPassword": "",
+      "signIn": ""
+    },
+    "tokenRegistration": {
+      "checking": "",
+      "confirmPassword": "",
+      "create": "",
+      "created": "",
+      "creating": "",
+      "failed": "",
+      "invalidUsername": "",
+      "probeFailed": "",
+      "rateLimited": "",
+      "token": "",
+      "tokenRejected": "",
+      "unsupported": "",
+      "usernameTaken": "",
+      "weakPassword": ""
+    }
+  },
+  "avatarCrop": {
+    "errors": {
+      "loadFailed": ""
+    },
+    "zoom": ""
+  },
+  "common": {
+    "actions": {
+      "add": "",
+      "apply": "",
+      "back": "",
+      "cancel": "",
+      "clear": "",
+      "close": "",
+      "continue": "",
+      "copy": "",
+      "create": "",
+      "delete": "",
+      "dismiss": "",
+      "done": "",
+      "download": "",
+      "forward": "",
+      "later": "",
+      "maximize": "",
+      "minimize": "",
+      "open": "",
+      "pause": "",
+      "play": "",
+      "preview": "",
+      "refresh": "",
+      "remove": "",
+      "reset": "",
+      "retry": "",
+      "save": "",
+      "saveChanges": "",
+      "saving": "",
+      "stop": "",
+      "toggleSidebar": "",
+      "tryAgain": ""
+    },
+    "cancel": "",
+    "conjunction": {
+      "or": ""
+    },
+    "errors": {
+      "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen. Bitte versuche es erneut."
+    },
+    "refresh": "",
+    "retry": "",
+    "status": {
+      "copied": "",
+      "copiedToClipboard": "",
+      "creating": "",
+      "deleting": "",
+      "disabled": "",
+      "enabled": "",
+      "loading": "",
+      "none": "",
+      "notSet": "",
+      "removing": "",
+      "running": "",
+      "saving": "",
+      "savingEllipsis": "",
+      "signingOut": "",
+      "unknown": ""
+    },
+    "unknown": "",
+    "values": {
+      "no": "",
+      "yes": ""
+    }
+  },
+  "directMessages": {
+    "newChat": {
+      "actions": {
+        "start": "",
+        "startChat": "",
+        "startChatButton": ""
+      },
+      "description": "",
+      "errors": {
+        "noActiveSession": ""
+      },
+      "fields": {
+        "recipient": ""
+      },
+      "placeholders": {
+        "recipient": ""
+      },
+      "status": {
+        "lookingUp": "",
+        "starting": ""
+      },
+      "title": ""
+    }
+  },
+  "downloads": {
+    "actions": {
+      "downloading": "",
+      "showInFolder": ""
+    },
+    "confirmOpen": "",
+    "errors": {
+      "missing": ""
+    },
+    "status": {
+      "downloaded": "",
+      "downloading": "",
+      "ready": ""
+    },
+    "toast": {
+      "ready": ""
+    }
+  },
+  "emoticons": {
+    "actions": {
+      "copyShortcode": "",
+      "deleteEmojiNamed": "",
+      "editEmojiNamed": ""
+    },
+    "batch": {
+      "addMany_one": "",
+      "addMany_other": "",
+      "addOne": "",
+      "chooseImages": "",
+      "dropDescription": "",
+      "dropTitle": "",
+      "partialFailure": "",
+      "removeStaged": "",
+      "uploadingProgress": ""
+    },
+    "dialogs": {
+      "deleteEmoji": {
+        "description": "",
+        "title": ""
+      },
+      "deletePack": {
+        "confirm": "",
+        "description_one": "",
+        "description_other": "",
+        "title": ""
+      }
+    },
+    "fields": {
+      "packName": "",
+      "shortcode": "",
+      "usage": ""
+    },
+    "pack": {
+      "empty": "",
+      "filterLabel": "",
+      "filterPlaceholder": "",
+      "itemCount_one": "",
+      "itemCount_other": "",
+      "noMatches": ""
+    },
+    "placeholders": {
+      "shortcode": ""
+    },
+    "upload": {
+      "change": "",
+      "choose": "",
+      "clearSelected": "",
+      "formatHint": "",
+      "packIconOptional": "",
+      "replaceImage": "",
+      "replacePackIcon": ""
+    },
+    "validation": {
+      "fileTooLarge": "",
+      "shortcodeDuplicate": "",
+      "shortcodeInvalid": ""
+    }
+  },
+  "ignoredUsers": {
+    "actions": {
+      "ignoreUser": "",
+      "unignoreUser": ""
+    },
+    "dialog": {
+      "confirm": "",
+      "description": "",
+      "title": ""
+    },
+    "settings": {
+      "addButton": "",
+      "addLabel": "",
+      "addPlaceholder": "",
+      "description": "",
+      "empty": "",
+      "loading": "",
+      "noMatches": "",
+      "searchPlaceholder": "",
+      "title": ""
+    },
+    "status": {
+      "ignored": "",
+      "unignored": ""
+    }
+  },
+  "inbox": {
+    "caughtUp": "",
+    "connection": "",
+    "draft": "",
+    "earlierMentions_one": "",
+    "earlierMentions_other": "",
+    "filters": {
+      "direct": "",
+      "drafts": "",
+      "invitations_one": "",
+      "invitations_other": "",
+      "label": "",
+      "mentions": "Erwähnungen",
+      "unread": ""
+    },
+    "find": "",
+    "includeMuted": "",
+    "loading": "",
+    "mentionCount_one": "",
+    "mentionCount_other": "",
+    "mentionedYou": "Du wurdest erwähnt",
+    "missingEvent": "",
+    "noConversations": "",
+    "noMatches": "",
+    "noPreview": "",
+    "notificationAccount": "",
+    "noUnreadMentions": "",
+    "open": "",
+    "openLatest": "",
+    "restoreFailed": "",
+    "restorePending": "",
+    "showMore": "",
+    "stay": "",
+    "title": "",
+    "unavailable": "",
+    "unreadCount_one": "",
+    "unreadCount_other": "",
+    "unreadMention": ""
+  },
+  "invite": {
+    "actions": {
+      "roomInvite": "",
+      "spaceInvite": "",
+      "spaceInviteContext": ""
+    },
+    "dialog": {
+      "description": "",
+      "roomTitle": "",
+      "spaceTitle": "",
+      "submit": "",
+      "userIdLabel": ""
+    }
+  },
+  "nativeShutdown": {
+    "acknowledge": "",
+    "forceStop": "",
+    "keepWaiting": "",
+    "localDetail": "",
+    "remoteDetail": "",
+    "reviewMessage": "",
+    "reviewTitle": "",
+    "unknownDetail": "",
+    "waitDetail": "",
+    "waitQuit": "",
+    "waitRestart": "",
+    "waitTitle": ""
+  },
+  "navigation": {
+    "event": {
+      "account": "",
+      "accountUnavailable": "Diese Nachricht ist für dieses Konto nicht verfügbar.",
+      "keys": "",
+      "loading": "",
+      "unavailable": ""
+    }
+  },
+  "roomEmoticons": {
+    "actions": {
+      "addEmoji": "",
+      "clearing": "",
+      "createPack": "",
+      "editPack": "",
+      "favorite": "",
+      "favorited": "",
+      "newPack": "",
+      "relink": "",
+      "relinking": "",
+      "requesting": "",
+      "requestRepair": "",
+      "savePack": "",
+      "synthesizeMetadata": "",
+      "synthesizing": ""
+    },
+    "empty": {
+      "editable": "",
+      "readonly": ""
+    },
+    "health": {
+      "atRisk": {
+        "description": "",
+        "label": "",
+        "lastVerified": ""
+      },
+      "cached": {
+        "description": "",
+        "label": ""
+      },
+      "healthy": {
+        "description": "",
+        "label": ""
+      },
+      "missingMetadata": {
+        "description": "",
+        "label": ""
+      },
+      "orphaned": {
+        "description": "",
+        "label": ""
+      },
+      "repairRequested": {
+        "description": "",
+        "label": ""
+      },
+      "stale": {
+        "description": "",
+        "label": ""
+      },
+      "summaryIssues": "",
+      "summaryOk": "",
+      "title": ""
+    },
+    "packs": {
+      "title": ""
+    },
+    "placeholders": {
+      "newImageKey": "",
+      "packName": ""
+    },
+    "relink": {
+      "shortcodeLabel": ""
+    },
+    "repairAuthority": "",
+    "repairRequest": {
+      "claimedBy": "",
+      "compactRequestedBy": "",
+      "requestedBy": "",
+      "title": ""
+    },
+    "status": {
+      "loading": ""
+    },
+    "warnings": {
+      "activeRepair": {
+        "description": "",
+        "title_one": "",
+        "title_other": ""
+      },
+      "missingMetadata": {
+        "description": "",
+        "title_one": "",
+        "title_other": ""
+      },
+      "orphanedMetadata": {
+        "description": "",
+        "title_one": "",
+        "title_other": ""
+      }
+    }
+  },
+  "roomList": {
+    "actions": {
+      "addToSpace": "",
+      "cancelRequest": "",
+      "checkAccess": "",
+      "join": "",
+      "requestAccess": ""
+    },
+    "addRoom": {
+      "access": {
+        "title": ""
+      },
+      "dialog": {
+        "addToSpaceDescription": "",
+        "addToSpaceTitle": "",
+        "description": "",
+        "title": ""
+      },
+      "encryption": {
+        "description": "",
+        "publicDisabled": "",
+        "title": ""
+      },
+      "errors": {
+        "emptyAddress": "",
+        "emptyName": "",
+        "emptySpaceAddress": "",
+        "emptySpaceName": "",
+        "noActiveClient": ""
+      },
+      "existing": {
+        "description": "",
+        "empty": "",
+        "listLabel": "",
+        "searchLabel": "",
+        "searchPlaceholder": ""
+      },
+      "fields": {
+        "channelName": "",
+        "channelType": "",
+        "optional": "",
+        "roomAddress": "",
+        "roomAddressDescription": "",
+        "spaceAddress": "",
+        "spaceAddressDescription": "",
+        "spaceName": "",
+        "topic": ""
+      },
+      "join": {
+        "blocked": "",
+        "description": "",
+        "knockReason": "",
+        "knockReasonPlaceholder": "",
+        "memberCount_one": "",
+        "memberCount_other": "",
+        "spaceContextDescription": "",
+        "status": {
+          "detailsUnavailable": "",
+          "inviteOnly": "",
+          "joinable": "",
+          "pending": "",
+          "requestAccess": ""
+        }
+      },
+      "options": {
+        "type": {
+          "space": {
+            "description": "",
+            "label": ""
+          },
+          "textChat": {
+            "description": "",
+            "label": ""
+          },
+          "voiceChat": {
+            "description": "",
+            "label": ""
+          }
+        },
+        "visibility": {
+          "private": {
+            "description": "",
+            "label": ""
+          },
+          "public": {
+            "description": "",
+            "label": ""
+          },
+          "restricted": {
+            "description": "",
+            "label": ""
+          }
+        }
+      },
+      "placeholders": {
+        "channelName": "",
+        "roomAddress": "",
+        "spaceAddress": "",
+        "spaceName": "",
+        "spaceTopic": "",
+        "topic": "",
+        "voiceTopic": ""
+      },
+      "toolbar": {
+        "create": "",
+        "existingRoom": "",
+        "joinByAddress": "",
+        "label": ""
+      }
+    },
+    "empty": {
+      "directMessages": "",
+      "rooms": ""
+    },
+    "fields": {
+      "roomOrSpaceAddress": ""
+    },
+    "joinDialog": {
+      "description": "",
+      "title": ""
+    },
+    "kinds": {
+      "room": "",
+      "space": ""
+    },
+    "newChat": "",
+    "otherRooms": {
+      "empty": {
+        "description": "",
+        "title": ""
+      }
+    },
+    "placeholders": {
+      "roomOrSpaceAddress": ""
+    },
+    "resize": "",
+    "room": {
+      "actions": {
+        "copyAddress": "",
+        "editRoom": "",
+        "leaveRoom": "",
+        "muteRoom": "",
+        "useDefaultNotifications": ""
+      },
+      "invitedBadge": "",
+      "leaveDialog": {
+        "action": "",
+        "description": "",
+        "leaving": "",
+        "title": ""
+      }
+    },
+    "search": {
+      "clear": "",
+      "directMessages": "",
+      "noResults": "",
+      "otherRooms": ""
+    },
+    "sections": {
+      "messages": "",
+      "rooms": "",
+      "voice": ""
+    },
+    "sidebar": {
+      "home": "",
+      "homeUnread": "",
+      "joinOrCreate": "",
+      "otherRooms": ""
+    },
+    "spaceFallback": "",
+    "spaceHeader": {
+      "open": ""
+    },
+    "spaces": {
+      "reorder": ""
+    },
+    "status": {
+      "joining": ""
+    },
+    "sync": {
+      "loading": "",
+      "offline": "",
+      "recovering": "",
+      "unavailable": ""
+    },
+    "userMenu": {
+      "copyUserId": "",
+      "open": "",
+      "switchAccount": ""
+    }
+  },
+  "roomPeople": {
+    "advanced": "",
+    "applyRole": "",
+    "audience": {
+      "admins": "",
+      "custom": "",
+      "default": "",
+      "members": "",
+      "moderators": "",
+      "named": ""
+    },
+    "ban": "",
+    "banReason": "",
+    "changed": "",
+    "changePerson": "",
+    "changeRole": "",
+    "current": "",
+    "customRole": "",
+    "find": "",
+    "membersReadOnly": "",
+    "mute": "",
+    "noMatches": "",
+    "promoteEqualTitle": "",
+    "promoteEqualWarning": "",
+    "refresh": "",
+    "refreshAfterSave": "",
+    "roleScope": "",
+    "rules": {
+      "allowed": "",
+      "apply": "",
+      "change": "",
+      "children": "",
+      "editQuestion": "",
+      "invite": "",
+      "joinVoice": "",
+      "pins": "",
+      "readOnly": "",
+      "restricted": "",
+      "roomScope": "",
+      "spaceScope": "",
+      "topic": ""
+    },
+    "search": "",
+    "unban": "",
+    "unmute": "",
+    "waitForUpdate": "",
+    "yourRole": ""
+  },
+  "roomProfile": {
+    "avatar": "",
+    "name": "",
+    "topic": ""
+  },
+  "roomSettings": {
+    "access": {
+      "directoryVisibilityDescription": "",
+      "fields": {
+        "directoryVisibility": "",
+        "guestAccess": "",
+        "historyVisibility": "",
+        "joinRule": ""
+      },
+      "guestAccessDescription": "",
+      "loading": "",
+      "protocolValue": "",
+      "warnings": {
+        "encryptedPublic": "",
+        "publicWithoutAlias": "",
+        "publicWorldReadable": ""
+      }
+    },
+    "advanced": {
+      "history": {
+        "openPredecessor": "",
+        "openSuccessor": "",
+        "predecessor": "",
+        "successor": "",
+        "title": ""
+      },
+      "upgrade": {
+        "action": "",
+        "disabled": {
+          "already-default": "",
+          "already-replaced": "",
+          "capability-loading": "",
+          "permission-denied": "",
+          "permissions-loading": ""
+        },
+        "noTarget": "",
+        "replacementCreated": "",
+        "target": "",
+        "title": "",
+        "upgrading": ""
+      },
+      "version": {
+        "available": "",
+        "current": "",
+        "default": "",
+        "title": ""
+      }
+    },
+    "aliases": {
+      "addAlias": "",
+      "adding": "",
+      "badgeLocal": "",
+      "badgePrimary": "",
+      "canonicalAlias": "",
+      "canonicalDescription": "",
+      "clearPrimaryTooltip": "",
+      "copyAlias": "",
+      "copyLink": "Link kopieren",
+      "customAliasLabel": "",
+      "customOption": "",
+      "deleteDialog": {
+        "description": "",
+        "descriptionPrimary": "",
+        "title": ""
+      },
+      "description": "",
+      "empty": "",
+      "filterLabel": "",
+      "filterPlaceholder": "",
+      "formatHint": "",
+      "noMatches": "",
+      "permalinkDescription": "",
+      "permalinkLabel": "",
+      "removeNamed": "",
+      "roomAliasLabel": "",
+      "setAsPrimaryDescription": "",
+      "setAsPrimaryLabel": "",
+      "setPrimary": "",
+      "setPrimaryTooltip": "",
+      "title": "",
+      "validation": {
+        "duplicate": "",
+        "invalid": ""
+      }
+    },
+    "bridges": {
+      "creator": "",
+      "empty": "",
+      "eventType": "",
+      "loading": "",
+      "manager": "",
+      "network": "",
+      "open": "",
+      "unknownChannel": "",
+      "unknownProtocol": ""
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "",
+        "change": "",
+        "cropDescription": "",
+        "cropTitle": "",
+        "markedForRemoval": "",
+        "remove": "",
+        "selected": ""
+      },
+      "errors": {
+        "emptyName": ""
+      }
+    },
+    "leave": {
+      "action": "",
+      "description": "",
+      "leaving": "",
+      "title": ""
+    },
+    "members": {
+      "knockRequests": {
+        "accept": "",
+        "ban": "",
+        "decline": "",
+        "title": ""
+      },
+      "loading": "",
+      "roles": {
+        "administrator": "",
+        "creator": "",
+        "level": "",
+        "member": "",
+        "moderator": ""
+      }
+    },
+    "notifications": {
+      "counts": {
+        "highlights": "",
+        "notifications": "",
+        "unread": ""
+      },
+      "defaultRule": "",
+      "descriptions": {
+        "all": "",
+        "default": "",
+        "mentions": "",
+        "mute": ""
+      },
+      "effectiveRule": "",
+      "encryption": {
+        "encrypted": "",
+        "unencrypted": ""
+      },
+      "globalSettings": "",
+      "loading": "",
+      "messageSound": {
+        "globalDescription": "",
+        "roomDescription": "",
+        "title": ""
+      },
+      "modes": {
+        "all": "",
+        "default": "",
+        "mentions": "",
+        "mute": ""
+      },
+      "modeTitle": "",
+      "muted": "",
+      "roomType": {
+        "direct": "",
+        "room": ""
+      },
+      "soundDescription": "",
+      "soundReset": "",
+      "soundTitle": "",
+      "stateTitle": ""
+    },
+    "people": {
+      "empty": "",
+      "loading": ""
+    },
+    "pollHistory": {
+      "answers": "",
+      "created": "",
+      "empty": "",
+      "ended": "",
+      "event": "",
+      "loading": "",
+      "responses": "",
+      "unsupported": ""
+    },
+    "roleNames": {
+      "add": "",
+      "addTitle": "",
+      "creatorReadOnly": "",
+      "deleteConfirm": "",
+      "deleteDescription": "",
+      "deleteRow": "",
+      "deleteTitle": "",
+      "description": "",
+      "dialogDescription": "",
+      "editRow": "",
+      "editTitle": "",
+      "empty": "",
+      "errors": {
+        "duplicateLevel": "",
+        "emptyName": "",
+        "iconTooLarge": "",
+        "invalidColor": "",
+        "invalidLevel": ""
+      },
+      "fields": {
+        "color": "",
+        "colorPicker": "",
+        "icon": "",
+        "level": "",
+        "name": "",
+        "namePlaceholder": ""
+      },
+      "icon": {
+        "chooseEmoji": "",
+        "clear": "",
+        "emoji": "",
+        "emojiInput": "",
+        "hidePicker": "",
+        "image": "",
+        "none": "",
+        "upload": "",
+        "uploading": "",
+        "uploadInput": ""
+      },
+      "memberCount_one": "",
+      "memberCount_other": "",
+      "mscSourceNotice": "",
+      "nameThisLevel": "",
+      "readOnly": "",
+      "title": "",
+      "untagged": ""
+    },
+    "roles": {
+      "currentPower": "",
+      "currentPowerInfinite": "",
+      "defaults": {
+        "description": "",
+        "title": ""
+      },
+      "events": {
+        "current": "",
+        "description": "",
+        "editPower": "",
+        "empty": "",
+        "power": "",
+        "reset": "",
+        "title": "",
+        "type": ""
+      },
+      "loading": "",
+      "moderation": {
+        "bannedTitle": "",
+        "description": "",
+        "mutedDetails": "",
+        "mutedTitle": "",
+        "title": "",
+        "unban": "",
+        "unmute": ""
+      },
+      "target": "",
+      "users": {
+        "description": "",
+        "editPower": "",
+        "empty": "",
+        "reset": "",
+        "title": ""
+      }
+    },
+    "security": {
+      "encryption": {
+        "confirmAction": "",
+        "confirmDescription": "",
+        "confirmTitle": "",
+        "disabledDescription": "",
+        "enable": "",
+        "enabledDescription": "",
+        "irreversible": "",
+        "permissionsLoading": "",
+        "title": ""
+      },
+      "facts": {
+        "address": "",
+        "directMessage": "",
+        "encryption": "",
+        "members": "",
+        "predecessor": "",
+        "replacement": "",
+        "roomId": "",
+        "roomVersion": "",
+        "roomVersionStability": ""
+      },
+      "versionUpgrade": {
+        "description": "",
+        "title": ""
+      }
+    },
+    "soundboard": {
+      "entrance": {
+        "accountLoadError": "",
+        "description": "",
+        "externalRestrictedHint": "",
+        "heading": "",
+        "pickerAria": "",
+        "useDefault": "",
+        "useDefaultNamed": ""
+      },
+      "fields": {
+        "allowExternal": "",
+        "allowExternalHint": "",
+        "enabled": "",
+        "enabledHint": "",
+        "playPowerLevel": "",
+        "playPowerLevelHint": ""
+      },
+      "packsDescription": "",
+      "packsHeading": "",
+      "policyEditableHint": "",
+      "policyHeading": "",
+      "policyReadOnlyHint": "",
+      "policySaved": "",
+      "savePolicy": ""
+    },
+    "tabs": {
+      "access": "",
+      "advanced": "",
+      "bridges": "",
+      "general": "",
+      "members": "",
+      "notifications": "",
+      "people": "",
+      "pollHistory": "",
+      "roles": "",
+      "security": ""
+    },
+    "title": ""
+  },
+  "securitySetup": {
+    "backupConnected": "",
+    "backupDisconnecting": "",
+    "backupNotConnected": "",
+    "backupNotSetUp": "",
+    "backupUnknown": "",
+    "checkDescription": "",
+    "checkFailed": "",
+    "checkOptions": "",
+    "checkTitle": "",
+    "closeWithoutSaving": "",
+    "confirmationEnded": "",
+    "confirmDescription": "",
+    "confirmSavedKey": "",
+    "confirmTitle": "",
+    "connectingBackup": "",
+    "continueSetup": "",
+    "creationFailed": "",
+    "details": "",
+    "detailsDescription": "",
+    "deviceChecking": "",
+    "deviceNeedsConfirmation": "",
+    "devicePreparing": "",
+    "deviceReadyDescription": "",
+    "downloadKit": "",
+    "existingRecovery": "",
+    "exportCancelled": "",
+    "exportFailed": "",
+    "exportUnavailable": "",
+    "identityAvailable": "",
+    "identityIncomplete": "",
+    "identityPending": "",
+    "initialTitle": "",
+    "invalidRecoveryKey": "",
+    "keepBrowsing": "",
+    "keyCreated": "",
+    "kit": {
+      "account": "",
+      "created": "",
+      "enterKey": "",
+      "keepSafe": "",
+      "password": "",
+      "replacement": "",
+      "restore": "",
+      "server": "",
+      "signIn": "",
+      "title": "",
+      "wait": ""
+    },
+    "kitDownloaded": "",
+    "later": "",
+    "leaveKey": "",
+    "leaveKeyDescription": "",
+    "leaveKeyTitle": "",
+    "lostDeviceOptions": "",
+    "lostDevices": "",
+    "messageBackup": "",
+    "noRecoveryKey": "",
+    "pendingDescription": "",
+    "preparing": "",
+    "previousKeyDetails": "",
+    "readyTitle": "",
+    "recoveryNeedsKey": "",
+    "recoveryNotSetUp": "",
+    "recoveryPurpose": "",
+    "recoverySetUp": "",
+    "recoveryUnavailable": "",
+    "replaceKitWarning": "",
+    "reset": {
+      "approvalUnavailable": "",
+      "approve": "",
+      "approved": "",
+      "authConsequences": "",
+      "cancelFailed": "",
+      "commitWarning": "",
+      "complete": "",
+      "contacts": "",
+      "continueSetup": "",
+      "description": "",
+      "failed": "",
+      "lastResort": "",
+      "optionsChanged": "",
+      "passwordHint": "",
+      "passwordRejected": "",
+      "review": "",
+      "stopped": "",
+      "unsupportedAuth": ""
+    },
+    "restoringHistory": "",
+    "restoringVerification": "",
+    "saveConfirmationNotRemembered": "",
+    "saveDescription": "",
+    "savedKeyCheckFailed": "",
+    "saveGuidance": "",
+    "showKey": "",
+    "thisDevice": "",
+    "useAnotherDevice": "",
+    "useRecovery": "",
+    "verificationCancelFailed": "",
+    "verificationFailed": "",
+    "verificationRestoreFailed": "",
+    "verificationUpdateFailed": "",
+    "working": ""
+  },
+  "settings": {
+    "about": {
+      "hero": {
+        "description": "",
+        "mascotAlt": "",
+        "title": ""
+      },
+      "licenses": {
+        "categories": {
+          "audio": "",
+          "cargo": "",
+          "fonts": "",
+          "nativeMedia": "",
+          "npm": "",
+          "runtime": "",
+          "thirdParty": "",
+          "tungstn": "",
+          "urlTracking": ""
+        },
+        "clearFilter": "",
+        "dialogDescription": "",
+        "dialogTitle": "",
+        "hideTransitive": "",
+        "loadingList": "",
+        "loadingNotice": "",
+        "loadListError": "",
+        "loadNoticeError": "",
+        "noMatches": "",
+        "noticeCount": "",
+        "noticeUnavailable": "",
+        "openLicensingMd": "",
+        "openReleaseSources": "",
+        "openRepository": "",
+        "searchLabel": "",
+        "searchPlaceholder": "",
+        "showTransitive_one": "",
+        "showTransitive_other": "",
+        "summaryBody": "",
+        "summaryHeading": "",
+        "truncatedSummary": "",
+        "unavailableList": ""
+      },
+      "links": {
+        "description": "",
+        "license": {
+          "description": "",
+          "label": ""
+        },
+        "releaseNotes": {
+          "description": "",
+          "label": ""
+        },
+        "reportIssue": {
+          "description": "",
+          "label": ""
+        },
+        "sourceCode": {
+          "description": "",
+          "label": ""
+        },
+        "title": ""
+      },
+      "productName": "",
+      "release": {
+        "application": "",
+        "commit": "",
+        "description": "",
+        "source": "",
+        "title": ""
+      },
+      "stats": {
+        "license": "",
+        "version": ""
+      },
+      "tagline": ""
+    },
+    "account": {
+      "developer": {
+        "accountDebug": {
+          "description": "",
+          "loading": "",
+          "rawProfileJson": "",
+          "title": ""
+        },
+        "emojiCache": {
+          "cachedBlobs": "",
+          "description": "",
+          "localCache": "",
+          "noData": "",
+          "title": "",
+          "totalSize": ""
+        },
+        "fields": {
+          "avatarUrl": "",
+          "clientId": "",
+          "deviceId": "",
+          "displayName": "",
+          "status": "",
+          "userId": ""
+        },
+        "mode": {
+          "description": "",
+          "title": "",
+          "toggle": {
+            "description": "",
+            "title": ""
+          }
+        },
+        "searchIndex": {
+          "activity": {
+            "idle": "",
+            "indexing": "",
+            "paused": ""
+          },
+          "allEncryptedRooms": "",
+          "cancel": "",
+          "chooseRoom": "",
+          "currentJob": "",
+          "decryptionHint": "",
+          "fields": {
+            "currentRoom": "",
+            "errors": "",
+            "lastError": "",
+            "pendingCheckpoints": ""
+          },
+          "historyRange": "",
+          "indexOlder": "",
+          "jobCoverageHint": "",
+          "jobId": "",
+          "jobProgress": "",
+          "jobRoomsProcessed": "",
+          "jobState": {
+            "cancelled": "",
+            "completed": "",
+            "failed": "",
+            "queued": "",
+            "running": ""
+          },
+          "knownEncryptedRooms": "",
+          "lastJob": "",
+          "newestMessage": "",
+          "noData": "",
+          "olderHistory": "",
+          "olderHistoryHint": "",
+          "overviewDescription": "",
+          "pausedHint": "",
+          "rebuild": "",
+          "rebuildHint": "",
+          "roomTypes": {
+            "deferred": "",
+            "direct": "",
+            "hint": "",
+            "invite": "",
+            "knock": "",
+            "knockRestricted": "",
+            "private": "",
+            "public": "",
+            "restricted": "",
+            "roomType": "",
+            "searchable": "",
+            "unknown": "",
+            "unknownHint": ""
+          },
+          "searchableRooms": "",
+          "searchableRoomsHint": "",
+          "searchAvailable": "",
+          "technicalDetails": "",
+          "title": "",
+          "waitingForDecryption": ""
+        }
+      },
+      "emoticons": {
+        "caching": {
+          "description": "",
+          "eager": {
+            "description": "",
+            "title": ""
+          },
+          "manualDescription": "",
+          "noFavoritePacks": "",
+          "savedFiles_one": "",
+          "savedFiles_other": "",
+          "saveRoom": "",
+          "saving": "",
+          "title": ""
+        },
+        "emoji": {
+          "addEmoji": ""
+        },
+        "favoritePacks": {
+          "description": "",
+          "empty": "",
+          "source": "",
+          "title": ""
+        },
+        "personalPacks": {
+          "createPack": "",
+          "description": "",
+          "editPack": "",
+          "empty": "",
+          "loading": "",
+          "newPack": "",
+          "packNamePlaceholder": "",
+          "savePack": "",
+          "title": ""
+        },
+        "repair": {
+          "description": "",
+          "participate": {
+            "description": "",
+            "title": ""
+          },
+          "roomAuthorityHint": "",
+          "runWorker": "",
+          "summary": "",
+          "title": ""
+        }
+      },
+      "manage": {
+        "add": {
+          "description": "",
+          "submit": "",
+          "title": ""
+        },
+        "current": {
+          "active": "",
+          "description": "",
+          "device": "",
+          "loadingProfiles": "",
+          "logOut": "",
+          "switch": "",
+          "title": ""
+        }
+      },
+      "memberCardBackground": {
+        "choose": "Bild oder GIF wählen",
+        "cropDescription": "Wähle den Bereich des Bildes oder GIFs für deine Zeile in der Mitgliederliste.",
+        "cropTitle": "Kartenhintergrund ausrichten",
+        "description": "Füge ein statisches Bild oder animiertes GIF hinter deiner Zeile in der Mitgliederliste hinzu.",
+        "errors": {
+          "removeFailed": "Kartenhintergrund konnte nicht entfernt werden",
+          "saveFailed": "Kartenhintergrund konnte nicht gespeichert werden"
+        },
+        "previewHeading": "Vorschau der Mitgliederliste",
+        "previewLabel": "Vorschau des Kartenhintergrunds",
+        "readOnly": "Dein Homeserver erlaubt das Bearbeiten von Kartenhintergründen nicht.",
+        "title": "Mitgliederkarten-Hintergrund",
+        "unknown": "Unterstützung für Kartenhintergründe konnte auf diesem Homeserver nicht geprüft werden.",
+        "unsupported": "Dein Homeserver unterstützt keine Kartenhintergründe für die Mitgliederliste.",
+        "updated": "Kartenhintergrund aktualisiert."
+      },
+      "nameStyle": {
+        "addColor": "",
+        "angle": "",
+        "animation": "",
+        "arcade": "",
+        "artDeco": "",
+        "bubble": "",
+        "cartoon": "",
+        "color": "",
+        "colorHeading": "",
+        "colorsAdjusted": "",
+        "comic": "",
+        "customHoverColors": "",
+        "dark": "",
+        "default": "",
+        "description": "",
+        "doodle": "",
+        "easing": "",
+        "easingIn": "",
+        "easingInOut": "",
+        "easingLinear": "",
+        "easingOut": "",
+        "familiar": "",
+        "fast": "",
+        "font": "",
+        "futuristic": "",
+        "glitch": "",
+        "gothic": "",
+        "gradient": "",
+        "graffiti": "",
+        "handwritten": "",
+        "hexHeading": "",
+        "hexHelp": "",
+        "horror": "",
+        "hoverAutomatic": "",
+        "hoverDiagonal": "",
+        "hoverDimensional": "",
+        "hoverDuotone": "",
+        "hoverEcho": "",
+        "hoverEnabled": "",
+        "hoverGlow": "",
+        "hoverLift": "",
+        "hoverLiquid": "",
+        "hoverPrimary": "",
+        "hoverPrism": "",
+        "hoverRoll": "",
+        "hoverSecondary": "",
+        "hoverShine": "",
+        "hoverSpring": "",
+        "hoverStyle": "",
+        "hoverTilt": "",
+        "invalid": "",
+        "light": "",
+        "moonrocks": "",
+        "motionIn": "",
+        "motionLeft": "",
+        "motionOut": "",
+        "motionRight": "",
+        "motionShift": "",
+        "motionStyle": "",
+        "moveEarlier": "",
+        "moveLater": "",
+        "neon": "",
+        "newerVersion": "",
+        "normal": "",
+        "paint": "",
+        "permission": "",
+        "pixel": "",
+        "presets": {
+          "acidBloom": "",
+          "acidGlitch": "",
+          "acidGreen": "",
+          "aeroChrome": "",
+          "aeroWave": "",
+          "afterglow": "",
+          "aquaMist": "",
+          "berrySilk": "",
+          "berryStorybook": "",
+          "customGradient": "",
+          "customSolid": "",
+          "customStyle": "",
+          "electricTwilight": "",
+          "fadedSky": "",
+          "forestPixel": "",
+          "gildedBronze": "",
+          "goldRush": "",
+          "holoArcade": "",
+          "holoMist": "",
+          "hyperViolet": "",
+          "lagoon": "",
+          "lagoonRetro": "",
+          "mulberry": "",
+          "neonForest": "",
+          "oceanBreeze": "",
+          "oceanDrift": "",
+          "pistachio": "",
+          "pistachioBubble": "",
+          "plumEmber": "",
+          "roseSignal": "",
+          "roseVoltage": "",
+          "solarArcade": "",
+          "solarCitrus": "",
+          "style": "",
+          "sunsetScript": "",
+          "sunsetSorbet": "",
+          "tropicalPop": "",
+          "tropicalPunch": "",
+          "velvetDusk": "",
+          "violetPop": ""
+        },
+        "preview": "",
+        "previewHover": "",
+        "publishing": "",
+        "rateLimited": "",
+        "readability": "",
+        "readBack": "",
+        "readFailed": "",
+        "readOnly": "",
+        "removeColor": "",
+        "reset": "",
+        "resetStaged": "",
+        "retro": "",
+        "save": "",
+        "saved": "",
+        "slow": "",
+        "solid": "",
+        "speed": "",
+        "storybook": "",
+        "surf": "",
+        "tooLarge": "",
+        "uncertain": "",
+        "unknown": "",
+        "unsupported": "",
+        "western": ""
+      },
+      "privacy": {
+        "description": "",
+        "editingFor": "",
+        "loadingAccountDetails": "",
+        "markRead": {
+          "description": "",
+          "title": ""
+        },
+        "noAccount": "",
+        "readReceipts": {
+          "description": "",
+          "title": ""
+        },
+        "title": "",
+        "typingIndicator": {
+          "description": "",
+          "title": ""
+        },
+        "urlTrackingCleanup": {
+          "description": "Bekannte Tracking- und Affiliate-Parameter aus eingefügten und gesendeten Nachrichten, angezeigten und kopierten Links sowie Linkvorschauen entfernen. Beim Ausschalten werden empfangene Links wiederhergestellt, entfernte Texte in Entwürfen oder gesendeten Nachrichten jedoch nicht.",
+          "title": "Tracking-Parameter aus URLs entfernen"
+        }
+      },
+      "profile": {
+        "avatar": {
+          "applyCrop": "",
+          "change": "",
+          "cropDescription": "",
+          "cropTitle": "",
+          "remove": ""
+        },
+        "banner": {
+          "change": "Banner ändern",
+          "cropDescription": "Wähle den Bildausschnitt für dein Profilbanner.",
+          "cropTitle": "Profilbanner ausrichten",
+          "preview": "Vorschau des Profilbanners",
+          "readOnly": "Dein Homeserver erlaubt das Bearbeiten von Profilbannern nicht.",
+          "remove": "Banner entfernen",
+          "unknown": "Unterstützung für Profilbanner konnte auf diesem Homeserver nicht geprüft werden.",
+          "unsupported": "Dein Homeserver unterstützt keine Profilbanner."
+        },
+        "edit": {
+          "description": "Anzeigename, Banner und Avatar für {{userId}}",
+          "loadingDescription": "",
+          "title": ""
+        },
+        "errors": {
+          "removeAvatarFailed": "",
+          "removeBannerFailed": "Banner konnte nicht entfernt werden",
+          "saveFailed": ""
+        },
+        "fields": {
+          "bio": "",
+          "bioDescription": "",
+          "bioPlaceholder": "",
+          "bioUnavailablePlaceholder": "",
+          "displayName": "",
+          "displayNamePlaceholder": "",
+          "status": "",
+          "statusDescription": "",
+          "statusPlaceholder": "",
+          "statusUnavailablePlaceholder": "",
+          "unavailableWarning": ""
+        },
+        "success": {
+          "updated": ""
+        }
+      },
+      "soundboard": {
+        "defaultPacks": {
+          "description": ""
+        },
+        "entrance": {
+          "description": "",
+          "none": "",
+          "pickerAria": ""
+        },
+        "legacyCompat": {
+          "description": "",
+          "toggleHint": "",
+          "toggleLabel": ""
+        },
+        "personalPacks": {
+          "description": ""
+        },
+        "recreateKeepRefs": "",
+        "recreatePurgeRefs": "",
+        "subscribedPacks": {
+          "description": "",
+          "empty": "",
+          "encryptedRoomOnlyTooltip": ""
+        },
+        "vaultMissingDescription": "",
+        "vaultMissingTitle": "",
+        "vaultRecoveredKept": "",
+        "vaultRecoveredPruned": ""
+      }
+    },
+    "appearance": {
+      "roomVisuals": {
+        "description": "",
+        "memberCardBackgrounds": {
+          "description": "Zeigt benutzerdefinierte Bilder und GIFs hinter Zeilen in der Mitgliederliste. Deaktivieren verhindert deren Herunterladen. Kompakte Mitgliederleisten zeigen keine Hintergründe.",
+          "title": "Mitgliederkarten-Hintergründe anzeigen"
+        },
+        "title": "",
+        "useRoomAvatars": {
+          "description": "",
+          "title": ""
+        }
+      },
+      "scaling": {
+        "appScale": {
+          "description": "",
+          "title": ""
+        },
+        "description": "",
+        "textScale": {
+          "description": "",
+          "title": ""
+        },
+        "title": ""
+      },
+      "theme": {
+        "customColors": {
+          "background": "Hintergrundfläche",
+          "clearBackground": "Hintergrundfläche zurücksetzen",
+          "clearPrimary": "Primärakzent zurücksetzen",
+          "clearSidebar": "Seitenleiste zurücksetzen",
+          "description": "Passe Primärakzent, Hintergrundfläche oder Seitenleiste individuell an.",
+          "primary": "Primärakzent",
+          "reset": "Überschreibungen zurücksetzen",
+          "sidebar": "Seitenleiste",
+          "title": "Benutzerdefinierte Farben"
+        },
+        "dark": "",
+        "description": "Wähle eine Palette, den hellen oder dunklen Modus oder passe Systemfarben an.",
+        "externalFile": {
+          "copied": "Kopiert",
+          "copyPath": "Pfad kopieren",
+          "createFailed": "Starter-Datei theme.json konnte nicht erstellt werden.",
+          "createStarter": "Starter-Datei erstellen",
+          "description": "Lade Farben dynamisch aus einer lokalen theme.json-Datei, die von deiner Desktop-Shell oder deinen Dotfiles verwaltet wird.",
+          "fallbackNotice": "Es wird die ausgewählte Vorlage verwendet, bis eine gültige theme.json verfügbar ist.",
+          "reload": "Neu laden",
+          "statusActive": "Aktive theme.json",
+          "statusActiveNamed": "Aktiv: {{name}}",
+          "statusDetected": "Gültige theme.json erkannt",
+          "statusDetectedNamed": "Erkannt: {{name}}",
+          "statusInvalid": "Ungültige theme.json",
+          "statusMissing": "Datei noch nicht gefunden.",
+          "title": "Externe Theme-Datei verwenden"
+        },
+        "followSystem": {
+          "description": "",
+          "title": ""
+        },
+        "light": "",
+        "presets": {
+          "amethyst": "Amethyst",
+          "default": "Tungstn",
+          "description": "Jede Vorlage enthält abgestimmte dunkle und helle Paletten.",
+          "ember": "Glut",
+          "glacier": "Gletscher",
+          "moss": "Waldmoos",
+          "oled": "Tiefschwarz OLED",
+          "sakura": "Rosenholz",
+          "system": "System",
+          "title": "Design-Vorlage"
+        },
+        "systemColors": {
+          "description": "Leitet Akzentfarben und Fokusrahmen aus der System-Akzentfarbe ab.",
+          "detectedAccent": "Erkannte System-Akzentfarbe: {{color}}",
+          "title": "System-Akzentfarbe verwenden",
+          "unsupported": "Dein Betriebssystem stellt keine Akzentfarbe bereit."
+        },
+        "title": "",
+        "transparentMaterial": {
+          "accessibilityPaused": "Pausiert, solange in deinem System „Transparenz reduzieren“ oder „Hoher Kontrast“ aktiviert ist.",
+          "descriptionMacos": "Verwendet durchscheinende macOS-Vibrancy für die Titelleiste und Space-Leiste.",
+          "descriptionWayland": "Macht die Titelleiste und Space-Leiste durchscheinend für Wayland-Compositors mit Weichzeichner (z. B. Hyprland, Niri, SwayFX oder KDE Plasma mit erzwungenem Blur). Erfordert einen Neustart.",
+          "descriptionWindows": "Verwendet das Windows-Acrylic-Material für die Titelleiste und Space-Leiste.",
+          "experimental": "Experimentell",
+          "restartBlockedTransfers": "Warte, bis laufende Downloads oder Uploads abgeschlossen sind, bevor du neu startest.",
+          "restartManually": "Beende und starte Tungstn neu, um diese Änderung anzuwenden.",
+          "restartNow": "Jetzt neu starten",
+          "restartToDisable": "Undurchsichtiger Rahmen wiederhergestellt. Starte Tungstn neu, um die transparente Fensterfläche vollständig zu deaktivieren.",
+          "restartToEnable": "Starte Tungstn neu, um das transparente Fenstermaterial anzuwenden.",
+          "title": "Transparentes Fenstermaterial",
+          "unsupported": "Transparentes Fenstermaterial ist unter macOS, Windows 11 (22H2+) und in Linux-Wayland-Sitzungen verfügbar.",
+          "waylandTip": "Tungstn rendert pixelgenaue Transparenz am äußeren Rahmen; dein Wayland-Compositor steuert den Hintergrund-Blur. Verwende die App-ID {{appId}}, falls dein Compositor fensterspezifische Blur-Regeln nutzt."
+        }
+      },
+      "usernameStyles": {
+        "animateDescription": "",
+        "colorByRoleDescription": "",
+        "description": "",
+        "showDescription": ""
+      }
+    },
+    "general": {
+      "appBehavior": {
+        "alwaysOpenSpace": {
+          "description": "",
+          "title": ""
+        },
+        "askBeforeDeleting": {
+          "description": "",
+          "title": ""
+        },
+        "autofocusMessageInput": {
+          "description": "",
+          "title": ""
+        },
+        "description": "Lege die Standardeinstellungen für die Raumnavigation, Nachrichten und Desktop-Updates fest.",
+        "rememberLastOpenRoom": {
+          "description": "",
+          "title": ""
+        },
+        "title": ""
+      },
+      "language": {
+        "description": "",
+        "displayLanguage": {
+          "title": ""
+        },
+        "title": ""
+      },
+      "mediaPreview": {
+        "autoplayGifs": {
+          "description": "",
+          "title": ""
+        },
+        "collapseImagesByDefault": {
+          "description": "",
+          "title": ""
+        },
+        "description": "",
+        "privateRooms": {
+          "description": "",
+          "title": ""
+        },
+        "publicRooms": {
+          "description": "",
+          "title": ""
+        },
+        "title": ""
+      },
+      "startup": {
+        "description": "",
+        "inbox": "",
+        "label": "",
+        "previous": ""
+      },
+      "thirdParty": {
+        "autoLoadRemoteGifs": {
+          "description": "",
+          "linkPreviewsOffHint": "",
+          "title": ""
+        },
+        "description": "",
+        "encryptedPreview": {
+          "description": "",
+          "title": ""
+        },
+        "gifSearch": {
+          "description": "",
+          "title": ""
+        },
+        "gifSearchMatrixAuth": {
+          "description": "",
+          "httpsRequiredHint": "",
+          "title": ""
+        },
+        "gifSearchUrl": {
+          "description": "",
+          "title": ""
+        },
+        "title": "",
+        "trustedGifOrigins": {
+          "alreadyTrusted": "",
+          "clearAll": "",
+          "description": "",
+          "empty": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "invalidInput": "",
+          "removeAria": "",
+          "title": "",
+          "unavailable": ""
+        }
+      }
+    },
+    "layout": {
+      "search": "",
+      "title": ""
+    },
+    "navigation": {
+      "categories": {
+        "about": "",
+        "account": "",
+        "appSettings": ""
+      },
+      "sections": {
+        "about": "",
+        "appearance": "",
+        "developer": "",
+        "emoticons": "",
+        "general": "",
+        "manageAccounts": "",
+        "notifications": "",
+        "privacy": "",
+        "profile": "",
+        "security": "",
+        "shortcuts": "",
+        "soundboard": "",
+        "voice": ""
+      }
+    },
+    "nextCategory": "",
+    "notifications": {
+      "audio": {
+        "chooseSound": "",
+        "customSound": "",
+        "description": "",
+        "enable": {
+          "description": "Spielt Töne für Nachrichten, Erwähnungen und Anrufe ab.",
+          "title": ""
+        },
+        "incomingCallSound": {
+          "description": "",
+          "title": ""
+        },
+        "mentionSound": {
+          "description": "",
+          "title": ""
+        },
+        "messageSound": {
+          "description": "",
+          "title": ""
+        },
+        "onlyUnfocused": {
+          "description": "",
+          "title": ""
+        },
+        "outgoingCallSound": {
+          "description": "Wird abgespielt, während auf die Annahme eines Direktanrufs gewartet wird.",
+          "title": "Ton für ausgehende Anrufe"
+        },
+        "selectCustom": "",
+        "selectedCustomFile": "",
+        "title": "",
+        "volume": {
+          "description": "",
+          "title": ""
+        }
+      },
+      "desktop": {
+        "description": "",
+        "enable": {
+          "description": "",
+          "title": ""
+        },
+        "preview": {
+          "description": "Zeigt den Nachrichtentext in der Systembenachrichtigung an.",
+          "title": "Nachrichtentext in Benachrichtigungen anzeigen"
+        },
+        "title": ""
+      },
+      "level": {
+        "all": {
+          "description": "",
+          "title": ""
+        },
+        "description": "",
+        "disabledHint": "",
+        "mentions": {
+          "description": "",
+          "title": ""
+        },
+        "mute": {
+          "description": "",
+          "title": ""
+        },
+        "title": ""
+      }
+    },
+    "security": {
+      "crossSigning": {
+        "reset": {
+          "title": ""
+        },
+        "setup": {
+          "title": ""
+        }
+      },
+      "devices": {
+        "lastSeen": "",
+        "signOutNamed": "",
+        "thisDeviceBadge": "",
+        "unknown": "",
+        "unverified": "",
+        "verified": "",
+        "verifyDevice": "",
+        "verifyNamed": ""
+      },
+      "dialogs": {
+        "cleanStale": {
+          "title": ""
+        },
+        "removeOthers": {
+          "description_one": "",
+          "description_other": "",
+          "submit": "",
+          "title": ""
+        },
+        "removeSession": {
+          "busy": "",
+          "description": "",
+          "submit": "",
+          "title": ""
+        }
+      },
+      "encryption": {
+        "crossSigning": {
+          "title": ""
+        },
+        "messageBackup": {
+          "title": ""
+        },
+        "recovery": {
+          "confirmDevice": "",
+          "options": "",
+          "reconnectBackup": "",
+          "title": "",
+          "unavailable": ""
+        },
+        "thisDevice": {
+          "title": ""
+        },
+        "title": "",
+        "verification": ""
+      },
+      "identityReset": {
+        "oauth": {
+          "description": "",
+          "open": ""
+        },
+        "resetting": "",
+        "title": "",
+        "warning": {
+          "backup": "",
+          "confirm": "",
+          "history": "",
+          "identity": "",
+          "title": ""
+        }
+      },
+      "password": {
+        "change": {
+          "description": "",
+          "submit": "",
+          "success": "",
+          "title": ""
+        },
+        "changeAccount": "",
+        "dialog": {
+          "description": "",
+          "title": ""
+        },
+        "errors": {
+          "currentRequired": "",
+          "mismatch": "",
+          "newRequired": "",
+          "weak": ""
+        },
+        "fields": {
+          "confirm": "",
+          "current": "",
+          "new": ""
+        },
+        "strength": {
+          "empty": "",
+          "excellent": "",
+          "fair": "",
+          "required": "",
+          "strong": "",
+          "weak": ""
+        },
+        "title": ""
+      },
+      "recovery": {
+        "change": {
+          "submit": "",
+          "title": ""
+        },
+        "confirm": {
+          "mismatch": ""
+        },
+        "enable": {
+          "submit": ""
+        },
+        "enter": {
+          "description": ""
+        },
+        "keyLabel": "",
+        "save": {
+          "confirm": ""
+        }
+      },
+      "sessions": {
+        "description": "",
+        "loading": "",
+        "noDevices": "",
+        "removeOthers_one": "",
+        "removeOthers_other": "",
+        "title": ""
+      },
+      "verification": {
+        "compareEmoji": {
+          "confirm": "",
+          "description": "",
+          "reject": "",
+          "title": ""
+        },
+        "complete": {
+          "description": "",
+          "title": ""
+        },
+        "failed": {
+          "description": "",
+          "title": ""
+        },
+        "loading": "",
+        "starting": "",
+        "unavailable": "",
+        "waiting": {
+          "description": "",
+          "title": ""
+        }
+      }
+    },
+    "shortcuts": {
+      "columns": {
+        "action": "",
+        "keybind": ""
+      },
+      "keyboard": {
+        "addKeybind": "",
+        "defaultPrefix": "",
+        "description": "",
+        "empty": "",
+        "pressKeys": "",
+        "removeCommandShortcut": "",
+        "removeUnassigned": "",
+        "resetCommandShortcut": "",
+        "title": "",
+        "unassignedHint": ""
+      },
+      "system": {
+        "addKeybind": "",
+        "applyShortcutRequest": "",
+        "backend": {
+          "desktopPortal": "",
+          "desktopPortalOnDesktop": "",
+          "nativeShortcuts": ""
+        },
+        "configure": "",
+        "copyHyprlandHyprlangKeybinds": "",
+        "copyHyprlandLuaKeybinds": "",
+        "description": {
+          "native": "",
+          "portal": "",
+          "portalHyprland": "",
+          "portalSystemApproval": "",
+          "portalSystemDialog": ""
+        },
+        "duplicateKeybind": "",
+        "empty": "",
+        "enableCommandKeybind": "",
+        "enableUnassigned": "",
+        "nativeSidecar": {
+          "disable": "",
+          "disabled": "",
+          "enable": "",
+          "enabled": "",
+          "notRunning": "",
+          "title": ""
+        },
+        "noActionsFound": "",
+        "noKeybindSet": "",
+        "openInputMonitoring": "",
+        "openSystemDialog": "",
+        "portalVersion": "",
+        "recordingFailed": "",
+        "recordingTimedOut": "",
+        "recordingWarning": {
+          "native": "",
+          "portal": "",
+          "portalHyprland": "",
+          "portalSystemDialog": "",
+          "portalSystemDialogUnavailable": ""
+        },
+        "recordKeybind": "",
+        "removeCommandKeybind": "",
+        "removeUnassigned": "",
+        "resetAssignments": "",
+        "rowStatus": {
+          "assigned": "",
+          "bound": "",
+          "disabled": "",
+          "needsSetup": "",
+          "pendingApply": "",
+          "unsupported": ""
+        },
+        "searchActions": "",
+        "status": {
+          "disabled": "",
+          "error": "",
+          "needsSetup": "",
+          "pendingApply": "",
+          "ready": "",
+          "unavailable": "",
+          "unsupported": ""
+        },
+        "title": "",
+        "unassigned": "",
+        "unassignedHint": ""
+      }
+    },
+    "voice": {
+      "audioProcessing": {
+        "description": "",
+        "noiseGate": {
+          "description": "",
+          "title": ""
+        },
+        "noiseGateThreshold": {
+          "description": "",
+          "title": ""
+        },
+        "title": ""
+      },
+      "devices": {
+        "allowCameraAccess": "",
+        "allowMicrophoneAccess": "",
+        "camera": {
+          "description": "",
+          "title": ""
+        },
+        "description": "",
+        "microphone": {
+          "description": "",
+          "title": ""
+        },
+        "output": {
+          "description": "",
+          "title": ""
+        },
+        "selectedCameraUnavailable": "",
+        "selectedMicrophoneUnavailable": "",
+        "selectedOutputUnavailable": "",
+        "title": ""
+      },
+      "pushToTalk": {
+        "configureKeybind": "",
+        "description": "",
+        "enable": {
+          "description": "",
+          "title": ""
+        },
+        "noShortcutWarning": "",
+        "title": ""
+      },
+      "units": {
+        "decibels": "",
+        "framesPerSecond": ""
+      },
+      "videoQuality": {
+        "description": "",
+        "diagnostics": "",
+        "maxBitrate": {
+          "description": "",
+          "title": ""
+        },
+        "maxFramerate": {
+          "description": "",
+          "title": ""
+        },
+        "maxResolution": {
+          "description": "",
+          "title": ""
+        },
+        "nativeRuntime": {
+          "active": "",
+          "inactive": ""
+        },
+        "pauseLocalPreviewWhenUnfocused": {
+          "description": "",
+          "title": ""
+        },
+        "preferredCodec": {
+          "checkFailed": "",
+          "checking": "",
+          "description": "",
+          "title": "",
+          "unavailable": ""
+        },
+        "title": ""
+      }
+    }
+  },
+  "shell": {
+    "offlineBanner": ""
+  },
+  "shortcuts": {
+    "autocomplete": {
+      "accept": "",
+      "dismiss": "",
+      "next": "",
+      "previous": ""
+    },
+    "commands": {
+      "commandPaletteToggle": "",
+      "composerFocus": "",
+      "dialogClose": "",
+      "inboxOpen": "",
+      "roomOpenNextUnread": "",
+      "roomSearchMessages": "",
+      "settingsClose": "",
+      "settingsOpen": "",
+      "showKeyboardShortcuts": "",
+      "soundboardFavorite1": "",
+      "soundboardFavorite2": "",
+      "soundboardFavorite3": "",
+      "soundboardFavorite4": "",
+      "soundboardFavorite5": "",
+      "soundboardFavorite6": "",
+      "soundboardFavorite7": "",
+      "soundboardFavorite8": "",
+      "soundboardStopAll": "",
+      "voiceLeaveCall": "",
+      "voicePushToTalk": "",
+      "voiceToggleDeafen": "",
+      "voiceToggleMute": ""
+    },
+    "composer": {
+      "editPrevious": "",
+      "lineBreak": "",
+      "send": ""
+    },
+    "context": {
+      "autocomplete": "",
+      "composer": "",
+      "desktop": "",
+      "edit": "",
+      "emoji": "",
+      "gif": "",
+      "global": "",
+      "modal": "",
+      "palette": "",
+      "panel": "",
+      "reaction": "",
+      "room": "",
+      "roomPanels": "",
+      "settings": "",
+      "slash": "",
+      "system": "",
+      "tree": "",
+      "voice": ""
+    },
+    "edit": {
+      "cancel": "",
+      "save": ""
+    },
+    "emoji": {
+      "choose": "",
+      "dismiss": "",
+      "move": ""
+    },
+    "gif": {
+      "choose": "",
+      "dismiss": ""
+    },
+    "overview": {
+      "hold": "",
+      "list": "",
+      "or": "",
+      "title": ""
+    },
+    "palette": {
+      "first": "",
+      "last": "",
+      "next": "",
+      "open": "",
+      "pageDown": "",
+      "pageUp": "",
+      "previous": ""
+    },
+    "panel": {
+      "max": "",
+      "min": "",
+      "resize": ""
+    },
+    "reaction": {
+      "closePreview": "",
+      "details": "",
+      "focusPreview": ""
+    },
+    "roomPanels": {
+      "close": ""
+    },
+    "slash": {
+      "advance": "",
+      "cancel": "",
+      "remove": "",
+      "submit": ""
+    },
+    "tree": {
+      "collapse": "",
+      "expand": "",
+      "next": "",
+      "open": "",
+      "previous": ""
+    }
+  },
+  "soundboard": {
+    "entrance": {
+      "clearAria": "",
+      "noMatchingSounds": "",
+      "preview": "",
+      "previewAria": "",
+      "previewDisabledTooltip": "",
+      "previewTooltip": "",
+      "searchPlaceholder": "",
+      "unavailableSelection": ""
+    },
+    "packs": {
+      "addSound": "",
+      "attributionPlaceholder": "",
+      "builtinBadge": "",
+      "defaultName": "",
+      "deletedToast": "",
+      "deletePackAria": "",
+      "deleteSoundAria": "",
+      "editPackAria": "",
+      "editSoundAria": "",
+      "empty": "",
+      "emptySounds": "",
+      "encryptedBadge": "",
+      "encryptedItemTooltip": "",
+      "encryptedSubscribeDisabled": "",
+      "inheritedSpaceHeading": "",
+      "loading": "",
+      "namePlaceholder": "",
+      "newPack": "",
+      "previewSoundAria": "",
+      "share": "",
+      "sharedAction": "",
+      "shareEmptyTooltip": "",
+      "soundCount_one": "",
+      "soundCount_other": "",
+      "stateBudgetLabel": "",
+      "subscribe": "",
+      "subscribed": "",
+      "unsubscribe": "",
+      "volumeLabel": ""
+    },
+    "popover": {
+      "addSound": "",
+      "auditionAria": "",
+      "auditionTooltip": "",
+      "compatFallbackBadge": "",
+      "compatFallbackTooltip": "",
+      "disabled": {
+        "externalDisallowed": "",
+        "noPublishData": "",
+        "roomDisabled": ""
+      },
+      "emptyCatalog": "",
+      "favoriteAria": "",
+      "favoriteSlotBoundTooltip": "",
+      "favoriteSlotUnboundTooltip": "",
+      "listAria": "",
+      "loading": "",
+      "masterVolumeAria": "",
+      "muteMaster": "",
+      "noSearchResults": "",
+      "personalPackDefaultName": "",
+      "playSoundAria": "",
+      "railAria": "",
+      "roomPackDefaultName": "",
+      "searchAria": "",
+      "searchPlaceholder": "",
+      "sections": {
+        "favorites": "",
+        "personal": ""
+      },
+      "stopAll": "",
+      "title": "",
+      "unfavoriteAria": "",
+      "unmuteMaster": ""
+    },
+    "share": {
+      "copied": "",
+      "copyFailed": "",
+      "copyLink": "",
+      "createAndShareAction": "",
+      "createdToast": "",
+      "existingDescription": "",
+      "failedInvitesHeading": "",
+      "invitedUsers": "",
+      "invitesHint": "",
+      "invitesLabel": "",
+      "invitesPlaceholder": "",
+      "linkCopied": "",
+      "newDescription": "",
+      "resultCreated": "",
+      "resultSynced": "",
+      "shareableLinkLabel": "",
+      "syncAndShareAction": "",
+      "syncedToast": "",
+      "title": ""
+    },
+    "upload": {
+      "addedToast": "",
+      "changeFile": "",
+      "chooseEmoji": "",
+      "chooseFile": "",
+      "clearEmoji": "",
+      "createTitle": "",
+      "customEmoji": "",
+      "defaultDescription": "",
+      "directUploadHint": "",
+      "dropAudioPrompt": "",
+      "editTitle": "",
+      "encryptAudioEditRequiresFile": "",
+      "encryptAudioHint": "",
+      "encryptAudioLabel": "",
+      "errors": {
+        "audioContextUnavailable": "",
+        "audioRequired": "",
+        "decodeFailed": "",
+        "duplicateShortcode": "",
+        "emptyAudio": "",
+        "inputTooLarge": "",
+        "invalidName": "",
+        "invalidShortcode": "",
+        "noTargetPack": "",
+        "tooLarge": ""
+      },
+      "fields": {
+        "clipVolume": "",
+        "displayName": "",
+        "emoji": "",
+        "shortcode": ""
+      },
+      "fileInputLabel": "",
+      "hideEmojiPicker": "",
+      "limitsHint": "",
+      "loadedAudioMeta": "",
+      "normalizeLoudness": "",
+      "packTargetDescription": "",
+      "placeholders": {
+        "displayName": "",
+        "shortcode": ""
+      },
+      "previewClip": "",
+      "privacyDisclosure": "",
+      "privacyDisclosureEncrypted": "",
+      "reencodeHint": "",
+      "replaceAudioPrompt": "",
+      "stopPreview": "",
+      "submitCreate": "",
+      "trimClip": "",
+      "trimRangeAria": "",
+      "trimWindowLabel": ""
+    }
+  },
+  "spaces": {
+    "actions": {
+      "addToSpace": ""
+    },
+    "contents": {
+      "add": "",
+      "addFirst": "",
+      "alreadyInPath": "",
+      "branch": {
+        "error": "",
+        "loading": "",
+        "loadingMore": "",
+        "loadMore": ""
+      },
+      "breadcrumbs": "",
+      "collapse": "",
+      "depthLimit": "",
+      "description": "",
+      "empty": "",
+      "expand": "",
+      "filters": {
+        "all": "",
+        "label": "",
+        "rooms": "",
+        "spaces": ""
+      },
+      "noMatches": "",
+      "partialResults": "",
+      "preview": {
+        "acceptInvite": "",
+        "access": "",
+        "children_one": "",
+        "children_other": "",
+        "conversation": "",
+        "join": "",
+        "members": "",
+        "request": "",
+        "room": "",
+        "space": "",
+        "unavailable": "",
+        "working": ""
+      },
+      "search": {
+        "label": "",
+        "placeholder": ""
+      },
+      "suggested": "",
+      "title": "",
+      "treeLabel": ""
+    },
+    "counts": {
+      "room": {
+        "one_one": "",
+        "one_other": "",
+        "other_one": "",
+        "other_other": ""
+      },
+      "space": {
+        "one_one": "",
+        "one_other": "",
+        "other_one": "",
+        "other_other": ""
+      },
+      "unread_one": "",
+      "unread_other": ""
+    },
+    "descriptionFallback": "",
+    "invite": {
+      "accept": "",
+      "accepting": "",
+      "decline": "",
+      "declining": "",
+      "description": "",
+      "label": "",
+      "title": ""
+    },
+    "labels": {
+      "space": ""
+    },
+    "management": {
+      "add": {
+        "createOrJoin": "",
+        "description": "",
+        "deselect": "",
+        "empty": "",
+        "selected": "",
+        "submit_one": "",
+        "submit_other": "",
+        "title": ""
+      }
+    },
+    "upgrade": {
+      "newSpace": {
+        "openHistory": "",
+        "title": ""
+      },
+      "oldSpace": {
+        "openReplacement": "",
+        "replacementUnavailable": "",
+        "title": ""
+      }
+    }
+  },
+  "spaceSettings": {
+    "actions": {
+      "copyAddress": "",
+      "open": "",
+      "openShort": ""
+    },
+    "advanced": {
+      "address": "",
+      "altAliases": "",
+      "history": {
+        "openPredecessor": "",
+        "openSuccessor": "",
+        "predecessor": "",
+        "successor": "",
+        "title": ""
+      },
+      "permissions": "",
+      "predecessor": "",
+      "replacement": "",
+      "roomType": "",
+      "roomVersion": "",
+      "roomVersionStability": "",
+      "upgrade": {
+        "action": "",
+        "disabled": {
+          "already-default": "",
+          "already-replaced": "",
+          "capability-loading": "",
+          "permission-denied": "",
+          "settings-loading": ""
+        },
+        "noTarget": "",
+        "replacementCreated": "",
+        "target": "",
+        "title": "",
+        "upgrading": ""
+      },
+      "versionUpgrade": {
+        "description": "",
+        "title": ""
+      }
+    },
+    "aliases": {
+      "aliasLabel": "",
+      "canonicalDescription": "",
+      "description": "",
+      "permalinkDescription": "",
+      "setAsPrimaryDescription": "",
+      "validation": {
+        "duplicate": ""
+      }
+    },
+    "contents": {
+      "childType": {
+        "room": "",
+        "space": ""
+      },
+      "empty": "",
+      "removeChild": "",
+      "removeDialog": {
+        "description": "",
+        "submit": "",
+        "title": ""
+      },
+      "rooms": "",
+      "spaceId": "",
+      "subspaces": ""
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "",
+        "change": "",
+        "cropDescription": "",
+        "cropTitle": "",
+        "markedForRemoval": "",
+        "remove": "",
+        "selected": "",
+        "upload": ""
+      },
+      "banner": {
+        "clickToChange": "",
+        "markedForRemoval": "",
+        "remove": "",
+        "selected": ""
+      },
+      "errors": {
+        "emptyName": ""
+      },
+      "fields": {
+        "banner": ""
+      }
+    },
+    "leave": {
+      "action": "",
+      "description": "",
+      "leaving": "",
+      "title": ""
+    },
+    "leaveDialog": {
+      "description": "",
+      "title": ""
+    },
+    "loading": "",
+    "permissions": {
+      "changeVisibility": "",
+      "editAvatar": "",
+      "editChildren": "",
+      "editName": "",
+      "editTopic": "",
+      "invite": "",
+      "upgrade": ""
+    },
+    "roles": {
+      "target": ""
+    },
+    "soundboard": {
+      "description": ""
+    },
+    "tabs": {
+      "advanced": "",
+      "contents": "",
+      "general": "",
+      "members": "",
+      "roles": "",
+      "visibility": ""
+    },
+    "title": "",
+    "visibility": {
+      "directoryVisibilityDescription": "",
+      "directoryVisibilityRaw": "",
+      "fields": {
+        "canonicalAlias": "",
+        "directoryVisibility": "",
+        "guestAccess": "",
+        "historyVisibility": "",
+        "joinRule": ""
+      },
+      "guestAccessDescription": "",
+      "joinRuleRaw": ""
+    }
+  },
+  "timeline": {
+    "chat": {
+      "members": "",
+      "roomNotFound": ""
+    },
+    "codeBlock": {
+      "actions": {
+        "collapse": "",
+        "copy": "",
+        "expand": "",
+        "restore": "",
+        "showLess": ""
+      },
+      "label": ""
+    },
+    "composer": {
+      "actions": {
+        "cancelReply": "",
+        "emojiPicker": "",
+        "gifPicker": "",
+        "send": "",
+        "sending": "",
+        "uploadAttachment": ""
+      },
+      "attachments": {
+        "cancelUpload": "",
+        "dropOverlayDescription": "",
+        "dropOverlayTitle": "",
+        "errors": {
+          "multipleFailed_one": "",
+          "multipleFailed_other": "",
+          "sendFailed": "",
+          "tooLarge": "",
+          "tooLargeLabel": "",
+          "uploadFailed": "",
+          "uploadFailedLabel": ""
+        },
+        "failed": "",
+        "itemEncrypting": "",
+        "itemEncryptingPercent": "",
+        "itemFailed": "",
+        "itemPreparing": "",
+        "itemReady": "",
+        "itemStaged": "",
+        "itemStaging": "",
+        "itemStagingPercent": "",
+        "itemUploading": "",
+        "itemUploadingPercent": "",
+        "metadataEmpty": "Keine entfernbaren Metadaten gefunden.",
+        "metadataGifDetails": "Das Entfernen von Metadaten wird für GIFs nicht unterstützt. Unverändert hochgeladen.",
+        "metadataNotRemoved": "Metadaten nicht entfernt",
+        "metadataRemoved_one": "Entfernt ({{count}})",
+        "metadataRemoved_other": "Entfernt ({{count}})",
+        "metadataRetained_one": "Beibehalten ({{count}})",
+        "metadataRetained_other": "Beibehalten ({{count}})",
+        "metadataRetainedEmpty": "Es wurden keine zusätzlichen Metadaten beibehalten.",
+        "metadataRetainedReason": "Darstellungsmetadaten bleiben erhalten, damit das Bild unverändert aussieht.",
+        "metadataReview": "Metadaten ansehen",
+        "metadataSkippedDetails": "Ohne Entfernen der Bildmetadaten hochgeladen.",
+        "metadataTruncated": "Einige große Metadatenwerte werden in dieser Vorschau gekürzt.",
+        "metadataUnchanged": "Es wurde nichts entfernt.",
+        "one": "",
+        "readyMany_one": "",
+        "readyMany_other": "",
+        "readyToSend": "",
+        "remove": "",
+        "removeNamed": "",
+        "retry": "",
+        "retryNamed": "",
+        "review": "",
+        "sendAnywayNamed": "{{name}} trotzdem ohne Entfernen der Metadaten senden",
+        "uploading": "",
+        "uploadingCountPercent_one": "",
+        "uploadingCountPercent_other": "",
+        "uploadingPercent": "",
+        "uploadProgressNamed": ""
+      },
+      "checkingPermissions": "Berechtigung zum Schreiben wird geprüft…",
+      "draftSaveFailed": "",
+      "permissionsUnavailable": "Deine Schreibberechtigung konnte nicht geprüft werden.",
+      "postingRestricted": "Du hast keine Berechtigung, in diesem Raum zu schreiben.",
+      "recoverDraft": "",
+      "replyingTo": "",
+      "roomUpgraded": "Diese Unterhaltung wird im neuen Raum fortgesetzt."
+    },
+    "gifPicker": {
+      "actions": {
+        "clearSearch": "",
+        "sendGifUrl": "",
+        "sendGifUrlFromHost": ""
+      },
+      "categories": {
+        "browseAria": ""
+      },
+      "disabledPlaceholder": "",
+      "empty": {
+        "disabled": "",
+        "noCustomStickers": "",
+        "noGifsMatched": "",
+        "noStickersMatched": "",
+        "searchPrompt": ""
+      },
+      "tabs": {
+        "gif": "",
+        "stickers": ""
+      },
+      "untrustedOrigins": {
+        "allowCompact": "",
+        "allowHost": "",
+        "allowHostAria": "",
+        "allowHostTooltip": "",
+        "allowPrefix": "",
+        "banner": "",
+        "loadCompact": "",
+        "loadPreview": "",
+        "tooltip": ""
+      }
+    },
+    "invite": {
+      "decline": "",
+      "declineAndBlock": "",
+      "dm": {
+        "accept": "",
+        "title": ""
+      },
+      "room": {
+        "accept": "",
+        "subtitle": "",
+        "title": ""
+      }
+    },
+    "jumpToPresent": {
+      "action": ""
+    },
+    "linkPreview": {
+      "open": "",
+      "play": ""
+    },
+    "loading": "",
+    "loadOlder": "",
+    "location": {
+      "fallbackName": ""
+    },
+    "markers": {
+      "beginning": "",
+      "newBadge": "",
+      "newMessages": "",
+      "newMessagesOnDate": ""
+    },
+    "media": {
+      "actions": {
+        "openInBrowser": ""
+      },
+      "audio": {
+        "fallbackName": "",
+        "loadFailed": "",
+        "loadingAction": "",
+        "loop": {
+          "disable": "",
+          "enable": "",
+          "label": ""
+        },
+        "mute": "",
+        "ready": "",
+        "seek": "",
+        "trackerFailed": "",
+        "trackerModule": "",
+        "unmute": "",
+        "volume": ""
+      },
+      "file": {
+        "downloadFailed": "",
+        "fallbackName": "",
+        "previewTruncated": ""
+      },
+      "image": {
+        "actions": {
+          "collapse": "",
+          "copy": "",
+          "copying": "",
+          "expand": "",
+          "view": ""
+        },
+        "alwaysAllow": "",
+        "alwaysAllowAria": "",
+        "alwaysAllowTooltip": "",
+        "cachedPreviewLabel": "",
+        "downloadName": "",
+        "errors": {
+          "tooLarge": "",
+          "unavailable": ""
+        },
+        "loadFromOrigin": "",
+        "loadFullImage": "",
+        "loading": "",
+        "loadingFromOrigin": "",
+        "loadingFullImage": "",
+        "previewTitle": ""
+      },
+      "uploading": "",
+      "video": {
+        "fallbackName": ""
+      }
+    },
+    "members": {
+      "actions": {
+        "changeRole": "",
+        "copyUserMxid": "",
+        "openDm": ""
+      },
+      "errors": {
+        "actionFailed": ""
+      },
+      "expandWidth": "",
+      "resizeHeight": "",
+      "resizeWidth": "",
+      "search": {
+        "clear": "",
+        "label": "",
+        "noResults": ""
+      },
+      "status": {
+        "openingDm": ""
+      }
+    },
+    "message": {
+      "actions": {
+        "confirmDelete": "",
+        "copyEventJson": "",
+        "copyLink": "Link kopieren",
+        "deleteWithShortcut": "",
+        "discard": "",
+        "edit": "",
+        "reply": "",
+        "retry": ""
+      },
+      "call": {
+        "declined": "",
+        "ended": "",
+        "inCall": "",
+        "incomingVideo": "",
+        "incomingVoice": "",
+        "ongoing": "",
+        "outgoingVideo": "",
+        "outgoingVoice": "",
+        "theyDeclined": "",
+        "video": "",
+        "voice": "",
+        "youDeclined": ""
+      },
+      "deleted": "",
+      "deleteDialog": {
+        "description": "",
+        "title": ""
+      },
+      "deleteFailed": "",
+      "edit": {
+        "enter": "",
+        "escape": "",
+        "failed": "",
+        "placeholder": "",
+        "saving": ""
+      },
+      "edited": "",
+      "encrypted": {
+        "beforeJoin": "",
+        "confirmDevice": "",
+        "historyUnavailable": "",
+        "identityChanged": "",
+        "missingKey": "",
+        "reviewDevice": "",
+        "title": "",
+        "unknown": "",
+        "unknownSender": "",
+        "unsignedSender": "",
+        "unsupported": "",
+        "withheld": "",
+        "withheldUnverified": ""
+      },
+      "errors": {
+        "unsupportedEvent": ""
+      },
+      "status": {
+        "discarding": "",
+        "retrying": "",
+        "sending": ""
+      },
+      "undelivered": ""
+    },
+    "noRecentMessages": "",
+    "pins": {
+      "close": "",
+      "empty": "",
+      "failed": "",
+      "loading": "",
+      "loadingMessage": "",
+      "pin": "",
+      "title": "",
+      "unavailable": "",
+      "unpin": "",
+      "writeFailed": ""
+    },
+    "reactions": {
+      "add": "",
+      "empty": "Keine Reaktionen.",
+      "failed": "",
+      "loadFailed": "Nicht alle Reaktionen konnten geladen werden.",
+      "loading": "Reaktionen werden geladen…",
+      "more": "",
+      "others_one": "{{count}} weitere Person",
+      "others_other": "{{count}} weitere Personen",
+      "preview": "<emoji/> von <people/>",
+      "reactWith": "",
+      "senders": "Personen, die mit {{emoji}} reagiert haben",
+      "sendFailed": "",
+      "summary_one": "{{emoji}}, {{count}} Reaktion",
+      "summary_other": "{{emoji}}, {{count}} Reaktionen",
+      "title": "Reaktionen",
+      "view": "Reaktionen ansehen"
+    },
+    "roomHeader": {
+      "actions": {
+        "openSettings": "",
+        "toggleMemberList": ""
+      },
+      "encryption": {
+        "encrypted": "",
+        "notEncrypted": ""
+      },
+      "resizePanel": ""
+    },
+    "search": {
+      "actions": {
+        "close": "",
+        "jump": ""
+      },
+      "emptyQuery": "",
+      "indexing": "",
+      "loading": "",
+      "noResults": "",
+      "pagination": {
+        "next": "",
+        "previous": "",
+        "range": ""
+      },
+      "placeholder": "",
+      "scope": {
+        "all": "",
+        "room": ""
+      },
+      "title": "",
+      "warnings": {
+        "local": "",
+        "localQuery": "",
+        "server": ""
+      }
+    },
+    "sendFailure": {
+      "actions": {
+        "checkAgain": "",
+        "confirmDevice": "",
+        "confirmIgnore": "",
+        "confirmRemove": "",
+        "ignoreWarnings": "",
+        "removeVerification": "",
+        "resetOverride": "",
+        "verifyContact": ""
+      },
+      "crossVerificationRequired": {
+        "description": "",
+        "title": ""
+      },
+      "details": "",
+      "generic": {
+        "description": "",
+        "title": ""
+      },
+      "identityViolations": {
+        "description": "",
+        "title": ""
+      },
+      "insecureDevices": {
+        "description": "",
+        "title": ""
+      },
+      "invalidMimeType": {
+        "description": "",
+        "title": ""
+      },
+      "missingMedia": {
+        "description": "",
+        "title": ""
+      },
+      "otherOptions": "",
+      "override": {
+        "devices": "",
+        "identities": "",
+        "matching_one": "",
+        "matching_other": "",
+        "ordering": "",
+        "title": ""
+      },
+      "partial": "",
+      "settingUpDevice": "",
+      "setupAlreadyOpen": "",
+      "stale": "",
+      "transient": {
+        "description": "",
+        "title": ""
+      },
+      "unknown": {
+        "description": "",
+        "title": ""
+      },
+      "verification": {
+        "completing": "",
+        "starting": "Wird gestartet…",
+        "waiting": ""
+      },
+      "waitingForSdk": ""
+    },
+    "thread": {
+      "archiveFailed": "",
+      "archiveUnreadable": "",
+      "attachFile": "",
+      "checkDelivery": "",
+      "close": "",
+      "deliveryUnconfirmed": "",
+      "empty": "",
+      "failed": "",
+      "fileNotSent": "",
+      "fileSendFailed": "",
+      "fileUnavailable": "",
+      "fileUnconfirmed": "",
+      "latest": "",
+      "loading": "",
+      "messageCount_one": "",
+      "messageCount_other": "",
+      "oneFile": "",
+      "open": "",
+      "positionUnavailable": "",
+      "previewUnavailable": "",
+      "recoveryFailed": "",
+      "reply": "",
+      "retryFile": "",
+      "rootRedacted": "",
+      "savedReplyTarget": "",
+      "savedSubmissions": "",
+      "savedText": "",
+      "sendFailed": "",
+      "sendFile": "",
+      "start": "",
+      "startBlankDraft": "",
+      "submissionAccepted": "",
+      "submissionUnsent": "",
+      "title": "",
+      "unavailable": "",
+      "unconfirmed": "",
+      "write": ""
+    },
+    "threads": {
+      "close": "",
+      "dismissUnreadPill": "",
+      "empty": "",
+      "emptyLoaded": "",
+      "failed": "",
+      "loadedTitle": "",
+      "loading": "",
+      "more": "",
+      "partial": "",
+      "title": "",
+      "titleUnread_one": "",
+      "titleUnread_other": "",
+      "titleUnreadMention_one": "",
+      "titleUnreadMention_other": "",
+      "unavailableRoot": "",
+      "unreadMentionStatus": "",
+      "unreadPill_one": "",
+      "unreadPill_other": "",
+      "unreadStatus": ""
+    },
+    "upgrade": {
+      "newRoom": {
+        "historyUnavailable": "",
+        "title": "",
+        "viewPreviousRoom": ""
+      },
+      "oldRoom": {
+        "cancelRequest": "",
+        "cancelRequestFailed": "",
+        "joinFailed": "",
+        "joinReplacement": "",
+        "openReplacement": "Neuen Raum öffnen",
+        "requestAccess": "",
+        "requestFailed": "",
+        "requestPending": "",
+        "title": "Dieser Raum wurde ersetzt"
+      }
+    }
+  },
+  "updater": {
+    "admin": "",
+    "autoUpdate": "Automatisch aktualisieren",
+    "autoUpdateHint": "Updates im Hintergrund herunterladen und beim Beenden installieren, sofern diese Installation das unterstützt.",
+    "call": "",
+    "check": "",
+    "checking": "",
+    "confirm": "",
+    "current": "",
+    "dev": "",
+    "downloading": "",
+    "downloadOnly": "Nur herunterladen",
+    "downloadOnlyHint": "Updates im Hintergrund herunterladen. Starte Tungstn neu, wenn du sie installieren möchtest.",
+    "failedDownload": "",
+    "failedInstall": "",
+    "installer": "",
+    "installing": "",
+    "managed": "",
+    "manual": "Automatische Updates deaktivieren",
+    "manualHint": "Suche manuell nach Updates und entscheide, wann du sie installierst.",
+    "modeLabel": "Verhalten bei automatischen Updates",
+    "modeSaveFailed": "Deine Update-Einstellung konnte nicht gespeichert werden. Versuche es erneut.",
+    "move": "",
+    "paused": "",
+    "progress": "",
+    "ready": "",
+    "restart": "",
+    "retry": "",
+    "share": "",
+    "stay": "",
+    "transfer": ""
+  },
+  "uploads": {
+    "emoticons": {
+      "tooLarge": ""
+    },
+    "images": {
+      "busy": "Es werden zu viele Bilder vorbereitet. Warte einen Moment und versuche es erneut.",
+      "cancelled": "Die Bildvorbereitung wurde abgebrochen.",
+      "failed": "Die Bildmetadaten konnten nicht entfernt werden. Versuche es erneut oder wähle ein anderes Bild.",
+      "invalid": "Dieses Bild ist beschädigt oder enthält widersprüchliche Metadaten. Wähle ein anderes Bild.",
+      "preparationFailedLabel": "Bild nicht hochgeladen",
+      "sendAnyway": "Trotzdem senden",
+      "timeout": "Die Bildvorbereitung hat zu lange gedauert. Versuche es mit einem kleineren Bild.",
+      "tooLarge": "Dieses Bild ist zu groß für die Vorbereitung. Wähle ein Bild unter 64 MiB.",
+      "unavailable": "Das Werkzeug zur Bildvorbereitung ist nicht verfügbar. Starte Tungstn neu oder installiere es erneut und versuche es noch einmal.",
+      "unsupported": "Die Metadaten dieses Bildformats oder dieser Variante können noch nicht entfernt werden. Wähle ein JPEG-, PNG-, WebP-, TIFF- oder BMP-Bild oder ein GIF (wird unverändert hochgeladen)."
+    }
+  },
+  "userInfo": {
+    "localTrustOverrides": {
+      "description": "",
+      "resetting": "",
+      "title": ""
+    },
+    "verification": {
+      "start": "",
+      "starting": "",
+      "status": {
+        "unavailable": {
+          "description": "",
+          "title": ""
+        },
+        "unverified": {
+          "description": "",
+          "title": ""
+        },
+        "verified": {
+          "description": "",
+          "title": ""
+        },
+        "violation": {
+          "description": "",
+          "title": ""
+        }
+      }
+    }
+  },
+  "verification": {
+    "action": {
+      "busy": "",
+      "pending": ""
+    },
+    "complete": "",
+    "dialog": {
+      "description": "",
+      "title": ""
+    },
+    "expired": "",
+    "incoming": {
+      "actions": {
+        "accept": "",
+        "decline": ""
+      },
+      "description": "",
+      "sasUnsupported": ""
+    },
+    "sdkState": {
+      "enableRecovery": {
+        "description": ""
+      },
+      "recover": {
+        "description": ""
+      },
+      "unverified": {
+        "title": ""
+      }
+    }
+  },
+  "voice": {
+    "actions": {
+      "joinVoice": ""
+    },
+    "controls": {
+      "cameraOptions": "",
+      "changeCameraSettings": "",
+      "changeScreenShare": "",
+      "deafen": "",
+      "deafened": "",
+      "disconnect": "",
+      "leaveCall": "",
+      "mute": "",
+      "muted": "",
+      "screenShareOptions": "",
+      "shareScreen": "",
+      "soundboard": "",
+      "startCall": "",
+      "startCamera": "",
+      "stopCamera": "",
+      "stopScreenShare": "",
+      "stopWatching": "",
+      "undeafen": "",
+      "unmute": ""
+    },
+    "details": {
+      "aria": "",
+      "encryption": "",
+      "mic": "",
+      "packetLoss": "",
+      "participants": "",
+      "rtt": "",
+      "server": "",
+      "space": "",
+      "title": ""
+    },
+    "devices": {
+      "allowAccess": "",
+      "input": "",
+      "openInputMenu": "",
+      "openOutputMenu": "",
+      "output": "",
+      "settings": ""
+    },
+    "empty": {
+      "noOneInVoice": ""
+    },
+    "externalFocus": {
+      "alwaysTrust": "",
+      "alwaysTrustConnect": "",
+      "connectOnce": "",
+      "joinOnce": "",
+      "openIdWarning": "",
+      "serverOriginLabel": "",
+      "sourceActiveCall": "",
+      "sourceActiveMember": "",
+      "sourceGeneric": "",
+      "sourceSubscriberCall": "",
+      "sourceSubscriberMember": "",
+      "title": ""
+    },
+    "incoming": {
+      "actions": {
+        "accept": "",
+        "decline": ""
+      },
+      "videoCall": "",
+      "voiceCall": ""
+    },
+    "outgoing": {
+      "actions": {
+        "cancel": ""
+      },
+      "calling": ""
+    },
+    "participants": {
+      "actions": {
+        "adjustStreamVolume": "",
+        "deafen": "",
+        "mute": "",
+        "muteSoundboard": "",
+        "muteStream": "",
+        "unmuteStream": ""
+      },
+      "liveBadge": "",
+      "profile": "",
+      "status": {
+        "camera": "",
+        "deafened": "",
+        "locallyMuted": "",
+        "muted": "",
+        "screenShare": "",
+        "video": ""
+      },
+      "streamVolume": "",
+      "streamVolumeAdjust": "",
+      "volume": "",
+      "volumeAdjust": ""
+    },
+    "preJoin": {
+      "manyParticipants_one": "",
+      "manyParticipants_other": "",
+      "moreParticipants_one": "",
+      "moreParticipants_other": "",
+      "noPermission": "",
+      "oneParticipant": "",
+      "twoParticipants": ""
+    },
+    "room": {
+      "chatTitle": "",
+      "expandChatPanel": "",
+      "hideChat": "",
+      "resizeChatPanel": ""
+    },
+    "roomFallback": "",
+    "screenShare": {
+      "audio": {
+        "applicationStream": {
+          "empty": "",
+          "placeholder": "",
+          "refresh": "",
+          "title": ""
+        },
+        "input": {
+          "title": ""
+        },
+        "modes": {
+          "application": {
+            "description": "",
+            "title": ""
+          },
+          "input": {
+            "description": "",
+            "title": ""
+          },
+          "none": {
+            "description": "",
+            "title": ""
+          },
+          "system": {
+            "description": "",
+            "title": ""
+          }
+        },
+        "permission": {
+          "allow": "",
+          "description": "",
+          "requesting": ""
+        },
+        "systemDescription": "",
+        "title": ""
+      },
+      "nativePickerHint": "",
+      "nativeVideoOnlyHint": "",
+      "picker": {
+        "audioGroupApps": "",
+        "audioUnavailable": "",
+        "emptySearch": "",
+        "includeSystemAudio": "",
+        "liveBadge": "",
+        "matchedBadge": "",
+        "missingWindow": "",
+        "missingWindowHelp": "",
+        "muteAudio": "",
+        "newWindowMany": "",
+        "newWindowSingle": "",
+        "noSoundDetected": "",
+        "primaryBadge": "",
+        "searchPlaceholder": "",
+        "sectionScreens": "",
+        "sectionWindows": "",
+        "soundDetectedInclude": "",
+        "starting": "",
+        "switchAction": "",
+        "systemAudio": "",
+        "systemAudioDetail": "",
+        "tabAll": "",
+        "tabScreens": "",
+        "tabWindows": "",
+        "titleSwitch": "",
+        "unmuteAudio": "",
+        "viewScreens": ""
+      },
+      "previewPaused": "Dein Stream läuft noch! Die Vorschau wurde pausiert, um Ressourcen zu sparen.",
+      "source": {
+        "empty": "",
+        "refresh": "",
+        "title": ""
+      },
+      "status": {
+        "starting": ""
+      },
+      "title": ""
+    },
+    "status": {
+      "connected": "",
+      "connectedToVoice": "",
+      "connecting": "Sprachverbindung wird hergestellt",
+      "connectingShort": "Wird verbunden",
+      "connectionFailed": "Sprachverbindung fehlgeschlagen",
+      "encryption": {
+        "endToEnd": "",
+        "error": "",
+        "notEndToEnd": "",
+        "settingUp": "",
+        "verificationNeeded": ""
+      },
+      "endToEndEncrypted": "",
+      "endToEndEncryptedTitle": "",
+      "measuring": "",
+      "mic": {
+        "muted": "",
+        "open": "",
+        "pushToTalk": "",
+        "starting": "",
+        "transmitting": "",
+        "unavailable": "Nicht verfügbar"
+      },
+      "pushToTalkBlocked": "",
+      "pushToTalkBlockedDescription": "",
+      "pushToTalkIdle": "",
+      "transmittingAudio": ""
+    },
+    "video": {
+      "actions": {
+        "watchStream": "",
+        "watchStreamTitle": ""
+      },
+      "receive": {
+        "decode": "",
+        "import": "",
+        "preparation": "",
+        "presentation": "",
+        "waiting_for_keyframe": ""
+      },
+      "stats": {
+        "title": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "adapterVersion": 1,
+  "sourceRules": 2698,
+  "selectedRules": 2663,
+  "exceptions": 101,
+  "reasons": {
+    "remove-all or keep-only action": 31,
+    "header action": 1,
+    "unavailable initiator or app context": 1,
+    "cosmetic action": 2
+  },
+  "excluded": [
+    {
+      "line": 135,
+      "reason": "remove-all or keep-only action",
+      "rule": "/?affijet-click=$removeparam"
+    },
+    {
+      "line": 234,
+      "reason": "remove-all or keep-only action",
+      "rule": "click_id=*_branch_referrer=$removeparam"
+    },
+    {
+      "line": 249,
+      "reason": "remove-all or keep-only action",
+      "rule": "?uclick=*&uclickhash=$removeparam"
+    },
+    {
+      "line": 250,
+      "reason": "remove-all or keep-only action",
+      "rule": "/?uclick=*;uclickhash=$removeparam"
+    },
+    {
+      "line": 251,
+      "reason": "remove-all or keep-only action",
+      "rule": "&uclick=*&uclickhash=$removeparam"
+    },
+    {
+      "line": 253,
+      "reason": "remove-all or keep-only action",
+      "rule": "/?r=dir&zoneid=$removeparam"
+    },
+    {
+      "line": 254,
+      "reason": "remove-all or keep-only action",
+      "rule": "/?rb=*&zoneid=$removeparam"
+    },
+    {
+      "line": 798,
+      "reason": "remove-all or keep-only action",
+      "rule": "||777casino.top^$removeparam"
+    },
+    {
+      "line": 799,
+      "reason": "remove-all or keep-only action",
+      "rule": "||uatracer.link^$removeparam"
+    },
+    {
+      "line": 800,
+      "reason": "remove-all or keep-only action",
+      "rule": "||blogostoks.com$removeparam"
+    },
+    {
+      "line": 915,
+      "reason": "remove-all or keep-only action",
+      "rule": "||browsec-uninstall.s3-website.eu-central-1.amazonaws.com^$removeparam"
+    },
+    {
+      "line": 1085,
+      "reason": "remove-all or keep-only action",
+      "rule": "||casino.ua/short-register/$removeparam"
+    },
+    {
+      "line": 1127,
+      "reason": "remove-all or keep-only action",
+      "rule": "||ref.digital.pumb.ua^$removeparam"
+    },
+    {
+      "line": 1176,
+      "reason": "remove-all or keep-only action",
+      "rule": "||buydomains.com/lander/*?domain=$removeparam"
+    },
+    {
+      "line": 1311,
+      "reason": "remove-all or keep-only action",
+      "rule": "||d.ghostery.com^$removeparam"
+    },
+    {
+      "line": 1643,
+      "reason": "remove-all or keep-only action",
+      "rule": "||keepstreams.jp/thanks-for-using-$removeparam"
+    },
+    {
+      "line": 1798,
+      "reason": "remove-all or keep-only action",
+      "rule": "||hoyoverse.com/branding$removeparam"
+    },
+    {
+      "line": 1848,
+      "reason": "remove-all or keep-only action",
+      "rule": "||videoproc.com/*install/$removeparam"
+    },
+    {
+      "line": 1871,
+      "reason": "remove-all or keep-only action",
+      "rule": "||plarium.com/landings/$removeparam"
+    },
+    {
+      "line": 1964,
+      "reason": "remove-all or keep-only action",
+      "rule": "||trck.wargaming.net^$removeparam"
+    },
+    {
+      "line": 1965,
+      "reason": "remove-all or keep-only action",
+      "rule": "||join.worldoftanks.eu^$removeparam"
+    },
+    {
+      "line": 2589,
+      "reason": "header action",
+      "rule": "||tiktok.com/view/product/$removeheader=request:referer"
+    },
+    {
+      "line": 2628,
+      "reason": "unavailable initiator or app context",
+      "rule": "||chaturbate.com^$removeparam=/tour|campaign/,~third-party"
+    },
+    {
+      "line": 2690,
+      "reason": "remove-all or keep-only action",
+      "rule": "||promo.korabli.su^$removeparam"
+    },
+    {
+      "line": 2757,
+      "reason": "remove-all or keep-only action",
+      "rule": "||dzen.ru/api/*/launcher/stats/$image,xmlhttprequest,removeparam"
+    },
+    {
+      "line": 2780,
+      "reason": "remove-all or keep-only action",
+      "rule": "||go.xlivrdr.com^$removeparam"
+    },
+    {
+      "line": 2798,
+      "reason": "remove-all or keep-only action",
+      "rule": "||go.tscprts.com^$removeparam"
+    },
+    {
+      "line": 2890,
+      "reason": "remove-all or keep-only action",
+      "rule": "||mkaff.com/landings/$removeparam"
+    },
+    {
+      "line": 2918,
+      "reason": "remove-all or keep-only action",
+      "rule": "||use.typekit.net^$font,removeparam=~/^(primer|subset_id)=/,domain=~fonts.adobe.com"
+    },
+    {
+      "line": 2919,
+      "reason": "remove-all or keep-only action",
+      "rule": "||p.typekit.net^$stylesheet,removeparam"
+    },
+    {
+      "line": 3006,
+      "reason": "remove-all or keep-only action",
+      "rule": "||go.mysku.ru^$removeparam=~r"
+    },
+    {
+      "line": 3288,
+      "reason": "remove-all or keep-only action",
+      "rule": "||ups.xplosion.de/ctx?event_id=$removeparam"
+    },
+    {
+      "line": 3324,
+      "reason": "remove-all or keep-only action",
+      "rule": "||t.myvisualiq.net^$removeparam=~red"
+    },
+    {
+      "line": 3803,
+      "reason": "cosmetic action",
+      "rule": "adguard.info,adguard.com,adguard.app##.hello_from_adguard_tracking_params"
+    },
+    {
+      "line": 3806,
+      "reason": "cosmetic action",
+      "rule": "adguard.info,adguard.com,adguard.app##.hello_from_adguard_ext"
+    }
+  ],
+  "widenedExceptions": [
+    {
+      "line": 3839,
+      "original": "@@||msn.com^$app=msedgewebview2.exe,removeparam=ocid",
+      "rule": "@@||msn.com^$removeparam=ocid"
+    },
+    {
+      "line": 3990,
+      "original": "@@/embed/comments^$removeparam,~third-party,domain=clickhole.com|lifehacker.com|splinternews.com|avclub.com|deadspin.com|gizmodo.com|jalopnik.com|jezebel.com|kotaku.com|qz.com|theinventory.com|theonion.com|theroot.com|thetakeout.com",
+      "rule": "@@/embed/comments^$removeparam,domain=clickhole.com|lifehacker.com|splinternews.com|avclub.com|deadspin.com|gizmodo.com|jalopnik.com|jezebel.com|kotaku.com|qz.com|theinventory.com|theonion.com|theroot.com|thetakeout.com"
+    }
+  ]
+}
