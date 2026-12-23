@@ -123,11 +123,16 @@ impl SpaceDirectoryHandle {
     /// Open an SDK-owned immediate-child list for a joined space.
     pub async fn open_space_branch(&self, space_id: &str) -> Result<SpaceBranchSnapshot> {
         let parsed_space_id = parse_space_id(space_id)?;
-        let _transition = self.transition_lock.clone().lock_owned().await;
-        ensure_joined_space(&self.session(), &parsed_space_id)?;
-        let branch = self
-            .runtime
-            .get_or_init_space_branch(parsed_space_id)
+        let branch = {
+            let _transition = self.transition_lock.clone().lock_owned().await;
+            ensure_joined_space(&self.session(), &parsed_space_id)?;
+            self.runtime
+                .get_or_init_space_branch(parsed_space_id.clone())
+                .await?
+        };
+
+        let _branch_op = branch.lock_pagination().await;
+        self.ensure_open_space_branch(&parsed_space_id, space_id, &branch)
             .await?;
 
         if matches!(
@@ -135,48 +140,71 @@ impl SpaceDirectoryHandle {
             SpaceRoomListPaginationState::Idle { end_reached: false }
         ) && branch.room_list().rooms().await.is_empty()
         {
-            branch.room_list().paginate().await?;
+            self.run_branch_paginate(&parsed_space_id, space_id, &branch)
+                .await?;
         }
 
+        self.ensure_open_space_branch(&parsed_space_id, space_id, &branch)
+            .await?;
         branch_snapshot(self.client_id(), space_id, &branch).await
     }
 
     /// Read the current snapshot of an already-open SDK space branch.
     pub async fn space_branch_snapshot(&self, branch_id: &str) -> Result<SpaceBranchSnapshot> {
         let parsed_space_id = parse_space_id(branch_id)?;
-        let _transition = self.transition_lock.clone().lock_owned().await;
-        let branch = self
-            .runtime
-            .space_branch(&parsed_space_id)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?;
+        let branch = {
+            let _transition = self.transition_lock.clone().lock_owned().await;
+            self.runtime.check_rail_generation(None)?;
+            self.runtime
+                .space_branch(&parsed_space_id)
+                .await
+                .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?
+        };
         branch_snapshot(self.client_id(), branch_id, &branch).await
     }
 
     /// Load the next SDK-owned hierarchy page for an open branch.
     pub async fn paginate_space_branch(&self, branch_id: &str) -> Result<SpaceBranchSnapshot> {
         let parsed_space_id = parse_space_id(branch_id)?;
-        let _transition = self.transition_lock.clone().lock_owned().await;
-        let branch = self
-            .runtime
-            .space_branch(&parsed_space_id)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?;
-        branch.room_list().paginate().await?;
+        let branch = {
+            let _transition = self.transition_lock.clone().lock_owned().await;
+            self.runtime.check_rail_generation(None)?;
+            self.runtime
+                .space_branch(&parsed_space_id)
+                .await
+                .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?
+        };
+
+        let _branch_op = branch.lock_pagination().await;
+        self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
+            .await?;
+        self.run_branch_paginate(&parsed_space_id, branch_id, &branch)
+            .await?;
+        self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
+            .await?;
         branch_snapshot(self.client_id(), branch_id, &branch).await
     }
 
     /// Reset and reload the first SDK-owned hierarchy page for an open branch.
     pub async fn reset_space_branch(&self, branch_id: &str) -> Result<SpaceBranchSnapshot> {
         let parsed_space_id = parse_space_id(branch_id)?;
-        let _transition = self.transition_lock.clone().lock_owned().await;
-        let branch = self
-            .runtime
-            .space_branch(&parsed_space_id)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?;
+        let branch = {
+            let _transition = self.transition_lock.clone().lock_owned().await;
+            self.runtime.check_rail_generation(None)?;
+            self.runtime
+                .space_branch(&parsed_space_id)
+                .await
+                .ok_or_else(|| anyhow::anyhow!("Space branch is not open: {branch_id}"))?
+        };
+
+        let _branch_op = branch.lock_pagination().await;
+        self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
+            .await?;
         branch.room_list().reset().await;
-        branch.room_list().paginate().await?;
+        self.run_branch_paginate(&parsed_space_id, branch_id, &branch)
+            .await?;
+        self.ensure_open_space_branch(&parsed_space_id, branch_id, &branch)
+            .await?;
         branch_snapshot(self.client_id(), branch_id, &branch).await
     }
 
@@ -186,6 +214,35 @@ impl SpaceDirectoryHandle {
         let _transition = self.transition_lock.clone().lock_owned().await;
         self.runtime.remove_space_branch(&parsed_space_id).await;
         Ok(())
+    }
+
+    async fn ensure_open_space_branch(
+        &self,
+        space_id: &OwnedRoomId,
+        branch_id: &str,
+        branch: &Arc<super::runtime::SpaceBranchRuntime>,
+    ) -> Result<()> {
+        self.runtime.check_rail_generation(None)?;
+        if branch.is_closed() || !self.runtime.is_open_space_branch(space_id, branch).await {
+            return Err(anyhow::anyhow!("Space branch is not open: {branch_id}").into());
+        }
+        Ok(())
+    }
+
+    async fn run_branch_paginate(
+        &self,
+        space_id: &OwnedRoomId,
+        branch_id: &str,
+        branch: &Arc<super::runtime::SpaceBranchRuntime>,
+    ) -> Result<()> {
+        tokio::select! {
+            biased;
+            () = branch.cancelled() => {
+                self.ensure_open_space_branch(space_id, branch_id, branch).await?;
+                Err(anyhow::anyhow!("Space branch is not open: {branch_id}").into())
+            }
+            result = branch.room_list().paginate() => Ok(result?),
+        }
     }
 
     #[cfg(test)]

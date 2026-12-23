@@ -451,6 +451,76 @@ impl From<matrix_sdk::Error> for CoreError {
     }
 }
 
+fn error_source_chain_has_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = error.source();
+    while let Some(err) = source {
+        if err
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::TimedOut)
+            || err.downcast_ref::<tokio::time::error::Elapsed>().is_some()
+        {
+            return true;
+        }
+        source = err.source();
+    }
+    false
+}
+
+fn error_source_chain_is_size_limit(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = error.source();
+    while let Some(err) = source {
+        let message = err.to_string();
+        if message == "Response exceeds size limit" || message == "length limit exceeded" {
+            return true;
+        }
+        source = err.source();
+    }
+    false
+}
+
+fn error_source_chain_is_connection_interrupted(
+    error: &(dyn std::error::Error + 'static),
+) -> bool {
+    let mut source = error.source();
+    while let Some(err) = source {
+        if err.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::UnexpectedEof
+            )
+        }) {
+            return true;
+        }
+        source = err.source();
+    }
+    false
+}
+
+fn format_reqwest_error(error: reqwest::Error) -> String {
+    if error.is_timeout() || error_source_chain_has_timeout(&error) {
+        return "Request timed out".to_owned();
+    }
+    if error.is_connect() || error.is_dns() {
+        return "Could not connect to server".to_owned();
+    }
+    if error.is_decode() || error.is_body() {
+        if error_source_chain_is_size_limit(&error) {
+            return "Response exceeds size limit".to_owned();
+        }
+        if error.is_decode() {
+            return "Could not read server response".to_owned();
+        }
+        return "Connection interrupted while reading response".to_owned();
+    }
+    if error.is_request() && error_source_chain_is_connection_interrupted(&error) {
+        return "Connection to server was interrupted".to_owned();
+    }
+    error.without_url().to_string()
+}
+
 impl From<matrix_sdk::HttpError> for CoreError {
     fn from(error: matrix_sdk::HttpError) -> Self {
         if let Some(client_error) = error.as_client_api_error() {
@@ -458,7 +528,7 @@ impl From<matrix_sdk::HttpError> for CoreError {
         }
 
         match error {
-            matrix_sdk::HttpError::Reqwest(error) => Self::Network(error.without_url().to_string()),
+            matrix_sdk::HttpError::Reqwest(error) => Self::Network(format_reqwest_error(error)),
             other => Self::Other(anyhow::Error::new(other)),
         }
     }
@@ -475,7 +545,7 @@ impl From<matrix_sdk::StoreError> for CoreError {
 
 impl From<reqwest::Error> for CoreError {
     fn from(error: reqwest::Error) -> Self {
-        Self::Network(error.without_url().to_string())
+        Self::Network(format_reqwest_error(error))
     }
 }
 
@@ -579,6 +649,137 @@ mod tests {
             !rendered.contains("syt_super_secret"),
             "rendered={rendered}"
         );
+    }
+
+    #[tokio::test]
+    async fn reqwest_timeout_error_maps_to_clear_message_without_leaking_url() {
+        use std::time::Duration;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind local listener");
+        let addr = listener.local_addr().expect("listener address");
+        let hold_open = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.expect("accept connection");
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Unit test constructs a local client with a short timeout to exercise timeout formatting"
+        )]
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(50))
+            .build()
+            .expect("build timeout test client");
+        let err = client
+            .get(format!(
+                "http://{addr}/_matrix/client/v1/rooms/!space:example.org/hierarchy?access_token=syt_timeout_secret"
+            ))
+            .send()
+            .await
+            .expect_err("stalled server must time out");
+
+        let core_err = CoreError::from(err);
+        let rendered = core_err.to_string();
+        assert!(
+            matches!(&core_err, CoreError::Network(msg) if msg == "Request timed out"),
+            "unexpected core_err: {core_err:?}"
+        );
+        assert!(!rendered.contains("127.0.0.1"), "rendered={rendered}");
+        assert!(
+            !rendered.contains("syt_timeout_secret"),
+            "rendered={rendered}"
+        );
+
+        hold_open.abort();
+    }
+
+    #[tokio::test]
+    async fn reqwest_connect_error_via_http_error_maps_to_clear_message_without_leaking_url() {
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("listener address");
+        drop(listener);
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Unit test constructs a local client targeting a closed loopback port to exercise connect error formatting"
+        )]
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("build connect test client");
+        let err = client
+            .get(format!("http://{addr}/secret-path?token=syt_connect_secret"))
+            .send()
+            .await
+            .expect_err("closed port must reject connection");
+
+        let core_err = CoreError::from(matrix_sdk::HttpError::Reqwest(err));
+        let rendered = core_err.to_string();
+        assert!(
+            matches!(&core_err, CoreError::Network(msg) if msg == "Could not connect to server"),
+            "unexpected core_err: {core_err:?}"
+        );
+        assert!(!rendered.contains("127.0.0.1"), "rendered={rendered}");
+        assert!(
+            !rendered.contains("syt_connect_secret"),
+            "rendered={rendered}"
+        );
+    }
+
+    #[tokio::test]
+    async fn reqwest_response_size_limit_error_preserves_size_limit_message_without_url() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind local listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = tokio::spawn(async move {
+            let (mut peer, _) = listener.accept().await.expect("accept connection");
+            let mut request = [0_u8; 2048];
+            let _ = peer.read(&mut request).await;
+            let _ = peer
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
+                )
+                .await;
+        });
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Unit test constructs a local client with a response size limit to exercise decode limit formatting"
+        )]
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .request_body_policy(|_| Some(4))
+            .build()
+            .expect("build size limit test client");
+        let err = client
+            .get(format!("http://{addr}/large?token=syt_limit_secret"))
+            .send()
+            .await
+            .expect_err("oversized response must be rejected");
+
+        let core_err = CoreError::from(err);
+        let rendered = core_err.to_string();
+        assert!(
+            matches!(&core_err, CoreError::Network(msg) if msg == "Response exceeds size limit"),
+            "unexpected core_err: {core_err:?}"
+        );
+        assert!(!rendered.contains("127.0.0.1"), "rendered={rendered}");
+        assert!(!rendered.contains("syt_limit_secret"), "rendered={rendered}");
+
+        let _ = server.await;
     }
 
     #[test]

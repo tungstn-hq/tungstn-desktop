@@ -387,3 +387,234 @@ async fn rail_persists_and_restores_dragged_roots_from_sqlite() -> Result<()> {
     assert_eq!(order(spaces.space_rail_snapshot().await?), dragged);
     Ok(())
 }
+
+#[tokio::test]
+async fn slow_branch_pagination_does_not_block_other_spaces_or_rail_reads() -> Result<()> {
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::sync::Notify;
+    use wiremock::{
+        Mock, Respond, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    struct NotifyingResponder {
+        arrived: Arc<Notify>,
+        template: ResponseTemplate,
+    }
+
+    impl Respond for NotifyingResponder {
+        fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
+            self.arrived.notify_one();
+            self.template.clone()
+        }
+    }
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let slow_space = room_id!("!slow-space:example.org");
+    let fast_space = room_id!("!fast-space:example.org");
+    let fast_child = room_id!("!fast-child:example.org");
+    let slow_child = room_id!("!slow-child:example.org");
+
+    for id in [slow_space, fast_space] {
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+            )
+            .await;
+    }
+
+    let slow_started = Arc::new(Notify::new());
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v1/rooms/.*slow-space.*/hierarchy$"))
+        .respond_with(NotifyingResponder {
+            arrived: slow_started.clone(),
+            template: ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(300))
+                .set_body_json(json!({
+                    "rooms": [
+                        {
+                            "room_id": slow_space,
+                            "num_joined_members": 1,
+                            "world_readable": false,
+                            "guest_can_join": false,
+                            "children_state": []
+                        },
+                        {
+                            "room_id": slow_child,
+                            "name": "Slow Child",
+                            "num_joined_members": 2,
+                            "world_readable": false,
+                            "guest_can_join": false,
+                            "children_state": []
+                        }
+                    ]
+                })),
+        })
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v1/rooms/.*fast-space.*/hierarchy$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rooms": [
+                {
+                    "room_id": fast_space,
+                    "num_joined_members": 1,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                },
+                {
+                    "room_id": fast_child,
+                    "name": "Fast Child",
+                    "num_joined_members": 3,
+                    "world_readable": false,
+                    "guest_can_join": false,
+                    "children_state": []
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    let slow_handle = spaces.clone();
+    let slow_task = tokio::spawn(async move { slow_handle.open_space_branch(slow_space.as_str()).await });
+
+    tokio::time::timeout(Duration::from_secs(5), slow_started.notified())
+        .await
+        .expect("slow hierarchy request should start");
+
+    // While `!slow-space` is actively awaiting its HTTP /hierarchy response,
+    // other spaces, snapshots, and rail reads must proceed without blocking.
+    let fast_snapshot = tokio::time::timeout(
+        Duration::from_secs(2),
+        spaces.open_space_branch(fast_space.as_str()),
+    )
+    .await
+    .expect("opening a different space must not wait on another space's pagination")?;
+    assert_eq!(fast_snapshot.rooms.len(), 1);
+    assert_eq!(fast_snapshot.rooms[0].room_id, fast_child.as_str());
+
+    let fast_reread = tokio::time::timeout(
+        Duration::from_secs(2),
+        spaces.space_branch_snapshot(fast_space.as_str()),
+    )
+    .await
+    .expect("reading branch snapshot must not block on another space's pagination")?;
+    assert_eq!(fast_reread.rooms.len(), 1);
+
+    let rail = tokio::time::timeout(Duration::from_secs(2), spaces.space_rail_snapshot())
+        .await
+        .expect("reading space rail must not block on branch pagination")?;
+    assert_eq!(rail.groups.len(), 2);
+
+    let slow_snapshot = tokio::time::timeout(Duration::from_secs(5), slow_task)
+        .await
+        .expect("slow branch task should complete")
+        .expect("slow branch task should not panic")?;
+    assert_eq!(slow_snapshot.rooms.len(), 1);
+    assert_eq!(slow_snapshot.rooms[0].room_id, slow_child.as_str());
+    Ok(())
+}
+
+#[tokio::test]
+async fn closing_space_branch_cancels_in_flight_pagination_immediately() -> Result<()> {
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::sync::Notify;
+    use wiremock::{
+        Mock, Respond, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    struct NotifyingResponder {
+        arrived: Arc<Notify>,
+        template: ResponseTemplate,
+    }
+
+    impl Respond for NotifyingResponder {
+        fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
+            self.arrived.notify_one();
+            self.template.clone()
+        }
+    }
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user");
+    let events = EventFactory::new().sender(user);
+    let stalled_space = room_id!("!stalled-space:example.org");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(stalled_space)
+                .add_state_event(events.create(user, RoomVersionId::V11).with_space_type()),
+        )
+        .await;
+
+    let request_started = Arc::new(Notify::new());
+    Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*stalled-space.*/hierarchy$",
+        ))
+        .respond_with(NotifyingResponder {
+            arrived: request_started.clone(),
+            template: ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(30))
+                .set_body_json(json!({ "rooms": [] })),
+        })
+        .mount(&server)
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let spaces = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?
+        .spaces();
+
+    let open_handle = spaces.clone();
+    let open_task = tokio::spawn(async move {
+        open_handle
+            .open_space_branch(stalled_space.as_str())
+            .await
+    });
+
+    tokio::time::timeout(Duration::from_secs(5), request_started.notified())
+        .await
+        .expect("stalled hierarchy request should start");
+
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        spaces.close_space_branch(stalled_space.as_str()),
+    )
+    .await
+    .expect("closing a branch must not block on its in-flight pagination")?;
+
+    let err = tokio::time::timeout(Duration::from_secs(2), open_task)
+        .await
+        .expect("closing a branch must cancel its in-flight pagination immediately")
+        .expect("open task should not panic")
+        .expect_err("closed branch must return an error");
+    assert!(
+        err.to_string().contains("Space branch is not open"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}

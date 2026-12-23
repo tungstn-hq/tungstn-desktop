@@ -68,6 +68,8 @@ struct ReadySpaceService {
 pub(super) struct SpaceBranchRuntime {
     room_list: Arc<SpaceRoomList>,
     revision: Arc<AtomicU64>,
+    pagination_lock: AsyncMutex<()>,
+    closed: CancellationToken,
     updates_task: JoinHandle<()>,
 }
 
@@ -79,11 +81,28 @@ impl SpaceBranchRuntime {
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
+
+    pub(super) async fn lock_pagination(&self) -> MutexGuard<'_, ()> {
+        self.pagination_lock.lock().await
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self.closed.is_cancelled()
+    }
+
+    pub(super) async fn cancelled(&self) {
+        self.closed.cancelled().await;
+    }
+
+    pub(super) fn close(&self) {
+        self.closed.cancel();
+        self.updates_task.abort();
+    }
 }
 
 impl Drop for SpaceBranchRuntime {
     fn drop(&mut self) {
-        self.updates_task.abort();
+        self.close();
     }
 }
 
@@ -336,21 +355,28 @@ impl ClientRuntime {
         let client_id = self.session.id.clone();
         let event_space_id = space_id.to_string();
         let event_branch_id = event_space_id.clone();
+        let closed = CancellationToken::new();
+        let task_closed = closed.clone();
         let updates_task = tokio::spawn(async move {
-            while updates.next().await.is_some() {
-                let revision = task_revision.fetch_add(1, Ordering::AcqRel) + 1;
-                events.emit(AppEvent::SpaceBranchUpdated {
-                    client_id: client_id.clone(),
-                    branch_id: event_branch_id.clone(),
-                    space_id: event_space_id.clone(),
-                    revision,
-                });
-            }
+            let observe = async {
+                while updates.next().await.is_some() {
+                    let revision = task_revision.fetch_add(1, Ordering::AcqRel) + 1;
+                    events.emit(AppEvent::SpaceBranchUpdated {
+                        client_id: client_id.clone(),
+                        branch_id: event_branch_id.clone(),
+                        space_id: event_space_id.clone(),
+                        revision,
+                    });
+                }
+            };
+            task_closed.run_until_cancelled(observe).await;
         });
 
         let branch = Arc::new(SpaceBranchRuntime {
             room_list,
             revision,
+            pagination_lock: AsyncMutex::new(()),
+            closed,
             updates_task,
         });
         branches.insert(space_id, branch.clone());
@@ -368,10 +394,35 @@ impl ClientRuntime {
         }
     }
 
+    pub(super) async fn is_open_space_branch(
+        &self,
+        space_id: &OwnedRoomId,
+        branch: &Arc<SpaceBranchRuntime>,
+    ) -> bool {
+        if self.retired.is_cancelled() {
+            return false;
+        }
+        let state = self.space_service.lock().await;
+        match &*state {
+            SpaceServiceState::Ready(ready) => ready
+                .branches
+                .get(space_id)
+                .is_some_and(|current| Arc::ptr_eq(current, branch)),
+            SpaceServiceState::Uninitialized | SpaceServiceState::Closed => false,
+        }
+    }
+
     pub(super) async fn remove_space_branch(&self, space_id: &OwnedRoomId) -> bool {
         let mut state = self.space_service.lock().await;
         match &mut *state {
-            SpaceServiceState::Ready(ready) => ready.branches.remove(space_id).is_some(),
+            SpaceServiceState::Ready(ready) => {
+                if let Some(branch) = ready.branches.remove(space_id) {
+                    branch.close();
+                    true
+                } else {
+                    false
+                }
+            }
             SpaceServiceState::Uninitialized | SpaceServiceState::Closed => false,
         }
     }
@@ -380,6 +431,9 @@ impl ClientRuntime {
         let mut state = self.space_service.lock().await;
         match std::mem::replace(&mut *state, SpaceServiceState::Closed) {
             SpaceServiceState::Ready(ready) => {
+                for branch in ready.branches.values() {
+                    branch.close();
+                }
                 ready.rail.close().await;
                 ready.service.upgrade()
             }

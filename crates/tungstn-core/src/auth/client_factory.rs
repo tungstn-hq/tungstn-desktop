@@ -84,6 +84,8 @@ pub(crate) struct SdkAuthenticationClientFactory;
 
 const DEFAULT_REQUEST_RETRY_LIMIT: usize = 3;
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTP2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const HTTP2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn sdk_request_config() -> RequestConfig {
     RequestConfig::new()
@@ -123,6 +125,9 @@ impl AuthenticationClientFactory for SdkAuthenticationClientFactory {
             let http = crate::net::ssrf::public_client_builder()
                 .user_agent("matrix-rust-sdk")
                 .timeout(DEFAULT_REQUEST_TIMEOUT)
+                .http2_keep_alive_interval(HTTP2_KEEP_ALIVE_INTERVAL)
+                .http2_keep_alive_timeout(HTTP2_KEEP_ALIVE_TIMEOUT)
+                .http2_keep_alive_while_idle(true)
                 .build()?;
             let builder = MatrixClient::builder()
                 .http_client(http)
@@ -184,6 +189,8 @@ mod tests {
     fn client_network_and_encrypted_recipient_policy_are_bounded_and_explicit() {
         assert_eq!(DEFAULT_REQUEST_RETRY_LIMIT, 3);
         assert_eq!(DEFAULT_REQUEST_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(HTTP2_KEEP_ALIVE_INTERVAL, Duration::from_secs(10));
+        assert_eq!(HTTP2_KEEP_ALIVE_TIMEOUT, Duration::from_secs(5));
         assert!(matches!(
             room_key_recipient_strategy(),
             CollectStrategy::ErrorOnVerifiedUserProblem
