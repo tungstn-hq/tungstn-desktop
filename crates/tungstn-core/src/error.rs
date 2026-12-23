@@ -478,9 +478,7 @@ fn error_source_chain_is_size_limit(error: &(dyn std::error::Error + 'static)) -
     false
 }
 
-fn error_source_chain_is_connection_interrupted(
-    error: &(dyn std::error::Error + 'static),
-) -> bool {
+fn error_source_chain_is_connection_interrupted(error: &(dyn std::error::Error + 'static)) -> bool {
     let mut source = error.source();
     while let Some(err) = source {
         if err.downcast_ref::<std::io::Error>().is_some_and(|io| {
@@ -716,7 +714,9 @@ mod tests {
             .build()
             .expect("build connect test client");
         let err = client
-            .get(format!("http://{addr}/secret-path?token=syt_connect_secret"))
+            .get(format!(
+                "http://{addr}/secret-path?token=syt_connect_secret"
+            ))
             .send()
             .await
             .expect_err("closed port must reject connection");
@@ -777,7 +777,10 @@ mod tests {
             "unexpected core_err: {core_err:?}"
         );
         assert!(!rendered.contains("127.0.0.1"), "rendered={rendered}");
-        assert!(!rendered.contains("syt_limit_secret"), "rendered={rendered}");
+        assert!(
+            !rendered.contains("syt_limit_secret"),
+            "rendered={rendered}"
+        );
 
         let _ = server.await;
     }

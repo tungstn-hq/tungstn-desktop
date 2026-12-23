@@ -433,7 +433,9 @@ async fn slow_branch_pagination_does_not_block_other_spaces_or_rail_reads() -> R
 
     let slow_started = Arc::new(Notify::new());
     Mock::given(method("GET"))
-        .and(path_regex(r"^/_matrix/client/v1/rooms/.*slow-space.*/hierarchy$"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*slow-space.*/hierarchy$",
+        ))
         .respond_with(NotifyingResponder {
             arrived: slow_started.clone(),
             template: ResponseTemplate::new(200)
@@ -462,7 +464,9 @@ async fn slow_branch_pagination_does_not_block_other_spaces_or_rail_reads() -> R
         .await;
 
     Mock::given(method("GET"))
-        .and(path_regex(r"^/_matrix/client/v1/rooms/.*fast-space.*/hierarchy$"))
+        .and(path_regex(
+            r"^/_matrix/client/v1/rooms/.*fast-space.*/hierarchy$",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "rooms": [
                 {
@@ -492,7 +496,8 @@ async fn slow_branch_pagination_does_not_block_other_spaces_or_rail_reads() -> R
         .spaces();
 
     let slow_handle = spaces.clone();
-    let slow_task = tokio::spawn(async move { slow_handle.open_space_branch(slow_space.as_str()).await });
+    let slow_task =
+        tokio::spawn(async move { slow_handle.open_space_branch(slow_space.as_str()).await });
 
     tokio::time::timeout(Duration::from_secs(5), slow_started.notified())
         .await
@@ -590,11 +595,8 @@ async fn closing_space_branch_cancels_in_flight_pagination_immediately() -> Resu
         .spaces();
 
     let open_handle = spaces.clone();
-    let open_task = tokio::spawn(async move {
-        open_handle
-            .open_space_branch(stalled_space.as_str())
-            .await
-    });
+    let open_task =
+        tokio::spawn(async move { open_handle.open_space_branch(stalled_space.as_str()).await });
 
     tokio::time::timeout(Duration::from_secs(5), request_started.notified())
         .await
