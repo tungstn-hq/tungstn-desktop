@@ -200,7 +200,10 @@ async function clearLocalAccountRuntime(clientId: string, clearSharedLedger: boo
     await notificationService.flush();
   };
   const cleanup = await Promise.allSettled([
-    clearSharedLedger ? clearNotifications() : undefined, thumbnailCache.invalidateForClient(clientId), mediaDownloads.forgetAccount(clientId),
+    clearSharedLedger ? clearNotifications() : undefined,
+    thumbnailCache.invalidateForClient(clientId),
+    Promise.resolve().then(() => mediaPlayback.invalidateForClient(clientId)),
+    mediaDownloads.forgetAccount(clientId),
     coreKeyDirectory ? pruneOrphanedNotificationSounds(app.getPath("userData"), path.dirname(coreKeyDirectory)) : undefined,
     Promise.resolve().then(() => requestDraftFlush?.clearAccount(clientId)),
     Promise.resolve().then(() => urlPreviewService.clear()),

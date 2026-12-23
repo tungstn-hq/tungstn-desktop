@@ -12,7 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
-import { getUserProfile } from "@/core/bridge/profile";
+import { profileCache } from "@/features/profile";
 import type { UserProfile } from "@/generated/bindings";
 import { useRoomStore } from "@/stores/room-store";
 import { useClientStore } from "@/stores/client-store";
@@ -106,7 +106,8 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
     let cancelled = false;
     setProfile(null);
     setIsProfileLoading(true);
-    void getUserProfile(clientId, debouncedQuery)
+    void profileCache
+      .request(clientId, debouncedQuery, { explicit: true })
       .then((nextProfile) => {
         if (!cancelled) setProfile(nextProfile);
       })

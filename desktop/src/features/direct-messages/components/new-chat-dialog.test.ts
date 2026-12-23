@@ -42,6 +42,7 @@ vi.mock("@/components/ui/dialog", () => ({
 
 import { useRoomStore } from "@/stores/room-store";
 import { useClientStore } from "@/stores/client-store";
+import { profileCache } from "@/features/profile";
 import { avatarCache, avatarCacheUrl } from "@/shared/avatar-cache";
 import { NewChatDialog } from "../index";
 
@@ -108,6 +109,7 @@ describe("NewChatDialog", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     bridgeMocks.createDirectMessage.mockReset();
     bridgeMocks.getUserProfile.mockReset();
+    profileCache.reset();
     bridgeMocks.getUserProfile.mockResolvedValue({
       user_id: "@new:example.com",
       display_name: null,

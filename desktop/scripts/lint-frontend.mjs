@@ -46,6 +46,7 @@ const allowedFeatureEntrypointImports = new Map([
   // Logout consumes the shared recovery save acknowledgement, scoped to setup.
   ["auth", new Set(["verification"])],
   ["context-actions", new Set(["invites"])],
+  ["direct-messages", new Set(["profile"])],
   ["inbox", new Set(["direct-messages", "navigation", "shell", "timeline"])],
   ["navigation", new Set(["timeline"])],
   ["invites", new Set(["direct-messages"])],
@@ -103,7 +104,7 @@ const allowedFeatureEntrypointImports = new Map([
   // Matrix links and search hits share the revisioned event navigation entrypoint.
   ["timeline", new Set(["context-actions", "navigation", "permissions", "profile", "room-members", "user-info-popover", "verification", "voice"])],
   ["verification", new Set(["timeline"])],
-  ["voice", new Set(["notifications", "permissions", "soundboard"])],
+  ["voice", new Set(["notifications", "permissions", "profile", "soundboard"])],
 ]);
 const oversizedBaseline = JSON.parse(
   readFileSync(join(root, "scripts/frontend-lint-baseline.json"), "utf8"),

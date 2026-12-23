@@ -7,6 +7,14 @@ export function AvatarMotionImage({ src }: { src: string }) {
   const [loadedSrc, setLoadedSrc] = React.useState<string | null>(
     () => avatarCache.get(src) === "ok" ? src : null,
   );
+  const [failedSrc, setFailedSrc] = React.useState<string | null>(
+    () => avatarCache.get(src) === "error" ? src : null,
+  );
+
+  if (failedSrc === src || avatarCache.get(src) === "error") {
+    return null;
+  }
+
   const ready = loadedSrc === src || avatarCache.get(src) === "ok";
 
   return (
@@ -24,6 +32,7 @@ export function AvatarMotionImage({ src }: { src: string }) {
       }}
       onError={() => {
         avatarCache.markError(src);
+        setFailedSrc(src);
         setLoadedSrc((loadedUrl) => loadedUrl === src ? null : loadedUrl);
       }}
       className={cn(

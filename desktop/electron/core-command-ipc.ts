@@ -148,7 +148,7 @@ export function registerCoreCommandIpc(options: CoreCommandIpcOptions): void {
           );
         }
         const normalized = normalizeInvokeError(error);
-        if (isExpectedCoreInvokeError(commandForDiagnostics, normalized.message)) {
+        if (isExpectedCoreInvokeError(commandForDiagnostics, normalized.message, error)) {
           if (options.isDev) {
             console.debug(
               formatCoreInvokeFailure(commandForDiagnostics, args, normalized.message),

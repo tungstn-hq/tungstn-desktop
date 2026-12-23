@@ -279,10 +279,14 @@ function Avatar({
             textShadow: AVATAR_FALLBACK_TEXT_SHADOW,
         }
         : undefined
+    const playbackStatus = playbackUrl ? avatarCache.get(playbackUrl) : undefined
     const showPlayback = Boolean(
         (locallyHovered || motionActive)
         && playbackUrl
         && playbackUrl !== imageUrl
+        && imageUrl === preferredSrc
+        && !skipImage
+        && playbackStatus !== "error"
     )
     const playbackImage = showPlayback && playbackUrl
         ? <AvatarMotionImage src={playbackUrl} />

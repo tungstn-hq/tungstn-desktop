@@ -12,6 +12,8 @@ import {
 } from "@/features/soundboard/retirement-access";
 import { useRemoteParticipantAudioPreferenceStore } from "@/features/voice/audio-preference-access";
 import { useTrustedVoiceFocusStore } from "@/features/voice/trusted-focus-access";
+import { avatarCache } from "@/shared/avatar-cache";
+import { clearImageLoadCacheForClient, resetImageLoadCache } from "@/shared/image-load-cache";
 import { ACTIVE_CLIENT_STORAGE_KEY } from "./client-session-model";
 import { useNavigationMemoryStore } from "./navigation-memory-store";
 import { useRoomOrderStore } from "./room-order-store";
@@ -102,10 +104,14 @@ export function clearAccountRendererState(clientIds: readonly string[], clearAll
   if (clearAll) {
     clearGifCategoryCache();
     clearRemoteAnimatedImageCache();
+    avatarCache.reset();
+    resetImageLoadCache();
   } else {
     for (const id of retired) {
       clearGifCategoryCache(id);
       clearRemoteAnimatedImageCache(id);
+      avatarCache.clearForClient(id);
+      clearImageLoadCacheForClient(id);
     }
   }
   try {

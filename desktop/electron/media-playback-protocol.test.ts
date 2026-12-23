@@ -166,6 +166,164 @@ describe("MediaPlaybackProtocolService hardening", () => {
       for (const secret of [secretClientId, secretMxc, "secret-hs.example", "token=xyz"]) {
         expect(logged).not.toContain(secret);
       }
+      await thumbnails.invalidateForClient(secretClientId);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("coalesces concurrent playback fetches into a single sidecar call", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let resolveSidecar!: (value: { data: string; mimeType: string }) => void;
+    const sidecarInvoke = vi.fn(
+      () =>
+        new Promise<{ data: string; mimeType: string }>((resolve) => {
+          resolveSidecar = resolve;
+        }),
+    );
+
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const makeRequest = () =>
+      new Request(
+        "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fshared",
+        { headers: { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN } },
+      );
+
+    const firstPromise = playback.handlePlaybackRequest(makeRequest());
+    const secondPromise = playback.handlePlaybackRequest(makeRequest());
+    expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+
+    resolveSidecar({ data: pngBase64, mimeType: "image/png" });
+    const [first, second] = await Promise.all([firstPromise, secondPromise]);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(Buffer.from(await first.arrayBuffer())).toEqual(Buffer.from(pngBase64, "base64"));
+    expect(Buffer.from(await second.arrayBuffer())).toEqual(Buffer.from(pngBase64, "base64"));
+  });
+
+  it("caches static animation probes as 204 No Content with zero subsequent sidecar calls until invalidated", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const sidecarInvoke = vi.fn().mockResolvedValue({ data: pngBase64, mimeType: "image/png" });
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const url =
+      "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fstatic-avatar&animatedOnly=true";
+    const makeRequest = () =>
+      new Request(url, { headers: { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN } });
+
+    const first = await playback.handlePlaybackRequest(makeRequest());
+    expect(first.status).toBe(204);
+    expect(first.headers.get("Cache-Control")).toBe("no-store");
+    expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+
+    // Repeated hovers hit the animation status cache without invoking sidecar.
+    const second = await playback.handlePlaybackRequest(makeRequest());
+    const third = await playback.handlePlaybackRequest(makeRequest());
+    expect(second.status).toBe(204);
+    expect(third.status).toBe(204);
+    expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+
+    // Account invalidation clears the cached probe.
+    playback.invalidateForClient("alice");
+    const fourth = await playback.handlePlaybackRequest(makeRequest());
+    expect(fourth.status).toBe(204);
+    expect(sidecarInvoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("negatively caches media playback failures for 60s (or retryAfterMs) and clears on invalidateForClient", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let now = 10_000;
+    const sidecarInvoke = vi.fn().mockRejectedValue({
+      kind: "MatrixApi",
+      httpStatusCode: 502,
+      message: "Bad Gateway",
+    });
+
+    try {
+      const playback = new MediaPlaybackProtocolService({
+        now: () => now,
+        sidecarInvoke,
+        policy: { isDev: false },
+      });
+      const url =
+        "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fdead.example%2Fimg";
+      const makeRequest = () =>
+        new Request(url, { headers: { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN } });
+
+      const first = await playback.handlePlaybackRequest(makeRequest());
+      expect(first.status).toBe(502);
+      expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      // Within 60s, served from negative cache with 0 sidecar calls and no extra warning.
+      now += 59_999;
+      const cached = await playback.handlePlaybackRequest(makeRequest());
+      expect(cached.status).toBe(502);
+      expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      // After 60s, retries and honors longer retryAfterMs.
+      sidecarInvoke.mockRejectedValueOnce({
+        kind: "MatrixApi",
+        httpStatusCode: 429,
+        retryAfterMs: 120_000,
+        message: "Rate limited",
+      });
+      now += 1;
+      const retried = await playback.handlePlaybackRequest(makeRequest());
+      expect(retried.status).toBe(502);
+      expect(sidecarInvoke).toHaveBeenCalledTimes(2);
+
+      now += 119_999;
+      await playback.handlePlaybackRequest(makeRequest());
+      expect(sidecarInvoke).toHaveBeenCalledTimes(2);
+
+      // invalidateForClient clears the negative cache immediately.
+      playback.invalidateForClient("alice");
+      await playback.handlePlaybackRequest(makeRequest());
+      expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("prevents an in-flight failure during invalidateForClient from poisoning the next session", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      let rejectFirst!: (error: unknown) => void;
+      const sidecarInvoke = vi.fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockResolvedValueOnce({
+          data: pngBase64,
+          mimeType: "image/png",
+        });
+
+      const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+      const url =
+        "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fmatrix.example%2Frace";
+      const makeRequest = () =>
+        new Request(url, { headers: { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN } });
+
+      const firstPromise = playback.handlePlaybackRequest(makeRequest());
+      // Logout / session reset while first fetch is still in flight.
+      playback.invalidateForClient("alice");
+      rejectFirst(new Error("aborted on logout"));
+      const first = await firstPromise;
+      expect(first.status).toBe(502);
+
+      // Next session for alice must NOT hit a stale negative cache entry.
+      const second = await playback.handlePlaybackRequest(makeRequest());
+      expect(second.status).toBe(200);
+      expect(sidecarInvoke).toHaveBeenCalledTimes(2);
     } finally {
       warnSpy.mockRestore();
     }

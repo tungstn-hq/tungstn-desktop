@@ -15,6 +15,12 @@ const MAX_STRING_LENGTH = 240;
 const MAX_ARRAY_ITEMS = 12;
 const MAX_OBJECT_KEYS = 24;
 const MAX_REDACTION_DEPTH = 5;
+const EXPECTED_PROFILE_HTTP_STATUSES = new Set([403, 404, 429, 502, 503, 504]);
+const EXPECTED_PROFILE_MATRIX_ERROR_CODES = new Set([
+  "M_NOT_FOUND",
+  "M_FORBIDDEN",
+  "M_LIMIT_EXCEEDED",
+]);
 
 export function isCoreInvokeErrorPayload(value: unknown): value is CoreInvokeErrorPayload {
   return typeof value === "object"
@@ -39,7 +45,11 @@ export function normalizeInvokeError(error: unknown): Error {
   return new Error(sidecarErrorMessage(error) ?? String(error));
 }
 
-export function isExpectedCoreInvokeError(command: string, message: string): boolean {
+export function isExpectedCoreInvokeError(
+  command: string,
+  message: string,
+  error?: unknown,
+): boolean {
   if (
     (command === "open_room_timeline" || command === "open_room_timeline_around_event")
     && message === "Timeline open was superseded"
@@ -54,6 +64,21 @@ export function isExpectedCoreInvokeError(command: string, message: string): boo
     )
   ) {
     return true;
+  }
+  if (command === "get_user_profile" && isStructuredCommandError(error)) {
+    if (error.kind === "Network" || error.kind === "Timeout") {
+      return true;
+    }
+    if (error.kind === "MatrixApi") {
+      const httpStatus = error["httpStatusCode"];
+      const matrixCode = error["matrixErrorCode"];
+      if (
+        (typeof httpStatus === "number" && EXPECTED_PROFILE_HTTP_STATUSES.has(httpStatus))
+        || (typeof matrixCode === "string" && EXPECTED_PROFILE_MATRIX_ERROR_CODES.has(matrixCode))
+      ) {
+        return true;
+      }
+    }
   }
   return false;
 }

@@ -51,6 +51,7 @@ vi.mock("../calls/call-sounds", () => soundMocks);
 vi.mock("@/features/voice/calls/call-sounds", () => soundMocks);
 
 import { __resetRtcCallStoreForTests, useRtcCallStore } from "./rtc-call-store";
+import { profileCache } from "@/features/profile";
 
 const room = {
   client_id: "client-1",
@@ -72,6 +73,7 @@ describe("rtc-call-store membership-only rejects", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetRtcCallStoreForTests();
+    profileCache.reset();
     useRoomStore.setState({ rooms: [], activeRoomId: null });
     useSpaceStore.setState({ spaces: [] });
     useVoiceStore.setState({ joinState: { status: "uninitialized" } });

@@ -19,6 +19,7 @@ describe("Avatar hover playback", () => {
   let root: Root;
 
   beforeEach(() => {
+    avatarCache.reset();
     (
       globalThis as typeof globalThis & {
         IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -197,5 +198,93 @@ describe("Avatar hover playback", () => {
         expect(container.querySelectorAll("button")).toHaveLength(1);
         expect(container.querySelector('[data-slot="avatar"]')?.tagName).toBe("SPAN");
     });
+
+  it("suppresses AvatarMotionImage after 204/error and does not remount it on subsequent hover", async () => {
+    const thumbnailUrl = avatarCacheUrl(AVATAR_MXC, {
+      clientId: CLIENT_ID,
+      size: "md",
+      thumbnail: true,
+    });
+    avatarCache.markOk(thumbnailUrl);
+
+    await act(async () => {
+      root.render(createElement(Avatar, {
+        alt: "Alice",
+        clientId: CLIENT_ID,
+        fallback: "Alice",
+        size: "md",
+        src: AVATAR_MXC,
+      }));
+    });
+
+    const avatar = container.querySelector<HTMLElement>('[data-slot="avatar"]')!;
+
+    await act(async () => {
+      avatar.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    const motionImg = avatar.querySelector<HTMLImageElement>('[data-slot="avatar-motion-image"]');
+    expect(motionImg).not.toBeNull();
+
+    // Simulate 204 No Content / error response on the animation probe.
+    await act(async () => {
+      motionImg!.dispatchEvent(new Event("error"));
+    });
+    expect(avatar.querySelector('[data-slot="avatar-motion-image"]')).toBeNull();
+
+    // Pointer leave + re-enter must not remount AvatarMotionImage.
+    await act(async () => {
+      avatar.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    });
+    await act(async () => {
+      avatar.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    expect(avatar.querySelector('[data-slot="avatar-motion-image"]')).toBeNull();
+  });
+
+  it("suppresses AvatarMotionImage when falling back to original media or when image load failed", async () => {
+    const thumbnailUrl = avatarCacheUrl(AVATAR_MXC, {
+      clientId: CLIENT_ID,
+      size: "md",
+      thumbnail: true,
+    });
+    const originalUrl = avatarCacheUrl(AVATAR_MXC, {
+      clientId: CLIENT_ID,
+    });
+    avatarCache.markError(thumbnailUrl);
+    avatarCache.markOk(originalUrl);
+
+    await act(async () => {
+      root.render(createElement(Avatar, {
+        alt: "Alice",
+        clientId: CLIENT_ID,
+        fallback: "Alice",
+        size: "md",
+        src: AVATAR_MXC,
+      }));
+    });
+
+    const avatar = container.querySelector<HTMLElement>('[data-slot="avatar"]')!;
+    await act(async () => {
+      avatar.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    expect(avatar.querySelector('[data-slot="avatar-motion-image"]')).toBeNull();
+
+    // Also suppressed when skipImage is true (both thumbnail and original failed).
+    avatarCache.markError(originalUrl);
+    await act(async () => {
+      root.render(createElement(AvatarMotionPolicyProvider, {
+        autoplayGifs: true,
+        windowActive: true,
+        children: createElement(Avatar, {
+          alt: "Alice",
+          clientId: CLIENT_ID,
+          fallback: "Alice",
+          size: "md",
+          src: AVATAR_MXC,
+        }),
+      }));
+    });
+    expect(container.querySelector('[data-slot="avatar-motion-image"]')).toBeNull();
+  });
 
 });

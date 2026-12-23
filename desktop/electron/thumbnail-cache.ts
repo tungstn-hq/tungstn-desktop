@@ -10,7 +10,9 @@ import { isTrustedProtocolRequest, type AppDocumentPolicy } from "./security";
 import { MEDIA_THUMBNAIL_CACHE_SCHEME } from "./thumbnail-cache-constants";
 import { invalidateThumbnailCacheForClient } from "./thumbnail-cache-registry";
 import {
+  CachedThumbnailFailureError,
   clearEncryptedThumbnailSourcesForClient,
+  clearThumbnailFetchStateForClient,
   loadThumbnailBytes,
   parseThumbnailCacheRequest,
   registerEncryptedThumbnailSource,
@@ -42,6 +44,7 @@ export class ThumbnailCacheService {
   }
 
   async invalidateForClient(clientId: string): Promise<void> {
+    clearThumbnailFetchStateForClient(clientId);
     clearEncryptedThumbnailSourcesForClient(clientId);
     await invalidateThumbnailCacheForClient(clientId);
   }
@@ -100,10 +103,12 @@ export class ThumbnailCacheService {
           },
         });
       } catch (error) {
-        if (this.policy.isDev) {
-          console.warn("[thumbnail-cache] fetch failed:", request.url, error);
-        } else {
-          console.warn("[thumbnail-cache] fetch failed");
+        if (!(error instanceof CachedThumbnailFailureError)) {
+          if (this.policy.isDev) {
+            console.warn("[thumbnail-cache] fetch failed:", request.url, error);
+          } else {
+            console.warn("[thumbnail-cache] fetch failed");
+          }
         }
         return mediaResponse("Thumbnail fetch failed", { status: 502 });
       }

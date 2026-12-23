@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import * as eventBridge from "@/core/bridge/events";
-import * as profileBridge from "@/core/bridge/profile";
 import * as roomBridge from "@/core/bridge/rooms";
 import * as voipBridge from "@/core/bridge/voip";
 import { useVoiceStore } from "./voice-store";
+import { fetchCallPresentationProfile } from "../calls/call-ringing";
 import { startIncomingRingtone, stopCallSounds } from "../calls/call-sounds";
 import { wasRoomRecentlyLeft } from "../calls/call-lifecycle";
 import { useRoomStore } from "@/stores/room-store";
@@ -171,7 +171,11 @@ async function resolveCallerPresentation(
 }> {
   const members = await roomBridge.getRoomMembers(clientId, roomId).catch(() => []);
   const member = members.find((entry) => entry.user_id === callerId) ?? null;
-  const profile = await profileBridge.getUserProfile(clientId, callerId).catch(() => null);
+  const profile = await fetchCallPresentationProfile(
+    clientId,
+    callerId,
+    member !== null,
+  );
   const callerDisplayName =
     profile?.display_name?.trim() ||
     memberDisplayName(member, callerId);

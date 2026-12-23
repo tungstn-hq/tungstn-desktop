@@ -1,4 +1,5 @@
 import type { RoomSummary } from "@/core/types";
+import { profileCache } from "@/features/profile";
 import { useRoomStore } from "@/stores/room-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -95,6 +96,7 @@ async function flushPromises(): Promise<void> {
 describe("voice call ringing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    profileCache.reset();
     bridgeMocks.getRoom.mockResolvedValue(null);
     bridgeMocks.getRoomMembers.mockResolvedValue([]);
     bridgeMocks.getUserProfile.mockResolvedValue(null);
@@ -303,5 +305,35 @@ describe("voice call ringing", () => {
       "$member:example.org",
       30_000,
     );
+  });
+
+  it("falls back to local room member info after 1.5s when federated profile lookup stalls", async () => {
+    vi.useFakeTimers();
+    useRoomStore.setState({
+      rooms: [roomSummary({ display_name: "Alice DM" })],
+    });
+    bridgeMocks.getRoomMembers.mockResolvedValue([
+      {
+        user_id: "@alice:unreachable.example",
+        display_name: "Alice Local",
+        avatar_url: "mxc://unreachable.example/local",
+        role: "Member",
+        presence: "Unknown",
+      },
+    ]);
+    bridgeMocks.getUserProfile.mockImplementationOnce(() => new Promise(() => {}));
+
+    const presentationPromise = resolveOutgoingCallPresentation(
+      "client-1",
+      "!voice:example.org",
+      "@alice:unreachable.example",
+    );
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    await expect(presentationPromise).resolves.toEqual({
+      targetDisplayName: "Alice Local",
+      targetAvatarUrl: "mxc://unreachable.example/local",
+      roomDisplayName: "Alice DM",
+    });
   });
 });

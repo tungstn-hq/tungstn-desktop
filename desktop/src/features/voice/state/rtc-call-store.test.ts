@@ -50,6 +50,7 @@ vi.mock("@/features/voice/calls/call-sounds", () => soundMocks);
 
 import { __resetRtcCallStoreForTests, useRtcCallStore } from "./rtc-call-store";
 import { __resetCallLifecycleForTests, markRoomRecentlyLeft } from "../calls/call-lifecycle";
+import { profileCache } from "@/features/profile";
 
 function roomSummary(overrides: Partial<RoomSummary> = {}): RoomSummary {
   return {
@@ -150,6 +151,7 @@ describe("rtc-call-store", () => {
     });
     __resetRtcCallStoreForTests();
     __resetCallLifecycleForTests();
+    profileCache.reset();
     bridgeMocks.getRoom.mockResolvedValue(null);
     bridgeMocks.getDirectCallEligibility.mockResolvedValue({
       client_id: "client-1",
@@ -734,6 +736,7 @@ describe("rtc-call-store", () => {
     await flushPromises();
 
     useRtcCallStore.getState().reset();
+    profileCache.reset();
 
     useRtcCallStore
       .getState()
@@ -759,5 +762,45 @@ describe("rtc-call-store", () => {
     });
     await flushPromises();
     expect(useRtcCallStore.getState().call?.notificationEventId).toBe("$post-reset");
+  });
+
+  it("does not delay incoming call ringing beyond 1.5s when a federated profile lookup stalls and local member info exists", async () => {
+    vi.useFakeTimers();
+    useRoomStore.setState({ rooms: [roomSummary()] });
+    bridgeMocks.getRoomMembers.mockResolvedValue([
+      {
+        user_id: "@alice:unreachable.example",
+        display_name: "Alice Member",
+        avatar_url: "mxc://unreachable.example/member-avatar",
+        role: "Member",
+        presence: "Unknown",
+      },
+    ]);
+    bridgeMocks.getDirectCallEligibility.mockResolvedValue({
+      client_id: "client-1",
+      room_id: "!dm:example.com",
+      is_direct: true,
+      direct_target_user_ids: ["@alice:unreachable.example"],
+      joined_member_user_ids: ["@alice:unreachable.example", "@me:example.com"],
+      eligible: true,
+      ineligible_reason: null,
+    });
+    bridgeMocks.getUserProfile.mockImplementationOnce(() => new Promise(() => {}));
+
+    useRtcCallStore
+      .getState()
+      .applyIncoming("client-1", "!dm:example.com", "$stalled", "@alice:unreachable.example", 60_000, "rtc", "Audio");
+    await flushPromises();
+    expect(useRtcCallStore.getState().call).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    await flushPromises();
+
+    expect(useRtcCallStore.getState().call).toMatchObject({
+      notificationEventId: "$stalled",
+      callerDisplayName: "Alice Member",
+      callerAvatarUrl: "mxc://unreachable.example/member-avatar",
+    });
+    expect(soundMocks.startIncomingRingtone).toHaveBeenCalledTimes(1);
   });
 });

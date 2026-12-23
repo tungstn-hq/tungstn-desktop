@@ -1,7 +1,8 @@
-import * as profileBridge from "@/core/bridge/profile";
 import * as roomBridge from "@/core/bridge/rooms";
 import * as voipBridge from "@/core/bridge/voip";
 import type { MemberInfo, RoomSummary, RtcCallIntent } from "@/core/types";
+import type { UserProfile } from "@/generated/bindings";
+import { profileCache } from "@/features/profile";
 import { useRoomStore } from "@/stores/room-store";
 import {
   startOutgoingDialTone,
@@ -220,6 +221,39 @@ function memberDisplayName(member: MemberInfo | null, userId: string): string {
   return member?.display_name?.trim() || userId;
 }
 
+const CALL_PROFILE_LOOKUP_TIMEOUT_MS = 1_500;
+
+export async function fetchCallPresentationProfile(
+  clientId: string,
+  userId: string,
+  hasLocalMemberInfo: boolean,
+): Promise<UserProfile | null> {
+  const profilePromise = profileCache
+    .request(clientId, userId, { explicit: true })
+    .catch(() => null);
+
+  if (!hasLocalMemberInfo) {
+    return profilePromise;
+  }
+
+  let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+  const timeoutPromise = new Promise<null>((resolve) => {
+    timeoutId = globalThis.setTimeout(() => {
+      timeoutId = null;
+      resolve(null);
+    }, CALL_PROFILE_LOOKUP_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([profilePromise, timeoutPromise]);
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  }
+}
+
 export async function resolveOutgoingCallPresentation(
   clientId: string,
   roomId: string,
@@ -233,9 +267,11 @@ export async function resolveOutgoingCallPresentation(
   const members = await roomBridge.getRoomMembers(clientId, roomId).catch(() => []);
   const member =
     members.find((entry) => entry.user_id === directTargetUserId) ?? null;
-  const profile = await profileBridge
-    .getUserProfile(clientId, directTargetUserId)
-    .catch(() => null);
+  const profile = await fetchCallPresentationProfile(
+    clientId,
+    directTargetUserId,
+    member !== null,
+  );
 
   return {
     targetDisplayName:

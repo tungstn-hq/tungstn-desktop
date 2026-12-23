@@ -56,18 +56,26 @@ export function SpaceHeader({
     const [bannerLoaded, setBannerLoaded] = useState(
         () => bannerUrl !== null && getImageLoadStatus(bannerUrl) === "ok",
     );
+    const [bannerFailed, setBannerFailed] = useState(
+        () => bannerUrl !== null && getImageLoadStatus(bannerUrl) === "error",
+    );
 
     useEffect(() => {
         if (!bannerUrl) {
             setBannerLoaded(false);
+            setBannerFailed(false);
             return;
         }
 
         const status = getImageLoadStatus(bannerUrl);
         setBannerLoaded(status === "ok");
-        if (status !== "ok") preloadImage(bannerUrl);
+        setBannerFailed(status === "error");
+        if (status !== "ok" && status !== "error") preloadImage(bannerUrl);
     }, [bannerUrl]);
 
+    const showBannerImage = Boolean(
+        bannerUrl && !bannerFailed && getImageLoadStatus(bannerUrl) !== "error",
+    );
     const fallbackBackground = `linear-gradient(180deg, ${fallbackColor} 0%, color-mix(in srgb, ${fallbackColor} 72%, black) 100%)`;
     const header = (
         <Button
@@ -85,7 +93,7 @@ export function SpaceHeader({
                 style={{ background: fallbackBackground }}
             />
 
-            {bannerUrl && (
+            {showBannerImage && bannerUrl && (
                 <img
                     src={bannerUrl}
                     alt={name}
@@ -96,10 +104,12 @@ export function SpaceHeader({
                     onLoad={() => {
                         markImageLoaded(bannerUrl);
                         setBannerLoaded(true);
+                        setBannerFailed(false);
                     }}
                     onError={() => {
                         markImageLoadFailed(bannerUrl);
                         setBannerLoaded(false);
+                        setBannerFailed(true);
                     }}
                 />
             )}

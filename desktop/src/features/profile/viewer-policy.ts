@@ -64,6 +64,9 @@ function start() {
     emit({ reduced: media.matches, forced: forced.matches, active: !document.hidden && document.hasFocus(), linearGradients: typeof CSS !== "undefined" && CSS.supports("background-image", "linear-gradient(90deg in srgb-linear, #000000, #FFFFFF)") });
   };
   const theme = () => emit({ backgrounds: surfaceBackgrounds() });
+  const onOnline = () => {
+    profileCache.notifyOnline();
+  };
   const load = async (reset = true) => {
     const request = ++revision;
     const client = useClientStore.getState().activeClientId;
@@ -98,6 +101,7 @@ function start() {
   document.addEventListener("visibilitychange", environment);
   window.addEventListener("focus", environment);
   window.addEventListener("blur", environment);
+  window.addEventListener("online", onOnline);
   environment(); theme(); void load();
   return () => {
     alive = false;
@@ -105,6 +109,7 @@ function start() {
     media.removeEventListener("change", environment); forced.removeEventListener("change", environment);
     document.removeEventListener("visibilitychange", environment);
     window.removeEventListener("focus", environment); window.removeEventListener("blur", environment);
+    window.removeEventListener("online", onOnline);
     profileCache.setVisible(false);
   };
 }

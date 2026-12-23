@@ -142,4 +142,38 @@ describe("Avatar", () => {
   it("falls back to CSS color-mix gradients for theme tokens", () => {
     expect(avatarFallbackBackground("var(--color-primary)")).toContain("color-mix");
   });
+
+  it("omits AvatarMotionImage when animation probe already failed or thumbnail fell back to original", () => {
+    const src = "mxc://matrix.example.org/static-or-broken";
+    const clientId = "@alice:matrix.example.org";
+    const thumbnailUrl = avatarCacheUrl(src, { clientId, size: "lg", thumbnail: true });
+    const playbackUrl = avatarCacheUrl(src, {
+      animatedOnly: true,
+      clientId,
+      size: "lg",
+      thumbnail: false,
+    });
+    avatarCache.markOk(thumbnailUrl);
+    avatarCache.markError(playbackUrl);
+
+    const staticMarkup = renderToStaticMarkup(createElement(AvatarMotionPolicyProvider, {
+      autoplayGifs: true,
+      windowActive: true,
+      children: createElement(Avatar, { src, clientId, size: "lg", alt: "Alice", fallback: "Alice" }),
+    }));
+    expect(staticMarkup).toContain("tungstn-media-cache://thumbnail?");
+    expect(staticMarkup).not.toContain('data-slot="avatar-motion-image"');
+
+    // When thumbnail fails and falls back to original media, motion overlay is also suppressed.
+    avatarCache.reset();
+    avatarCache.markError(thumbnailUrl);
+    avatarCache.markOk(avatarCacheUrl(src, { clientId }));
+    const fallbackMarkup = renderToStaticMarkup(createElement(AvatarMotionPolicyProvider, {
+      autoplayGifs: true,
+      windowActive: true,
+      children: createElement(Avatar, { src, clientId, size: "lg", alt: "Alice", fallback: "Alice" }),
+    }));
+    expect(fallbackMarkup).toContain("tungstn-media-playback://media?");
+    expect(fallbackMarkup).not.toContain('data-slot="avatar-motion-image"');
+  });
 });

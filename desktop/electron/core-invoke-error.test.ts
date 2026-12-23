@@ -106,6 +106,56 @@ describe("core invoke error payload", () => {
     expect(isExpectedCoreInvokeError("get_room", "Room not found")).toBe(false);
   });
 
+  it("recognizes expected structured get_user_profile federation errors and rejects unexpected/unstructured ones", () => {
+    const expectedErrors = [
+      { kind: "Network", message: "Failed to load user profile" },
+      { kind: "Timeout", message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 403, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 404, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 429, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 502, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 503, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 504, message: "Failed to load user profile" },
+      { kind: "MatrixApi", matrixErrorCode: "M_NOT_FOUND", message: "Failed to load user profile" },
+      { kind: "MatrixApi", matrixErrorCode: "M_FORBIDDEN", message: "Failed to load user profile" },
+      { kind: "MatrixApi", matrixErrorCode: "M_LIMIT_EXCEEDED", message: "Failed to load user profile" },
+    ];
+    for (const error of expectedErrors) {
+      expect(
+        isExpectedCoreInvokeError("get_user_profile", error.message, error),
+        JSON.stringify(error),
+      ).toBe(true);
+    }
+
+    const unexpectedErrors: unknown[] = [
+      undefined,
+      new Error("Failed to load user profile"),
+      { kind: "ClientNotFound", message: "Failed to load user profile" },
+      { kind: "SessionInvalidated", message: "Failed to load user profile" },
+      { kind: "InvalidArguments", message: "Failed to load user profile" },
+      { kind: "Storage", message: "Failed to load user profile" },
+      { kind: "Other", message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 400, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 401, message: "Failed to load user profile" },
+      { kind: "MatrixApi", httpStatusCode: 500, message: "Failed to load user profile" },
+    ];
+    for (const error of unexpectedErrors) {
+      expect(
+        isExpectedCoreInvokeError("get_user_profile", "Failed to load user profile", error),
+        JSON.stringify(error),
+      ).toBe(false);
+    }
+
+    // Other commands are unaffected by structured federation profile rules.
+    expect(
+      isExpectedCoreInvokeError("get_room", "Failed", {
+        kind: "MatrixApi",
+        httpStatusCode: 502,
+        message: "Failed",
+      }),
+    ).toBe(false);
+  });
+
   it("redacts sensitive command arguments before formatting diagnostics", () => {
     expect(redactCoreInvokeArgs({
       clientId: "alice@example.org",

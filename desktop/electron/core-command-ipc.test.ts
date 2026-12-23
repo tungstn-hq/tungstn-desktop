@@ -319,4 +319,73 @@ describe("QR ownership at the core IPC boundary", () => {
       warn.mockRestore();
     }
   });
+
+  it.each([true, false])("silences warnings for expected structured get_user_profile federation errors in dev=%s while preserving structured payloads", async (isDev) => {
+    const f = fixture(isDev);
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const expectedError = {
+        kind: "MatrixApi",
+        code: null,
+        matrixErrorCode: "M_UNKNOWN",
+        httpStatusCode: 502,
+        message: "Failed to load user profile",
+      };
+      f.sidecarInvoke.mockRejectedValueOnce(expectedError);
+      const result = await f.invoke(f.event, "get_user_profile", {
+        clientId: "alice@home.org",
+        userId: "@bob:dead.example",
+      });
+      expect(result).toEqual({
+        __coreInvokeError: true,
+        error: expectedError,
+        message: "Failed to load user profile",
+      });
+      expect(warn).not.toHaveBeenCalled();
+      if (isDev) {
+        expect(debug).toHaveBeenCalledTimes(1);
+      } else {
+        expect(debug).not.toHaveBeenCalled();
+      }
+
+      // Unexpected structured errors (e.g. HTTP 500 or ClientNotFound) still log console.warn.
+      const unexpectedError = {
+        kind: "ClientNotFound",
+        code: null,
+        matrixErrorCode: null,
+        httpStatusCode: null,
+        message: "Failed to load user profile",
+      };
+      f.sidecarInvoke.mockRejectedValueOnce(unexpectedError);
+      const unexpectedResult = await f.invoke(f.event, "get_user_profile", {
+        clientId: "missing",
+        userId: "@bob:dead.example",
+      });
+      expect(unexpectedResult).toEqual({
+        __coreInvokeError: true,
+        error: unexpectedError,
+        message: "Failed to load user profile",
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // Unstructured errors still warn (and throw in dev).
+      f.sidecarInvoke.mockRejectedValueOnce(new Error("boom"));
+      if (isDev) {
+        await expect(
+          f.invoke(f.event, "get_user_profile", { clientId: "alice@home.org", userId: "@bob:dead.example" }),
+        ).rejects.toThrow("boom");
+      } else {
+        const rawResult = await f.invoke(f.event, "get_user_profile", {
+          clientId: "alice@home.org",
+          userId: "@bob:dead.example",
+        });
+        expect(rawResult).toEqual({ __coreInvokeError: true, message: "boom" });
+      }
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      debug.mockRestore();
+      warn.mockRestore();
+    }
+  });
 });

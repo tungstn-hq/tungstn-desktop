@@ -8,6 +8,7 @@ import {
   setPreferredVideoInputDeviceId,
 } from "@/shared/audio-device-service";
 import { useRoomStore as roomStore } from "@/stores/room-store";
+import { profileCache } from "@/features/profile";
 import { __resetCallLifecycleForTests } from "../calls/call-lifecycle";
 import {
   __resetVoiceStoreRuntimeStateForTests,
@@ -227,6 +228,7 @@ export function setupVoiceStoreTest(): void {
     vi["useRealTimers"]();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+    profileCache.reset();
     __resetCallLifecycleForTests();
     __resetVoiceStoreRuntimeStateForTests();
     bridgeMocks.resolveRoomVoiceFocus.mockResolvedValue({
