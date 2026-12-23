@@ -1,0 +1,1560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Tungstn Prism Aquarium</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #051126;
+}
+.layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#fallback {
+  z-index: 0;
+  transition: background 420ms ease;
+}
+#fallback-dither {
+  z-index: 1;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(56, 228, 255, 0.14) 0.75px, transparent 0),
+    radial-gradient(circle at 3px 3px, rgba(39, 232, 167, 0.10) 0.75px, transparent 0);
+  background-size: 4px 4px;
+  opacity: 0.75;
+}
+html[data-theme="light"] #fallback-dither {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(11, 95, 255, 0.11) 0.75px, transparent 0),
+    radial-gradient(circle at 3px 3px, rgba(16, 201, 143, 0.09) 0.75px, transparent 0);
+  opacity: 0.6;
+}
+#c {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: opacity 220ms ease;
+}
+#c.is-hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<div id="fallback" class="layer" aria-hidden="true"></div>
+<div id="fallback-dither" class="layer" aria-hidden="true"></div>
+<canvas id="c" class="is-hidden" aria-hidden="true"></canvas>
+<script>
+(function () {
+  'use strict';
+
+  var BAYER_MODE_8X8 = 3;
+  var DEFAULT_DITHER_MIX = 0.65;
+  var DEFAULT_PIXEL_SCALE = 2.0;
+  var TRANSITION_DURATION_MS = 650;
+  var INITIAL_SIM_TIME = 1.6;
+  var MAX_NATIVE_DPR = 4.0;
+  var MIN_FALLBACK_DPR = 0.55;
+  var DPR_SCALE_STEPS = [1.0, 0.75, 0.55];
+  var PERF_WARMUP_MS = 2500;
+  var PERF_STEP_COOLDOWN_MS = 2000;
+  var PERF_MAX_SAMPLE_MS = 2500;
+  var PERF_POOR_FRAME_MS = 55;
+  var PERF_OK_FRAME_MS = 42;
+  var PERF_POOR_MIN_FRAMES = 18;
+  var PERF_POOR_MIN_DURATION_MS = 1500;
+  var PERF_RECOVER_FRAME_MS = 24;
+  var PERF_RECOVER_MIN_FRAMES = 120;
+  var PERF_RECOVER_MIN_DURATION_MS = 4000;
+  var MAX_RECOVERY_ATTEMPTS = 2;
+
+  // Authentic SHADER_LUT_PRESETS from tungstn-web/src/data/presets.ts (+ Rosewood/sakura desktop match)
+  var SHADER_LUT_PRESETS = {
+    tungstn: {
+      dark: ['#051126', '#0B2142', '#15388A', '#0E5FE8', '#4F46E5', '#B89EFF', '#38E4FF', '#27E8A7'],
+      light: ['#EDF8FF', '#D4F1FF', '#9BE7FF', '#38BDF8', '#0B5FFF', '#6366F1', '#C084FC', '#10C98F'],
+    },
+    glacier: {
+      dark: ['#04101B', '#082034', '#0C3B5E', '#0E6B9C', '#1D9BF0', '#7DD3FC', '#38E8FF', '#CCFBF1'],
+      light: ['#F0F9FF', '#E0F2FE', '#BAE6FD', '#7DD3FC', '#0284C7', '#0369A1', '#22D3EE', '#0D9488'],
+    },
+    moss: {
+      dark: ['#04120C', '#082419', '#0E422C', '#126E47', '#10B981', '#34D399', '#5EEAD4', '#D1FAE5'],
+      light: ['#F2FBF6', '#DCFCE7', '#A7F3D0', '#6EE7B7', '#059669', '#047857', '#0EA5E9', '#14B8A6'],
+    },
+    ember: {
+      dark: ['#140905', '#29120A', '#5C2210', '#9A3412', '#EA580C', '#FB923C', '#FDE047', '#FEF08A'],
+      light: ['#FFFBEB', '#FEF3C7', '#FDE68A', '#FDBA74', '#EA580C', '#C2410C', '#0284C7', '#F59E0B'],
+    },
+    amethyst: {
+      dark: ['#090616', '#160E30', '#2E1A66', '#4C1D95', '#7C3AED', '#C084FC', '#38E4FF', '#E9D5FF'],
+      light: ['#FAF5FF', '#F3E8FF', '#E9D5FF', '#C4B5FD', '#7C3AED', '#4F46E5', '#38BDF8', '#10B981'],
+    },
+    sakura: {
+      dark: ['#15080D', '#2A101A', '#5C1B33', '#9F1239', '#E11D48', '#FB7185', '#FDA4AF', '#FFE4E6'],
+      light: ['#FFF1F2', '#FFE4E6', '#FECDD3', '#FDA4AF', '#E11D48', '#9F1239', '#38BDF8', '#FB7185'],
+    },
+    oled: {
+      dark: ['#000000', '#060B18', '#0E1F45', '#1D4ED8', '#3B82F6', '#38E4FF', '#27E8A7', '#F8FAFC'],
+      light: ['#FFFFFF', '#F1F5F9', '#CBD5E1', '#94A3B8', '#1D4ED8', '#0F172A', '#0284C7', '#059669'],
+    },
+  };
+
+  function hasPreset(name) {
+    return typeof name === 'string' && Object.prototype.hasOwnProperty.call(SHADER_LUT_PRESETS, name);
+  }
+
+  function normalizeTheme(value) {
+    return value === 'light' ? 'light' : 'dark';
+  }
+
+  function normalizePreset(value) {
+    if (value === 'default' || value === 'system') return 'tungstn';
+    return hasPreset(value) ? value : 'tungstn';
+  }
+
+  function parseInitialHash() {
+    var raw = (window.location.hash || '').replace(/^#/, '');
+    var theme = 'dark';
+    var preset = 'tungstn';
+    if (!raw) return { theme: theme, preset: preset };
+    var parts = raw.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq <= 0) continue;
+      var key = parts[i].slice(0, eq);
+      var val = '';
+      try {
+        val = decodeURIComponent(parts[i].slice(eq + 1));
+      } catch (_err) {
+        continue;
+      }
+      if (key === 'theme' && (val === 'dark' || val === 'light')) {
+        theme = val;
+      } else if (key === 'preset') {
+        preset = normalizePreset(val);
+      }
+    }
+    return { theme: theme, preset: preset };
+  }
+
+  function hexToRgbBytes(hex) {
+    var clean = String(hex || '#0B5FFF').replace('#', '');
+    var num = parseInt(clean, 16);
+    if (!Number.isFinite(num)) return [11, 95, 255];
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+
+  function hexToRgba(hex, alpha) {
+    var rgb = hexToRgbBytes(hex);
+    return 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha + ')';
+  }
+
+  function buildPaletteRgb(hexes) {
+    var out = new Float32Array(24);
+    for (var i = 0; i < 8; i++) {
+      var rgb = hexToRgbBytes(hexes[i]);
+      out[i * 3] = rgb[0] / 255;
+      out[i * 3 + 1] = rgb[1] / 255;
+      out[i * 3 + 2] = rgb[2] / 255;
+    }
+    return out;
+  }
+
+  function getPaletteHexes(presetId, theme) {
+    var entry = hasPreset(presetId) ? SHADER_LUT_PRESETS[presetId] : SHADER_LUT_PRESETS.tungstn;
+    return theme === 'light' ? entry.light : entry.dark;
+  }
+
+  function buildFallbackGradient(presetId, theme) {
+    if (presetId === 'tungstn') {
+      return theme === 'light'
+        ? 'radial-gradient(circle at 74% 38%, rgba(56, 189, 248, 0.42), transparent 46%), radial-gradient(circle at 22% 24%, rgba(16, 201, 143, 0.25), transparent 44%), linear-gradient(135deg, #D4F1FF 0%, #EDF8FF 52%, #D9FAEE 100%)'
+        : 'radial-gradient(circle at 74% 38%, rgba(14, 95, 232, 0.48), transparent 48%), radial-gradient(circle at 24% 26%, rgba(39, 232, 167, 0.22), transparent 42%), linear-gradient(135deg, #051126 0%, #071D3D 52%, #06283D 100%)';
+    }
+    var p = getPaletteHexes(presetId, theme);
+    if (theme === 'light') {
+      return (
+        'radial-gradient(circle at 74% 38%, ' + hexToRgba(p[3], 0.42) + ', transparent 46%), ' +
+        'radial-gradient(circle at 22% 24%, ' + hexToRgba(p[7], 0.24) + ', transparent 44%), ' +
+        'linear-gradient(135deg, ' + p[1] + ' 0%, ' + p[0] + ' 52%, ' + p[2] + ' 100%)'
+      );
+    }
+    return (
+      'radial-gradient(circle at 74% 38%, ' + hexToRgba(p[3], 0.46) + ', transparent 48%), ' +
+      'radial-gradient(circle at 24% 26%, ' + hexToRgba(p[6], 0.22) + ', transparent 42%), ' +
+      'linear-gradient(135deg, ' + p[0] + ' 0%, ' + p[1] + ' 52%, ' + p[2] + ' 100%)'
+    );
+  }
+
+  var fallbackEl = document.getElementById('fallback');
+  var canvas = document.getElementById('c');
+
+  function applyFallbackStyle(presetId, theme) {
+    var palette = getPaletteHexes(presetId, theme);
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.backgroundColor = palette[0];
+    document.body.style.backgroundColor = palette[0];
+    if (fallbackEl) {
+      fallbackEl.style.backgroundImage = buildFallbackGradient(presetId, theme);
+    }
+  }
+
+  // Apply initial polarity & preset synchronously before WebGL compilation (zero flash)
+  var initialConfig = parseInitialHash();
+  applyFallbackStyle(initialConfig.preset, initialConfig.theme);
+
+  // ============================================================================
+  // Original Single-Pass WebGL2 Shaders (GLSL ES 3.00)
+  // PRISM-AQUARIUM.FRAG — Neo-Aero Optical Aquarium x Ordered Bayer Dither Lab
+  // ============================================================================
+
+  var PRISM_AQUARIUM_VERT = `#version 300 es
+precision highp float;
+in vec3 position;
+out vec2 vUv;
+
+void main() {
+  vUv = position.xy * 0.5 + 0.5;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+  var PRISM_AQUARIUM_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform float uDpr;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform float uMouseActive;
+uniform float uThemeMix;
+uniform float uDitherMix;
+uniform int uBayerMode;
+uniform float uPixelScale;
+uniform float uPulse;
+uniform float uPulseAge;
+uniform vec2 uCrystalPos;
+uniform float uCrystalScale;
+uniform vec3 uPalette[8];
+
+// ============================================================================
+// Branch-Free Bitwise Ordered Bayer Matrices (2x2, 4x4, 8x8)
+// ============================================================================
+
+int bayer2(ivec2 p) {
+  int x = p.x & 1;
+  int y = p.y & 1;
+  return ((x ^ y) << 1) | y;
+}
+
+int bayer4(ivec2 p) {
+  return (bayer2(p) << 2) | bayer2(ivec2(p.x >> 1, p.y >> 1));
+}
+
+int bayer8(ivec2 p) {
+  return (bayer4(p) << 2) | bayer2(ivec2(p.x >> 2, p.y >> 2));
+}
+
+float sampleBayer(ivec2 cell, int mode) {
+  if (mode == 1) {
+    return (float(bayer2(cell)) + 0.5) / 4.0;
+  }
+  if (mode == 2) {
+    return (float(bayer4(cell)) + 0.5) / 16.0;
+  }
+  return (float(bayer8(cell)) + 0.5) / 64.0;
+}
+
+// ============================================================================
+// Analytical Geometry Helpers (Hex Lattice, Caustics, 3D Hex-T Prism SDF)
+// ============================================================================
+
+mat2 rot2d(float a) {
+  float s = sin(a);
+  float c = cos(a);
+  return mat2(c, -s, s, c);
+}
+
+float hexDist(vec2 p) {
+  p = abs(p);
+  float c = dot(p, normalize(vec2(1.0, 1.7320508)));
+  return max(c, p.x);
+}
+
+float hexGridLines(vec2 uv, float thickness) {
+  vec2 r = vec2(1.0, 1.7320508);
+  vec2 h = r * 0.5;
+  vec2 a = mod(uv, r) - h;
+  vec2 b = mod(uv - h, r) - h;
+  vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+  float edgeDist = 0.5 - hexDist(gv);
+  return 1.0 - smoothstep(0.0, thickness, edgeDist);
+}
+
+float causticField(vec2 p, float t) {
+  mat2 r1 = mat2(0.80, -0.60, 0.60, 0.80);
+  mat2 r2 = mat2(0.92, 0.39, -0.39, 0.92);
+
+  vec2 q1 = r1 * (p * 2.05) + vec2(t * 0.22, -t * 0.16);
+  vec2 warp = vec2(
+    sin(q1.y * 1.38 + t * 0.48),
+    cos(q1.x * 1.28 - t * 0.42)
+  ) * 0.44;
+  float oct1 = sin(q1.x + warp.x) * cos(q1.y + warp.y);
+
+  vec2 q2 = r2 * (p * 3.45 + warp * 0.62) + vec2(-t * 0.27, t * 0.19);
+  float oct2 = sin(q2.x * 1.15 + cos(q2.y * 1.12 + t * 0.44))
+             * cos(q2.y - sin(q2.x * 0.88 - t * 0.33));
+
+  float ridge1 = pow(clamp(1.0 - abs(oct1), 0.0, 1.0), 3.0);
+  float ridge2 = pow(clamp(1.0 - abs(oct2), 0.0, 1.0), 3.8);
+  return clamp(ridge1 * 0.62 + ridge2 * 0.42, 0.0, 1.0);
+}
+
+// Base Aqua/Cobalt Horizon + Receding Hexagonal Lattice + Flowing Caustics
+vec3 evalWaterBackdrop(vec2 uv, float aspect, float t, float ringGlow, float hexBoost) {
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+
+  // Horizon wash synthesized from active LUT palette
+  vec3 baseDeep = mix(uPalette[0], uPalette[1], smoothstep(0.0, 0.85, uv.y));
+  vec3 baseMid = mix(baseDeep, uPalette[2], smoothstep(0.15, 0.95, uv.x * 0.65 + (1.0 - uv.y) * 0.35) * 0.48);
+  vec3 horizonBand = mix(
+    uPalette[3],
+    uPalette[6],
+    smoothstep(0.2, 0.9, uv.x)
+  );
+
+  float horizonDy = (uv.y - 0.56) * 2.6;
+  float horizonGlow = exp(-(horizonDy * horizonDy));
+  vec3 col = mix(baseMid, horizonBand, horizonGlow * mix(0.28, 0.20, uThemeMix));
+
+  // Receding perspective hexagonal floor lattice (mascot jacket motif)
+  float floorMask = smoothstep(0.66, 0.02, uv.y);
+  float depthZ = 0.52 / max(0.14, 0.72 - uv.y);
+  vec2 hexUv = vec2(p.x * depthZ * 2.15, depthZ * 1.75 - t * 0.42);
+  float hexWire = hexGridLines(hexUv, 0.055 + 0.015 * depthZ * 0.25);
+  float hexFade = floorMask * exp(-depthZ * 0.28);
+  vec3 hexTint = mix(uPalette[6], uPalette[4], uThemeMix * 0.55);
+  col += hexTint * hexWire * hexFade * (mix(0.32, 0.24, uThemeMix) + ringGlow * 0.55) * hexBoost;
+
+  // Upper sky hexagonal lattice (refracts crisply with chromatic dispersion through the glass Hex-T)
+  float skyMask = smoothstep(0.28, 0.96, uv.y);
+  vec2 skyHexUv = p * 4.2 + vec2(t * 0.08, -t * 0.05);
+  float skyWire = hexGridLines(skyHexUv, hexBoost > 1.2 ? 0.058 : 0.042);
+  vec3 skyHexCol = mix(mix(uPalette[5], uPalette[6], 0.62), uPalette[4], uThemeMix * 0.58);
+  col = mix(
+    col,
+    col + skyHexCol * skyWire * skyMask * mix(0.10, 0.08, uThemeMix) * hexBoost,
+    1.0
+  );
+  // Crisp high-contrast lens contrast on refracted sky hexagons in Light Mode
+  if (hexBoost > 1.2) {
+    col = mix(col, uPalette[4] * 0.85, skyWire * skyMask * uThemeMix * 0.34);
+  }
+
+  // Dual-octave analytical Aqua/Cobalt caustic ribbons
+  float c1 = causticField(p * 1.15 + vec2(0.0, 0.08 * sin(t * 0.35)), t);
+  float c2 = causticField(p * 1.65 - vec2(0.18, -0.12), t * 0.82 + 2.4);
+
+  vec3 causticColA = mix(uPalette[6], uPalette[3], uThemeMix * 0.35);
+  vec3 causticColB = mix(uPalette[7], uPalette[6], 0.38);
+
+  float causticAmp = mix(0.42, 0.30, uThemeMix);
+  col = mix(col, causticColA, c1 * causticAmp * (0.68 + 0.32 * horizonGlow));
+  col += causticColB * pow(c2, 1.8) * mix(0.28, 0.16, uThemeMix);
+
+  // Soft sunlit/bioluminescent top-right ray sheen
+  float sunRay = pow(clamp(1.0 - length((uv - vec2(0.78, 0.84)) * vec2(aspect, 1.0)) * 0.82, 0.0, 1.0), 2.2);
+  col += mix(uPalette[7], vec3(1.0), 0.35) * sunRay * mix(0.16, 0.22, uThemeMix);
+
+  return col;
+}
+
+// Analytical SDF Refractive Frutiger Aero Glass Sphere (RGB Dispersion IOR 1.31/1.33/1.36)
+vec3 shadeGlassOrb(
+  vec3 bgCol,
+  vec2 uv,
+  vec2 aspectP,
+  float aspect,
+  vec2 center,
+  float radius,
+  float t,
+  float ringGlow
+) {
+  vec2 d = aspectP - center;
+  float dist = length(d);
+
+  // Soft outer aqueous halo
+  float outerGlow = exp(-max(0.0, dist - radius) * 18.0) * 0.14;
+  vec3 res = bgCol + mix(uPalette[6], uPalette[7], 0.45) * outerGlow;
+
+  if (dist >= radius) {
+    return res;
+  }
+
+  vec2 nxy = d / radius;
+  float nz = sqrt(max(0.0001, 1.0 - dot(nxy, nxy)));
+  vec3 N = vec3(nxy, nz);
+
+  // RGB chromatic dispersion via distinct IOR offsets (1.31 / 1.33 / 1.36)
+  float bend = (1.0 - nz * 0.42) * 0.09;
+  vec2 uvR = uv - nxy * (0.31 * bend);
+  vec2 uvG = uv - nxy * (0.33 * bend);
+  vec2 uvB = uv - nxy * (0.36 * bend);
+
+  float rCh = evalWaterBackdrop(uvR, aspect, t, ringGlow, 1.35).r;
+  float gCh = evalWaterBackdrop(uvG, aspect, t, ringGlow, 1.35).g;
+  float bCh = evalWaterBackdrop(uvB, aspect, t, ringGlow, 1.35).b;
+  vec3 refracted = vec3(rCh, gCh, bCh);
+
+  // Internal glass tint + bottom emerald-aqua caustic bounce
+  float bottomBounce = smoothstep(0.1, 0.92, dot(N, normalize(vec3(0.32, -0.78, 0.48))));
+  vec3 bounceCol = mix(uPalette[7], uPalette[6], 0.45);
+  vec3 glassCol = mix(refracted, refracted * 1.12 + bounceCol * 0.22, 0.55);
+  glassCol += bounceCol * bottomBounce * mix(0.38, 0.28, uThemeMix);
+
+  // Fresnel cyan-emerald rim glow
+  float fresnel = pow(max(0.0, 1.0 - nz), 2.55);
+  vec3 rimTint = mix(uPalette[6], uPalette[7], smoothstep(-0.6, 0.7, nxy.y));
+  glassCol += rimTint * fresnel * mix(0.85, 0.65, uThemeMix);
+
+  // Signature Frutiger Aero top-left glossy white specular crescent
+  vec3 lightDir = normalize(vec3(-0.48, 0.64, 0.60));
+  float specBroad = smoothstep(0.76, 0.96, dot(N, lightDir));
+  float specPin = pow(max(0.0, dot(N, normalize(vec3(-0.42, 0.58, 0.70)))), 42.0);
+  glassCol = mix(glassCol, vec3(0.96, 0.99, 1.0), specBroad * 0.52);
+  glassCol += vec3(1.0) * specPin * 0.78;
+
+  // Anti-aliased soft perimeter blend
+  float edgeAA = 1.0 - smoothstep(radius - 0.004, radius, dist);
+  return mix(res, glassCol, edgeAA);
+}
+
+// Chamfered 3D Hexagonal Prism Crystal with subtle front T groove
+float sdHexPrism(vec3 p, vec2 h) {
+  const vec3 k = vec3(-0.8660254, 0.5, 0.57735027);
+  p = abs(p);
+  p.xy -= 2.0 * min(dot(k.xy, p.xy), 0.0) * k.xy;
+  vec2 d = vec2(
+    length(p.xy - vec2(clamp(p.x, -k.z * h.x, k.z * h.x), h.x)) * sign(p.y - h.x),
+    p.z - h.y
+  );
+  return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
+}
+
+float sdBox2(vec2 p, vec2 b) {
+  vec2 q = abs(p) - b;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+}
+
+float smax(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return max(a, b) + h * h * k * 0.25;
+}
+
+// Local-space SDF of the chamfered 3D Hex-T Crystal (zero trig inside raymarch loop!)
+float mapCrystalLocal(vec3 p) {
+  // Pointy-top hexagon (30 deg rotation) matching tungstn-logo-color.svg
+  const mat2 HEX_ROT = mat2(0.8660254, -0.5, 0.5, 0.8660254);
+  vec3 pHex = p;
+  pHex.xy = pHex.xy * HEX_ROT;
+  float hex = sdHexPrism(pHex, vec2(0.262, 0.082)) - 0.022;
+
+  // Exact SVG hexMinusT proportions
+  vec2 tp = p.xy;
+  float tBar = sdBox2(tp - vec2(0.0, 0.0164), vec2(0.212, 0.0396));
+  float tStem = sdBox2(tp - vec2(0.0, -0.182), vec2(0.0458, 0.198));
+  float tCutout = min(tBar, tStem) - 0.008;
+
+  return smax(hex, -tCutout, 0.013);
+}
+
+vec3 calcCrystalNormalLocal(vec3 p) {
+  const vec2 e = vec2(0.0018, -0.0018);
+  return normalize(
+    e.xyy * mapCrystalLocal(p + e.xyy) +
+    e.yyx * mapCrystalLocal(p + e.yyx) +
+    e.yxy * mapCrystalLocal(p + e.yxy) +
+    e.xxx * mapCrystalLocal(p + e.xxx)
+  );
+}
+
+// Smooth Snell-to-TIR transition (eliminates 1-pixel binary TIR cliffs & bevel shimmering!)
+vec3 smoothRefract(vec3 I, vec3 N, float eta, out float tir) {
+  float cosI = clamp(dot(-I, N), 0.0, 1.0);
+  float k = 1.0 - eta * eta * (1.0 - cosI * cosI);
+  tir = smoothstep(0.10, -0.02, k);
+  vec3 refrDir = normalize(eta * I + (eta * cosI - sqrt(max(k, 0.002))) * N);
+  vec3 reflDir = reflect(I, N);
+  return normalize(mix(refrDir, reflDir, tir));
+}
+
+// Single subpixel ray evaluation returning vec4(crystalRgb, hitAlpha) + edge/AA hint
+vec4 evalHexCrystalSample(
+  vec2 uv,
+  float aspect,
+  float t,
+  vec3 center,
+  mat2 rotXZ,
+  mat2 rotYZ,
+  mat2 invRotXZ,
+  mat2 invRotYZ,
+  float refDim,
+  float safeScale,
+  out float edgeHint
+) {
+  edgeHint = 0.0;
+  vec2 cp = ((uv - uCrystalPos) * uResolution) / max(1.0, refDim * safeScale);
+  vec3 ro = vec3(0.0, 0.0, 2.25);
+  vec3 rd = normalize(vec3(cp * 1.42, -1.55));
+
+  float boundR = 0.44;
+  vec3 oc = ro - center;
+  float b = dot(oc, rd);
+  float c = dot(oc, oc) - boundR * boundR;
+  float disc = b * b - c;
+
+  if (disc <= 0.0) {
+    return vec4(0.0);
+  }
+
+  float sqrtDisc = sqrt(disc);
+  float tNear = max(0.0, -b - sqrtDisc);
+  float tFar = -b + sqrtDisc;
+
+  // Transform ray ONCE into crystal-local space (eliminates ~165 sin/cos + mat2 ops per ray!)
+  vec3 roL = oc;
+  roL.xz *= rotXZ;
+  roL.yz *= rotYZ;
+  vec3 rdL = rd;
+  rdL.xz *= rotXZ;
+  rdL.yz *= rotYZ;
+
+  float tRay = tNear;
+  float minDist = 1e9;
+  bool hit = false;
+  for (int i = 0; i < 30; i++) {
+    vec3 posL = roL + rdL * tRay;
+    float d = mapCrystalLocal(posL);
+    minDist = min(minDist, d);
+    if (d < 0.0016) {
+      hit = true;
+      break;
+    }
+    tRay += d;
+    if (tRay > tFar) {
+      break;
+    }
+  }
+
+  if (!hit) {
+    // Flag near-silhouette / near-T-cutout misses so outer edges still receive full 4x RGSS AA
+    edgeHint = (minDist < 0.022) ? 1.0 : 0.0;
+    return vec4(0.0);
+  }
+
+  vec3 hitPosL = roL + rdL * tRay;
+  vec3 nLocal = calcCrystalNormalLocal(hitPosL);
+
+  // ==========================================================================
+  // Physical 2-Surface Refractive Crystal Glass + 3-Tap Continuous RGB Dispersion
+  // ==========================================================================
+  float entryTir = 0.0;
+  vec3 refrInL = smoothRefract(rdL, nLocal, 1.0 / 1.50, entryTir);
+
+  // Adaptive internal sphere-trace in local space + 1-step surface projection
+  vec3 inOriginL = hitPosL - nLocal * 0.008;
+  float tIn = 0.008;
+  for (int j = 0; j < 12; j++) {
+    vec3 pInL = inOriginL + refrInL * tIn;
+    float dIn = -mapCrystalLocal(pInL);
+    if (dIn < 0.0018 || tIn > 0.62) {
+      break;
+    }
+    tIn += max(dIn * 0.90, 0.0032);
+  }
+  vec3 pRefineL = inOriginL + refrInL * tIn;
+  tIn = max(0.012, tIn + clamp(-mapCrystalLocal(pRefineL), -0.010, 0.010));
+
+  vec3 exitPosL = inOriginL + refrInL * tIn;
+  float thickness = clamp(tIn, 0.04, 0.55);
+  vec3 nExitLocal = -calcCrystalNormalLocal(exitPosL);
+
+  // Un-rotate local normals & lateral offset back to world space ONCE
+  vec3 N = nLocal;
+  N.yz *= invRotYZ;
+  N.xz *= invRotXZ;
+
+  vec3 Nexit = nExitLocal;
+  Nexit.yz *= invRotYZ;
+  Nexit.xz *= invRotXZ;
+
+  vec3 refrIn = refrInL;
+  refrIn.yz *= invRotYZ;
+  refrIn.xz *= invRotXZ;
+
+  vec3 deltaW = exitPosL - hitPosL;
+  deltaW.yz *= invRotYZ;
+  deltaW.xz *= invRotXZ;
+
+  vec3 V = -rd;
+  vec3 R = reflect(rd, N);
+
+  float tirR = 0.0;
+  float tirG = 0.0;
+  float tirB = 0.0;
+  vec3 refrOutR = smoothRefract(refrIn, Nexit, 1.40, tirR);
+  vec3 refrOutG = smoothRefract(refrIn, Nexit, 1.50, tirG);
+  vec3 refrOutB = smoothRefract(refrIn, Nexit, 1.62, tirB);
+  float isTIR = clamp((tirR + tirG + tirB) * 0.3333, 0.0, 1.0);
+
+  vec2 lateralShift = deltaW.xy * 0.58;
+  vec2 bendR = (refrOutR - rd).xy;
+  vec2 bendG = (refrOutG - rd).xy;
+  vec2 bendB = (refrOutB - rd).xy;
+
+  float ndotv = clamp(max(dot(N, V), 0.0), 0.0, 1.0);
+  float fresnel = 0.06 + 0.94 * pow(1.0 - ndotv, 2.8);
+
+  // Flag any bevel, chamfer, grazing facet, or TIR boundary for full 4x RGSS AA
+  if (ndotv < 0.86 || isTIR > 0.05 || abs(nLocal.z) < 0.88) {
+    edgeHint = 1.0;
+  }
+
+  vec2 radialDisp = (N.xy * 0.026 + (bendB - bendR) * 0.16) * (0.65 + 1.35 * fresnel);
+
+  vec2 uvR = clamp(uv + lateralShift + bendR * 0.25 - radialDisp * 1.15, vec2(0.005), vec2(0.995));
+  vec2 uvG = clamp(uv + lateralShift + bendG * 0.27, vec2(0.005), vec2(0.995));
+  vec2 uvB = clamp(uv + lateralShift + bendB * 0.30 + radialDisp * 1.25, vec2(0.005), vec2(0.995));
+
+  vec3 sR = evalWaterBackdrop(uvR, aspect, t, uPulse * 0.35, 2.55);
+  vec3 sG = evalWaterBackdrop(uvG, aspect, t, uPulse * 0.35, 2.55);
+  vec3 sB = evalWaterBackdrop(uvB, aspect, t, uPulse * 0.35, 2.55);
+
+  vec3 refractedBg = vec3(
+    sR.r * 0.78 + sG.r * 0.22,
+    sG.g * 0.72 + (sR.g + sB.g) * 0.14,
+    sB.b * 0.78 + sG.b * 0.22
+  );
+
+  vec3 absorbCoeff = mix(
+    vec3(0.95, 0.38, 0.14),
+    vec3(1.30, 0.52, 0.14),
+    uThemeMix
+  );
+  vec3 transmittance = exp(-thickness * absorbCoeff * 1.85);
+  vec3 bodyTint = mix(uPalette[3], uPalette[6], 0.55);
+
+  float bendStrength = clamp(length(bendG), 0.0, 1.4);
+  float internalCaustic = smoothstep(0.14, 0.92, bendStrength) * 0.44;
+  float spectralPhase = dot(N.xy + Nexit.xy * 0.5, vec2(1.4, 0.9)) * 2.4;
+  vec3 aberrationFringe = vec3(
+    0.55 + 0.45 * cos(spectralPhase),
+    0.55 + 0.45 * cos(spectralPhase + 2.094),
+    0.55 + 0.45 * cos(spectralPhase + 4.188)
+  );
+  vec3 prismSpectrum = mix(
+    mix(uPalette[6], uPalette[7], smoothstep(-0.5, 0.6, N.y + Nexit.x)),
+    aberrationFringe,
+    0.52
+  );
+
+  vec3 transmitted = refractedBg * mix(vec3(1.0), transmittance, 0.72);
+  transmitted = mix(transmitted, bodyTint, mix(0.14, 0.12, uThemeMix));
+  transmitted += prismSpectrum * (internalCaustic * 0.50 + isTIR * 0.35);
+
+  float skyGrad = smoothstep(-0.35, 0.85, R.y);
+  vec3 envReflDark = mix(uPalette[1] * 0.85, mix(uPalette[6], vec3(0.94, 0.99, 1.0), 0.48), skyGrad);
+  vec3 envReflLight = mix(uPalette[4] * 0.72, vec3(0.97, 0.99, 1.0), skyGrad);
+  vec3 envRefl = mix(envReflDark, envReflLight, uThemeMix);
+
+  // Filtered liquid-glass specular catchlights (no 1-pixel specular fireflies on 4K displays!)
+  vec3 lightA = normalize(vec3(-0.52, 0.76, 0.64));
+  vec3 lightB = normalize(vec3(0.68, -0.32, 0.58));
+  float specPin = pow(max(dot(R, lightA), 0.0), 42.0);
+  float specBroad = pow(max(dot(R, lightA), 0.0), 13.0);
+  float specBack = pow(max(dot(reflect(refrIn, Nexit), lightB), 0.0), 16.0);
+  float specRimB = pow(max(dot(R, lightB), 0.0), 20.0);
+
+  vec3 shaded = mix(transmitted, envRefl, fresnel * mix(0.76, 0.66, uThemeMix));
+
+  float glassEdgeContour = pow(1.0 - ndotv, 2.0) * (1.0 - pow(1.0 - ndotv, 5.2));
+  shaded = mix(shaded, uPalette[4] * 0.74, glassEdgeContour * uThemeMix * 0.54);
+
+  shaded += prismSpectrum * fresnel * mix(0.66, 0.42, uThemeMix);
+  shaded += mix(aberrationFringe, uPalette[7], 0.42) * specBack * (0.44 + 0.24 * isTIR);
+  shaded += mix(uPalette[5], aberrationFringe, 0.45) * specRimB * mix(0.44, 0.30, uThemeMix);
+  shaded += vec3(0.95, 0.99, 1.0) * specBroad * mix(0.28, 0.34, uThemeMix);
+  shaded += vec3(1.0) * specPin * 0.88;
+  shaded += mix(uPalette[6], uPalette[7], 0.5) * uPulse * (0.34 + 0.75 * fresnel);
+
+  return vec4(clamp(shaded, 0.0, 1.0), 1.0);
+}
+
+// Adaptive Edge-Only 4x RGSS Anti-Aliased Refractive 3D Hex-T Crystal
+// Traces 1 center ray first; fires full 4x RGSS ONLY on silhouettes, T-cutout walls & bevels!
+vec4 evalHexCrystalAA(vec2 uv, float aspect, float t, vec2 pointerNorm, out vec3 auraAdd) {
+  float refDim = min(uResolution.x, uResolution.y);
+  float safeScale = max(0.35, uCrystalScale);
+  vec2 cp = ((uv - uCrystalPos) * uResolution) / max(1.0, refDim * safeScale);
+
+  vec3 center = vec3(0.0, 0.035 * sin(t * 1.15), 0.0);
+
+  // Ambient crystalline aura around crystal even outside bounding sphere
+  float auraDist = length(cp - vec2(0.0, center.y * 0.45));
+  float aura = exp(-auraDist * 5.2) * (0.24 + uPulse * 0.55);
+  vec3 auraCol = mix(uPalette[6], uPalette[5], 0.35);
+  auraAdd = auraCol * aura * mix(1.0, 0.65, uThemeMix);
+
+  // Fast outer bounding-circle early exit (~85% of pixels skip raymarch completely!)
+  if (auraDist > 0.36) {
+    return vec4(0.0);
+  }
+
+  vec2 tilt = clamp((pointerNorm - uCrystalPos) * 1.6, vec2(-1.0), vec2(1.0));
+  float spin = sin(t * 0.55) * 0.42 + uPulse * 0.45;
+  float angXZ = spin + tilt.x * 0.55;
+  float angYZ = 0.18 - tilt.y * 0.38;
+  mat2 rotXZ = rot2d(angXZ);
+  mat2 rotYZ = rot2d(angYZ);
+  mat2 invRotXZ = rot2d(-angXZ);
+  mat2 invRotYZ = rot2d(-angYZ);
+
+  // Pass 1: Center ray
+  float edgeHint = 0.0;
+  vec4 s0 = evalHexCrystalSample(
+    uv, aspect, t, center, rotXZ, rotYZ, invRotXZ, invRotYZ, refDim, safeScale, edgeHint
+  );
+
+  // Clear exterior miss OR broad flat interior face -> 1 ray is already velvet-smooth!
+  if (edgeHint < 0.5) {
+    return s0;
+  }
+
+  // Pass 2: Full 4x RGSS supersampling right across silhouette, T-cutout & chamfered bevels
+  vec2 invRes = 1.0 / max(vec2(1.0), uResolution);
+  float dummy = 0.0;
+  vec4 acc = vec4(0.0);
+  acc += evalHexCrystalSample(uv + vec2(-0.125, -0.375) * invRes, aspect, t, center, rotXZ, rotYZ, invRotXZ, invRotYZ, refDim, safeScale, dummy);
+  acc += evalHexCrystalSample(uv + vec2( 0.375, -0.125) * invRes, aspect, t, center, rotXZ, rotYZ, invRotXZ, invRotYZ, refDim, safeScale, dummy);
+  acc += evalHexCrystalSample(uv + vec2(-0.375,  0.125) * invRes, aspect, t, center, rotXZ, rotYZ, invRotXZ, invRotYZ, refDim, safeScale, dummy);
+  acc += evalHexCrystalSample(uv + vec2( 0.125,  0.375) * invRes, aspect, t, center, rotXZ, rotYZ, invRotXZ, invRotYZ, refDim, safeScale, dummy);
+
+  float cov = acc.a * 0.25;
+  if (cov <= 0.001) {
+    return vec4(0.0);
+  }
+  vec3 crystalCol = acc.rgb / max(0.001, acc.a);
+  return vec4(crystalCol, cov);
+}
+
+// Complete continuous 24-bit Frutiger Aero Aquarium Backdrop (Water + Hex + Glass Orbs)
+vec3 evalAquariumBackdrop(vec2 fragCoord, float aspect, float t, float ringBand) {
+  vec2 uv = fragCoord / uResolution;
+  vec2 aspectP = (uv - 0.5) * vec2(aspect, 1.0);
+
+  // Layer 1 & 2: Aqua/Cobalt Horizon + Hex Lattice + Caustic Ribbons
+  vec3 col = evalWaterBackdrop(uv, aspect, t, ringBand, 1.0);
+
+  // Layer 3: 3 Drifting Analytical SDF Refractive Aero Glass Spheres
+  vec2 orb1 = vec2(-0.50 + 0.045 * sin(t * 0.42), 0.28 + 0.04 * cos(t * 0.36));
+  vec2 orb2 = vec2(0.04 + 0.05 * cos(t * 0.31 + 1.2), -0.30 + 0.035 * sin(t * 0.46));
+  vec2 orb3 = vec2(0.58 + 0.035 * sin(t * 0.38 + 2.5), 0.33 + 0.04 * cos(t * 0.33));
+
+  col = shadeGlassOrb(col, uv, aspectP, aspect, orb1, 0.145, t, ringBand);
+  col = shadeGlassOrb(col, uv, aspectP, aspect, orb2, 0.108, t, ringBand);
+  col = shadeGlassOrb(col, uv, aspectP, aspect, orb3, 0.090, t, ringBand);
+
+  // Chromatic expanding shockwave ring highlight
+  if (ringBand > 0.002) {
+    float ringRef = min(uResolution.x, uResolution.y);
+    float ringDist = length(((uv - uCrystalPos) * uResolution) / max(1.0, ringRef));
+    vec3 ringTint = mix(uPalette[6], uPalette[7], 0.5 + 0.5 * sin(ringDist * 18.0 - t * 4.0));
+    col += ringTint * ringBand * 0.62;
+  }
+
+  return clamp(col, 0.0, 1.0);
+}
+
+// Perceptual 8-Color Ordered Bayer Palette Quantization
+vec3 quantizePalette8(vec3 color, float bayerVal) {
+  float spread = mix(0.24, 0.20, uThemeMix);
+  vec3 biased = clamp(color + (bayerVal - 0.5) * spread, 0.0, 1.0);
+
+  vec3 bestCol = uPalette[0];
+  float bestDist = 1e9;
+  const vec3 weights = vec3(0.28, 0.52, 0.20);
+
+  for (int i = 0; i < 8; i++) {
+    vec3 diff = biased - uPalette[i];
+    float distSq = dot(diff * diff, weights);
+    if (distSq < bestDist) {
+      bestDist = distSq;
+      bestCol = uPalette[i];
+    }
+  }
+
+  return bestCol;
+}
+
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+
+  // Optical Glass Cursor Loupe (130px crisp aperture; autonomous drift before pointer enters)
+  vec2 autoLens = vec2(
+    0.58 + 0.22 * sin(uTime * 0.34),
+    0.52 + 0.15 * cos(uTime * 0.27 + 0.7)
+  ) * uResolution;
+  vec2 lensCenter = mix(autoLens, uMouse, smoothstep(0.0, 1.0, uMouseActive));
+  vec2 pointerNorm = lensCenter / uResolution;
+
+  float loupeRadius = 82.0 * uDpr;
+  vec2 toLens = gl_FragCoord.xy - lensCenter;
+  float lensDist = length(toLens);
+  float rRaw = lensDist / max(1.0, loupeRadius);
+  float rNorm = clamp(rRaw, 0.0, 1.0);
+  float inLens = 1.0 - smoothstep(0.84, 1.0, rRaw);
+
+  // 1.07x optical barrel magnification inside glass cursor lens
+  float magFactor = 1.0 + 0.07 * inLens * (1.0 - rNorm * rNorm * 0.42);
+  vec2 refractedCoord = lensCenter + toLens / magFactor;
+
+  // Ordered Bayer Dither branch & single-pass scene coordinate selection
+  float effectiveDither = (uBayerMode == 0) ? 0.0 : uDitherMix * (1.0 - inLens);
+  float pixelStep = max(1.0, uPixelScale * uDpr);
+  ivec2 cell = ivec2(floor(gl_FragCoord.xy / pixelStep));
+  vec2 snappedCoord = (vec2(cell) + 0.5) * pixelStep;
+
+  // Inside cursor loupe (or RAW / 0% dither), sample native refracted coord;
+  // outside loupe when dithering is active, snap the water backdrop cleanly to uPixelScale grid.
+  float snapBlend = (effectiveDither > 0.02 && uPixelScale > 1.05) ? smoothstep(0.02, 0.25, effectiveDither) : 0.0;
+  vec2 sampleCoord = mix(refractedCoord, snappedCoord, snapBlend);
+
+  float ringRef = min(uResolution.x, uResolution.y);
+  vec2 nativeUv = refractedCoord / uResolution;
+  float ringDist = length(((nativeUv - uCrystalPos) * uResolution) / max(1.0, ringRef));
+  float ringRadius = uPulseAge * 0.92;
+  float ringDelta = (ringDist - ringRadius) * 14.0;
+  float ringBand = exp(-(ringDelta * ringDelta)) * uPulse;
+
+  vec3 backdropCol = evalAquariumBackdrop(sampleCoord, aspect, uTime, ringBand);
+
+  // Evaluate 4x RGSS Anti-Aliased 3D Refractive Glass Crystal at native HiDPI resolution
+  vec3 crystalAura = vec3(0.0);
+  vec4 crystalData = evalHexCrystalAA(nativeUv, aspect, uTime, pointerNorm, crystalAura);
+  backdropCol = clamp(backdropCol + crystalAura, 0.0, 1.0);
+
+  // Quantize BOTH the aquarium backdrop AND the 4x-RGSS-smoothed crystal surface with the
+  // active ordered Bayer matrix, pixel scale, LUT palette, and cursor loupe — then composite
+  // with the anti-aliased 4x RGSS silhouette coverage so the crystal stays crisply dithered
+  // while its outer hex facets and inner T edges remain silky smooth on 4K displays!
+  vec3 finalBackdrop = backdropCol;
+  vec3 finalCrystal = crystalData.rgb;
+  if (effectiveDither > 0.001) {
+    float threshold = sampleBayer(cell, uBayerMode);
+    finalBackdrop = mix(backdropCol, quantizePalette8(backdropCol, threshold), effectiveDither);
+    if (crystalData.a > 0.001) {
+      vec3 quantizedCrystal = quantizePalette8(crystalData.rgb, threshold);
+      finalCrystal = mix(crystalData.rgb, quantizedCrystal, effectiveDither);
+    }
+  }
+
+  vec3 finalCol = mix(finalBackdrop, finalCrystal, crystalData.a);
+
+  // Subtle chromatic rim dispersion + specular catchlight on the optical glass loupe
+  float rimBand = smoothstep(0.80, 0.94, rRaw) * (1.0 - smoothstep(0.95, 1.04, rRaw));
+  if (rimBand > 0.001) {
+    vec2 radialDir = toLens / max(0.001, lensDist);
+    vec2 dispUv = (radialDir * 3.4 * uDpr * rimBand) / uResolution;
+    vec2 baseUv = refractedCoord / uResolution;
+    float rDisp = evalWaterBackdrop(baseUv + dispUv, aspect, uTime, 0.0, 1.0).r;
+    float bDisp = evalWaterBackdrop(baseUv - dispUv, aspect, uTime, 0.0, 1.0).b;
+    finalCol.r = mix(finalCol.r, rDisp, rimBand * 0.55);
+    finalCol.b = mix(finalCol.b, bDisp, rimBand * 0.55);
+    finalCol += mix(uPalette[6], vec3(1.0), 0.45) * rimBand * mix(0.58, 0.42, uThemeMix);
+  }
+
+  // Soft top-left specular crescent on cursor glass lens
+  if (inLens > 0.01) {
+    vec2 lensLocal = toLens / max(1.0, loupeRadius);
+    float crescent = smoothstep(0.55, 0.88, dot(normalize(vec3(lensLocal, 0.72)), normalize(vec3(-0.48, 0.62, 0.62))));
+    finalCol += vec3(0.94, 0.99, 1.0) * crescent * inLens * mix(0.22, 0.16, uThemeMix);
+  }
+
+  fragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+}
+`;
+
+  function compileShader(gl, type, source) {
+    var shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.error('Prism Aquarium shader compile error:', gl.getShaderInfoLog(shader) || 'Unknown error');
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+
+  function createFullscreenShader(targetCanvas) {
+    var gl = targetCanvas.getContext('webgl2', {
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
+    });
+    if (!gl) return null;
+
+    var vert = compileShader(gl, gl.VERTEX_SHADER, PRISM_AQUARIUM_VERT);
+    var frag = compileShader(gl, gl.FRAGMENT_SHADER, PRISM_AQUARIUM_FRAG);
+    if (!vert || !frag) {
+      if (vert) gl.deleteShader(vert);
+      if (frag) gl.deleteShader(frag);
+      return null;
+    }
+
+    var program = gl.createProgram();
+    if (!program) {
+      gl.deleteShader(vert);
+      gl.deleteShader(frag);
+      return null;
+    }
+
+    gl.attachShader(program, vert);
+    gl.attachShader(program, frag);
+    gl.linkProgram(program);
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.error('Prism Aquarium program link error:', gl.getProgramInfoLog(program) || 'Unknown error');
+      gl.deleteProgram(program);
+      gl.deleteShader(vert);
+      gl.deleteShader(frag);
+      return null;
+    }
+
+    // Fullscreen single triangle covering clip-space [-1, 1]^2 (zero diagonal seam)
+    var vao = gl.createVertexArray();
+    var vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]),
+      gl.STATIC_DRAW
+    );
+    var posLoc = gl.getAttribLocation(program, 'position');
+    if (posLoc >= 0) {
+      gl.enableVertexAttribArray(posLoc);
+      gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.useProgram(program);
+
+    var uniformCache = Object.create(null);
+    var disposed = false;
+
+    function getLoc(name) {
+      if (Object.prototype.hasOwnProperty.call(uniformCache, name)) {
+        return uniformCache[name];
+      }
+      var loc = gl.getUniformLocation(program, name);
+      if (!loc && name === 'uPalette') {
+        loc = gl.getUniformLocation(program, 'uPalette[0]');
+      }
+      uniformCache[name] = loc;
+      return loc;
+    }
+
+    return {
+      gl: gl,
+      resize: function (cssW, cssH, dpr) {
+        if (disposed) return;
+        var pw = Math.max(1, Math.round(cssW * dpr));
+        var ph = Math.max(1, Math.round(cssH * dpr));
+        if (targetCanvas.width !== pw || targetCanvas.height !== ph) {
+          targetCanvas.width = pw;
+          targetCanvas.height = ph;
+        }
+        gl.viewport(0, 0, pw, ph);
+      },
+      setFloat: function (name, value) {
+        if (disposed) return;
+        gl.useProgram(program);
+        var loc = getLoc(name);
+        if (loc) gl.uniform1f(loc, value);
+      },
+      setInt: function (name, value) {
+        if (disposed) return;
+        gl.useProgram(program);
+        var loc = getLoc(name);
+        if (loc) gl.uniform1i(loc, value);
+      },
+      setVec2: function (name, x, y) {
+        if (disposed) return;
+        gl.useProgram(program);
+        var loc = getLoc(name);
+        if (loc) gl.uniform2f(loc, x, y);
+      },
+      setVec3Array: function (name, flatRgb) {
+        if (disposed) return;
+        gl.useProgram(program);
+        var loc = getLoc(name);
+        if (loc) gl.uniform3fv(loc, flatRgb);
+      },
+      render: function () {
+        if (disposed) return;
+        gl.useProgram(program);
+        gl.bindVertexArray(vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+      },
+      dispose: function () {
+        if (disposed) return;
+        disposed = true;
+        if (vbo) gl.deleteBuffer(vbo);
+        if (vao) gl.deleteVertexArray(vao);
+        gl.deleteProgram(program);
+        gl.deleteShader(vert);
+        gl.deleteShader(frag);
+      },
+    };
+  }
+
+  var initialMix = initialConfig.theme === 'light' ? 1.0 : 0.0;
+  var initialPalette = buildPaletteRgb(getPaletteHexes(initialConfig.preset, initialConfig.theme));
+  var reducedMotionQuery = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+
+  var state = {
+    shader: null,
+    theme: initialConfig.theme,
+    preset: initialConfig.preset,
+    reducedMotion: Boolean(reducedMotionQuery && reducedMotionQuery.matches),
+    contextLost: false,
+    windowFocused: true,
+    rawDpr: 1,
+    dpr: 1,
+    dprTier: 0,
+    dprScale: DPR_SCALE_STEPS[0],
+    width: 1280,
+    height: 720,
+    simTime: INITIAL_SIM_TIME,
+    mouseTargetX: 742,
+    mouseTargetY: 374,
+    mouseCurrentX: 742,
+    mouseCurrentY: 374,
+    mouseActiveTarget: 0,
+    mouseActiveCurrent: 0,
+    transitionActive: false,
+    transitionStart: 0,
+    fromThemeMix: initialMix,
+    toThemeMix: initialMix,
+    currentThemeMix: initialMix,
+    fromPalette: new Float32Array(initialPalette),
+    toPalette: new Float32Array(initialPalette),
+    currentPalette: new Float32Array(initialPalette),
+    rafId: 0,
+    lastNow: 0,
+    perfWarmupUntil: 0,
+    poorFrameCount: 0,
+    poorDurationMs: 0,
+    goodFrameCount: 0,
+    goodDurationMs: 0,
+    recoveryAttempts: 0,
+  };
+
+  function resetPerfTracking(now, cooldownMs) {
+    state.poorFrameCount = 0;
+    state.poorDurationMs = 0;
+    state.goodFrameCount = 0;
+    state.goodDurationMs = 0;
+    var baseNow = typeof now === 'number' ? now : performance.now();
+    state.perfWarmupUntil = baseNow + (typeof cooldownMs === 'number' ? cooldownMs : PERF_WARMUP_MS);
+  }
+
+  function getNativeDpr() {
+    var dpr = Number(window.devicePixelRatio);
+    if (!Number.isFinite(dpr) || dpr <= 0) return 1;
+    return Math.max(0.5, Math.min(dpr, MAX_NATIVE_DPR));
+  }
+
+  function computeEffectiveDpr(rawDpr, dprScale) {
+    if (dprScale >= 0.999) return rawDpr;
+    var floorDpr = Math.min(rawDpr, MIN_FALLBACK_DPR);
+    return Math.max(floorDpr, Number((rawDpr * dprScale).toFixed(3)));
+  }
+
+  function revealCanvas(visible) {
+    if (!canvas) return;
+    if (visible) {
+      canvas.classList.remove('is-hidden');
+    } else {
+      canvas.classList.add('is-hidden');
+    }
+  }
+
+  function renderOnce() {
+    if (!state.shader || state.contextLost) return;
+    state.shader.render();
+  }
+
+  function applyStaticUniforms(shader) {
+    shader.setFloat('uTime', state.simTime);
+    shader.setFloat('uThemeMix', state.currentThemeMix);
+    shader.setFloat('uDitherMix', DEFAULT_DITHER_MIX);
+    shader.setInt('uBayerMode', BAYER_MODE_8X8);
+    shader.setFloat('uPixelScale', DEFAULT_PIXEL_SCALE);
+    shader.setFloat('uPulse', 0.0);
+    shader.setFloat('uPulseAge', 10.0);
+    shader.setVec3Array('uPalette', state.currentPalette);
+  }
+
+  function updateCrystalPlacement(w, h) {
+    if (!state.shader) return;
+    var refDim = Math.min(w, h);
+    var cardHalfW = Math.min(224, w * 0.44);
+    var rightMargin = w * 0.5 - cardHalfW;
+    if (rightMargin >= 180) {
+      var cx = Math.max(0.76, Math.min(0.88, (w * 0.5 + cardHalfW + rightMargin * 0.48) / w));
+      var targetDiameter = Math.min(rightMargin * 0.78, refDim * 0.34);
+      var scale = Math.max(0.55, Math.min(1.0, targetDiameter / Math.max(1, 0.34 * refDim)));
+      state.shader.setVec2('uCrystalPos', cx, 0.54);
+      state.shader.setFloat('uCrystalScale', scale);
+    } else {
+      state.shader.setVec2('uCrystalPos', 0.76, 0.78);
+      state.shader.setFloat('uCrystalScale', 0.72);
+    }
+  }
+
+  function updateSize(skipRender) {
+    if (!state.shader || !canvas || state.contextLost) return;
+    var rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+    var w = Math.max(1, (rect && rect.width > 0 ? rect.width : 0) || window.innerWidth || document.documentElement.clientWidth || 1280);
+    var h = Math.max(1, (rect && rect.height > 0 ? rect.height : 0) || window.innerHeight || document.documentElement.clientHeight || 720);
+    var rawDpr = getNativeDpr();
+    var prevCanvasW = canvas.width;
+    var prevCanvasH = canvas.height;
+    var viewportChanged =
+      Math.abs(w - state.width) > 0.5 ||
+      Math.abs(h - state.height) > 0.5 ||
+      Math.abs(rawDpr - state.rawDpr) > 0.001;
+    var nextDpr = computeEffectiveDpr(rawDpr, state.dprScale);
+    state.rawDpr = rawDpr;
+    state.dpr = nextDpr;
+    state.width = w;
+    state.height = h;
+    state.shader.resize(w, h, nextDpr);
+    state.shader.setVec2('uResolution', canvas.width, canvas.height);
+    state.shader.setFloat('uDpr', nextDpr);
+    updateCrystalPlacement(w, h);
+
+    if (state.mouseActiveTarget < 0.5) {
+      state.mouseTargetX = canvas.width * 0.58;
+      state.mouseTargetY = canvas.height * 0.52;
+      state.mouseCurrentX = state.mouseTargetX;
+      state.mouseCurrentY = state.mouseTargetY;
+    } else if (prevCanvasW > 0 && prevCanvasH > 0 && (prevCanvasW !== canvas.width || prevCanvasH !== canvas.height)) {
+      var scaleX = canvas.width / prevCanvasW;
+      var scaleY = canvas.height / prevCanvasH;
+      state.mouseTargetX *= scaleX;
+      state.mouseTargetY *= scaleY;
+      state.mouseCurrentX *= scaleX;
+      state.mouseCurrentY *= scaleY;
+    }
+    state.shader.setVec2('uMouse', state.mouseCurrentX, state.mouseCurrentY);
+    state.shader.setFloat('uMouseActive', state.mouseActiveCurrent);
+
+    if (viewportChanged) {
+      state.recoveryAttempts = 0;
+      resetPerfTracking(performance.now(), PERF_WARMUP_MS);
+    }
+
+    if (skipRender !== true) {
+      renderOnce();
+    }
+  }
+
+  function evaluateAdaptiveResolution(now, rawDeltaMs) {
+    if (!state.windowFocused || rawDeltaMs <= 0) return;
+
+    if (rawDeltaMs >= PERF_MAX_SAMPLE_MS) {
+      resetPerfTracking(now, PERF_STEP_COOLDOWN_MS);
+      return;
+    }
+
+    if (now < state.perfWarmupUntil) return;
+
+    // Only step down from native resolution when sustained performance is really poor (< ~18 FPS)
+    if (rawDeltaMs >= PERF_POOR_FRAME_MS) {
+      state.poorFrameCount += 1;
+      state.poorDurationMs += rawDeltaMs;
+      state.goodFrameCount = 0;
+      state.goodDurationMs = 0;
+
+      if (
+        state.dprTier < DPR_SCALE_STEPS.length - 1 &&
+        state.poorFrameCount >= PERF_POOR_MIN_FRAMES &&
+        state.poorDurationMs >= PERF_POOR_MIN_DURATION_MS
+      ) {
+        state.dprTier += 1;
+        state.dprScale = DPR_SCALE_STEPS[state.dprTier];
+        resetPerfTracking(now, PERF_STEP_COOLDOWN_MS);
+        updateSize(true);
+      }
+      return;
+    }
+
+    if (rawDeltaMs <= PERF_OK_FRAME_MS) {
+      state.poorFrameCount = 0;
+      state.poorDurationMs = 0;
+    } else {
+      state.poorFrameCount = Math.max(0, state.poorFrameCount - 1);
+      state.poorDurationMs = Math.max(0, state.poorDurationMs - rawDeltaMs);
+      if (state.poorFrameCount === 0 || state.poorDurationMs === 0) {
+        state.poorFrameCount = 0;
+        state.poorDurationMs = 0;
+      }
+    }
+
+    if (state.dprTier > 0 && state.recoveryAttempts < MAX_RECOVERY_ATTEMPTS) {
+      if (rawDeltaMs <= PERF_RECOVER_FRAME_MS) {
+        state.goodFrameCount += 1;
+        state.goodDurationMs += rawDeltaMs;
+        if (
+          state.goodFrameCount >= PERF_RECOVER_MIN_FRAMES &&
+          state.goodDurationMs >= PERF_RECOVER_MIN_DURATION_MS
+        ) {
+          state.dprTier -= 1;
+          state.dprScale = DPR_SCALE_STEPS[state.dprTier];
+          state.recoveryAttempts += 1;
+          resetPerfTracking(now, PERF_STEP_COOLDOWN_MS);
+          updateSize(true);
+        }
+      } else {
+        state.goodFrameCount = 0;
+        state.goodDurationMs = 0;
+      }
+    }
+  }
+
+  function shouldRunLoop() {
+    return Boolean(state.shader) && !state.contextLost && !document.hidden && !state.reducedMotion;
+  }
+
+  function stopLoop() {
+    if (state.rafId !== 0) {
+      window.cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+  }
+
+  function tick(now) {
+    state.rafId = 0;
+    if (!shouldRunLoop()) return;
+
+    var rawDeltaMs = now - state.lastNow;
+    var dt = Math.min(0.05, Math.max(0.001, rawDeltaMs / 1000));
+    state.lastNow = now;
+
+    if (Math.abs(getNativeDpr() - state.rawDpr) > 0.001) {
+      watchDevicePixelRatio();
+      updateSize(true);
+    } else {
+      evaluateAdaptiveResolution(now, rawDeltaMs);
+    }
+
+    state.simTime += dt;
+    state.shader.setFloat('uTime', state.simTime);
+
+    var damp = 1 - Math.exp(-11 * dt);
+    state.mouseCurrentX += (state.mouseTargetX - state.mouseCurrentX) * damp;
+    state.mouseCurrentY += (state.mouseTargetY - state.mouseCurrentY) * damp;
+    state.mouseActiveCurrent += (state.mouseActiveTarget - state.mouseActiveCurrent) * (1 - Math.exp(-5 * dt));
+    state.shader.setVec2('uMouse', state.mouseCurrentX, state.mouseCurrentY);
+    state.shader.setFloat('uMouseActive', state.mouseActiveCurrent);
+
+    if (state.transitionActive) {
+      var elapsed = now - state.transitionStart;
+      if (elapsed < TRANSITION_DURATION_MS) {
+        var rawT = Math.max(0, Math.min(1, elapsed / TRANSITION_DURATION_MS));
+        var eased = 1 - Math.pow(1 - rawT, 3);
+        state.currentThemeMix = state.fromThemeMix + (state.toThemeMix - state.fromThemeMix) * eased;
+        for (var i = 0; i < 24; i++) {
+          state.currentPalette[i] = state.fromPalette[i] + (state.toPalette[i] - state.fromPalette[i]) * eased;
+        }
+        state.shader.setFloat('uThemeMix', state.currentThemeMix);
+        state.shader.setVec3Array('uPalette', state.currentPalette);
+      } else {
+        state.transitionActive = false;
+        state.currentThemeMix = state.toThemeMix;
+        state.currentPalette.set(state.toPalette);
+        state.shader.setFloat('uThemeMix', state.currentThemeMix);
+        state.shader.setVec3Array('uPalette', state.currentPalette);
+      }
+    }
+
+    renderOnce();
+
+    if (shouldRunLoop()) {
+      state.rafId = window.requestAnimationFrame(tick);
+    }
+  }
+
+  function syncLoop() {
+    if (shouldRunLoop()) {
+      if (state.rafId === 0) {
+        var now = performance.now();
+        resetPerfTracking(now, PERF_WARMUP_MS);
+        state.lastNow = now;
+        state.rafId = window.requestAnimationFrame(tick);
+      }
+    } else {
+      stopLoop();
+    }
+  }
+
+  function applyConfig(nextTheme, nextPreset, immediate) {
+    var resolvedTheme = normalizeTheme(nextTheme);
+    var resolvedPreset = normalizePreset(nextPreset);
+    var changed = resolvedTheme !== state.theme || resolvedPreset !== state.preset;
+    state.theme = resolvedTheme;
+    state.preset = resolvedPreset;
+
+    applyFallbackStyle(resolvedPreset, resolvedTheme);
+    if (!changed && !immediate) return;
+
+    var targetMix = resolvedTheme === 'light' ? 1.0 : 0.0;
+    var targetPalette = buildPaletteRgb(getPaletteHexes(resolvedPreset, resolvedTheme));
+
+    if (immediate || state.reducedMotion || document.hidden || !state.shader) {
+      state.transitionActive = false;
+      state.fromThemeMix = targetMix;
+      state.toThemeMix = targetMix;
+      state.currentThemeMix = targetMix;
+      state.fromPalette.set(targetPalette);
+      state.toPalette.set(targetPalette);
+      state.currentPalette.set(targetPalette);
+      if (state.shader && !state.contextLost) {
+        state.shader.setFloat('uThemeMix', state.currentThemeMix);
+        state.shader.setVec3Array('uPalette', state.currentPalette);
+        if (!document.hidden) renderOnce();
+      }
+      return;
+    }
+
+    state.fromThemeMix = state.currentThemeMix;
+    state.toThemeMix = targetMix;
+    state.fromPalette.set(state.currentPalette);
+    state.toPalette.set(targetPalette);
+    state.transitionStart = performance.now();
+    state.transitionActive = true;
+  }
+
+  function initShader() {
+    if (!canvas) return false;
+    if (state.shader) {
+      state.shader.dispose();
+      state.shader = null;
+    }
+    var created = createFullscreenShader(canvas);
+    if (!created) {
+      revealCanvas(false);
+      return false;
+    }
+    state.shader = created;
+    state.dprTier = 0;
+    state.dprScale = DPR_SCALE_STEPS[0];
+    state.recoveryAttempts = 0;
+    resetPerfTracking(performance.now(), PERF_WARMUP_MS);
+    applyStaticUniforms(created);
+    updateSize(false);
+    revealCanvas(true);
+    syncLoop();
+    return true;
+  }
+
+  // Strictly accept validated messages from the embedding parent window only
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+
+    if (data.type === 'tungstn:shader-config') {
+      var nextTheme = data.theme === 'light' || data.theme === 'dark' ? data.theme : state.theme;
+      var nextPreset = typeof data.preset === 'string' ? normalizePreset(data.preset) : state.preset;
+      applyConfig(nextTheme, nextPreset, Boolean(data.immediate));
+      return;
+    }
+
+    if (data.type === 'tungstn:shader-window-focus') {
+      var nextFocused = Boolean(data.focused);
+      if (nextFocused !== state.windowFocused) {
+        state.windowFocused = nextFocused;
+        resetPerfTracking(performance.now(), PERF_WARMUP_MS);
+      }
+      return;
+    }
+
+    if (data.type === 'tungstn:shader-pointer') {
+      if (state.reducedMotion) return;
+      if (!data.active) {
+        state.mouseActiveTarget = 0.0;
+        return;
+      }
+      if (
+        typeof data.x === 'number' && Number.isFinite(data.x) &&
+        typeof data.y === 'number' && Number.isFinite(data.y) &&
+        canvas
+      ) {
+        var nx = Math.max(0, Math.min(1, data.x));
+        var ny = Math.max(0, Math.min(1, data.y));
+        state.mouseTargetX = nx * canvas.width;
+        state.mouseTargetY = (1.0 - ny) * canvas.height;
+        state.mouseActiveTarget = 1.0;
+      }
+    }
+  });
+
+  if (reducedMotionQuery) {
+    var onMotionChange = function (event) {
+      state.reducedMotion = Boolean(event.matches);
+      if (state.reducedMotion) {
+        stopLoop();
+        state.mouseActiveTarget = 0;
+        state.mouseActiveCurrent = 0;
+        if (state.transitionActive) {
+          state.transitionActive = false;
+          state.currentThemeMix = state.toThemeMix;
+          state.currentPalette.set(state.toPalette);
+        }
+        if (state.shader && !state.contextLost) {
+          state.shader.setFloat('uThemeMix', state.currentThemeMix);
+          state.shader.setVec3Array('uPalette', state.currentPalette);
+          state.shader.setFloat('uMouseActive', 0);
+          renderOnce();
+        }
+      } else {
+        syncLoop();
+      }
+    };
+    if (typeof reducedMotionQuery.addEventListener === 'function') {
+      reducedMotionQuery.addEventListener('change', onMotionChange);
+    } else if (typeof reducedMotionQuery.addListener === 'function') {
+      reducedMotionQuery.addListener(onMotionChange);
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.reducedMotion) {
+      renderOnce();
+    }
+    syncLoop();
+  });
+
+  window.addEventListener('hashchange', function () {
+    var parsed = parseInitialHash();
+    applyConfig(parsed.theme, parsed.preset, false);
+  });
+
+  function handleResize() {
+    updateSize(false);
+  }
+
+  window.addEventListener('resize', handleResize);
+
+  var resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(handleResize)
+    : null;
+  if (resizeObserver) {
+    resizeObserver.observe(document.documentElement);
+  }
+
+  var dprMediaQuery = null;
+  function clearDprMediaQuery() {
+    if (!dprMediaQuery) return;
+    if (typeof dprMediaQuery.removeEventListener === 'function') {
+      dprMediaQuery.removeEventListener('change', handleDprChange);
+    } else if (typeof dprMediaQuery.removeListener === 'function') {
+      dprMediaQuery.removeListener(handleDprChange);
+    }
+    dprMediaQuery = null;
+  }
+
+  function handleDprChange() {
+    watchDevicePixelRatio();
+    updateSize(false);
+  }
+
+  function watchDevicePixelRatio() {
+    clearDprMediaQuery();
+    if (typeof window.matchMedia !== 'function') return;
+    var raw = Number(window.devicePixelRatio);
+    var queryDpr = Number.isFinite(raw) && raw > 0 ? raw : getNativeDpr();
+    dprMediaQuery = window.matchMedia('(resolution: ' + queryDpr + 'dppx)');
+    if (!dprMediaQuery) return;
+    if (typeof dprMediaQuery.addEventListener === 'function') {
+      dprMediaQuery.addEventListener('change', handleDprChange);
+    } else if (typeof dprMediaQuery.addListener === 'function') {
+      dprMediaQuery.addListener(handleDprChange);
+    }
+  }
+  watchDevicePixelRatio();
+
+  if (canvas) {
+    canvas.addEventListener('webglcontextlost', function (event) {
+      event.preventDefault();
+      state.contextLost = true;
+      stopLoop();
+      revealCanvas(false);
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      state.contextLost = false;
+      initShader();
+    });
+  }
+
+  window.addEventListener('pagehide', function () {
+    stopLoop();
+    clearDprMediaQuery();
+    window.removeEventListener('resize', handleResize);
+    if (resizeObserver) resizeObserver.disconnect();
+    if (state.shader) {
+      state.shader.dispose();
+      state.shader = null;
+    }
+  });
+
+  try {
+    initShader();
+  } catch (err) {
+    console.error('Prism Aquarium initialization failed:', err);
+    revealCanvas(false);
+  }
+})();
+</script>
+</body>
+</html>

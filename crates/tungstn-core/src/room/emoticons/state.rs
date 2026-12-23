@@ -1,0 +1,221 @@
+use std::collections::HashMap;
+
+use crate::emoticons::{
+    Emoticon, EmoticonPack, EmoticonPackRef, ImagePack, RoomEmoticonState, TungstnEmojiMeta,
+    TungstnEmojiRepair,
+};
+use crate::error::Result;
+
+use super::RoomEmoticons;
+
+mod events;
+mod sidecars;
+
+pub(super) use events::{get_room_pack_content, next_pack_state_key, room_image_pack_state_events};
+use events::{image_packs_from_state_events, read_emoticon_state_events};
+pub(super) use sidecars::can_repair_emoticons;
+pub(crate) use sidecars::parse_repair;
+use sidecars::{
+    detect_orphaned_meta, metadata_by_pack_ref, repairs_by_emoji_id, sidecars_from_state_events,
+};
+
+fn build_emoticon_pack(
+    room_id: &str,
+    image_pack: ImagePack,
+    meta_by_ref: &HashMap<(String, String), TungstnEmojiMeta>,
+    repair_by_emoji_id: &HashMap<String, TungstnEmojiRepair>,
+    missing_sidecars: &mut Vec<EmoticonPackRef>,
+) -> EmoticonPack {
+    let name = image_pack
+        .display_name
+        .clone()
+        .unwrap_or_else(|| image_pack.state_key.clone());
+    let avatar_url = image_pack.avatar_url.clone();
+    let usage = image_pack.usage;
+
+    let emoticons = image_pack
+        .images
+        .iter()
+        .map(|image| {
+            let pack_ref = EmoticonPackRef {
+                room_id: room_id.to_string(),
+                pack_state_key: image_pack.state_key.clone(),
+                image_key: image.key.clone(),
+            };
+            let meta = meta_by_ref
+                .get(&(pack_ref.pack_state_key.clone(), pack_ref.image_key.clone()))
+                .cloned();
+            let repair = meta
+                .as_ref()
+                .and_then(|meta| repair_by_emoji_id.get(&meta.emoji_id))
+                .cloned();
+
+            if meta.is_none() {
+                missing_sidecars.push(pack_ref.clone());
+            }
+
+            Emoticon {
+                shortcode: image.key.clone(),
+                url: repair
+                    .as_ref()
+                    .map(|repair| repair.mxc_url.clone())
+                    .unwrap_or_else(|| image.url.clone()),
+                display_name: image.display_name.clone(),
+                body: image.body.clone(),
+                usage,
+                image: image.clone(),
+                emoji_id: meta.as_ref().map(|meta| meta.emoji_id.clone()),
+                pack_ref: meta
+                    .as_ref()
+                    .map(|meta| meta.pack_ref.clone())
+                    .or(Some(pack_ref)),
+                sha256: meta.as_ref().map(|meta| meta.sha256.clone()),
+                mime: meta.as_ref().map(|meta| meta.mime.clone()),
+                width: meta.as_ref().and_then(|meta| meta.width),
+                height: meta.as_ref().and_then(|meta| meta.height),
+                repair_url: repair.as_ref().map(|repair| repair.mxc_url.clone()),
+                repair_mirrors: repair.map(|repair| repair.mirrors).unwrap_or_default(),
+                local_url: None,
+                has_local_verified_copy: false,
+                last_fetch_failed_at: None,
+                last_validated_at: None,
+                last_validated_url: None,
+                last_request_opened_at: None,
+                last_request_claimed_at: None,
+                last_repair_published_at: None,
+                bad_candidate_urls: Vec::new(),
+                bad_publishers: Vec::new(),
+                missing_sidecar: meta.is_none(),
+            }
+        })
+        .collect();
+
+    EmoticonPack {
+        id: image_pack.id.clone(),
+        state_key: image_pack.state_key.clone(),
+        name,
+        avatar_url,
+        usage,
+        emoticons,
+        image_pack,
+    }
+}
+
+pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
+    let state_events = read_emoticon_state_events(handle).await?;
+    let image_packs = image_packs_from_state_events(&state_events);
+    let sidecars = sidecars_from_state_events(&state_events);
+
+    let room_id = handle.room_id();
+    let meta_by_ref = metadata_by_pack_ref(&room_id, &sidecars.emoji_meta);
+    let repair_by_emoji_id = repairs_by_emoji_id(&sidecars.emoji_repairs);
+
+    let mut missing_sidecars = Vec::new();
+    let packs = image_packs
+        .iter()
+        .cloned()
+        .map(|image_pack| {
+            build_emoticon_pack(
+                &room_id,
+                image_pack,
+                &meta_by_ref,
+                &repair_by_emoji_id,
+                &mut missing_sidecars,
+            )
+        })
+        .collect();
+
+    let orphaned_meta = detect_orphaned_meta(&room_id, &image_packs, &sidecars.emoji_meta);
+
+    Ok(RoomEmoticonState {
+        can_edit: events::can_edit_emoticons(handle).await,
+        can_repair: can_repair_emoticons(handle).await,
+        packs,
+        image_packs,
+        emoji_meta: sidecars.emoji_meta,
+        emoji_repairs: sidecars.emoji_repairs,
+        repair_requests: sidecars.repair_requests,
+        missing_sidecars,
+        orphaned_meta,
+    })
+}
+
+#[cfg(test)]
+mod characterization {
+    use super::*;
+    use crate::emoticons::{EmoticonUsage, ImagePackImage};
+
+    fn image_pack() -> ImagePack {
+        ImagePack {
+            id: "fun".to_owned(),
+            state_key: "fun".to_owned(),
+            display_name: None,
+            avatar_url: None,
+            usage: EmoticonUsage::All,
+            images: vec![ImagePackImage {
+                key: "blobcat".to_owned(),
+                url: "mxc://example/blobcat".to_owned(),
+                display_name: None,
+                body: None,
+            }],
+        }
+    }
+
+    fn metadata() -> TungstnEmojiMeta {
+        TungstnEmojiMeta {
+            emoji_id: "te_blobcat".to_owned(),
+            pack_ref: EmoticonPackRef {
+                room_id: "!room:example.org".to_owned(),
+                pack_state_key: "fun".to_owned(),
+                image_key: "blobcat".to_owned(),
+            },
+            shortcode: "blobcat".to_owned(),
+            sha256: "base64:blobcat".to_owned(),
+            mime: "image/webp".to_owned(),
+            width: None,
+            height: None,
+            deleted: false,
+        }
+    }
+
+    #[test]
+    fn missing_sidecar_is_exactly_the_absence_of_active_pack_reference_metadata() {
+        let metadata = metadata();
+        let metadata_key = ("fun".to_owned(), "blobcat".to_owned());
+        let repairs = HashMap::new();
+
+        let mut missing = Vec::new();
+        let with_metadata = build_emoticon_pack(
+            "!room:example.org",
+            image_pack(),
+            &HashMap::from([(metadata_key, metadata)]),
+            &repairs,
+            &mut missing,
+        );
+        assert!(!with_metadata.emoticons[0].missing_sidecar);
+        assert_eq!(
+            with_metadata.emoticons[0].emoji_id.as_deref(),
+            Some("te_blobcat")
+        );
+        assert!(missing.is_empty());
+
+        let mut missing = Vec::new();
+        let without_metadata = build_emoticon_pack(
+            "!room:example.org",
+            image_pack(),
+            &HashMap::new(),
+            &repairs,
+            &mut missing,
+        );
+        assert!(without_metadata.emoticons[0].missing_sidecar);
+        assert!(without_metadata.emoticons[0].emoji_id.is_none());
+        assert_eq!(
+            missing,
+            vec![EmoticonPackRef {
+                room_id: "!room:example.org".to_owned(),
+                pack_state_key: "fun".to_owned(),
+                image_key: "blobcat".to_owned(),
+            }]
+        );
+    }
+}

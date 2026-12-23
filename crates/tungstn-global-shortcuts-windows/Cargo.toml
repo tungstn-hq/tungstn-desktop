@@ -1,0 +1,15 @@
+[package]
+name = "tungstn-global-shortcuts-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tungstn-shortcuts = { path = "../tungstn-shortcuts" }
+anyhow.workspace = true
+tokio = { workspace = true, features = ["sync"] }

@@ -1,0 +1,3794 @@
+{
+  "app": {
+    "name": "Tungstn"
+  },
+  "auth": {
+    "accountCreationFallback": {
+      "description": "Deze provider ondersteunt geen registratie waarbij je automatisch terugkeert naar Tungstn. Open de website van de provider om te zien hoe je een account aanmaakt, kom daarna hier terug en kies Inloggen.",
+      "title": "Accountregistratie bij je provider bekijken",
+      "unsupportedSignIn": "Deze provider biedt nog geen inlogmethode die door Tungstn wordt ondersteund. Bekijk de website van de provider voor accountopties, of gebruik een andere server om in te loggen bij Tungstn."
+    },
+    "accountProvider": "Accountprovider",
+    "actions": {
+      "backToSignIn": "Terug naar inloggen",
+      "connecting": "Verbinden…",
+      "continueWith": "Doorgaan met {{provider}}",
+      "createAccount": "Account aanmaken",
+      "forgotPassword": "Wachtwoord vergeten?",
+      "logOut": "Uitloggen",
+      "openHomeserver": "Homeserver openen",
+      "requestAnotherResetEmail": "Nog een e-mail aanvragen",
+      "requestingResetEmail": "E-mail aanvragen…",
+      "requestResetEmail": "Herstelmail aanvragen",
+      "resetPassword": "Wachtwoord opnieuw instellen",
+      "resettingPassword": "Wachtwoord opnieuw instellen…",
+      "signIn": "Inloggen",
+      "signingIn": "Inloggen…",
+      "signInWithBrowser": "Inloggen via browser",
+      "useAnotherServer": "Andere server gebruiken"
+    },
+    "browserSignIn": {
+      "alternative": "Andere inlogmethode via browser gebruiken",
+      "alternativesDescription": "Als inloggen via de browser niet werkt voor je account, probeer dan een van deze opties.",
+      "failed": "Inloggen via de browser kon niet worden voltooid. Probeer het opnieuw of gebruik een andere inlogmethode.",
+      "otherOptions": "Andere inlogopties",
+      "waiting": "Rond het inloggen bij deze provider af in je browser. Tungstn helpt je dit apparaat in te stellen zodra je terugkeert."
+    },
+    "checkingProvider": "Accountprovider controleren…",
+    "createAccountInBrowser": {
+      "returnDescription": "Maak je account bij deze provider aan in je browser. Zodra je klaar bent, logt Tungstn je in en helpt je dit apparaat in te stellen. De provider bepaalt of nieuwe accounts zijn toegestaan.",
+      "title": "Account aanmaken in browser",
+      "waiting": "Rond het aanmaken van je account af in de browser. Wachten tot deze provider je terugstuurt naar Tungstn…"
+    },
+    "fields": {
+      "accountOrServer": "Matrix-ID of server",
+      "accountServer": "Servernaam of URL",
+      "confirmNewPassword": "Nieuw wachtwoord bevestigen",
+      "email": "E-mailadres",
+      "emailToken": "E-mailtoken",
+      "newPassword": "Nieuw wachtwoord",
+      "password": "Wachtwoord",
+      "username": "Gebruikersnaam"
+    },
+    "logout": {
+      "browser": "Als je via een browser hebt ingelogd, word je door hier uit te loggen niet uitgelogd in de browser of bij je inlogprovider.",
+      "checking": "Herstel controleren…",
+      "cleanupAccount": "De desktopsessie voor {{account}} is gestopt.",
+      "cleanupTitle": "Uitgelogd; opschonen vereist aandacht",
+      "continue": "Doorgaan met uitloggen",
+      "description": "Hiermee worden deze desktopsessie en de lokale versleutelingssleutels verwijderd. Je andere apparaten en accountherstel blijven behouden. Als je opnieuw inlogt, moet je het nieuwe apparaat bevestigen.",
+      "draftsIncomplete": "Lokale versleutelde concepten konden niet worden verwijderd. Controleer de schijfruimte en bestandsrechten voordat je dit desktopprofiel opnieuw gebruikt.",
+      "failed": "Uitloggen kon niet worden voltooid. Probeer het opnieuw. Dit account is niet uit de app verwijderd.",
+      "localIncomplete": "Van sommige lokale inloggegevens of versleutelingsbestanden kon niet worden bevestigd dat ze zijn verwijderd. Automatisch inloggen is geblokkeerd voor dit account. Controleer schijfruimte en bestandsrechten en log daarna opnieuw in om het lokaal opschonen opnieuw te proberen. Deel dit desktopprofiel niet zolang het opschonen niet is gelukt.",
+      "localUnknown": "Lokaal opschonen kon niet worden bevestigd. Start de app opnieuw op met de huidige versie en controleer of dit account nog in de lijst staat voordat je dit desktopprofiel deelt.",
+      "recoveryEnabled": "Herstel is ingesteld, maar dit bevestigt niet dat je de sleutel hebt opgeslagen. Zorg ervoor dat je deze nog kunt terugvinden voordat je uitlogt.",
+      "recoveryMissing": "Herstel is nog niet gereed op dit apparaat. Zonder opgeslagen herstelsleutel of een ander vertrouwd apparaat kun je de toegang tot je versleutelde geschiedenis verliezen.",
+      "recoverySaved": "Je hebt bevestigd dat je de huidige herstelsleutel op deze computer hebt opgeslagen. Zorg ervoor dat je deze nog kunt terugvinden voordat je uitlogt.",
+      "recoveryUnknown": "Herstel kon niet worden gecontroleerd. Zorg ervoor dat je een opgeslagen herstelsleutel of een ander vertrouwd apparaat hebt voordat je uitlogt.",
+      "reviewRecovery": "Herstelopties bekijken",
+      "saveRecovery": "Herstelsleutel opslaan",
+      "serverUnconfirmed": "De server heeft het uitloggen niet bevestigd. Open de sessie-instellingen van dit account in een andere ingelogde app en verwijder apparaat {{device}}. Desktopinloggegevens worden niet bewaard om het uitloggen op de server opnieuw te proberen.",
+      "title": "Uitloggen bij {{name}}?"
+    },
+    "noSupportedSignIn": "Deze provider biedt nog geen inlogmethode die door Tungstn wordt ondersteund. Gebruik een andere server of probeer het later opnieuw.",
+    "qrFlow": {
+      "approve": "Rond de goedkeuring voor het inloggen af op je andere apparaat. Controleer deze goedkeuringscode als die app erom vraagt.",
+      "back": "Terug naar inloggen",
+      "cancelHint": "Annuleren stopt deze inlogpoging. Het verwijderen van een ongebruikte sessie kan even duren; bekijk het opschoonresultaat zodra dit beschikbaar is.",
+      "checkFailed": "De voortgang kon niet worden gecontroleerd, dus de QR- en goedkeuringscode zijn verborgen. Controleer opnieuw of annuleer deze inlogpoging.",
+      "closed": "Dit QR-scherm is niet meer actief. Eventuele onvoltooide inlogpogingen worden geannuleerd; het opschoonresultaat blijft beschikbaar om te bekijken.",
+      "codeHint": "Voer de code in die op je andere apparaat wordt getoond. Een onjuiste code beëindigt deze inlogpoging; annuleer als je de QR-code niet zelf hebt gescand.",
+      "codeInvalid": "Voer precies twee cijfers in, inclusief een eventuele voorloopnul.",
+      "codeLabel": "Tweecijferige controlecode",
+      "codeUnconfirmed": "De bezorging van de controlecode kon niet worden bevestigd. Deze wordt niet opnieuw verzonden. Wacht op voortgang, of annuleer en begin opnieuw met inloggen.",
+      "continued": "Het account is geopend. Apparaatbeveiliging wordt apart gecontroleerd; het inlogresultaat blijft beschikbaar om te bekijken.",
+      "continueFailed": "Het inloggen is voltooid, maar Tungstn kon niet controleren of dat account nog beschikbaar is. Probeer het opnieuw te openen, of ga terug naar inloggen en bekijk het resultaat.",
+      "continuing": "Ingelogd account controleren voordat het wordt geopend…",
+      "ended": "Deze poging is beëindigd. Open Resultaat bekijken om te zien wat er is gebeurd en of er opschoning nodig is.",
+      "image": "QR-code om in te loggen vanaf je andere apparaat",
+      "peer": "Gebruik een compatibele app waarin je al bent ingelogd. Dat apparaat kiest het account en de bijbehorende server. De verbindingsserver helpt de twee apparaten alleen om elkaar te vinden.",
+      "preview": "Testversie (ontwikkeling): een compatibele scan-app wordt nog getest. Na het inloggen controleert Tungstn of het account nog beschikbaar is en opent indien nodig de beveiligingsinstellingen voor dit apparaat.",
+      "previewAction": "QR-inloggen proberen (ontwikkeling)",
+      "receiving": "Je apparaten dragen de sleutels voor versleutelde chats over. Wachten tot het inloggen is voltooid…",
+      "retryCheck": "Opnieuw controleren",
+      "retryContinue": "Account opnieuw openen",
+      "scan": "Scan deze code met je ingelogde app. Scan de code alleen voor je eigen account.",
+      "server": "Verbindingsserver: {{server}}",
+      "show": "QR-code tonen",
+      "startFailed": "Het inloggen via QR-code kon niet worden gestart. Probeer het opnieuw of ga terug naar inloggen met wachtwoord of browser. Een onvoltooide poging blijft beschikbaar om het opschonen te controleren.",
+      "starting": "QR-code voorbereiden…",
+      "submit": "Controlecode bevestigen",
+      "submitted": "Wachten op je andere apparaat…",
+      "title": "Inloggen met een ander apparaat",
+      "unavailable": "Met deze inlogpoging kan geen account meer worden geopend. Het account is mogelijk uitgelogd of vervangen. Ga terug naar inloggen om een beschikbaar account te kiezen of opnieuw in te loggen; het vorige resultaat blijft beschikbaar om te bekijken.",
+      "unsupportedProgress": "Deze inlogpoging gaf een status terug die Tungstn niet kan weergeven. Annulering is aangevraagd. Bekijk het opschoonresultaat zodra dit beschikbaar is, of log in met wachtwoord of via de browser."
+    },
+    "qrReview": {
+      "acknowledge": "Ik heb dit resultaat bekeken",
+      "acknowledgement": "Bekijk het resultaat en eventuele opschoonstappen hierboven. Door dit resultaat te bevestigen sluit je deze melding.",
+      "available": "Er is een resultaat om te bekijken van een eerdere QR-inlogpoging.",
+      "cancelled": "Deze QR-inlogpoging is geannuleerd.",
+      "cancelling": "Een onderbroken QR-inlogpoging wordt geannuleerd. Het opschonen is nog bezig; je kunt Tungstn blijven gebruiken terwijl dit wordt afgerond.",
+      "checkFailed": "Onvoltooide QR-inlogpogingen konden niet worden gecontroleerd. Probeer het opnieuw om de opschoonresultaten te bekijken.",
+      "description": "Bekijk wat er is gebeurd en of er opschoonstappen zijn die aandacht vereisen.",
+      "failed": "Het inloggen via QR-code is niet voltooid. Je kunt in plaats daarvan inloggen met wachtwoord of via de browser.",
+      "localCleanup": "Het verwijderen van ongebruikte lokale inlogbestanden is nog bezig of kon niet worden bevestigd. Controleer schijfruimte en bestandsrechten en herstart Tungstn om het opschonen opnieuw te proberen voordat je dit desktopprofiel deelt.",
+      "reauthentication": "Voor een account dat al op deze computer is opgeslagen, moet je opnieuw inloggen. De bestaande versleutelingsbestanden zijn behouden. Log voor dat account in met wachtwoord of via de browser.",
+      "releaseFailed": "Het bekeken resultaat kon niet worden gesloten. Het is nog steeds beschikbaar; probeer opnieuw te bevestigen.",
+      "remoteCleanup": "Een ongebruikte inlogsessie voor {{userId}} kon niet van de server worden verwijderd. Open vanuit een andere ingelogde app de sessie-instellingen van dat account en verwijder sessie {{deviceId}}. Deze computer heeft geen opgeslagen inloggegevens om de verwijdering opnieuw te proberen.",
+      "review": "Resultaat bekijken",
+      "signedIn": "Een eerdere QR-inlogpoging is voltooid. Gebruik de accountwisselaar om je ingelogde accounts te controleren. Als het account ontbreekt, herstart Tungstn dan om opgeslagen accounts opnieuw te laden. Apparaatbeveiliging en chatbeschikbaarheid worden getoond voor het account dat je opent.",
+      "title": "Vorige QR-inlogpoging bekijken",
+      "unknown": "Het resultaat van deze QR-inlogpoging kon niet worden bevestigd. Controleer de sessies van je account vanaf een andere ingelogde app en verwijder eventuele ongebruikte sessies."
+    },
+    "resetPassword": {
+      "doneDescription": "Log in met je nieuwe wachtwoord.",
+      "doneTitle": "Wachtwoord opnieuw ingesteld",
+      "emailSentDescription": "Bevestig de link en voer hier daarna een nieuw wachtwoord in.",
+      "emailSentTitle": "Controleer je e-mail",
+      "errors": {
+        "emailNotSent": "Vraag eerst een herstelmail aan voordat je een nieuw wachtwoord instelt.",
+        "emailRequired": "Voer het e-mailadres voor het account in.",
+        "passwordMismatch": "De wachtwoorden komen niet overeen.",
+        "passwordRequired": "Voer een nieuw wachtwoord in.",
+        "tokenRequired": "Voer het token uit de e-mail in.",
+        "weakPassword": "Kies een sterker wachtwoord."
+      },
+      "requestDescription": "Je homeserver stuurt een bevestigingslink voordat het wachtwoord kan worden gewijzigd.",
+      "requestTitle": "Wachtwoord opnieuw instellen",
+      "tokenDescription": "Deze homeserver vereist het token uit de e-mail voordat het wachtwoord kan worden gewijzigd.",
+      "tokenTitle": "E-mailtoken invoeren"
+    },
+    "restore": {
+      "unavailable": "Tungstn kon niet alle opgeslagen accounts herstellen. Controleer of je profielmap toegankelijk is en probeer het opnieuw."
+    },
+    "serverEntryHint": "Voer een server in zoals example.org, of je volledige Matrix-ID zoals @jij:example.org. Een e-mailadres kan je server niet identificeren. Gebruik een volledige HTTPS-URL om rechtstreeks verbinding te maken met een specifieke server.",
+    "serverUnavailable": "Kan geen verbinding maken met deze provider. Controleer het adres en je verbinding en probeer het opnieuw.",
+    "sso": {
+      "cleanupFailed": "Een ongebruikte inlogsessie voor {{userId}} kon niet van de server worden verwijderd. Open de beveiligingsinstellingen voor dat account, of een andere ingelogde app, en verwijder sessie {{deviceId}}. Deze app heeft de bijbehorende inloggegevens niet opgeslagen."
+    },
+    "status": {
+      "loggingOut": "Uitloggen..."
+    },
+    "subtitle": {
+      "chooseProvider": "Log in of maak een account aan bij je provider",
+      "createAccount": "Maak een account aan",
+      "resetPassword": "Stel je wachtwoord opnieuw in",
+      "signIn": "Log in om verder te gaan"
+    },
+    "tokenRegistration": {
+      "checking": "Registratieopties controleren…",
+      "confirmPassword": "Wachtwoord bevestigen",
+      "create": "Account aanmaken met token",
+      "created": "Account aangemaakt als {{userId}}.",
+      "creating": "Account aanmaken…",
+      "failed": "Het aanmaken van het account kon niet worden bevestigd. Probeer het opnieuw, of probeer in te loggen als het account al is aangemaakt.",
+      "invalidUsername": "Kies een geldige gebruikersnaam voor deze homeserver.",
+      "probeFailed": "Kan niet controleren of deze homeserver registratietokens accepteert.",
+      "rateLimited": "Te veel pogingen op de homeserver. Wacht even voordat je het opnieuw probeert.",
+      "token": "Registratietoken",
+      "tokenRejected": "De homeserver heeft dit registratietoken afgewezen. Controleer het token of vraag je beheerder om een nieuw token.",
+      "unsupported": "De registratievereisten van de homeserver zijn gewijzigd. Controleer de beschikbare registratieopties opnieuw.",
+      "usernameTaken": "Deze gebruikersnaam is al in gebruik. Kies een andere gebruikersnaam.",
+      "weakPassword": "Kies een wachtwoord dat voldoet aan de vereisten van je homeserver."
+    }
+  },
+  "avatarCrop": {
+    "errors": {
+      "loadFailed": "Kan deze afbeelding niet laden."
+    },
+    "zoom": "Zoomen"
+  },
+  "common": {
+    "actions": {
+      "add": "Toevoegen",
+      "apply": "Toepassen",
+      "back": "Terug",
+      "cancel": "Annuleren",
+      "clear": "Wissen",
+      "close": "Sluiten",
+      "continue": "Doorgaan",
+      "copy": "Kopiëren",
+      "create": "Aanmaken",
+      "delete": "Verwijderen",
+      "dismiss": "Sluiten",
+      "done": "Klaar",
+      "download": "Downloaden",
+      "forward": "Doorsturen",
+      "later": "Later",
+      "maximize": "Maximaliseren",
+      "minimize": "Minimaliseren",
+      "open": "Openen",
+      "pause": "Pauzeren",
+      "play": "Afspelen",
+      "preview": "Voorbeeld",
+      "refresh": "Vernieuwen",
+      "remove": "Verwijderen",
+      "reset": "Herstellen",
+      "retry": "Opnieuw proberen",
+      "save": "Opslaan",
+      "saveChanges": "Wijzigingen opslaan",
+      "saving": "Opslaan...",
+      "stop": "Stop",
+      "toggleSidebar": "Zijbalk in-/uitklappen",
+      "tryAgain": "Opnieuw proberen"
+    },
+    "cancel": "Annuleren",
+    "conjunction": {
+      "or": "of"
+    },
+    "errors": {
+      "copyFailed": "Kopiëren naar het klembord is mislukt. Probeer het opnieuw."
+    },
+    "refresh": "Vernieuwen",
+    "retry": "Opnieuw proberen",
+    "status": {
+      "copied": "Gekopieerd",
+      "copiedToClipboard": "Gekopieerd naar klembord",
+      "creating": "Aanmaken...",
+      "deleting": "Verwijderen…",
+      "disabled": "Uitgeschakeld",
+      "enabled": "Ingeschakeld",
+      "loading": "Laden…",
+      "none": "Geen",
+      "notSet": "Niet ingesteld",
+      "removing": "Verwijderen…",
+      "running": "Uitvoeren…",
+      "saving": "Opslaan…",
+      "savingEllipsis": "Opslaan...",
+      "signingOut": "Uitloggen…",
+      "unknown": "Onbekend"
+    },
+    "unknown": "onbekend",
+    "values": {
+      "no": "Nee",
+      "yes": "Ja"
+    }
+  },
+  "directMessages": {
+    "newChat": {
+      "actions": {
+        "start": "Start",
+        "startChat": "Chat starten",
+        "startChatButton": "Chat starten"
+      },
+      "description": "Zoek in bestaande directe berichten of voer een Matrix-ID in om een nieuwe chat te starten.",
+      "errors": {
+        "noActiveSession": "Geen actieve sessie."
+      },
+      "fields": {
+        "recipient": "Ontvanger"
+      },
+      "placeholders": {
+        "recipient": "Zoek of voer @gebruiker:server.com in"
+      },
+      "status": {
+        "lookingUp": "Opzoeken...",
+        "starting": "Starten…"
+      },
+      "title": "Nieuwe chat"
+    }
+  },
+  "downloads": {
+    "actions": {
+      "downloading": "Downloaden",
+      "showInFolder": "Tonen in map"
+    },
+    "confirmOpen": "Deze download openen in een andere app?",
+    "errors": {
+      "missing": "Dat bestand is niet meer beschikbaar op de downloadlocatie."
+    },
+    "status": {
+      "downloaded": "Gedownload",
+      "downloading": "Downloaden...",
+      "ready": "Klaar om te downloaden"
+    },
+    "toast": {
+      "ready": "Download gereed"
+    }
+  },
+  "emoticons": {
+    "actions": {
+      "copyShortcode": "{{token}} kopiëren",
+      "deleteEmojiNamed": ":{{shortcode}}: verwijderen",
+      "editEmojiNamed": ":{{shortcode}}: bewerken"
+    },
+    "batch": {
+      "addMany_one": "{{count}} emoji toevoegen",
+      "addMany_other": "{{count}} emoji’s toevoegen",
+      "addOne": "Emoji toevoegen",
+      "chooseImages": "Afbeeldingen kiezen",
+      "dropDescription": "Selecteer een of meer PNG-, GIF-, WebP- of JPEG-bestanden tot 8 MiB. Shortcodes worden ingevuld op basis van bestandsnamen en gebruiken {{usage}}.",
+      "dropTitle": "Sleep afbeeldingen hierheen om ze aan deze bundel toe te voegen",
+      "partialFailure": "{{succeeded}} emoji’s toegevoegd, maar {{failed}} konden niet worden geüpload.",
+      "removeStaged": "{{name}} verwijderen",
+      "uploadingProgress": "{{done}} van {{total}} toevoegen…"
+    },
+    "dialogs": {
+      "deleteEmoji": {
+        "description": "Hiermee wordt :{{shortcode}}: verwijderd uit “{{pack}}”.",
+        "title": ":{{shortcode}}: verwijderen?"
+      },
+      "deletePack": {
+        "confirm": "Bundel verwijderen",
+        "description_one": "Hiermee worden deze bundel en de {{count}} emoji erin definitief verwijderd.",
+        "description_other": "Hiermee worden deze bundel en de {{count}} emoji’s erin definitief verwijderd.",
+        "title": "“{{name}}” verwijderen?"
+      }
+    },
+    "fields": {
+      "packName": "Bundelnaam",
+      "shortcode": "Shortcode",
+      "usage": "Items gebruiken als"
+    },
+    "pack": {
+      "empty": "Nog geen emoji’s in deze bundel.",
+      "filterLabel": "Shortcodes filteren",
+      "filterPlaceholder": "Shortcodes filteren…",
+      "itemCount_one": "{{count}} emoji",
+      "itemCount_other": "{{count}} emoji’s",
+      "noMatches": "Geen emoji’s gevonden voor dit filter."
+    },
+    "placeholders": {
+      "shortcode": "feest_kat"
+    },
+    "upload": {
+      "change": "Wijzigen",
+      "choose": "Kiezen",
+      "clearSelected": "Geselecteerde afbeelding verwijderen",
+      "formatHint": "PNG, GIF, WebP of JPEG tot 8 MiB. Sleep een bestand hierheen of kies er een.",
+      "packIconOptional": "Bundelpictogram (optioneel)",
+      "replaceImage": "Afbeelding vervangen (optioneel)",
+      "replacePackIcon": "Bundelpictogram"
+    },
+    "validation": {
+      "fileTooLarge": "Emoji- en stickerafbeeldingen mogen niet groter zijn dan 8 MiB.",
+      "shortcodeDuplicate": "Die shortcode bestaat al in deze bundel.",
+      "shortcodeInvalid": "Gebruik letters, cijfers, underscores, koppeltekens of plustekens (geen spaties)."
+    }
+  },
+  "ignoredUsers": {
+    "actions": {
+      "ignoreUser": "Gebruiker negeren",
+      "unignoreUser": "Gebruiker niet meer negeren"
+    },
+    "dialog": {
+      "confirm": "Negeren",
+      "description": "Toekomstige berichten en uitnodigingen van deze gebruiker worden genegeerd.",
+      "title": "{{name}} negeren?"
+    },
+    "settings": {
+      "addButton": "Negeren",
+      "addLabel": "Matrix-gebruikers-ID om te negeren",
+      "addPlaceholder": "@gebruiker:example.org",
+      "description": "Beheer mensen van wie toekomstige berichten en uitnodigingen voor dit account worden genegeerd.",
+      "empty": "Geen genegeerde gebruikers.",
+      "loading": "Genegeerde gebruikers laden",
+      "noMatches": "Geen genegeerde gebruikers gevonden voor dit filter.",
+      "searchPlaceholder": "Genegeerde gebruikers filteren",
+      "title": "Genegeerde gebruikers"
+    },
+    "status": {
+      "ignored": "{{userId}} genegeerd",
+      "unignored": "{{userId}} wordt niet meer genegeerd"
+    }
+  },
+  "inbox": {
+    "caughtUp": "Je bent helemaal bij.",
+    "connection": "Kan niet vernieuwen. Beschikbare gesprekken worden getoond.",
+    "draft": "Concept",
+    "earlierMentions_one": "Eerder ({{count}})",
+    "earlierMentions_other": "Eerder ({{count}})",
+    "filters": {
+      "direct": "Directe berichten",
+      "drafts": "Concepten",
+      "invitations_one": "Uitnodigingen ({{count}})",
+      "invitations_other": "Uitnodigingen ({{count}})",
+      "label": "Inboxfilters",
+      "mentions": "Vermeldingen",
+      "unread": "Ongelezen"
+    },
+    "find": "Gesprek zoeken",
+    "includeMuted": "Inclusief gedempte",
+    "loading": "Wachten op gesprekken…",
+    "mentionCount_one": "{{count}} ongelezen vermelding",
+    "mentionCount_other": "{{count}} ongelezen vermeldingen",
+    "mentionedYou": "Je bent vermeld",
+    "missingEvent": "Dat bericht is niet beschikbaar. Je leespositie kon niet worden hersteld.",
+    "noConversations": "Nog geen gesprekken. Bekijk uitnodigingen, stuur een bericht of neem deel aan een kamer.",
+    "noMatches": "Geen gesprekken gevonden voor dit filter.",
+    "noPreview": "Geen voorbeeld beschikbaar",
+    "notificationAccount": "Log in bij het account van de melding om dit gesprek te openen.",
+    "noUnreadMentions": "Geen ongelezen vermeldingen.",
+    "open": "Inbox openen",
+    "openLatest": "Nieuwste berichten openen",
+    "restoreFailed": "Je leespositie kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
+    "restorePending": "Wachten op je vorige gesprek. Je kunt rondkijken terwijl de verbinding wordt hersteld.",
+    "showMore": "Meer gesprekken tonen",
+    "stay": "In Inbox blijven",
+    "title": "Inbox",
+    "unavailable": "Dat gesprek is niet meer beschikbaar.",
+    "unreadCount_one": "{{count}} ongelezen",
+    "unreadCount_other": "{{count}} ongelezen",
+    "unreadMention": "Ongelezen vermelding"
+  },
+  "invite": {
+    "actions": {
+      "roomInvite": "Uitnodigen voor kamer",
+      "spaceInvite": "Mensen uitnodigen",
+      "spaceInviteContext": "Uitnodigen voor space"
+    },
+    "dialog": {
+      "description": "Voer een Matrix-gebruikers-ID in zoals @gebruiker:server.com.",
+      "roomTitle": "Mensen uitnodigen voor {{name}}",
+      "spaceTitle": "Mensen uitnodigen voor {{name}}",
+      "submit": "Uitnodiging versturen",
+      "userIdLabel": "Matrix-gebruikers-ID"
+    }
+  },
+  "nativeShutdown": {
+    "acknowledge": "Ik begrijp het",
+    "forceStop": "Stoppen zonder opschonen af te ronden",
+    "keepWaiting": "Blijven wachten",
+    "localDetail": "Sommige tijdelijke gegevens konden niet van dit apparaat worden verwijderd. Tungstn probeert het lokaal opschonen de volgende keer opnieuw bij het opstarten.",
+    "remoteDetail": "Een tijdelijke inlogsessie kon niet van je account worden verwijderd. Gebruik een ander ingelogd apparaat om ongewenste sessies te bekijken en te verwijderen.",
+    "reviewMessage": "Bekijk dit resultaat voordat je doorgaat.",
+    "reviewTitle": "Opschonen na inloggen vereist aandacht",
+    "unknownDetail": "Tungstn kon niet bevestigen dat het opschonen na het inloggen is voltooid. Er is mogelijk nog een tijdelijke sessie actief op je account en het lokaal opschonen is mogelijk onvolledig. Gebruik een ander ingelogd apparaat om ongewenste sessies te bekijken en te verwijderen.",
+    "waitDetail": "Dit kan enkele minuten duren. Door te wachten kan Tungstn tijdelijke inlogsessies verwijderen. Als je nu stopt, blijft er mogelijk een sessie actief op je account of blijven er tijdelijke gegevens achter op dit apparaat.",
+    "waitQuit": "Tungstn rondt het opschonen af voor het afsluiten.",
+    "waitRestart": "Tungstn rondt het opschonen af voor het opnieuw opstarten.",
+    "waitTitle": "Opschonen na inloggen afronden"
+  },
+  "navigation": {
+    "event": {
+      "account": "Openen met {{account}}",
+      "accountUnavailable": "Dit bericht is niet beschikbaar voor dit account.",
+      "keys": "De versleutelingssleutels voor dit bericht zijn nog niet beschikbaar. Probeer het opnieuw nadat je de sleutels hebt hersteld of ontvangen.",
+      "loading": "Bericht openen…",
+      "unavailable": "Dit bericht is niet beschikbaar voor dit account. Probeer het opnieuw of kies een ander account."
+    }
+  },
+  "roomEmoticons": {
+    "actions": {
+      "addEmoji": "Emoji toevoegen",
+      "clearing": "Wissen…",
+      "createPack": "Bundel aanmaken",
+      "editPack": "Bundel bewerken",
+      "favorite": "Favoriet maken",
+      "favorited": "Favoriet",
+      "newPack": "Nieuwe bundel",
+      "relink": "Emoji koppelen",
+      "relinking": "Koppelen…",
+      "requesting": "Aanvragen…",
+      "requestRepair": "Herstel aanvragen",
+      "savePack": "Bundel opslaan",
+      "synthesizeMetadata": "Herstelinformatie aanmaken",
+      "synthesizing": "Herstelinformatie aanmaken…"
+    },
+    "empty": {
+      "editable": "Nog geen kamer-emojibundels.",
+      "readonly": "Deze kamer heeft geen aangepaste emojibundels."
+    },
+    "health": {
+      "atRisk": {
+        "description": "Deze emoji heeft een herstelrecord, maar er is geen geverifieerde lokale kopie of herstellocatie.",
+        "label": "Loopt risico",
+        "lastVerified": "Deze emoji heeft een herstelrecord, maar er is geen geverifieerde lokale kopie of herstellocatie. Laatst geverifieerde afbeelding: {{url}}"
+      },
+      "cached": {
+        "description": "Dit apparaat heeft een geverifieerde kopie van deze emoji.",
+        "label": "Opgeslagen op dit apparaat"
+      },
+      "healthy": {
+        "description": "Deze emoji heeft herstelinformatie en een afbeeldingslocatie die Tungstn kan gebruiken.",
+        "label": "In orde"
+      },
+      "missingMetadata": {
+        "description": "Deze emoji heeft nog geen herstelrecord.",
+        "label": "Herstelinformatie ontbreekt"
+      },
+      "orphaned": {
+        "description": "Het herstelrecord komt niet meer overeen met een emoji in de bundel van deze kamer.",
+        "label": "Ongekoppeld record"
+      },
+      "repairRequested": {
+        "description": "Er staat een herstelaanvraag open voor deze emoji.",
+        "label": "Herstel aangevraagd"
+      },
+      "stale": {
+        "description": "Dit apparaat kon deze emoji onlangs niet downloaden of verifiëren.",
+        "label": "Verificatie mislukt"
+      },
+      "summaryIssues": "{{issues}} van {{total}} vereisen aandacht",
+      "summaryOk": "{{total}} emoji’s bijgehouden",
+      "title": "Emojistatus"
+    },
+    "packs": {
+      "title": "Kamerbundels"
+    },
+    "placeholders": {
+      "newImageKey": "Emojicode",
+      "packName": "Bundelnaam"
+    },
+    "relink": {
+      "shortcodeLabel": "Emojicode voor herstelrecord {{recordId}}"
+    },
+    "repairAuthority": "Je hebt herstelbevoegdheid in deze kamer — je kunt geverifieerde emojilocaties publiceren zonder volledige bewerkingsrechten.",
+    "repairRequest": {
+      "claimedBy": "Geclaimd door {{userId}} tot {{time}}",
+      "compactRequestedBy": "{{userId}} · poging {{attempts}}",
+      "requestedBy": "Aangevraagd door {{userId}} · poging {{attempts}}",
+      "title": "Herstel aangevraagd"
+    },
+    "status": {
+      "loading": "Kameremoji’s laden..."
+    },
+    "warnings": {
+      "activeRepair": {
+        "description": "Er kan slechts één aanvraag per emoji-identiteit openstaan. Aanvragen worden automatisch gewist zodra een nieuwe herstellocatie is gepubliceerd.",
+        "title_one": "{{count}} actieve emoji-herstelaanvraag.",
+        "title_other": "{{count}} actieve emoji-herstelaanvragen."
+      },
+      "missingMetadata": {
+        "description": "Tungstn kan met de huidige bundels in deze kamer voor elk van deze emoji’s een herstelrecord aanmaken.",
+        "title_one": "{{count}} kameremoji heeft herstelinformatie nodig.",
+        "title_other": "{{count}} kameremoji’s hebben herstelinformatie nodig."
+      },
+      "orphanedMetadata": {
+        "description": "Koppel elk herstelrecord aan de bijbehorende emoji, zodat Tungstn de afbeelding weer kan vinden.",
+        "title_one": "{{count}} herstelrecord hoort niet meer bij een emoji in deze kamer.",
+        "title_other": "{{count}} herstelrecords horen niet meer bij een emoji in deze kamer."
+      }
+    }
+  },
+  "roomList": {
+    "actions": {
+      "addToSpace": "Toevoegen aan space",
+      "cancelRequest": "Aanvraag annuleren",
+      "checkAccess": "Toegang controleren",
+      "join": "Deelnemen",
+      "requestAccess": "Toegang aanvragen"
+    },
+    "addRoom": {
+      "access": {
+        "title": "Privacy en toegang"
+      },
+      "dialog": {
+        "addToSpaceDescription": "Maak een nieuwe kamer aan, koppel een bestaande kamer of neem direct deel aan een kamer binnen deze space.",
+        "addToSpaceTitle": "Toevoegen aan {{spaceName}}",
+        "description": "Neem deel aan een bestaande kamer of maak een nieuwe kamer aan.",
+        "title": "Deelnemen of aanmaken"
+      },
+      "encryption": {
+        "description": "Aanbevolen voor privékamers. Kan later niet worden uitgeschakeld.",
+        "publicDisabled": "Openbare kamers zijn niet eind-tot-eind versleuteld.",
+        "title": "Versleuteling inschakelen"
+      },
+      "errors": {
+        "emptyAddress": "Voer een openbaar adres in voor deze kamer.",
+        "emptyName": "Voer een kamernaam in.",
+        "emptySpaceAddress": "Voer een openbaar adres in voor deze space.",
+        "emptySpaceName": "Voer een spacenaam in.",
+        "noActiveClient": "Geen actieve client beschikbaar."
+      },
+      "existing": {
+        "description": "Voeg een bestaande kamer of subspace toe aan {{spaceName}}.",
+        "empty": "Geen geschikte kamers of spaces gevonden voor deze client.",
+        "listLabel": "Geschikte kamers en spaces",
+        "searchLabel": "Kamers en spaces filteren",
+        "searchPlaceholder": "Zoek kamers en spaces"
+      },
+      "fields": {
+        "channelName": "Kamernaam",
+        "channelType": "Type",
+        "optional": "Optioneel",
+        "roomAddress": "Kameradres",
+        "roomAddressDescription": "Adres in de openbare kamerlijst voor deze kamer.",
+        "spaceAddress": "Space-adres",
+        "spaceAddressDescription": "Adres in de openbare lijst voor deze space.",
+        "spaceName": "Spacenaam",
+        "topic": "Onderwerp"
+      },
+      "join": {
+        "blocked": "Je kunt niet rechtstreeks deelnemen aan deze kamer. Vraag een kamermoderator om een uitnodiging.",
+        "description": "Neem deel aan een kamer of space met een alias of kamer-ID.",
+        "knockReason": "Bericht aan moderators",
+        "knockReasonPlaceholder": "Optionele reden voor het aanvragen van toegang",
+        "memberCount_one": "{{count}} lid",
+        "memberCount_other": "{{count}} leden",
+        "spaceContextDescription": "Binnen een space wordt de kamer waaraan je deelneemt ook aan die space gekoppeld.",
+        "status": {
+          "detailsUnavailable": "Details niet beschikbaar",
+          "inviteOnly": "Uitnodiging vereist",
+          "joinable": "Toegankelijk",
+          "pending": "Aanvraag in behandeling",
+          "requestAccess": "Goedkeuring vereist"
+        }
+      },
+      "options": {
+        "type": {
+          "space": {
+            "description": "Groepeer bij elkaar horende tekst- en spraakkanalen.",
+            "label": "Space"
+          },
+          "textChat": {
+            "description": "Berichten, bestanden en blijvende geschiedenis.",
+            "label": "Tekstchat"
+          },
+          "voiceChat": {
+            "description": "Speciaal kanaal voor spraakoproepen.",
+            "label": "Spraakkanaal"
+          }
+        },
+        "visibility": {
+          "private": {
+            "description": "Alleen op uitnodiging en verborgen in de openbare lijst.",
+            "label": "Privé"
+          },
+          "public": {
+            "description": "Zichtbaar in de openbare lijst.",
+            "label": "Openbaar"
+          },
+          "restricted": {
+            "description": "Leden van deze bovenliggende space kunnen deelnemen.",
+            "label": "Beperkt"
+          }
+        }
+      },
+      "placeholders": {
+        "channelName": "Algemeen",
+        "roomAddress": "mijn-kamer",
+        "spaceAddress": "mijn-space",
+        "spaceName": "Community",
+        "spaceTopic": "Optionele omschrijving van de space",
+        "topic": "Optioneel onderwerp",
+        "voiceTopic": "Waar is dit spraakkanaal voor?"
+      },
+      "toolbar": {
+        "create": "Aanmaken",
+        "existingRoom": "Bestaande kamer",
+        "joinByAddress": "Deelnemen via adres",
+        "label": "Dialoogmodus"
+      }
+    },
+    "empty": {
+      "directMessages": "Nog geen directe berichten.",
+      "rooms": "Hier zijn nog geen kamers."
+    },
+    "fields": {
+      "roomOrSpaceAddress": "Kamer- of space-adres"
+    },
+    "joinDialog": {
+      "description": "Voer een kameralias in zoals #algemeen:matrix.org of een kamer-ID",
+      "title": "Deelnemen aan kamer of space"
+    },
+    "kinds": {
+      "room": "Kamer",
+      "space": "Space"
+    },
+    "newChat": "Nieuwe chat",
+    "otherRooms": {
+      "empty": {
+        "description": "Kamers die geen deel uitmaken van een space verschijnen hier.",
+        "title": "Overige kamers"
+      }
+    },
+    "placeholders": {
+      "roomOrSpaceAddress": "#kamer:matrix.org of !kamerId:server"
+    },
+    "resize": "Grootte van kamerlijst wijzigen of inklappen",
+    "room": {
+      "actions": {
+        "copyAddress": "Kameradres kopiëren",
+        "editRoom": "Kamer bewerken",
+        "leaveRoom": "Kamer verlaten",
+        "muteRoom": "Kamer dempen",
+        "useDefaultNotifications": "Standaardmeldingen gebruiken"
+      },
+      "invitedBadge": "Uitgenodigd",
+      "leaveDialog": {
+        "action": "Kamer verlaten",
+        "description": "Deze kamer wordt verwijderd uit je kamerlijst. Mogelijk heb je een uitnodiging nodig om opnieuw deel te nemen.",
+        "leaving": "Verlaten...",
+        "title": "{{roomName}} verlaten?"
+      }
+    },
+    "search": {
+      "clear": "Kamerzoekopdracht wissen",
+      "directMessages": "Zoek directe berichten",
+      "noResults": "Geen kamers gevonden.",
+      "otherRooms": "Zoek overige kamers"
+    },
+    "sections": {
+      "messages": "Berichten",
+      "rooms": "Kamers",
+      "voice": "Spraakkanalen"
+    },
+    "sidebar": {
+      "home": "Berichten",
+      "homeUnread": "{{label}} ({{displayCount}} ongelezen)",
+      "joinOrCreate": "Deelnemen of aanmaken",
+      "otherRooms": "Overige kamers"
+    },
+    "spaceFallback": "Space",
+    "spaceHeader": {
+      "open": "{{name}} openen"
+    },
+    "spaces": {
+      "reorder": "{{name}} verplaatsen"
+    },
+    "status": {
+      "joining": "Deelnemen…"
+    },
+    "sync": {
+      "loading": "Kamers laden...",
+      "offline": "Wachten op Matrix-verbinding.",
+      "recovering": "Opnieuw verbinden met Matrix...",
+      "unavailable": "Kamersynchronisatie is niet beschikbaar."
+    },
+    "userMenu": {
+      "copyUserId": "Gebruikers-ID kopiëren",
+      "open": "Gebruikersmenu openen",
+      "switchAccount": "Van account wisselen"
+    }
+  },
+  "roomPeople": {
+    "advanced": "Geavanceerde rechten",
+    "applyRole": "Rol toepassen",
+    "audience": {
+      "admins": "Beheerders en hoger",
+      "custom": "Mensen met niveau {{level}} of hoger",
+      "default": "Standaardrol en hoger (niveau {{level}})",
+      "members": "Leden en hoger",
+      "moderators": "Moderators en hoger",
+      "named": "{{role}} en hoger"
+    },
+    "ban": "{{person}} verbannen",
+    "banReason": "{{person}} verbannen uit {{name}}? Je kunt een reden opgeven.",
+    "changed": "Deze instelling is gewijzigd terwijl je aan het bewerken was. Sluit het venster en open het opnieuw om de huidige waarde te bekijken.",
+    "changePerson": "Rol wijzigen voor {{person}}",
+    "changeRole": "Rol wijzigen",
+    "current": "Momenteel {{value}}",
+    "customRole": "{{role}} (niveau {{level}})",
+    "find": "Lid zoeken",
+    "membersReadOnly": "Met jouw rol kun je leden bekijken. Je hebt toestemming nodig om rollen te beheren voordat je iemands rol kunt wijzigen.",
+    "mute": "{{person}} dempen",
+    "noMatches": "Geen leden gevonden.",
+    "promoteEqualTitle": "{{person}} bevorderen tot jouw niveau?",
+    "promoteEqualWarning": "Door {{person}} de rol {{role}} te geven, krijgt deze persoon hetzelfde rechtenniveau als jij. Je kunt diens rol daarna niet meer verlagen en diegene niet meer verwijderen.",
+    "refresh": "Leden en rechten vernieuwen",
+    "refreshAfterSave": "Wijziging opgeslagen. Vernieuw om de nieuwste instellingen te zien. {{reason}}",
+    "roleScope": "Dit wijzigt de rol van {{id}} alleen in {{name}}.",
+    "rules": {
+      "allowed": "Je hebt dit recht.",
+      "apply": "Recht toepassen",
+      "change": "Recht wijzigen",
+      "children": "Wie mag kamers en subspaces toevoegen of verwijderen?",
+      "editQuestion": "Recht wijzigen. {{question}}",
+      "invite": "Wie mag mensen uitnodigen?",
+      "joinVoice": "Wie mag deelnemen aan spraakoproepen?",
+      "pins": "Wie mag berichten vastzetten?",
+      "readOnly": "Je kunt deze rechten bekijken. Wie mag ze wijzigen? {{audience}}.",
+      "restricted": "Jouw rol heeft dit recht niet.",
+      "roomScope": "Kies de minimale rol voor iedereen in {{name}}.",
+      "spaceScope": "Kies de minimale rol voor iedereen in {{name}}. Kamers in deze space hebben hun eigen rechten.",
+      "topic": "Wie mag het onderwerp bewerken?"
+    },
+    "search": "Zoek op naam of Matrix-ID",
+    "unban": "{{id}} weer toestaan om deel te nemen?",
+    "unmute": "Dempen van {{person}} opheffen",
+    "waitForUpdate": "Wacht tot de huidige update is voltooid.",
+    "yourRole": "Jouw rol is {{role}}."
+  },
+  "roomProfile": {
+    "avatar": "Avatar",
+    "name": "Naam",
+    "topic": "Onderwerp"
+  },
+  "roomSettings": {
+    "access": {
+      "directoryVisibilityDescription": "Maak deze kamer vindbaar in de openbare kamerlijst.",
+      "fields": {
+        "directoryVisibility": "Vermelden in kamerlijst",
+        "guestAccess": "Gasttoegang toestaan",
+        "historyVisibility": "Zichtbaarheid van geschiedenis",
+        "joinRule": "Toegangsregel"
+      },
+      "guestAccessDescription": "Laat gastgebruikers deelnemen wanneer de homeserver gasten ondersteunt.",
+      "loading": "Toegangsinstellingen laden...",
+      "protocolValue": "Huidige protocolwaarde: {{value}}",
+      "warnings": {
+        "encryptedPublic": "Versleutelde kamers blijven doorgaans privé, tenzij elk lid openbare toegang verwacht.",
+        "publicWithoutAlias": "Openbare kamers zijn gemakkelijker te delen en te vinden als er een hoofdalias is ingesteld.",
+        "publicWorldReadable": "Iedereen die deze kamer kan vinden, kan de geschiedenis lezen."
+      }
+    },
+    "advanced": {
+      "history": {
+        "openPredecessor": "Openen",
+        "openSuccessor": "Openen",
+        "predecessor": "Vervangt {{roomId}}",
+        "successor": "Vervanging: {{roomId}}",
+        "title": "Upgradegeschiedenis"
+      },
+      "upgrade": {
+        "action": "Kamer upgraden",
+        "disabled": {
+          "already-default": "Deze kamer gebruikt al de standaardversie van de homeserver.",
+          "already-replaced": "Deze kamer heeft al een vervanging.",
+          "capability-loading": "Kamerversiemogelijkheden worden nog geladen.",
+          "permission-denied": "Je hebt geen toestemming om deze kamer te upgraden.",
+          "permissions-loading": "Rechten worden nog geladen."
+        },
+        "noTarget": "Er wordt momenteel geen upgradeversie aanbevolen.",
+        "replacementCreated": "Vervangende kamer aangemaakt: {{roomId}}",
+        "target": "Doel: kamerversie {{version}}",
+        "title": "Upgraden",
+        "upgrading": "Upgraden..."
+      },
+      "version": {
+        "available": "Beschikbare versies",
+        "current": "Huidig: {{version}}",
+        "default": "Standaard van homeserver",
+        "title": "Kamerversie"
+      }
+    },
+    "aliases": {
+      "addAlias": "Alias toevoegen",
+      "adding": "Toevoegen…",
+      "badgeLocal": "Lokaal",
+      "badgePrimary": "Primair",
+      "canonicalAlias": "Hoofdalias",
+      "canonicalDescription": "De hoofdalias moet al bestaan voordat deze het hoofdadres van de kamer kan worden.",
+      "clearPrimaryTooltip": "Hoofdadres wissen",
+      "copyAlias": "{{alias}} kopiëren",
+      "copyLink": "Link kopiëren",
+      "customAliasLabel": "Aangepaste hoofdalias",
+      "customOption": "Aangepast adres…",
+      "deleteDialog": {
+        "description": "Hiermee wordt het adres uit de kamerlijst verwijderd.",
+        "descriptionPrimary": "Hiermee wordt het adres uit de kamerlijst verwijderd en niet meer als hoofdadres gebruikt.",
+        "title": "\"{{alias}}\" verwijderen?"
+      },
+      "description": "Beheer kameradressen die worden gebruikt voor delen en ontdekken.",
+      "empty": "Er zijn geen lokale aliassen gepubliceerd.",
+      "filterLabel": "Adressen filteren",
+      "filterPlaceholder": "Adressen filteren…",
+      "formatHint": "Notatie: #naam:server.org",
+      "noMatches": "Geen adressen gevonden voor dit filter.",
+      "permalinkDescription": "Deelbare matrix.to-link voor deze kamer.",
+      "permalinkLabel": "Permalink",
+      "removeNamed": "{{alias}} verwijderen",
+      "roomAliasLabel": "Kameralias",
+      "setAsPrimaryDescription": "Stel dit na het toevoegen in als hoofdadres van de kamer.",
+      "setAsPrimaryLabel": "Instellen als hoofdadres",
+      "setPrimary": "Als hoofdadres instellen",
+      "setPrimaryTooltip": "{{alias}} instellen als hoofdadres",
+      "title": "Aliassen",
+      "validation": {
+        "duplicate": "Die alias is al gepubliceerd voor deze kamer.",
+        "invalid": "Voer een geldige alias in zoals #naam:server.org."
+      }
+    },
+    "bridges": {
+      "creator": "Maker",
+      "empty": "Deze kamer bevat geen bridge-statusgebeurtenissen.",
+      "eventType": "Statusgebeurtenis",
+      "loading": "Bridges laden...",
+      "manager": "Beheerder",
+      "network": "Netwerk",
+      "open": "Openen",
+      "unknownChannel": "Onbekend kanaal",
+      "unknownProtocol": "Onbekend protocol"
+    },
+    "cards": {
+      "access": {
+        "description": "Kies wie kan deelnemen, geschiedenis kan lezen en deze kamer kan vinden.",
+        "title": "Toegang en vindbaarheid"
+      },
+      "advanced": {
+        "description": "Bekijk compatibiliteit en upgrade deze kamer.",
+        "title": "Compatibiliteit en upgrades"
+      },
+      "bridges": {
+        "description": "Bekijk bridge-verbindingen en hun Matrix-status.",
+        "title": "Verbonden netwerken"
+      },
+      "emoticons": {
+        "description": "Maak en beheer emojibundels die in deze kamer zijn opgeslagen.",
+        "title": "Kameremoji’s"
+      },
+      "general": {
+        "description": "Wijzig de kamernaam, het onderwerp en de avatar.",
+        "title": "Kamerprofiel"
+      },
+      "members": {
+        "description": "Zoek iemand en beheer diens rol in deze kamer.",
+        "title": "Kamerleden"
+      },
+      "notifications": {
+        "description": "Kies de meldingsmodus en het geluid voor deze kamer.",
+        "title": "Kamermeldingen"
+      },
+      "people": {
+        "description": "Bekijk aanvragen van mensen die willen deelnemen aan deze kamer.",
+        "title": "Openstaande aanvragen"
+      },
+      "pollHistory": {
+        "description": "Bekijk polls uit de tijdlijn van deze kamer.",
+        "title": "Pollarchief"
+      },
+      "roles": {
+        "description": "Deze rechten gelden voor iedereen in deze kamer. Open Leden om de rol van één persoon te wijzigen.",
+        "title": "Kamerrechten"
+      },
+      "security": {
+        "description": "Bekijk versleuteling, ID’s en gegevens over de kamerversie.",
+        "title": "Kamerbeveiliging"
+      },
+      "soundboard": {
+        "description": "Beheer soundboardbundels van de kamer en moderatieregels voor spraakoproepen.",
+        "title": "Kamersoundboard"
+      }
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "Uitsnede toepassen",
+        "change": "Avatar wijzigen",
+        "cropDescription": "Kies het deel van de afbeelding dat als kameravatar wordt gebruikt.",
+        "cropTitle": "Avatar positioneren",
+        "markedForRemoval": "Avatar wordt verwijderd.",
+        "remove": "Avatar verwijderen",
+        "selected": "Geselecteerd: {{name}}"
+      },
+      "errors": {
+        "emptyName": "Kamernaam mag niet leeg zijn."
+      }
+    },
+    "leave": {
+      "action": "Kamer verlaten",
+      "description": "Verlaat deze kamer en verwijder hem uit de huidige chatlijst.",
+      "leaving": "Verlaten...",
+      "title": "Kamer verlaten"
+    },
+    "members": {
+      "knockRequests": {
+        "accept": "Aanvraag accepteren",
+        "ban": "Aanvrager verbannen",
+        "decline": "Aanvraag afwijzen",
+        "title": "Toegangsaanvragen"
+      },
+      "loading": "Kamerleden laden...",
+      "roles": {
+        "administrator": "Beheerder",
+        "creator": "Oprichter",
+        "level": "Niveau {{level}}",
+        "member": "Lid",
+        "moderator": "Moderator"
+      }
+    },
+    "notifications": {
+      "counts": {
+        "highlights": "Markeringen",
+        "notifications": "Meldingen",
+        "unread": "Ongelezen"
+      },
+      "defaultRule": "Standaard: {{rule}}",
+      "descriptions": {
+        "all": "Melding geven voor elk bericht in deze kamer.",
+        "default": "De meldingsregel van je account gebruiken voor dit kamertype.",
+        "mentions": "Alleen melding geven bij vermeldingen en trefwoorden.",
+        "mute": "Meldingen uit deze kamer onderdrukken."
+      },
+      "effectiveRule": "Actieve regel: {{rule}}",
+      "encryption": {
+        "encrypted": "Versleuteld",
+        "unencrypted": "Niet versleuteld"
+      },
+      "globalSettings": "Algemene instellingen",
+      "loading": "Meldingen laden...",
+      "messageSound": {
+        "globalDescription": "Het algemene berichtgeluid wordt gebruikt totdat je een kamergeluid kiest.",
+        "roomDescription": "Vervangt het algemene berichtgeluid voor deze kamer.",
+        "title": "Berichtgeluid"
+      },
+      "modes": {
+        "all": "Alle berichten",
+        "default": "Standaard",
+        "mentions": "Vermeldingen en trefwoorden",
+        "mute": "Dempen"
+      },
+      "modeTitle": "Meldingsmodus",
+      "muted": "Gedempt",
+      "roomType": {
+        "direct": "Directe chat",
+        "room": "Kamer"
+      },
+      "soundDescription": "Kies een berichtgeluid voor deze kamer op dit account en apparaat.",
+      "soundReset": "Algemeen gebruiken",
+      "soundTitle": "Kamergeluid",
+      "stateTitle": "Huidige status"
+    },
+    "people": {
+      "empty": "Er zijn geen openstaande toegangsaanvragen.",
+      "loading": "Toegangsaanvragen laden..."
+    },
+    "pollHistory": {
+      "answers": "Antwoorden",
+      "created": "Aangemaakt",
+      "empty": "Er zijn geen polls gevonden voor deze kamer.",
+      "ended": "Beëindigd",
+      "event": "Gebeurtenis",
+      "loading": "Pollgeschiedenis laden...",
+      "responses": "Stemmen",
+      "unsupported": "Pollgeschiedenis is niet beschikbaar voor deze kamer."
+    },
+    "roleNames": {
+      "add": "Rolnaam toevoegen",
+      "addTitle": "Rolnaam toevoegen",
+      "creatorReadOnly": "Onbeperkt · Alleen-lezen",
+      "deleteConfirm": "Naam verwijderen",
+      "deleteDescription": "Hiermee wordt alleen het label voor niveau {{level}} verwijderd. Leden behouden hun huidige rechtenniveau en rechten.",
+      "deleteRow": "{{name}} verwijderen",
+      "deleteTitle": "Rolnaam “{{name}}” verwijderen?",
+      "description": "Geef rechtenniveaus een naam, kleur en pictogram zonder rechten te wijzigen.",
+      "dialogDescription": "Labels beschrijven een numeriek rechtenniveau zonder te wijzigen wat leden mogen doen.",
+      "editRow": "{{name}} bewerken",
+      "editTitle": "Rolnaam bewerken",
+      "empty": "Nog geen aangepaste rolnamen.",
+      "errors": {
+        "duplicateLevel": "Niveau {{level}} heeft al een rolnaam.",
+        "emptyName": "Voer een rolnaam in.",
+        "iconTooLarge": "Afbeeldingen voor rolpictogrammen mogen niet groter zijn dan 8 MiB.",
+        "invalidColor": "Voer een zescijferige hexkleur in, zoals #E5484D.",
+        "invalidLevel": "Voer een geheel getal in als rechtenniveau."
+      },
+      "fields": {
+        "color": "Kleur",
+        "colorPicker": "Rolkleur kiezen",
+        "icon": "Pictogram",
+        "level": "Rechtenniveau",
+        "name": "Rolnaam",
+        "namePlaceholder": "Helper"
+      },
+      "icon": {
+        "chooseEmoji": "Emoji kiezen",
+        "clear": "Pictogram wissen",
+        "emoji": "Emoji",
+        "emojiInput": "Rol-emoji",
+        "hidePicker": "Kiezer verbergen",
+        "image": "Afbeelding",
+        "none": "Geen",
+        "upload": "Afbeelding uploaden",
+        "uploading": "Uploaden...",
+        "uploadInput": "Rolpictogram uploaden"
+      },
+      "memberCount_one": "{{count}} lid",
+      "memberCount_other": "{{count}} leden",
+      "mscSourceNotice": "Geladen uit m.room.power_level_tags (MSC3949). Bij opslaan wordt het formaat van Cinny gebruikt (in.cinny.room.power_level_tags).",
+      "nameThisLevel": "Dit niveau benoemen",
+      "readOnly": "Je kunt rolnamen bekijken, maar je hebt toestemming nodig om ze te bewerken.",
+      "title": "Rolnamen",
+      "untagged": "Zonder label"
+    },
+    "roles": {
+      "currentPower": "Huidig: {{level}}",
+      "currentPowerInfinite": "Huidig: onbeperkt",
+      "defaults": {
+        "description": "Stel de standaarddrempels voor kameracties in.",
+        "title": "Standaard rechtenniveaus"
+      },
+      "events": {
+        "current": "Huidig: {{level}}",
+        "description": "Stel afwijkende drempels in voor specifieke Matrix-gebeurtenistypen.",
+        "editPower": "Rechtenniveau voor gebeurtenis",
+        "empty": "Er zijn momenteel geen uitzonderingen voor gebeurtenissen ingesteld.",
+        "power": "Rechtenniveau",
+        "reset": "Uitzondering voor gebeurtenis herstellen",
+        "title": "Uitzonderingen voor gebeurtenissen",
+        "type": "Gebeurtenistype"
+      },
+      "loading": "Rollen laden...",
+      "moderation": {
+        "bannedTitle": "Verbannen gebruikers",
+        "description": "Bekijk gedempte en verbannen gebruikers voor deze {{target}}.",
+        "mutedDetails": "Rechtenniveau {{level}}; berichtdrempel {{threshold}}",
+        "mutedTitle": "Gedempte gebruikers",
+        "title": "Moderatie",
+        "unban": "Verbanning opheffen",
+        "unmute": "Dempen opheffen"
+      },
+      "target": "kamer",
+      "users": {
+        "description": "Bewerk gebruikers met expliciete Matrix-rechtenniveaus.",
+        "editPower": "Rechtenniveau voor gebruiker",
+        "empty": "Er zijn geen gebruikers met expliciete rechtenniveaus.",
+        "reset": "Rechtenniveau voor gebruiker herstellen",
+        "title": "Expliciete gebruikersrollen"
+      }
+    },
+    "security": {
+      "encryption": {
+        "confirmAction": "Versleuteling inschakelen",
+        "confirmDescription": "Versleuteling kan niet meer worden uitgeschakeld voor deze kamer. Leden hebben kamersleutels nodig om toekomstige versleutelde berichten te lezen.",
+        "confirmTitle": "Versleuteling inschakelen?",
+        "disabledDescription": "Eind-tot-eindversleuteling kan worden ingeschakeld, maar daarna niet meer worden uitgeschakeld.",
+        "enable": "Versleuteling inschakelen",
+        "enabledDescription": "Eind-tot-eindversleuteling is ingeschakeld voor deze kamer.",
+        "irreversible": "Deze wijziging is onomkeerbaar en toekomstige berichten vereisen kamersleutels.",
+        "permissionsLoading": "Rechten worden nog geladen.",
+        "title": "Versleuteling"
+      },
+      "facts": {
+        "address": "Kameradres",
+        "directMessage": "Direct bericht",
+        "encryption": "Versleuteling",
+        "members": "Leden",
+        "predecessor": "Voorganger",
+        "replacement": "Vervanging",
+        "roomId": "Kamer-ID",
+        "roomVersion": "Kamerversie",
+        "roomVersionStability": "Versiestabiliteit"
+      },
+      "versionUpgrade": {
+        "description": "Deze kamer gebruikt een onstabiele kamerversie en je hebt toestemming om deze te upgraden.",
+        "title": "Upgrade aanbevolen"
+      }
+    },
+    "soundboard": {
+      "entrance": {
+        "accountLoadError": "Kan je soundboardvoorkeuren niet laden: {{error}}",
+        "description": "Kies een geluidsfragment voor deze kamer dat wordt afgespeeld wanneer je deelneemt aan een gesprek, of gebruik de standaardinstelling van je account.",
+        "externalRestrictedHint": "Externe geluiden zijn uitgeschakeld in deze kamer. Alleen fragmenten uit deze kamer of de bovenliggende space zijn beschikbaar.",
+        "heading": "Jouw entreegeluid voor deze kamer",
+        "pickerAria": "Entreegeluid voor deze kamer",
+        "useDefault": "Standaard gebruiken",
+        "useDefaultNamed": "Standaard gebruiken ({{name}})"
+      },
+      "fields": {
+        "allowExternal": "Externe geluiden toestaan",
+        "allowExternalHint": "Sta persoonlijke en geabonneerde soundboardfragmenten toe naast bundels van deze kamer en bovenliggende spaces.",
+        "enabled": "Soundboard inschakelen in deze kamer",
+        "enabledHint": "Wanneer dit is uitgeschakeld, kunnen deelnemers tijdens een gesprek geen soundboardaudio afspelen.",
+        "playPowerLevel": "Minimaal rechtenniveau om af te spelen",
+        "playPowerLevelHint": "Met 0 mogen alle kamerleden geluiden afspelen."
+      },
+      "packsDescription": "Geluiden die hier worden geüpload, zijn beschikbaar voor iedereen tijdens gesprekken in deze kamer.",
+      "packsHeading": "Kamersoundboardbundels",
+      "policyEditableHint": "Bepaal wie soundboardfragmenten mag afspelen en of externe bundels zijn toegestaan in deze kamer.",
+      "policyHeading": "Moderatiebeleid",
+      "policyReadOnlyHint": "Je hebt geen toestemming om de moderatie-instellingen voor het soundboard in deze kamer te wijzigen.",
+      "policySaved": "Soundboardbeleid van de kamer opgeslagen.",
+      "savePolicy": "Beleid opslaan"
+    },
+    "tabs": {
+      "access": "Toegang",
+      "advanced": "Geavanceerd",
+      "bridges": "Bridges",
+      "general": "Algemeen",
+      "members": "Leden",
+      "notifications": "Meldingen",
+      "people": "Mensen",
+      "pollHistory": "Pollgeschiedenis",
+      "roles": "Rollen",
+      "security": "Beveiliging",
+      "soundboard": "Soundboard"
+    },
+    "title": "Kamerinstellingen"
+  },
+  "securitySetup": {
+    "backupConnected": "Dit apparaat is verbonden met de berichtenback-up.",
+    "backupDisconnecting": "Berichtenback-up wordt losgekoppeld.",
+    "backupNotConnected": "Er bestaat een berichtenback-up, maar dit apparaat is er niet mee verbonden.",
+    "backupNotSetUp": "Berichtenback-up is niet ingesteld.",
+    "backupUnknown": "Status van berichtenback-up is nog niet beschikbaar.",
+    "checkDescription": "Controleer de toegang tot je versleutelde chats en kies hoe je ze kunt blijven herstellen.",
+    "checkFailed": "Beveiligingsopties konden niet worden gecontroleerd. Controleer je verbinding en probeer het opnieuw.",
+    "checkOptions": "Herstelopties controleren",
+    "checkTitle": "Dit apparaat controleren",
+    "closeWithoutSaving": "Sluiten zonder op te slaan",
+    "confirmationEnded": "Apparaatbevestiging is niet voltooid. Ga terug om het opnieuw te proberen of gebruik je herstelsleutel.",
+    "confirmDescription": "Gebruik een ander ingelogd apparaat of je herstelsleutel om toegang te krijgen tot je versleutelde chats.",
+    "confirmSavedKey": "Plak je opgeslagen herstelsleutel om te bevestigen",
+    "confirmTitle": "Dit apparaat bevestigen",
+    "connectingBackup": "Berichtenback-up maakt nog op de achtergrond verbinding.",
+    "continueSetup": "Doorgaan met instellen",
+    "creationFailed": "Kan het instellen van herstel niet afronden. Controleer de huidige herstelopties voordat je het opnieuw probeert; de server heeft mogelijk al een wijziging opgeslagen.",
+    "details": "Beveiligingsdetails",
+    "detailsDescription": "Apparaattoegang, herstel en berichtenback-up staan los van elkaar. Je kunt terugkeren naar het instellen zonder iets te wijzigen.",
+    "deviceChecking": "De toegang van dit apparaat tot versleutelde chats wordt nog gecontroleerd.",
+    "deviceNeedsConfirmation": "Bevestig dit apparaat om toegang te krijgen tot je versleutelde chats.",
+    "devicePreparing": "Dit apparaat wordt ingesteld voor versleutelde chats.",
+    "deviceReadyDescription": "Dit apparaat is klaar voor versleutelde chats.",
+    "downloadKit": "Noodpakket downloaden",
+    "existingRecovery": "Herstel is ingesteld. Bewaar de sleutel die je eerder hebt opgeslagen. Tungstn kan een eerder aangemaakte sleutel niet weergeven; als je deze vervangt, worden oude opgeslagen kopieën onbruikbaar.",
+    "exportCancelled": "Download geannuleerd. Je kunt het opnieuw proberen of een andere manier kiezen om deze sleutel op te slaan.",
+    "exportFailed": "Het noodpakket kon niet worden opgeslagen. Probeer het opnieuw of kopieer de sleutel naar een veilige plek. Je sleutel is niet gewijzigd.",
+    "exportUnavailable": "Accountgegevens voor dit pakket zijn niet beschikbaar. Kopieer de sleutel in plaats daarvan naar een wachtwoordbeheerder of een andere veilige plek.",
+    "identityAvailable": "Dit apparaat beschikt over de identiteitssleutels die nodig zijn om je andere apparaten te bevestigen.",
+    "identityIncomplete": "Je versleutelde identiteit bestaat, maar dit apparaat heeft niet alle privésleutels ervan. Bevestig dit apparaat of gebruik je herstelsleutel om ze te herstellen.",
+    "identityPending": "Je versleutelde identiteit is niet gevonden. Het instellen is mogelijk nog bezig.",
+    "initialTitle": "Dit apparaat instellen",
+    "invalidRecoveryKey": "Deze sleutel kon de huidige herstelconfiguratie niet ontgrendelen. Controleer of je de volledige sleutel uit je meest recente opgeslagen kopie hebt geplakt en probeer het opnieuw.",
+    "keepBrowsing": "Verder rondkijken",
+    "keyCreated": "Herstel is nu ingesteld. Bewaar deze sleutel op een veilige plek; het sluiten van deze weergave maakt het instellen niet ongedaan en Tungstn kan deze sleutel later niet opnieuw tonen.",
+    "kit": {
+      "account": "Matrix-ID: {{userId}}",
+      "created": "Sleutel aangemaakt (UTC): {{createdAt}}",
+      "enterKey": "2. Wanneer wordt gevraagd om het nieuwe apparaat te bevestigen of versleutelde chats te herstellen, kies je Herstelsleutel gebruiken en plak je de bovenstaande volledige herstelsleutel. In Tungstn kun je ook Instellingen, Beveiliging en de begeleide configuratie openen.",
+      "keepSafe": "Bewaar dit pakket privé, in een wachtwoordbeheerder of op een andere veilige plek waar je bij kunt als je je apparaten verliest. Iedereen met deze sleutel kan mogelijk toegang krijgen tot je versleutelde geschiedenis.",
+      "password": "Je accountwachtwoord kan je versleutelde geschiedenis niet ontgrendelen. Dit pakket bevat geen accountwachtwoord, toegangstoken of berichtinhoud.",
+      "replacement": "Als je je herstelsleutel vervangt, sla dan een nieuw pakket op. Dit pakket kan de huidige herstelconfiguratie dan niet meer herstellen.",
+      "restore": "Je versleutelde chats herstellen:",
+      "server": "Homeserver: {{homeserver}}",
+      "signIn": "1. Installeer een Matrix-client zoals Tungstn en log met je gebruikelijke wachtwoord of inlogprovider in op de bovenstaande Matrix-ID. Selecteer indien nodig de bovenstaande homeserver. Dit pakket logt je niet in.",
+      "title": "Tungstn noodherstelpakket",
+      "wait": "3. Wacht op apparaatbevestiging en geschiedenisherstel. Alleen berichten die in je back-up beschikbaar zijn, kunnen worden hersteld; sommige oudere berichten blijven mogelijk niet beschikbaar."
+    },
+    "kitDownloaded": "Noodpakket gedownload. Open het opgeslagen bestand en controleer of je de sleutel kunt terugvinden voordat je bevestigt.",
+    "later": "Later",
+    "leaveKey": "Sluiten zonder op te slaan…",
+    "leaveKeyDescription": "Herstel is al ingesteld. Tungstn kan deze sleutel niet opnieuw tonen nadat je dit venster sluit. Als je de sleutel niet hebt opgeslagen, moet je deze later expliciet vervangen.",
+    "leaveKeyTitle": "Sluiten zonder deze sleutel op te slaan?",
+    "lostDeviceOptions": "Zoek je herstelsleutel in je wachtwoordbeheerder of noodpakket. Je kunt deze ook gebruiken wanneer je andere apparaten offline zijn. Ga terug als je weer toegang krijgt tot een ander ingelogd apparaat.",
+    "lostDevices": "Ik heb geen toegang tot mijn andere apparaten",
+    "messageBackup": "Berichtenback-up",
+    "noRecoveryKey": "Ik heb mijn herstelsleutel niet",
+    "pendingDescription": "Controleer de toegang van dit apparaat tot je versleutelde chats.",
+    "preparing": "Toegang tot versleutelde chats voorbereiden. Je kunt intussen rondkijken terwijl dit apparaat wordt ingesteld.",
+    "previousKeyDetails": "Tungstn kan een eerder aangemaakte sleutel niet weergeven. Vervangen maakt oude sleutels en noodpakketten onbruikbaar.",
+    "readyTitle": "Dit apparaat is gereed",
+    "recoveryNeedsKey": "Gebruik je herstelsleutel om de toegang tot je versleutelde chats op dit apparaat te herstellen.",
+    "recoveryNotSetUp": "Herstel is niet ingesteld. Sla een herstelsleutel op zodat je de toegang kunt herstellen als je je apparaten verliest.",
+    "recoveryPurpose": "Sla deze sleutel op in een wachtwoordbeheerder of op een andere veilige plek zodat je je versleutelde chats kunt herstellen als je je apparaten verliest. Je accountwachtwoord kan je versleutelde geschiedenis niet ontgrendelen.",
+    "recoverySetUp": "Herstel is ingesteld.",
+    "recoveryUnavailable": "Herstel kon niet worden voltooid. Controleer je verbinding en probeer het opnieuw, of ga terug naar de apparaatopties. Een servicestoring betekent niet dat je sleutel onjuist is.",
+    "replaceKitWarning": "Hiermee wordt je huidige herstelsleutel vervangen. De oude sleutel werkt daarna niet meer. Eerdere noodpakketten kunnen de huidige configuratie niet meer herstellen. Sla na vervanging een nieuw pakket op.",
+    "reset": {
+      "approvalUnavailable": "De accountprovider heeft geen bruikbare goedkeuringspagina aangeleverd. Annuleer en bekijk de huidige apparaatopties.",
+      "approve": "Identiteitsreset goedkeuren",
+      "approved": "Ik heb de reset goedgekeurd",
+      "authConsequences": "De reset is gestart. De vorige back-up is verwijderd en herstel is uitgeschakeld. Als je nu annuleert, stopt deze authenticatiestap, maar de vorige back-up en herstelconfiguratie kunnen niet worden hersteld.",
+      "cancelFailed": "Kan de lopende reset niet stoppen. Probeer opnieuw te annuleren. Eventuele wijzigingen aan herstel of back-up die al zijn doorgevoerd, kunnen hier niet ongedaan worden gemaakt.",
+      "commitWarning": "Als je deze reset start, wordt de actieve berichtenback-up verwijderd en herstel uitgeschakeld, nog voordat je accountprovider mogelijk om goedkeuring vraagt. Het annuleren van de authenticatie maakt die wijzigingen niet ongedaan. Je oude herstelsleutel kan de vervangende identiteit niet herstellen.",
+      "complete": "Je versleutelde identiteit is vervangen. Herstel is nog steeds uitgeschakeld. Controleer hierna de status van dit apparaat en sla een nieuwe herstelsleutel op zodra die beschikbaar is. Eerdere pakketten kunnen de nieuwe identiteit niet herstellen.",
+      "contacts": "Je contacten zien mogelijk een identiteitswijziging en moeten je opnieuw verifiëren.",
+      "continueSetup": "Doorgaan naar apparaatconfiguratie",
+      "description": "Bekijk de gevolgen en eventuele accountgoedkeuring die vereist is om je versleutelde identiteit te vervangen.",
+      "failed": "De reset is niet voltooid. Herstel of back-up is mogelijk al gewijzigd. Controleer je verbinding en keer terug naar de huidige apparaatopties voordat je beslist of je het opnieuw probeert.",
+      "lastResort": "Reset alleen als je geen ander ingelogd apparaat of opgeslagen herstelsleutel kunt gebruiken. Controleer eerst je wachtwoordbeheerder en noodpakket.",
+      "optionsChanged": "De beschikbare apparaatopties zijn gewijzigd. Ga terug en bekijk ze voordat je doorgaat.",
+      "passwordHint": "Voer je accountwachtwoord in om het vervangen van je versleutelde identiteit goed te keuren.",
+      "passwordRejected": "Je wachtwoord is niet geaccepteerd. Controleer het en probeer het opnieuw, of annuleer de reset.",
+      "review": "Doorgaan naar reset",
+      "stopped": "De reset is gestopt. Herstel is mogelijk al uitgeschakeld en de vorige berichtenback-up is mogelijk al verwijderd. Annuleren maakt deze wijzigingen niet ongedaan. Bekijk de huidige opties hieronder.",
+      "unsupportedAuth": "Je server vereist een authenticatiemethode die Tungstn hier niet kan voltooien. Annuleer en gebruik een andere client die je provider ondersteunt om accountherstel af te ronden."
+    },
+    "restoringHistory": "Oudere versleutelde berichten worden nog op de achtergrond hersteld.",
+    "restoringVerification": "Apparaatbevestiging herstellen…",
+    "saveConfirmationNotRemembered": "Je sleutel klopt, maar Tungstn kon op deze computer niet onthouden dat je deze hebt opgeslagen. Bewaar je opgeslagen kopie. Je kunt de bevestiging opnieuw proberen of deze weergave sluiten; herinneringen kunnen nog verschijnen.",
+    "saveDescription": "Behoud toegang tot je versleutelde chats als je je apparaten verliest.",
+    "savedKeyCheckFailed": "De huidige herstelconfiguratie kon niet aan deze sleutel worden gekoppeld. Bewaar je opgeslagen kopie en probeer het opnieuw. Als je dit venster sluit, kan deze sleutel niet opnieuw worden getoond. Mogelijk is er op een ander apparaat een vervangende sleutel aangemaakt.",
+    "saveGuidance": "Bewaar de sleutel in een wachtwoordbeheerder of op een andere veilige plek waar je zonder dit apparaat bij kunt. Kopiëren of downloaden bevestigt niet dat je een bruikbare kopie hebt opgeslagen.",
+    "showKey": "Sleutel tonen",
+    "thisDevice": "Dit apparaat",
+    "useAnotherDevice": "Ander apparaat gebruiken",
+    "useRecovery": "Herstelsleutel gebruiken",
+    "verificationCancelFailed": "Kan apparaatbevestiging niet annuleren. Probeer het opnieuw.",
+    "verificationFailed": "Kan apparaatbevestiging niet starten. Probeer het opnieuw of gebruik je herstelsleutel.",
+    "verificationRestoreFailed": "Apparaatbevestiging kon niet worden geladen. Probeer het opnieuw of ga terug om dit apparaat op een andere manier te bevestigen.",
+    "verificationUpdateFailed": "Kan apparaatbevestiging niet bijwerken. Probeer het opnieuw.",
+    "working": "Dit apparaat bijwerken…"
+  },
+  "settings": {
+    "about": {
+      "hero": {
+        "description": "Privékamers, gedeelde spaces, media en spraakgesprekken in een native desktopclient. Gebouwd op Matrix en vrije software, zonder betaalmuren, zonder tracking en zonder platform-lock-in.",
+        "mascotAlt": "Tungstn mascotte",
+        "title": "Communitychat, gebouwd om van jou te blijven."
+      },
+      "licenses": {
+        "categories": {
+          "audio": "Audio- en trackerweergave",
+          "cargo": "Rust-workspace-afhankelijkheden",
+          "fonts": "Lettertypen voor gebruikersnamen (SIL OFL 1.1)",
+          "nativeMedia": "Native media- en videobibliotheken",
+          "npm": "Desktop npm-afhankelijkheden",
+          "runtime": "Electron- en Chromium-runtime",
+          "thirdParty": "Bibliotheken en vermeldingen van derden",
+          "tungstn": "Tungstn",
+          "urlTracking": "Verwijderen van URL-tracking"
+        },
+        "clearFilter": "Filter wissen",
+        "dialogDescription": "Licentievoorwaarden van Tungstn Desktop en offline opensource-erkenningen.",
+        "dialogTitle": "Licentie en vermeldingen",
+        "hideTransitive": "Alleen directe tonen",
+        "loadingList": "Meegeleverde licentievermeldingen laden…",
+        "loadingNotice": "Vermeldingstekst laden…",
+        "loadListError": "Kan meegeleverde vermeldingen niet laden: {{message}}",
+        "loadNoticeError": "Kan deze vermelding niet lezen: {{message}}",
+        "noMatches": "Geen meegeleverde vermeldingen gevonden voor “{{query}}”.",
+        "noticeCount": "{{shown}} van {{total}} vermeldingen",
+        "noticeUnavailable": "Dit vermeldingsbestand is niet meegeleverd in de huidige build.",
+        "openLicensingMd": "LICENSING.md bekijken op GitHub",
+        "openReleaseSources": "Broncode-archieven van releases",
+        "openRepository": "Upstream-repository openen",
+        "searchLabel": "Meegeleverde vermeldingen filteren",
+        "searchPlaceholder": "Filter meegeleverde vermeldingen op naam, versie, licentie of pad…",
+        "showTransitive_one": "{{count}} transitieve tonen",
+        "showTransitive_other": "{{count}} transitieve tonen",
+        "summaryBody": "Tungstn Desktop wordt gedistribueerd onder GPL-3.0-only met bijbehorende broncode bij elke uitgebrachte desktoprelease. Tungstn is bedoeld om gratis te blijven; deze projectbelofte beperkt geen rechten die onder de GPL worden verleend.",
+        "summaryHeading": "Gecombineerde desktoplicentie",
+        "truncatedSummary": "Er wordt een ingekorte samenvatting in platte tekst getoond. Het volledige meegeleverde vermeldingsbestand zit in dit desktoppakket.",
+        "unavailableList": "Meegeleverde offline licentieteksten zijn alleen beschikbaar in de desktopapp. Gebruik de GitHub-links hierboven om LICENSING.md en de broncode-archieven van releases te bekijken."
+      },
+      "links": {
+        "description": "Repository, release notes, licenties en issuetracking.",
+        "license": {
+          "description": "Bekijk de GPLv3-licentie van Tungstn en opensource-erkenningen.",
+          "label": "Licentie en vermeldingen"
+        },
+        "releaseNotes": {
+          "description": "Bekijk de uitgebrachte desktopreleases.",
+          "label": "Release notes"
+        },
+        "reportIssue": {
+          "description": "Open de issuetracker.",
+          "label": "Een probleem melden"
+        },
+        "sourceCode": {
+          "description": "Bekijk de repository van de desktopclient.",
+          "label": "Broncode"
+        },
+        "title": "Projectlinks"
+      },
+      "productName": "Tungstn Desktop",
+      "release": {
+        "application": "Applicatie",
+        "commit": "Commit",
+        "description": "Buildgegevens voor deze desktoprelease.",
+        "source": "Bron",
+        "title": "Release-informatie"
+      },
+      "stats": {
+        "license": "Licentie",
+        "version": "Versie"
+      },
+      "tagline": "Open communitychat, gebouwd op Matrix."
+    },
+    "account": {
+      "developer": {
+        "accountDebug": {
+          "description": "Accountmetadata voor ontwikkelaars, gespiegeld uit de actieve Matrix-sessie.",
+          "loading": "Debugstatus van account laden…",
+          "rawProfileJson": "Ruwe profiel-JSON",
+          "title": "Account-debug"
+        },
+        "emojiCache": {
+          "cachedBlobs": "Opgeslagen blobs",
+          "description": "Lokale opslag op basis van inhoud voor geverifieerde emojiblobs. Geïndexeerd op SHA-256-hash — niet op MXC-URL.",
+          "localCache": "Lokale emojicache",
+          "noData": "Geen gegevens",
+          "title": "Diagnose van emojicache",
+          "totalSize": "Totale grootte"
+        },
+        "fields": {
+          "avatarUrl": "Avatar-URL",
+          "clientId": "Client-ID",
+          "deviceId": "Apparaat-ID",
+          "displayName": "Weergavenaam",
+          "status": "Status",
+          "userId": "Gebruikers-ID"
+        },
+        "mode": {
+          "description": "Schakel diagnoseweergaven en ruwe debugdetails in de hele app in.",
+          "title": "Ontwikkelaarsmodus",
+          "toggle": {
+            "description": "Toon sessie-ID’s, ruwe gebeurtenisgegevens en andere debugdetails in de hele app.",
+            "title": "Ontwikkelaarsmodus"
+          }
+        },
+        "searchIndex": {
+          "activity": {
+            "idle": "Geen geschiedenisindexering actief",
+            "indexing": "Geschiedenis indexeren",
+            "paused": "Geschiedenisindexering gepauzeerd"
+          },
+          "allEncryptedRooms": "Alle versleutelde kamers",
+          "cancel": "Taak annuleren",
+          "chooseRoom": "Kies een versleutelde kamer",
+          "currentJob": "Huidige indexeringstaak",
+          "decryptionHint": "Berichten die wachten op ontsleuteling zijn nog niet doorzoekbaar. Tungstn probeert ze automatisch opnieuw te ontsleutelen.",
+          "fields": {
+            "currentRoom": "Huidige kamer",
+            "errors": "Fouten",
+            "lastError": "Laatste fout",
+            "pendingCheckpoints": "Openstaande controlepunten"
+          },
+          "historyRange": "Automatisch indexeren beslaat tot {{days}} dagen. Oudere berichten die al zijn geïndexeerd blijven doorzoekbaar.",
+          "indexOlder": "Oudere berichten indexeren",
+          "jobCoverageHint": "De voortgang van de taak telt het aantal verwerkte kamers. Doorzoekbare berichten hangen af van beschikbare geschiedenis en ontsleuteling.",
+          "jobId": "Laatste taak-ID",
+          "jobProgress": "Kamervoortgang huidige taak",
+          "jobRoomsProcessed": "{{processed}} van {{total}} kamers verwerkt in deze taak",
+          "jobState": {
+            "cancelled": "Geannuleerd",
+            "completed": "Voltooid",
+            "failed": "Mislukt",
+            "queued": "In wachtrij",
+            "running": "Bezig"
+          },
+          "knownEncryptedRooms": "Momenteel bekende versleutelde kamers",
+          "lastJob": "Laatste indexeringstaak",
+          "newestMessage": "Nieuwste geïndexeerde bericht",
+          "noData": "Geen zoekindexstatus geladen",
+          "olderHistory": "Oudere berichten",
+          "olderHistoryHint": "Kies één kamer om verder terug te indexeren. Je kunt de taak op elk moment annuleren.",
+          "overviewDescription": "Doorzoekbare versleutelde berichten op dit apparaat, voor het actieve account.",
+          "pausedHint": "Een deel van de kamergeschiedenis is nog niet gecontroleerd. Selecteer hieronder een kamer om verder te gaan met indexeren.",
+          "rebuild": "Index opnieuw opbouwen",
+          "rebuildHint": "Opnieuw opbouwen vervangt de lokale index van dit account door het automatische geschiedenisbereik. Oudere geïndexeerde berichten moeten opnieuw worden geïndexeerd.",
+          "roomTypes": {
+            "deferred": "Berichten in afwachting van ontsleuteling",
+            "direct": "Directe chats",
+            "hint": "Directe chats volgen de lijst met directe chats van je Matrix-account en kunnen meer dan twee mensen bevatten. Overige kamers worden gegroepeerd op hun toegangsregel. Onversleutelde kamers gebruiken serverzoekopdrachten en zijn hier niet opgenomen.",
+            "invite": "Kamers op uitnodiging",
+            "knock": "Kamers met toegangsaanvraag",
+            "knockRestricted": "Beperkte kamers met toegangsaanvraag",
+            "private": "Privékamers (gereserveerd)",
+            "public": "Openbare kamers",
+            "restricted": "Beperkte kamers",
+            "roomType": "Kamertype",
+            "searchable": "Doorzoekbare kamers",
+            "title": "Versleuteld zoeken per kamertype",
+            "unknown": "Onbekend",
+            "unknownHint": "Bij sommige geïndexeerde kamers ontbreekt metadata of wordt deze niet herkend, waardoor de categorie onbekend is."
+          },
+          "searchableRooms": "Kamers met doorzoekbare berichten",
+          "searchableRoomsHint": "Een kamer telt mee zodra er minstens één geïndexeerd bericht is. Dit is geen maat voor de volledige kamergeschiedenis.",
+          "searchAvailable": "Je kunt zoeken in berichten die al op dit apparaat zijn geïndexeerd.",
+          "technicalDetails": "Technische details",
+          "title": "Diagnose van zoekindex",
+          "waitingForDecryption": "Berichten in afwachting van ontsleuteling"
+        }
+      },
+      "emoticons": {
+        "caching": {
+          "description": "Bewaar een lokale kopie van kameremoji’s voor het geval de oorspronkelijke afbeeldingen verdwijnen. Downloads bevatten emoji’s die Tungstn kan verifiëren.",
+          "eager": {
+            "description": "Toon knoppen per kamer om geverifieerde emoji’s uit je favoriete bundels te downloaden.",
+            "title": "Downloadopties voor emoji’s tonen"
+          },
+          "manualDescription": "Kies hieronder een kamer om emoji’s uit de bundels van die kamer op te slaan. Kamers verschijnen hier zodra je een van de bundels als favoriet markeert.",
+          "noFavoritePacks": "Voeg een kamer- of spacebundel toe aan je favorieten om hier downloadopties te zien.",
+          "savedFiles_one": "{{count}} nieuw bestand opgeslagen uit {{roomName}}.",
+          "savedFiles_other": "{{count}} nieuwe bestanden opgeslagen uit {{roomName}}.",
+          "saveRoom": "Emoji’s opslaan uit {{roomName}}",
+          "saving": "Opslaan…",
+          "title": "Emoji’s opslaan op dit apparaat"
+        },
+        "emoji": {
+          "addEmoji": "Emoji toevoegen"
+        },
+        "favoritePacks": {
+          "description": "Dit zijn kamer- of spacebundels die je overal beschikbaar hebt gemaakt.",
+          "empty": "Nog geen favoriete bundels. Open de emoji-instellingen van een kamer en geef een bundel een ster om deze overal te gebruiken.",
+          "source": "Bron: {{source}}",
+          "title": "Favoriete bundels"
+        },
+        "personalPacks": {
+          "createPack": "Bundel aanmaken",
+          "description": "Maak en bewerk je persoonlijke emojibundels.",
+          "editPack": "Bundel bewerken",
+          "empty": "Nog geen persoonlijke emojibundels.",
+          "loading": "Persoonlijke emojibundels laden…",
+          "newPack": "Nieuwe bundel",
+          "packNamePlaceholder": "Bundelnaam",
+          "savePack": "Bundel opslaan",
+          "title": "Persoonlijke bundels"
+        },
+        "repair": {
+          "description": "Je kunt eenmalig controleren of automatische controles inschakelen voor dit account.",
+          "participate": {
+            "description": "Wanneer een kamer om herstel vraagt en je toestemming hebt, kan Tungstn een geverifieerde kopie vanaf dit apparaat uploaden.",
+            "title": "Helpen bij het herstellen van kameremoji’s"
+          },
+          "roomAuthorityHint": "Je kunt je herstelrechten bekijken in de emoji-instellingen van de kamer.",
+          "runWorker": "Controleren op emojiherstel",
+          "summary": "{{published}} gepubliceerd, {{claimed}} geclaimd, {{skipped}} overgeslagen, {{failed}} mislukt.",
+          "title": "Herstel van kameremoji’s"
+        }
+      },
+      "manage": {
+        "add": {
+          "description": "Log in bij een andere homeserver zonder de huidige sessie te verlaten.",
+          "submit": "Account toevoegen",
+          "title": "Account toevoegen"
+        },
+        "current": {
+          "active": "Actief",
+          "description": "Bekijk en beheer alle ingelogde Matrix-sessies in deze desktopclient.",
+          "device": "Apparaat: {{deviceId}}",
+          "loadingProfiles": "Accountprofielen laden…",
+          "logOut": "Uitloggen",
+          "switch": "Wisselen",
+          "title": "Huidige accounts"
+        }
+      },
+      "memberCardBackground": {
+        "choose": "Afbeelding of GIF kiezen",
+        "cropDescription": "Kies het deel van de afbeelding of GIF dat achter je naam in de ledenlijst wordt getoond.",
+        "cropTitle": "Kaartachtergrond positioneren",
+        "description": "Voeg een afbeelding of geanimeerde GIF toe als achtergrond achter je naam in de ledenlijst.",
+        "errors": {
+          "removeFailed": "Kan kaartachtergrond niet verwijderen",
+          "saveFailed": "Kan kaartachtergrond niet opslaan"
+        },
+        "previewHeading": "Voorbeeld in ledenlijst",
+        "previewLabel": "Voorbeeld van kaartachtergrond",
+        "readOnly": "Je homeserver staat het bewerken van kaartachtergronden niet toe.",
+        "title": "Achtergrond van ledenkaart",
+        "unknown": "Kan ondersteuning voor kaartachtergronden op deze homeserver niet controleren.",
+        "unsupported": "Je homeserver ondersteunt geen achtergronden voor ledenkaarten.",
+        "updated": "Kaartachtergrond bijgewerkt."
+      },
+      "nameStyle": {
+        "addColor": "Kleur toevoegen",
+        "angle": "Hoek: {{angle}}°",
+        "animation": "Kleurverloop animeren",
+        "arcade": "Arcade",
+        "artDeco": "Art deco",
+        "bubble": "Bubbel",
+        "cartoon": "Cartoon",
+        "color": "Kleur {{number}}",
+        "colorHeading": "Kleur",
+        "colorsAdjusted": "Kleuren aangepast voor leesbaarheid op deze achtergrond.",
+        "comic": "Strip",
+        "customHoverColors": "Aangepaste aanwijskleuren",
+        "dark": "Donkere achtergrond",
+        "default": "Standaard",
+        "description": "Pas aan hoe je naam wordt weergegeven in chats en profielen.",
+        "doodle": "Krabbel",
+        "easing": "Verloopcurve",
+        "easingIn": "Versnellend",
+        "easingInOut": "Vloeiend in en uit",
+        "easingLinear": "Lineair · constante snelheid",
+        "easingOut": "Vertragend",
+        "familiar": "Vertrouwd",
+        "fast": "Snel (4 s)",
+        "font": "Lettertype",
+        "futuristic": "Futuristisch",
+        "glitch": "Glitch",
+        "gothic": "Gotisch",
+        "gradient": "Kleurverloop",
+        "graffiti": "Graffiti",
+        "handwritten": "Handgeschreven",
+        "hexHeading": "Hex",
+        "hexHelp": "Voer een zescijferige hexkleur in, zoals #A78BFA.",
+        "horror": "Horror",
+        "hoverAutomatic": "Gebruikt de automatische kleuren van het effect.",
+        "hoverDiagonal": "Diagonale kleurveeg",
+        "hoverDimensional": "Ruimtelijke rol",
+        "hoverDuotone": "Duotoonsplitsing",
+        "hoverEcho": "Kleurecho",
+        "hoverEnabled": "Aanwijseffect",
+        "hoverGlow": "Zachte gloed",
+        "hoverLift": "Lichte verhoging",
+        "hoverLiquid": "Vloeibare vulling",
+        "hoverPrimary": "Effectkleur",
+        "hoverPrism": "Prismasprong",
+        "hoverRoll": "Zachte tekstrol",
+        "hoverSecondary": "Tweede effectkleur",
+        "hoverShine": "Glansveeg",
+        "hoverSpring": "Veersprong",
+        "hoverStyle": "Aanwijsstijl",
+        "hoverTilt": "Lichte kanteling",
+        "invalid": "De stijl is ongeldig of overschrijdt de limiet van 2 KiB.",
+        "light": "Lichte achtergrond",
+        "moonrocks": "Maanstenen",
+        "motionIn": "Radiale lus · naar binnen",
+        "motionLeft": "Lus van rechts naar links",
+        "motionOut": "Radiale lus · naar buiten",
+        "motionRight": "Lus van links naar rechts",
+        "motionShift": "Heen en weer",
+        "motionStyle": "Animatiestijl",
+        "moveEarlier": "Kleur {{number}} naar voren verplaatsen",
+        "moveLater": "Kleur {{number}} naar achteren verplaatsen",
+        "neon": "Neon",
+        "newerVersion": "Deze stijl is gemaakt door een nieuwere client. Je kunt deze handmatig resetten of ongewijzigd laten.",
+        "normal": "Normaal (6 s)",
+        "paint": "Naamkleur",
+        "permission": "Je homeserver staat het wijzigen van dit profielveld niet toe.",
+        "pixel": "Pixel",
+        "presets": {
+          "acidBloom": "Acid-bloesem",
+          "acidGlitch": "Acid-glitch",
+          "acidGreen": "Gifgroen",
+          "aeroChrome": "Aero-chroom",
+          "aeroWave": "Aero-golf",
+          "afterglow": "Nagloed",
+          "aquaMist": "Aquamist",
+          "berrySilk": "Bessenzijde",
+          "berryStorybook": "Bessensprookje",
+          "customGradient": "Aangepast kleurverloop",
+          "customSolid": "Aangepaste effen kleur",
+          "customStyle": "Aangepaste stijl",
+          "electricTwilight": "Elektrische schemering",
+          "fadedSky": "Vervaagde lucht",
+          "forestPixel": "Bospixel",
+          "gildedBronze": "Verguld brons",
+          "goldRush": "Goudkoorts",
+          "holoArcade": "Holo-arcade",
+          "holoMist": "Holomist",
+          "hyperViolet": "Hyperviolet",
+          "lagoon": "Lagune",
+          "lagoonRetro": "Lagune-retro",
+          "mulberry": "Moerbei",
+          "neonForest": "Neonbos",
+          "oceanBreeze": "Oceaanbries",
+          "oceanDrift": "Oceaanstroming",
+          "pistachio": "Pistache",
+          "pistachioBubble": "Pistachebubbel",
+          "plumEmber": "Pruimengloed",
+          "roseSignal": "Roze signaal",
+          "roseVoltage": "Roze voltage",
+          "solarArcade": "Zonne-arcade",
+          "solarCitrus": "Zonnecitrus",
+          "style": "Stijlvoorinstelling",
+          "sunsetScript": "Avondrood-script",
+          "sunsetSorbet": "Avondroodsorbet",
+          "tropicalPop": "Tropische pop",
+          "tropicalPunch": "Tropische punch",
+          "velvetDusk": "Fluwelen schemer",
+          "violetPop": "Violetpop"
+        },
+        "preview": "Voorbeeld",
+        "previewHover": "Beweeg de muis over een naam om het effect te proberen.",
+        "publishing": "Je stijl is openbaar. Compatibele clients kunnen deze tonen; andere clients tonen mogelijk een normale naam.",
+        "rateLimited": "De homeserver beperkt verzoeken. Wacht even voordat je het opnieuw probeert.",
+        "readability": "Weergave in chats, profielen en compact formaat. Kleuren passen zich aan de achtergrond aan; voorkeuren van andere gebruikers kunnen animaties beperken.",
+        "readBack": "Gepubliceerde stijl lezen",
+        "readFailed": "Kan de gepubliceerde stijl niet lezen. Je concept blijft bewaard.",
+        "readOnly": "Je homeserver beheert dit veld. Naamstijlen zijn alleen-lezen.",
+        "removeColor": "Kleur verwijderen",
+        "reset": "Herstellen naar standaard",
+        "resetStaged": "De gepubliceerde stijl wordt verwijderd wanneer je opslaat.",
+        "retro": "Retro",
+        "save": "Stijl opslaan",
+        "saved": "Naamstijl gepubliceerd.",
+        "slow": "Langzaam (10 s)",
+        "solid": "Effen",
+        "speed": "Animatiesnelheid",
+        "storybook": "Sprookjesboek",
+        "surf": "Surf",
+        "title": "Naamstijl",
+        "tooLarge": "Je profiel is te groot. Verklein het voordat je opslaat.",
+        "uncertain": "Het opslaan kon niet worden bevestigd. Je concept blijft bewaard. Lees de gepubliceerde stijl voordat je het opnieuw probeert.",
+        "unknown": "Profielrechten konden niet worden gecontroleerd. Probeer het opnieuw om opslaan in te schakelen.",
+        "unsupported": "Je homeserver ondersteunt het publiceren van naamstijlen niet.",
+        "western": "Western"
+      },
+      "privacy": {
+        "description": "Beheer privacy-instellingen per account voor leesvoortgang, leesbevestigingen en typindicatoren.",
+        "editingFor": "Privacy-instellingen bewerken voor",
+        "loadingAccountDetails": "Accountgegevens laden…",
+        "markRead": {
+          "description": "Verplaats je leesmarkering en wis het aantal ongelezen berichten wanneer je berichten bekijkt.",
+          "title": "Berichten automatisch als gelezen markeren"
+        },
+        "noAccount": "Er is momenteel geen account beschikbaar.",
+        "readReceipts": {
+          "description": "Laat andere kamerleden weten wanneer je hun berichten hebt gelezen. Wanneer dit uit staat, blijft je leesvoortgang privé.",
+          "title": "Leesbevestigingen verzenden"
+        },
+        "title": "Chatprivacy",
+        "typingIndicator": {
+          "description": "Laat andere kamerleden weten wanneer je een bericht typt.",
+          "title": "Typindicator"
+        },
+        "urlTrackingCleanup": {
+          "description": "Verwijder bekende tracking- en affiliateparameters uit geplakte en verzonden berichten, weergegeven en gekopieerde links en linkvoorbeelden. Uitschakelen herstelt ontvangen links, maar kan verwijderde tekst in concepten of verzonden berichten niet herstellen.",
+          "title": "Trackingparameters uit URL’s verwijderen"
+        }
+      },
+      "profile": {
+        "avatar": {
+          "applyCrop": "Uitsnede toepassen",
+          "change": "Avatar wijzigen",
+          "cropDescription": "Kies het deel van de afbeelding dat als je avatar wordt gebruikt.",
+          "cropTitle": "Avatar positioneren",
+          "remove": "Avatar verwijderen"
+        },
+        "banner": {
+          "change": "Banner wijzigen",
+          "cropDescription": "Kies het deel van de afbeelding voor je profielbanner.",
+          "cropTitle": "Profielbanner positioneren",
+          "preview": "Voorbeeld van profielbanner",
+          "readOnly": "Je homeserver staat het bewerken van profielbanners niet toe.",
+          "remove": "Banner verwijderen",
+          "unknown": "Kan ondersteuning voor profielbanners op deze homeserver niet controleren.",
+          "unsupported": "Je homeserver ondersteunt geen profielbanners."
+        },
+        "edit": {
+          "description": "Weergavenaam, banner en avatar voor {{userId}}",
+          "loadingDescription": "Profiel laden…",
+          "title": "Profiel bewerken"
+        },
+        "errors": {
+          "removeAvatarFailed": "Kan avatar niet verwijderen",
+          "removeBannerFailed": "Kan banner niet verwijderen",
+          "saveFailed": "Kan profiel niet opslaan"
+        },
+        "fields": {
+          "bio": "Bio",
+          "bioDescription": "Je kunt meerdere regels gebruiken. Laat dit leeg om je bio te verwijderen.",
+          "bioPlaceholder": "Vertel mensen iets over jezelf",
+          "bioUnavailablePlaceholder": "Bio niet beschikbaar op deze homeserver",
+          "displayName": "Weergavenaam",
+          "displayNamePlaceholder": "Je weergavenaam",
+          "status": "Status",
+          "statusDescription": "Stel een status in voor mensen die je profiel bekijken.",
+          "statusPlaceholder": "Wat mogen anderen zien?",
+          "statusUnavailablePlaceholder": "Status niet beschikbaar op deze homeserver",
+          "unavailableWarning": "Status en bio zijn momenteel niet beschikbaar op deze homeserver."
+        },
+        "success": {
+          "updated": "Profiel bijgewerkt."
+        }
+      },
+      "soundboard": {
+        "defaultPacks": {
+          "description": "Ingebouwde soundboardbundels die beschikbaar zijn tijdens spraakoproepen.",
+          "title": "Standaard soundboardbundels"
+        },
+        "entrance": {
+          "description": "Speel automatisch een kort fragment af wanneer je deelneemt aan een spraakoproep. In de kamerinstellingen kun je hiervan afwijken; entreegeluiden worden overgeslagen bij opnieuw verbinden of bij gesprekken met meer dan 12 deelnemers.",
+          "none": "Geen",
+          "pickerAria": "Standaard entreegeluid",
+          "title": "Entreegeluid"
+        },
+        "legacyCompat": {
+          "description": "Stream soundboardfragmenten via een apart gespreksaudiospoor wanneer deelnemers zonder MSC4577 (zoals oudere Element Call-clients) in de kamer zijn. Tungstn en andere MSC4577-clients negeren het terugvalspoor om dubbele weergave te voorkomen. Lokaal opgeslagen op dit apparaat.",
+          "title": "Compatibiliteit voor oudere gespreksaudio",
+          "toggleHint": "Inactief tenzij een andere deelnemer in het gesprek geen MSC4577-soundboardweergave ondersteunt.",
+          "toggleLabel": "Audioterugval inschakelen voor oudere clients"
+        },
+        "personalPacks": {
+          "description": "Maak en beheer persoonlijke soundboardbundels, gesynchroniseerd in je privé Matrix-kluiskamer.",
+          "title": "Persoonlijke soundboardbundels"
+        },
+        "recreateKeepRefs": "Nieuwe kluis aanmaken",
+        "recreatePurgeRefs": "Nieuwe kluis aanmaken en ontbrekende verwijzingen opschonen",
+        "subscribedPacks": {
+          "description": "Soundboardbundels van kamers en spaces waarop je bent geabonneerd voor gebruik tijdens gesprekken.",
+          "empty": "Je bent nog niet geabonneerd op soundboardbundels van kamers of spaces.",
+          "encryptedRoomOnlyTooltip": "Versleuteld fragment is beperkt tot de eigen kamer en kan niet worden beluisterd vanuit geabonneerde bundels.",
+          "title": "Geabonneerde soundboardbundels"
+        },
+        "vaultMissingDescription": "Je persoonlijke soundboard-kluiskamer is verlaten of niet meer toegankelijk (bijvoorbeeld vanuit een andere Matrix-client). Bestaande verwijzingen zijn niet verwijderd. Je kunt een nieuwe kluis aanmaken en oude verwijzingen behouden, of ongeldige kluisvermeldingen opschonen.",
+        "vaultMissingTitle": "Persoonlijke soundboardkluis niet beschikbaar",
+        "vaultRecoveredKept": "Nieuwe persoonlijke soundboardkluis aangemaakt.",
+        "vaultRecoveredPruned": "Nieuwe persoonlijke kluis aangemaakt en ongeldige verwijzingen opgeschoond."
+      }
+    },
+    "appearance": {
+      "roomVisuals": {
+        "description": "Kies hoe kamers in je kamerlijst worden weergegeven.",
+        "memberCardBackgrounds": {
+          "description": "Toon aangepaste afbeeldingen en GIF’s achter rijen in de ledenlijst. Schakel dit uit om ze niet te downloaden. Compacte ledenpanelen tonen geen kaartachtergronden.",
+          "title": "Ledenkaartachtergronden tonen"
+        },
+        "title": "Kamerweergave",
+        "useRoomAvatars": {
+          "description": "Toon kameravatars in de kamerlijst wanneer beschikbaar.",
+          "title": "Kameravatars gebruiken"
+        }
+      },
+      "scaling": {
+        "appScale": {
+          "description": "Past de algehele grootte van de interface aan. Bereik: 0,80 tot 1,50.",
+          "title": "Appschaal"
+        },
+        "description": "Pas de grootte van de interface en tekst aan zonder opnieuw op te starten.",
+        "textScale": {
+          "description": "Past de basislettergrootte aan. Bereik: 0,50 tot 2,00.",
+          "title": "Tekstschaal"
+        },
+        "title": "Schaling"
+      },
+      "theme": {
+        "customColors": {
+          "background": "Achtergrondkleur",
+          "clearBackground": "Achtergrondkleur herstellen",
+          "clearPrimary": "Primair accent herstellen",
+          "clearSidebar": "Zijbalkkleur herstellen",
+          "description": "Pas het primaire accent, de achtergrond of de zijbalk aan.",
+          "primary": "Primair accent",
+          "reset": "Aanpassingen herstellen",
+          "sidebar": "Zijbalkkleur",
+          "title": "Aangepaste kleuren"
+        },
+        "dark": "Donker",
+        "description": "Kies een kleurenpalet, lichte of donkere modus, of volg je systeemkleuren.",
+        "externalFile": {
+          "copied": "Gekopieerd",
+          "copyPath": "Pad kopiëren",
+          "createFailed": "Kan het startbestand theme.json niet aanmaken.",
+          "createStarter": "Startbestand aanmaken",
+          "description": "Laad kleuren dynamisch uit een lokaal theme.json-bestand beheerd door je desktop-shell of dotfiles.",
+          "fallbackNotice": "Je geselecteerde voorinstelling wordt gebruikt totdat een geldig theme.json-bestand beschikbaar is.",
+          "reload": "Opnieuw laden",
+          "statusActive": "Actief theme.json-bestand",
+          "statusActiveNamed": "Actief: {{name}}",
+          "statusDetected": "Geldig theme.json-bestand gevonden",
+          "statusDetectedNamed": "Gedetecteerd: {{name}}",
+          "statusInvalid": "Ongeldig theme.json-bestand",
+          "statusMissing": "Bestand nog niet gevonden.",
+          "title": "Extern themabestand gebruiken"
+        },
+        "followSystem": {
+          "description": "Gebruik automatisch de lichte of donkere modus van je besturingssysteem.",
+          "title": "Systeemweergave volgen"
+        },
+        "light": "Licht",
+        "presets": {
+          "amethyst": "Amethist",
+          "default": "Tungstn",
+          "description": "Elke voorinstelling bevat afgestemde donkere en lichte paletten.",
+          "ember": "Gloed",
+          "glacier": "Gletsjer",
+          "moss": "Bosmos",
+          "oled": "Diepzwart OLED",
+          "sakura": "Palissander",
+          "system": "Systeem",
+          "title": "Themavoorinstelling"
+        },
+        "systemColors": {
+          "description": "Leidt accenten en focusringen af van de accentkleur van je besturingssysteem.",
+          "detectedAccent": "Gedetecteerd systeemaccent: {{color}}",
+          "title": "Systeemaccentkleur gebruiken",
+          "unsupported": "Je besturingssysteem levert geen accentkleur."
+        },
+        "title": "Thema",
+        "transparentMaterial": {
+          "accessibilityPaused": "Gepauzeerd zolang Transparantie verminderen of Hoog contrast in je systeem is ingeschakeld.",
+          "descriptionMacos": "Gebruik doorschijnende macOS-vibrancy voor de bovenbalk en spacebalk.",
+          "descriptionWayland": "Maak de bovenbalk en spacebalk doorschijnend voor Wayland-compositors met vervaging (zoals Hyprland, Niri, SwayFX of KDE Plasma met geforceerde vervaging). Vereist opnieuw opstarten.",
+          "descriptionWindows": "Gebruik Windows Acrylic-materiaal voor de bovenbalk en spacebalk.",
+          "experimental": "Experimenteel",
+          "restartBlockedTransfers": "Wacht tot actieve downloads of uploads zijn voltooid voordat je opnieuw opstart.",
+          "restartManually": "Sluit Tungstn af en start de app opnieuw op om deze wijziging toe te passen.",
+          "restartNow": "Nu opnieuw opstarten",
+          "restartToDisable": "Ondoorzichtige vensterrand hersteld. Start Tungstn opnieuw op om transparantie volledig uit te schakelen.",
+          "restartToEnable": "Start Tungstn opnieuw op om transparant venstermateriaal toe te passen.",
+          "title": "Transparant venstermateriaal",
+          "unsupported": "Transparant venstermateriaal is beschikbaar op macOS, Windows 11 (22H2+) en Linux Wayland-sessies.",
+          "waylandTip": "Tungstn rendert transparantie per pixel op het buitenste frame; je Wayland-compositor regelt de achtergrondvervaging. Gebruik app-ID {{appId}} als je compositor vervagingsregels per venster ondersteunt."
+        }
+      },
+      "usernameStyles": {
+        "animate": {
+          "title": "Naamverlopen animeren"
+        },
+        "animateDescription": "Sta subtiele animatie van kleurverlopen toe wanneer ‘Verminder beweging’ is uitgeschakeld.",
+        "colorByRole": {
+          "title": "Namen kleuren op rol"
+        },
+        "colorByRoleDescription": "Geef namen van afzenders in kamers de kleur van hun rol, met behoud van kleurverloopstijlen.",
+        "description": "Kies hoe gepubliceerde naamstijlen op dit apparaat worden weergegeven. Je openbare stijl blijft hetzelfde.",
+        "show": {
+          "title": "Naamstijlen tonen"
+        },
+        "showDescription": "Gebruik gepubliceerde lettertypen en leesbare kleuren voor namen.",
+        "title": "Naamstijlen"
+      }
+    },
+    "general": {
+      "appBehavior": {
+        "alwaysOpenSpace": {
+          "description": "Wanneer je een kamer opent vanaf een andere plek, wordt indien beschikbaar ook de bovenliggende space getoond.",
+          "title": "Space altijd openen"
+        },
+        "askBeforeDeleting": {
+          "description": "Toon een bevestigingsvraag voordat een bericht wordt verwijderd.",
+          "title": "Bevestiging vragen bij verwijderen van berichten"
+        },
+        "autofocusMessageInput": {
+          "description": "Plaats de toetsenbordfocus in het berichtveld zodra een kamer wordt geopend.",
+          "title": "Automatisch focussen op berichtveld"
+        },
+        "description": "Stel je voorkeuren in voor navigatie tussen kamers, berichten en updates van de desktopapp.",
+        "rememberLastOpenRoom": {
+          "description": "Heropen de laatst bekeken kamer wanneer je wisselt tussen Berichten, Overige kamers en spaces.",
+          "title": "Laatst geopende kamer onthouden"
+        },
+        "title": "Appgedrag"
+      },
+      "language": {
+        "description": "Kies de taal voor de interface van Tungstn.",
+        "displayLanguage": {
+          "title": "Weergavetaal"
+        },
+        "title": "Taal"
+      },
+      "mediaPreview": {
+        "autoplayGifs": {
+          "description": "Speel GIF’s en geanimeerde afbeeldingsvoorbeelden automatisch af terwijl Tungstn de focus heeft.",
+          "title": "GIF’s automatisch afspelen"
+        },
+        "collapseImagesByDefault": {
+          "description": "Toon afbeeldingen en geanimeerde GIF’s in de tijdlijn standaard ingeklapt.",
+          "title": "Afbeeldingen standaard inklappen"
+        },
+        "description": "Bepaal voor welk type kamer mediavoorbeelden automatisch worden getoond.",
+        "privateRooms": {
+          "description": "Toon voorbeelden van afbeeldingen, video’s en stickers in privéchats.",
+          "title": "Privékamers"
+        },
+        "publicRooms": {
+          "description": "Toon voorbeelden van afbeeldingen, video’s en stickers in openbare kamers.",
+          "title": "Openbare kamers"
+        },
+        "title": "Mediavoorbeelden"
+      },
+      "startup": {
+        "description": "Kies wat er wordt geopend wanneer je Tungstn start.",
+        "inbox": "Inbox openen",
+        "label": "Bij opstarten",
+        "previous": "Verdergaan waar ik gebleven was"
+      },
+      "thirdParty": {
+        "autoLoadRemoteGifs": {
+          "description": "Laad losse .gif- en .webp-links van elke externe host automatisch wanneer Linkvoorbeelden en mediavoorbeelden zijn ingeschakeld. Rechtstreeks verbinden met die hosts maakt je IP-adres zichtbaar en laat zien wanneer je een bericht bekijkt.",
+          "linkPreviewsOffHint": "Schakel hierboven Linkvoorbeelden in om externe GIF-links in de tijdlijn te tonen.",
+          "title": "Externe GIF-links automatisch laden"
+        },
+        "description": "Dienstintegraties en privacygevoelig gedrag voor URL-voorbeelden.",
+        "encryptedPreview": {
+          "description": "Haal linkvoorbeelden automatisch rechtstreeks op bij YouTube, Vimeo, Spotify, SoundCloud, X en TikTok (niet via je homeserver). Ingesloten spelers worden pas geladen wanneer je op afspelen klikt.",
+          "title": "Linkvoorbeelden"
+        },
+        "gifSearch": {
+          "description": "Schakel GIF-zoeken in via je geconfigureerde Tenor-compatibele eindpunt.",
+          "title": "GIF-zoeken"
+        },
+        "gifSearchMatrixAuth": {
+          "description": "Verstuur een tijdelijk Matrix OpenID-token naar je aangepaste HTTPS-eindpunt voor GIF-zoeken om je accountidentiteit te bewijzen. Je Matrix-wachtwoord en sessietoken worden nooit gedeeld.",
+          "httpsRequiredHint": "Matrix-authenticatie vereist een https://-URL voor GIF-zoeken en verstuurt geen tokens via http://.",
+          "title": "GIF-zoeken authenticeren met Matrix"
+        },
+        "gifSearchUrl": {
+          "description": "Tenor-compatibele basis-URL voor GIF-zoekopdrachten (moet /api/v2/search aanbieden).",
+          "title": "Aangepaste URL voor GIF-zoeken"
+        },
+        "title": "Diensten van derden",
+        "trustedGifOrigins": {
+          "alreadyTrusted": "Die host staat al in je lijst met vertrouwde hosts.",
+          "clearAll": "Alles wissen",
+          "description": "Bronnen die zijn goedgekeurd met \"Altijd toestaan\" of hieronder zijn toegevoegd (inclusief subdomein-wildcards zoals *.tenor.com, *.giphy.com of *.klipy.com) worden automatisch geladen, zelfs wanneer het automatisch laden van alle externe GIF-links is uitgeschakeld. Vermijd wildcards voor gedeelde hostingdomeinen.",
+          "empty": "Nog geen vertrouwde GIF-hosts voor dit account.",
+          "inputAria": "Vertrouwde GIF-host of wildcard toevoegen",
+          "inputPlaceholder": "*.tenor.com of https://gifdb.com",
+          "invalidInput": "Voer een openbare HTTPS-host of subdomein-wildcard in (bijvoorbeeld *.tenor.com of https://gifdb.com).",
+          "removeAria": "{{origin}} verwijderen",
+          "title": "Vertrouwde GIF-afbeeldingshosts",
+          "unavailable": "Log in om vertrouwde GIF-afbeeldingshosts te beheren."
+        }
+      }
+    },
+    "layout": {
+      "search": "Instellingen doorzoeken",
+      "title": "Instellingen"
+    },
+    "navigation": {
+      "categories": {
+        "about": "Over",
+        "account": "Account",
+        "appSettings": "App-instellingen"
+      },
+      "sections": {
+        "about": "Over",
+        "appearance": "Uiterlijk",
+        "developer": "Ontwikkelaar",
+        "emoticons": "Emoticons",
+        "general": "Gedrag en media",
+        "manageAccounts": "Accounts beheren",
+        "notifications": "Meldingen",
+        "privacy": "Privacy",
+        "profile": "Profiel",
+        "security": "Beveiliging",
+        "shortcuts": "Sneltoetsen",
+        "soundboard": "Soundboard",
+        "voice": "Spraak en video"
+      }
+    },
+    "nextCategory": "Volgende categorie",
+    "notifications": {
+      "audio": {
+        "chooseSound": "Kies een geluid",
+        "customSound": "Aangepast: {{label}}",
+        "description": "Kies wanneer de app meldingsgeluiden afspeelt en welke geluiden worden gebruikt.",
+        "enable": {
+          "description": "Speel geluiden af voor berichten, vermeldingen en oproepen.",
+          "title": "Audiomeldingen inschakelen"
+        },
+        "incomingCallSound": {
+          "description": "Gebruikt als beltoon voor inkomende directe oproepen.",
+          "title": "Geluid voor inkomende oproep"
+        },
+        "mentionSound": {
+          "description": "Wordt alleen gebruikt wanneer je wordt vermeld.",
+          "title": "Vermeldingsgeluid"
+        },
+        "messageSound": {
+          "description": "Gebruikt voor gewone berichten en directe berichten.",
+          "title": "Berichtgeluid"
+        },
+        "onlyUnfocused": {
+          "description": "Onderdruk meldingsgeluiden terwijl je de app actief gebruikt.",
+          "title": "Alleen geluiden afspelen wanneer de app niet op de voorgrond is"
+        },
+        "outgoingCallSound": {
+          "description": "Wordt afgespeeld terwijl je wacht tot iemand een directe oproep opneemt.",
+          "title": "Geluid voor uitgaande oproep"
+        },
+        "selectCustom": "Aangepast kiezen...",
+        "selectedCustomFile": "Geselecteerd aangepast bestand: {{label}}",
+        "title": "Audiomeldingen",
+        "volume": {
+          "description": "Gedeeld afspeelvolume voor alle meldingsgeluiden.",
+          "title": "Volume"
+        }
+      },
+      "desktop": {
+        "description": "Bepaal of deze app meldingen via je besturingssysteem toont.",
+        "enable": {
+          "description": "Toon een systeemmelding voor inkomende berichten.",
+          "title": "Bureaubladmeldingen inschakelen"
+        },
+        "preview": {
+          "description": "Toon de tekst van het bericht in de systeemmelding.",
+          "title": "Berichttekst tonen in meldingen"
+        },
+        "title": "Bureaubladmeldingen"
+      },
+      "level": {
+        "all": {
+          "description": "Melding geven voor elk bericht in elke kamer.",
+          "title": "Alle berichten"
+        },
+        "description": "Kies bij welke berichten een bureaubladmelding wordt getoond.",
+        "disabledHint": "Schakel bureaubladmeldingen in om een niveau te kiezen.",
+        "mentions": {
+          "description": "Alleen melding geven wanneer je wordt vermeld of een direct bericht ontvangt.",
+          "title": "Vermeldingen en DM’s"
+        },
+        "mute": {
+          "description": "Geen meldingen. Je ziet nog wel het aantal ongelezen berichten.",
+          "title": "Dempen"
+        },
+        "title": "Meldingsniveau"
+      }
+    },
+    "security": {
+      "crossSigning": {
+        "reset": {
+          "title": "Cross-signing resetten"
+        },
+        "setup": {
+          "title": "Cross-signing instellen"
+        }
+      },
+      "devices": {
+        "lastSeen": "· Laatst gezien {{date}}",
+        "signOutNamed": "{{device}} uitloggen",
+        "thisDeviceBadge": "Dit apparaat",
+        "unknown": "Verificatie niet beschikbaar",
+        "unverified": "Niet geverifieerd",
+        "verified": "Geverifieerd",
+        "verifyDevice": "Apparaat verifiëren",
+        "verifyNamed": "{{device}} verifiëren"
+      },
+      "dialogs": {
+        "cleanStale": {
+          "title": "Verouderde sessies opschonen"
+        },
+        "removeOthers": {
+          "description_one": "Hiermee wordt {{count}} andere sessie uitgelogd. Deze sessie blijft ingelogd. Voer je wachtwoord in om te bevestigen.",
+          "description_other": "Hiermee worden {{count}} andere sessies uitgelogd. Deze sessie blijft ingelogd. Voer je wachtwoord in om te bevestigen.",
+          "submit": "Alle andere sessies uitloggen",
+          "title": "Alle andere sessies uitloggen?"
+        },
+        "removeSession": {
+          "busy": "Apparaat uitloggen…",
+          "description": "Voer je accountwachtwoord in om alleen {{sessionLabel}} ({{deviceId}}) te verwijderen. Andere sessies blijven ingelogd.",
+          "submit": "Apparaat uitloggen",
+          "title": "Sessie verwijderen"
+        }
+      },
+      "encryption": {
+        "crossSigning": {
+          "title": "Cross-signing"
+        },
+        "identity": {
+          "title": "Versleutelde identiteit"
+        },
+        "messageBackup": {
+          "title": "Berichtenback-up"
+        },
+        "recovery": {
+          "confirmDevice": "Bevestig dit apparaat voordat je een herstelsleutel aanmaakt.",
+          "options": "Opties voor herstelsleutel bekijken",
+          "reconnectBackup": "Je berichtenback-up bestaat, maar dit apparaat heeft er geen toegang toe. Stel herstel in vanaf een apparaat dat wel toegang heeft tot die back-up.",
+          "title": "Herstel",
+          "unavailable": "Herstelopties konden niet worden gecontroleerd. Probeer het opnieuw om je beveiligingsstatus te vernieuwen."
+        },
+        "thisDevice": {
+          "title": "Dit apparaat"
+        },
+        "title": "Versleutelde chats en herstel",
+        "verification": "Apparaatverificatie"
+      },
+      "identityReset": {
+        "oauth": {
+          "description": "Keur de reset goed bij je accountprovider en kom daarna hier terug.",
+          "open": "Goedkeuringspagina openen"
+        },
+        "resetting": "Versleutelde identiteit resetten…",
+        "title": "Versleutelde identiteit resetten",
+        "warning": {
+          "backup": "De actieve berichtenback-up op de server wordt verwijderd en herstel wordt uitgeschakeld.",
+          "confirm": "Versleutelde identiteit resetten",
+          "history": "Berichten die niet beschikbaar zijn in deze sessie of een andere toegankelijke back-up kunnen onherstelbaar verloren gaan.",
+          "identity": "Je huidige geverifieerde Matrix-identiteit wordt vervangen.",
+          "title": "Versleutelde identiteit resetten?"
+        }
+      },
+      "password": {
+        "change": {
+          "description": "Je homeserver kan andere sessies uitloggen nadat het wachtwoord is gewijzigd.",
+          "submit": "Wachtwoord wijzigen",
+          "success": "Wachtwoord gewijzigd.",
+          "title": "Wachtwoord wijzigen"
+        },
+        "changeAccount": "Accountwachtwoord wijzigen",
+        "dialog": {
+          "description": "Voer je huidige wachtwoord in en kies een sterk nieuw wachtwoord.",
+          "title": "Wachtwoord wijzigen"
+        },
+        "errors": {
+          "currentRequired": "Voer je huidige wachtwoord in.",
+          "mismatch": "De nieuwe wachtwoorden komen niet overeen.",
+          "newRequired": "Voer een nieuw wachtwoord in.",
+          "weak": "Kies een sterker wachtwoord."
+        },
+        "fields": {
+          "confirm": "Nieuw wachtwoord bevestigen",
+          "current": "Huidig wachtwoord",
+          "new": "Nieuw wachtwoord"
+        },
+        "strength": {
+          "empty": "Geen wachtwoord",
+          "excellent": "Uitstekend",
+          "fair": "Redelijk",
+          "required": "Sterk wachtwoord vereist",
+          "strong": "Sterk",
+          "weak": "Zwak"
+        },
+        "title": "Accountwachtwoord"
+      },
+      "recovery": {
+        "change": {
+          "submit": "Herstelsleutel vervangen",
+          "title": "Herstelsleutel"
+        },
+        "confirm": {
+          "mismatch": "De herstelsleutel komt niet overeen."
+        },
+        "enable": {
+          "submit": "Herstelsleutel aanmaken"
+        },
+        "enter": {
+          "description": "Gebruik de herstelsleutel die je hebt opgeslagen toen versleuteld herstel werd ingesteld."
+        },
+        "keyLabel": "Herstelsleutel",
+        "save": {
+          "confirm": "Ik heb de sleutel opgeslagen"
+        }
+      },
+      "sessions": {
+        "description": "Matrix-sessies die momenteel zijn ingelogd op je account.",
+        "loading": "Sessies laden…",
+        "noDevices": "Geen sessies gevonden",
+        "removeOthers_one": "De andere sessie uitloggen ({{count}})",
+        "removeOthers_other": "Alle andere sessies uitloggen ({{count}})",
+        "title": "Sessies"
+      },
+      "verification": {
+        "compareEmoji": {
+          "confirm": "Ze komen overeen",
+          "description": "Bevestig dat de volgende emoji’s op beide apparaten in dezelfde volgorde verschijnen",
+          "reject": "Ze komen niet overeen",
+          "title": "Emoji’s vergelijken"
+        },
+        "complete": {
+          "description": "Het apparaat is succesvol geverifieerd.",
+          "title": "Verificatie voltooid"
+        },
+        "failed": {
+          "description": "De verificatie is geannuleerd of mislukt.",
+          "title": "Verificatie mislukt"
+        },
+        "loading": "Verificatiestatus herstellen…",
+        "starting": "Apparaatbevestiging aanvragen…",
+        "unavailable": "Deze apparaatbevestiging kon niet worden hersteld. Probeer het opnieuw of ga terug om opnieuw te beginnen.",
+        "waiting": {
+          "description": "Accepteer het verificatieverzoek op je andere apparaat",
+          "title": "Wachten op apparaat"
+        }
+      }
+    },
+    "shortcuts": {
+      "columns": {
+        "action": "Actie",
+        "keybind": "Sneltoets"
+      },
+      "keyboard": {
+        "addKeybind": "Sneltoets toevoegen",
+        "defaultPrefix": " · standaard ",
+        "description": "Pas sneltoetsen aan die werken wanneer de app actief is.",
+        "empty": "Geen sneltoetsen geconfigureerd.",
+        "pressKeys": "Druk op toetsen",
+        "removeCommandShortcut": "Sneltoets voor {{command}} verwijderen",
+        "removeUnassigned": "Niet-toegewezen sneltoets verwijderen",
+        "resetCommandShortcut": "Sneltoets voor {{command}} herstellen",
+        "title": "Sneltoetsen",
+        "unassignedHint": "Kies een actie en leg een sneltoets vast."
+      },
+      "system": {
+        "addKeybind": "Sneltoets toevoegen",
+        "applyShortcutRequest": "Systeemsneltoetsaanvraag toepassen",
+        "backend": {
+          "desktopPortal": "Desktop-portal",
+          "desktopPortalOnDesktop": "{{backend}} · {{desktop}}",
+          "nativeShortcuts": "Native sneltoetsen"
+        },
+        "configure": "Systeemsneltoetsen configureren",
+        "copyHyprlandHyprlangKeybinds": "Hyprlang-sneltoetsen kopiëren",
+        "copyHyprlandLuaKeybinds": "Hyprland Lua-sneltoetsen kopiëren",
+        "description": {
+          "native": "Native systeembrede sneltoetsen die werken wanneer Tungstn niet op de voorgrond is.",
+          "portal": "Status en koppelingen van de desktop-portal voor sneltoetsen die werken wanneer Tungstn niet op de voorgrond is.",
+          "portalHyprland": "Tungstn luistert naar acties van de desktop-portal. Koppel op Hyprland toetsenbord- en muistriggers in hyprland.lua.",
+          "portalSystemApproval": "Leg de gewenste triggers vast in Tungstn en pas ze vervolgens toe via {{desktop}}.",
+          "portalSystemDialog": "Tungstn registreert acties bij de desktop-portal. {{desktop}} beheert de daadwerkelijke sneltoetskoppelingen."
+        },
+        "duplicateKeybind": "Die sneltoets is al toegewezen.",
+        "empty": "Geen systeemsneltoetsen geconfigureerd.",
+        "enableCommandKeybind": "Systeemsneltoets voor {{command}} inschakelen",
+        "enableUnassigned": "Niet-toegewezen systeemsneltoets inschakelen",
+        "nativeSidecar": {
+          "disable": "Uitschakelen",
+          "disabled": "Uitgeschakeld totdat je deze inschakelt.",
+          "enable": "Inschakelen",
+          "enabled": "Ingeschakeld voor systeembrede sneltoetsen.",
+          "notRunning": "Niet actief. Los het rechtenprobleem op en schakel de helper daarna opnieuw in.",
+          "title": "Tungstn System Helper"
+        },
+        "noActionsFound": "Geen acties gevonden.",
+        "noKeybindSet": "Geen sneltoets ingesteld",
+        "openInputMonitoring": "Invoerbewaking openen",
+        "openSystemDialog": "Dialoogvenster voor systeemsneltoetsen openen",
+        "portalVersion": "Portal v{{version}}",
+        "recordingFailed": "Vastleggen van sneltoets mislukt.",
+        "recordingTimedOut": "Tijd voor vastleggen verstreken.",
+        "recordingWarning": {
+          "native": "Sneltoetsen die door het besturingssysteem zijn gereserveerd worden mogelijk niet geregistreerd. Ingedrukt houden en muisknoppen vereisen op dit platform een native hook op laag niveau.",
+          "portal": "Sneltoetsen van de compositor worden mogelijk niet herkend. Schakel de compositorkoppeling eerst tijdelijk uit.",
+          "portalHyprland": "Kopieer voor push-to-talk met de muis op Hyprland de Lua-koppelingen naar hyprland.lua zodat zowel indrukken als loslaten Tungstn bereiken.",
+          "portalSystemDialog": "Gebruik het sneltoetsvenster van {{desktop}} om sneltoetsen toe te wijzen. Muisknoppen worden daar mogelijk niet ondersteund.",
+          "portalSystemDialogUnavailable": "Leg de sneltoets eerst hier vast. {{desktop}} vraagt je om de aangevraagde toewijzingen goed te keuren en op te slaan."
+        },
+        "recordKeybind": "Sneltoets vastleggen",
+        "removeCommandKeybind": "Systeemsneltoets voor {{command}} verwijderen",
+        "removeUnassigned": "Niet-toegewezen systeemsneltoets verwijderen",
+        "resetAssignments": "Systeemtoewijzingen herstellen",
+        "rowStatus": {
+          "assigned": " · toegewezen",
+          "bound": " · gekoppeld",
+          "disabled": " · uitgeschakeld",
+          "needsSetup": " · configuratie vereist",
+          "pendingApply": " · wacht op toepassen",
+          "unsupported": " · niet ondersteund: {{reason}}"
+        },
+        "searchActions": "Acties zoeken",
+        "status": {
+          "disabled": "Uitgeschakeld",
+          "error": "Fout",
+          "needsSetup": "Configuratie vereist",
+          "pendingApply": "Wacht op toepassen door systeem",
+          "ready": "Gereed",
+          "unavailable": "Niet beschikbaar",
+          "unsupported": "Niet ondersteund"
+        },
+        "title": "Systeemsneltoetsen",
+        "unassigned": "Niet toegewezen",
+        "unassignedHint": "Deze actie doet niets. Kies er een uit het keuzemenu."
+      }
+    },
+    "voice": {
+      "audioProcessing": {
+        "description": "Stel de microfoonverwerking in voordat audio de app verlaat.",
+        "noiseGate": {
+          "description": "Onderdruk zacht achtergrondgeluid wanneer je microfoon stil is.",
+          "title": "Noise gate"
+        },
+        "noiseGateThreshold": {
+          "description": "Hogere waarden laten de gate eerder ingrijpen. Bereik: -80 dB tot 0 dB.",
+          "title": "Drempelwaarde noise gate"
+        },
+        "title": "Audioverwerking"
+      },
+      "devices": {
+        "allowCameraAccess": "Cameratoegang toestaan",
+        "allowMicrophoneAccess": "Microfoontoegang toestaan",
+        "camera": {
+          "description": "Camera die wordt gebruikt wanneer je video start.",
+          "title": "Camera"
+        },
+        "description": "Kies de camera en microfoon voor gesprekken, en de uitvoer voor gesprekken en appgeluiden.",
+        "microphone": {
+          "description": "Microfoon die wordt gebruikt wanneer je deelneemt aan een gesprek.",
+          "title": "Microfoon"
+        },
+        "output": {
+          "description": "Luidspreker of headset voor gesprekken, beltonen en meldingen.",
+          "title": "Uitvoer"
+        },
+        "selectedCameraUnavailable": "Geselecteerde camera niet beschikbaar",
+        "selectedMicrophoneUnavailable": "Geselecteerde microfoon niet beschikbaar",
+        "selectedOutputUnavailable": "Geselecteerde uitvoer niet beschikbaar",
+        "title": "Apparaten"
+      },
+      "pushToTalk": {
+        "configureKeybind": "Sneltoets instellen",
+        "description": "Verzend je stem alleen terwijl je de push-to-talk-sneltoets ingedrukt houdt.",
+        "enable": {
+          "description": "Houd de microfoon gedempt totdat je de ingestelde sneltoets ingedrukt houdt.",
+          "title": "Push-to-talk inschakelen"
+        },
+        "noShortcutWarning": "Push-to-talk is ingeschakeld, maar er is geen sneltoets ingesteld.",
+        "title": "Push-to-talk"
+      },
+      "units": {
+        "decibels": "{{value}} dB",
+        "framesPerSecond": "fps"
+      },
+      "videoQuality": {
+        "description": "Wijzigingen in codec en kwaliteit worden toegepast zodra je opnieuw je scherm deelt.",
+        "diagnostics": "Diagnose voor schermdeling",
+        "maxBitrate": {
+          "description": "Hogere waarden kunnen scherper ogen, maar gebruiken meer uploadbandbreedte.",
+          "title": "Maximale videobitrate"
+        },
+        "maxFramerate": {
+          "description": "Hogere waarden maken bewegingen vloeiender, maar gebruiken meer CPU en bandbreedte. De uitvoer is begrensd op 60 fps, ook bij het delen van een scherm met een hogere verversingssnelheid.",
+          "title": "Maximale videoframerate"
+        },
+        "maxResolution": {
+          "description": "Beperk de gedeelde videogrootte. Bron gebruikt de oorspronkelijke opnameresolutie.",
+          "title": "Maximale videoresolutie"
+        },
+        "nativeRuntime": {
+          "active": "Actief native pad voor schermdeling",
+          "inactive": "Start een schermdeling om het gekozen opname- en encoderpad te bekijken.",
+          "title": "Native pad voor schermdeling"
+        },
+        "pauseLocalPreviewWhenUnfocused": {
+          "description": "Pauzeer het voorbeeld van je schermdeling wanneer Tungstn niet op de voorgrond is. Je stream blijft doorlopen.",
+          "title": "Lokaal videovoorbeeld pauzeren op de achtergrond"
+        },
+        "preferredCodec": {
+          "checkFailed": "Kan beschikbare encoders niet controleren. Automatisch is nog wel beschikbaar.",
+          "checking": "Beschikbare encoders controleren…",
+          "description": "Automatisch kiest een ondersteunde encoder. Beschikbare codecs hangen af van je apparaat.",
+          "title": "Voorkeursvideocodec",
+          "unavailable": "Je opgeslagen codec is niet beschikbaar op dit apparaat. Kies Automatisch of een beschikbare codec voordat je deelt."
+        },
+        "title": "Schermdeling"
+      }
+    }
+  },
+  "shell": {
+    "offlineBanner": "Geen internetverbinding — berichten worden pas geladen of verzonden zodra je weer verbonden bent."
+  },
+  "shortcuts": {
+    "autocomplete": {
+      "accept": "Geselecteerde suggestie kiezen",
+      "dismiss": "Suggesties sluiten",
+      "next": "Volgende suggestie",
+      "previous": "Vorige suggestie"
+    },
+    "commands": {
+      "commandPaletteToggle": "Opdrachtenpalet in-/uitschakelen",
+      "composerFocus": "Berichtinvoer focussen",
+      "dialogClose": "Dialoogvenster sluiten",
+      "inboxOpen": "Inbox openen",
+      "roomOpenNextUnread": "Volgende ongelezen kamer openen",
+      "roomSearchMessages": "Berichten zoeken",
+      "settingsClose": "Instellingen sluiten",
+      "settingsOpen": "Instellingen openen",
+      "showKeyboardShortcuts": "Sneltoetsen tonen",
+      "soundboardFavorite1": "Favoriet geluid 1 afspelen",
+      "soundboardFavorite2": "Favoriet geluid 2 afspelen",
+      "soundboardFavorite3": "Favoriet geluid 3 afspelen",
+      "soundboardFavorite4": "Favoriet geluid 4 afspelen",
+      "soundboardFavorite5": "Favoriet geluid 5 afspelen",
+      "soundboardFavorite6": "Favoriet geluid 6 afspelen",
+      "soundboardFavorite7": "Favoriet geluid 7 afspelen",
+      "soundboardFavorite8": "Favoriet geluid 8 afspelen",
+      "soundboardStopAll": "Alle soundboardaudio stoppen",
+      "voiceLeaveCall": "Spraakoproep verlaten",
+      "voicePushToTalk": "Push-to-talk",
+      "voiceToggleDeafen": "Geluid dempen aan/uit",
+      "voiceToggleMute": "Microfoon dempen aan/uit"
+    },
+    "composer": {
+      "editPrevious": "Je laatste bericht bewerken vanuit een leeg berichtveld",
+      "lineBreak": "Nieuwe regel beginnen",
+      "send": "Bericht verzenden"
+    },
+    "context": {
+      "autocomplete": "Suggesties in berichtveld",
+      "composer": "Berichtveld",
+      "desktop": "Desktopvenster",
+      "edit": "Een bericht bewerken",
+      "emoji": "Emojikiezer",
+      "gif": "GIF-kiezer",
+      "global": "Actief venster",
+      "modal": "Dialoogvensters",
+      "palette": "Opdrachtenpalet",
+      "panel": "Paneelformaat",
+      "reaction": "Berichtreacties",
+      "room": "In een kamer",
+      "roomPanels": "Kamerpanelen",
+      "settings": "In instellingen",
+      "slash": "Slash-opdracht",
+      "system": "Systeembreed",
+      "tree": "Space-inhoud",
+      "voice": "Tijdens een gesprek"
+    },
+    "edit": {
+      "cancel": "Bewerking annuleren",
+      "save": "Bewerking opslaan"
+    },
+    "emoji": {
+      "choose": "Geselecteerde emoji kiezen",
+      "dismiss": "Kiezer sluiten",
+      "move": "Door emoji’s navigeren"
+    },
+    "gif": {
+      "choose": "Geselecteerd resultaat verzenden in de compacte kiezer",
+      "dismiss": "Kiezer sluiten"
+    },
+    "overview": {
+      "hold": "Ingedrukt houden",
+      "list": "Sneltoetsen per context",
+      "or": "of",
+      "title": "Sneltoetsen"
+    },
+    "palette": {
+      "first": "Eerste resultaat",
+      "last": "Laatste resultaat",
+      "next": "Volgend resultaat",
+      "open": "Geselecteerd resultaat openen",
+      "pageDown": "Eén pagina omlaag",
+      "pageUp": "Eén pagina omhoog",
+      "previous": "Vorig resultaat"
+    },
+    "panel": {
+      "max": "Grootste paneelformaat",
+      "min": "Kleinste paneelformaat",
+      "resize": "Paneelgrootte aanpassen langs de rand"
+    },
+    "reaction": {
+      "closePreview": "Reactievoorbeeld of -kiezer sluiten",
+      "details": "Reactiedetails openen",
+      "focusPreview": "Actie in het reactievoorbeeld focussen"
+    },
+    "roomPanels": {
+      "close": "Vastgezette berichten, de threadlijst of de threadweergave sluiten"
+    },
+    "slash": {
+      "advance": "Naar het volgende veld gaan of de opdracht verzenden",
+      "cancel": "Een veld wissen of de opdracht annuleren",
+      "remove": "Annuleren vanuit een leeg laatste veld",
+      "submit": "Opdracht uitvoeren"
+    },
+    "tree": {
+      "collapse": "De space inklappen of naar het bovenliggende item gaan",
+      "expand": "De space uitklappen of naar het eerste onderliggende item gaan",
+      "next": "Volgende rij",
+      "open": "Geselecteerde kamer, space of voorbeeld openen",
+      "previous": "Vorige rij"
+    }
+  },
+  "soundboard": {
+    "entrance": {
+      "clearAria": "Entreegeluid wissen",
+      "noMatchingSounds": "Geen geschikte geluiden gevonden.",
+      "preview": "Voorbeeld",
+      "previewAria": "Geselecteerd entreegeluid beluisteren",
+      "previewDisabledTooltip": "Selecteer een geluid om te beluisteren",
+      "previewTooltip": "Entreegeluid beluisteren",
+      "searchPlaceholder": "Geluiden zoeken…",
+      "unavailableSelection": "{{shortcode}} (niet beschikbaar)"
+    },
+    "packs": {
+      "addSound": "Geluid toevoegen",
+      "attributionPlaceholder": "Bronvermelding (optioneel)",
+      "builtinBadge": "Ingebouwd",
+      "defaultName": "Soundboardbundel",
+      "deletedToast": "Bundel {{name}} verwijderd",
+      "deletePackAria": "Bundel {{name}} verwijderen",
+      "deleteSoundAria": "{{name}} verwijderen",
+      "editPackAria": "Bundel {{name}} bewerken",
+      "editSoundAria": "{{name}} bewerken",
+      "empty": "Nog geen soundboardbundels.",
+      "emptySounds": "Nog geen geluiden in deze bundel.",
+      "encryptedBadge": "Versleuteld",
+      "encryptedItemTooltip": "Versleuteld (alleen in deze kamer)",
+      "encryptedSubscribeDisabled": "Versleutelde kamerbundels zijn beperkt tot deze kamer; je kunt je er niet buiten deze kamer op abonneren.",
+      "inheritedSpaceHeading": "Overgenomen van bovenliggende spaces",
+      "loading": "Soundboardbundels laden…",
+      "namePlaceholder": "Bundelnaam",
+      "newPack": "Nieuwe soundboardbundel",
+      "previewSoundAria": "{{name}} beluisteren",
+      "share": "Delen",
+      "sharedAction": "Delen",
+      "shareEmptyTooltip": "Voeg minstens één geluid toe voordat je deze bundel deelt.",
+      "soundCount_one": "{{count}} geluid",
+      "soundCount_other": "{{count}} geluiden",
+      "stateBudgetLabel": "Statusgrootte van bundel",
+      "subscribe": "Abonneren",
+      "subscribed": "Geabonneerd",
+      "unsubscribe": "Abonnement opzeggen",
+      "volumeLabel": "Vol. {{percent}}%"
+    },
+    "popover": {
+      "addSound": "Geluid toevoegen",
+      "auditionAria": "{{name}} beluisteren",
+      "auditionTooltip": "Lokaal beluisteren",
+      "compatFallbackBadge": "Oudere audio",
+      "compatFallbackTooltip": "Compatibiliteit voor oudere audio is actief omdat minstens één deelnemer in dit gesprek geen MSC4577-soundboardweergave ondersteunt.",
+      "disabled": {
+        "externalDisallowed": "Externe geluiden zijn uitgeschakeld in deze kamer",
+        "noPublishData": "Je rechten in dit gesprek staan geen soundboardaudio toe",
+        "roomDisabled": "Soundboard is uitgeschakeld in deze kamer"
+      },
+      "emptyCatalog": "Nog geen geluiden beschikbaar.",
+      "favoriteAria": "{{name}} als favoriet markeren",
+      "favoriteSlotBoundTooltip": "Favorietpositie #{{slot}} ({{shortcut}})",
+      "favoriteSlotUnboundTooltip": "Favorietpositie #{{slot}} — koppel een systeembrede sneltoets bij Sneltoetsen in Instellingen",
+      "listAria": "Soundboardfragmenten",
+      "loading": "Geluiden laden…",
+      "masterVolumeAria": "Soundboardvolume",
+      "muteMaster": "Soundboard dempen",
+      "noSearchResults": "Geen geluiden gevonden voor je zoekopdracht.",
+      "personalPackDefaultName": "Persoonlijke geluiden",
+      "playSoundAria": "{{name}} afspelen",
+      "railAria": "Soundboardsecties",
+      "roomPackDefaultName": "Kamersoundboard",
+      "searchAria": "Soundboardfragmenten doorzoeken",
+      "searchPlaceholder": "Geluiden zoeken…",
+      "sections": {
+        "favorites": "Favorieten",
+        "personal": "Persoonlijk"
+      },
+      "stopAll": "Alles stoppen",
+      "title": "Soundboard",
+      "unfavoriteAria": "{{name}} uit favorieten verwijderen",
+      "unmuteMaster": "Dempen van soundboard opheffen"
+    },
+    "share": {
+      "copied": "Gekopieerd",
+      "copyFailed": "Kan link niet naar het klembord kopiëren.",
+      "copyLink": "Link kopiëren",
+      "createAndShareAction": "Bundel delen",
+      "createdToast": "Deelbare kamer aangemaakt voor {{name}}.",
+      "existingDescription": "Updates worden gesynchroniseerd naar de speciale deelbare kamer van deze bundel. Je persoonlijke kluiskamer wordt nooit gedeeld.",
+      "failedInvitesHeading": "Sommige uitnodigingen konden niet worden verzonden:",
+      "invitedUsers": "Uitgenodigd: {{users}}",
+      "invitesHint": "Scheid meerdere gebruikers-ID’s met komma’s, spaties of nieuwe regels. Laat leeg om alleen de deelbare kamer aan te maken of te synchroniseren en de link te kopiëren.",
+      "invitesLabel": "Vrienden uitnodigen via Matrix-ID (optioneel)",
+      "invitesPlaceholder": "@alice:example.org, @bob:example.org",
+      "linkCopied": "Link naar soundboardbundel gekopieerd naar klembord.",
+      "newDescription": "Maakt een aparte, alleen-lezen privékamer op Matrix aan met een kopie van deze bundel, zodat vrienden kunnen deelnemen en zich kunnen abonneren zonder toegang tot je privékluis.",
+      "resultCreated": "Deelbare kamer aangemaakt en bundel gepubliceerd.",
+      "resultSynced": "Nieuwste geluiden van de bundel gesynchroniseerd met de deelbare kamer.",
+      "shareableLinkLabel": "Link naar deelbare kamer",
+      "syncAndShareAction": "Synchroniseren en delen",
+      "syncedToast": "Updates gesynchroniseerd met de deelbare kamer voor {{name}}.",
+      "title": "{{name}} delen"
+    },
+    "upload": {
+      "addedToast": "{{name}} toegevoegd aan soundboard",
+      "changeFile": "Bestand wijzigen",
+      "chooseEmoji": "Emoji kiezen",
+      "chooseFile": "Bestand kiezen",
+      "clearEmoji": "Emoji wissen",
+      "createTitle": "Geluid toevoegen",
+      "customEmoji": "Aangepaste emoji",
+      "defaultDescription": "Upload een audiofragment (max. 5,2 s, 512 KiB).",
+      "directUploadHint": "Directe upload",
+      "dropAudioPrompt": "Sleep hier een audiobestand heen (OGG, WebM, MP3, WAV)",
+      "editTitle": "Geluid bewerken",
+      "encryptAudioEditRequiresFile": "Kies een vervangend audiobestand om de versleutelingsmodus te wijzigen.",
+      "encryptAudioHint": "Versleutel het audiobestand alleen voor leden van deze kamer. Je kunt je niet op versleutelde fragmenten abonneren en ze kunnen niet in andere kamers worden afgespeeld.",
+      "encryptAudioLabel": "Audio versleutelen (alleen in deze kamer)",
+      "errors": {
+        "audioContextUnavailable": "Web Audio-decodering is niet beschikbaar in deze omgeving.",
+        "audioRequired": "Kies een audiobestand om te uploaden.",
+        "decodeFailed": "Kan dit audiobestand niet decoderen.",
+        "duplicateShortcode": "Er bestaat al een geluid met deze shortcode in deze bundel.",
+        "emptyAudio": "Het geselecteerde audiobestand bevat geen afspeelbare audio.",
+        "inputTooLarge": "Audiobestand overschrijdt de maximale invoergrootte van 16 MiB.",
+        "invalidName": "Weergavenaam moet tussen 2 en 32 tekens lang zijn.",
+        "invalidShortcode": "Shortcode mag alleen letters, cijfers, underscores en koppeltekens bevatten (1–64 tekens).",
+        "noTargetPack": "Kan geen soundboardbundel vinden of aanmaken.",
+        "tooLarge": "Audiofragment overschrijdt nog steeds de limiet van 512 KiB. Probeer een korter deel uit te knippen."
+      },
+      "fields": {
+        "clipVolume": "Fragmentvolume",
+        "displayName": "Weergavenaam",
+        "emoji": "Emoji (optioneel)",
+        "shortcode": "Shortcode"
+      },
+      "fileInputLabel": "Audiobestand kiezen",
+      "hideEmojiPicker": "Kiezer verbergen",
+      "limitsHint": "Bij fragmenten langer dan 5,2 s opent automatisch de trimmer van 5,0 s.",
+      "loadedAudioMeta": "{{duration}} totaal · {{size}} origineel",
+      "normalizeLoudness": "Luidheid normaliseren (-14 LUFS / -1 dBFS)",
+      "packTargetDescription": "Bundel: {{packName}} (max. 5,2 s, 512 KiB)",
+      "placeholders": {
+        "displayName": "Luchthoorn",
+        "shortcode": "luchthoorn"
+      },
+      "previewClip": "Voorbeeld",
+      "privacyDisclosure": "Soundboardfragmenten worden opgeslagen als geauthenticeerde Matrix-media (net als aangepaste emoji’s) zodat ze in gesprekken werken; triggers tijdens gesprekken zijn eind-tot-eind versleuteld. Upload geen privéopnamen.",
+      "privacyDisclosureEncrypted": "Versleutelde audiofragmenten worden uitsluitend voor deze kamer versleuteld met Matrix-bijlagesleutels en tijdens het afspelen in het geheugen ontsleuteld. Je kunt je er niet op abonneren en ze werken niet in andere kamers.",
+      "reencodeHint": "Wordt geëxporteerd binnen 512 KiB",
+      "replaceAudioPrompt": "Huidige audio behouden of een vervangend fragment slepen",
+      "stopPreview": "Stop",
+      "submitCreate": "Geluid toevoegen",
+      "trimClip": "Bijsnijden",
+      "trimRangeAria": "Audiobereik bijsnijden",
+      "trimWindowLabel": "Knipbereik (tot 5,0 s)"
+    }
+  },
+  "spaces": {
+    "actions": {
+      "addToSpace": "Toevoegen aan space"
+    },
+    "contents": {
+      "add": "Kamer of space toevoegen",
+      "addFirst": "Eerste kamer of space toevoegen",
+      "alreadyInPath": "Al in dit pad",
+      "branch": {
+        "error": "Dit onderdeel kon niet worden geladen.",
+        "loading": "Deze space laden…",
+        "loadingMore": "Meer laden…",
+        "loadMore": "Meer laden"
+      },
+      "breadcrumbs": "Navigatiepad van space",
+      "collapse": "{{name}} inklappen",
+      "depthLimit": "Openen om door te gaan",
+      "description": "Blader door kamers en klap subspaces waarin je zit uit zonder deze pagina te verlaten.",
+      "empty": "Deze space heeft nog geen kamers of subspaces.",
+      "expand": "{{name}} uitklappen",
+      "filters": {
+        "all": "Alles",
+        "label": "Inhoud filteren",
+        "rooms": "Kamers",
+        "spaces": "Spaces"
+      },
+      "noMatches": "Geen geladen inhoud gevonden voor dit filter.",
+      "partialResults": "Resultaten bevatten alleen geladen onderdelen. Klap een onderdeel uit of laad het om meer te doorzoeken.",
+      "preview": {
+        "acceptInvite": "Uitnodiging accepteren",
+        "access": "Toegang",
+        "children_one": "{{count}} onderdeel",
+        "children_other": "{{count}} onderdelen",
+        "conversation": "Gesprek",
+        "join": "Deelnemen",
+        "members": "Leden",
+        "request": "Toegang aanvragen",
+        "room": "Kamer",
+        "space": "Space",
+        "unavailable": "Niet beschikbaar",
+        "working": "Bezig…"
+      },
+      "search": {
+        "label": "Geladen inhoud doorzoeken",
+        "placeholder": "Zoek in geladen kamers en spaces"
+      },
+      "suggested": "Aanbevolen",
+      "title": "Inhoud",
+      "treeLabel": "Space-inhoud"
+    },
+    "counts": {
+      "room": {
+        "one_one": "{{count}} kamer",
+        "one_other": "{{count}} kamer",
+        "other_one": "{{count}} kamers",
+        "other_other": "{{count}} kamers"
+      },
+      "space": {
+        "one_one": "{{count}} space",
+        "one_other": "{{count}} space",
+        "other_one": "{{count}} spaces",
+        "other_other": "{{count}} spaces"
+      },
+      "unread_one": "{{count}} ongelezen",
+      "unread_other": "{{count}} ongelezen"
+    },
+    "descriptionFallback": "Deze space groepeert bij elkaar horende kamers en subspaces. Ga verder waar je gebleven was of voeg een kamer toe aan de verzameling.",
+    "invite": {
+      "accept": "Accepteren",
+      "accepting": "Accepteren...",
+      "decline": "Afwijzen",
+      "declining": "Afwijzen...",
+      "description": "Accepteer de uitnodiging voordat je kamers in deze space bekijkt en eraan deelneemt.",
+      "label": "Uitnodiging",
+      "title": "Je bent uitgenodigd voor {{spaceName}}"
+    },
+    "labels": {
+      "space": "Space"
+    },
+    "management": {
+      "add": {
+        "createOrJoin": "Aanmaken of deelnemen via adres",
+        "description": "Selecteer kamers en spaces waaraan je deelneemt. Elke koppeling wordt afzonderlijk opgeslagen.",
+        "deselect": "{{name}} deselecteren",
+        "empty": "Geen van je kamers of spaces komt overeen met dit filter.",
+        "selected": "Geselecteerde kamers en spaces",
+        "submit_one": "{{count}} toevoegen",
+        "submit_other": "{{count}} toevoegen",
+        "title": "Toevoegen aan {{name}}"
+      }
+    },
+    "upgrade": {
+      "newSpace": {
+        "openHistory": "Oude geschiedenis openen",
+        "title": "Deze space vervangt een oudere space."
+      },
+      "oldSpace": {
+        "openReplacement": "Nieuwe space openen",
+        "replacementUnavailable": "Vervanging lokaal niet beschikbaar",
+        "title": "Deze space is geüpgraded"
+      }
+    }
+  },
+  "spaceSettings": {
+    "actions": {
+      "copyAddress": "Space-adres kopiëren",
+      "open": "Space-instellingen openen",
+      "openShort": "Space-instellingen"
+    },
+    "advanced": {
+      "address": "Volledig adres",
+      "altAliases": "Alternatieve aliassen",
+      "history": {
+        "openPredecessor": "Openen",
+        "openSuccessor": "Openen",
+        "predecessor": "Vervangt {{spaceId}}",
+        "successor": "Vervanging: {{spaceId}}",
+        "title": "Upgradegeschiedenis"
+      },
+      "permissions": "Jouw rechten",
+      "predecessor": "Voorganger",
+      "replacement": "Vervanging",
+      "roomType": "Kamertype",
+      "roomVersion": "Kamerversie",
+      "roomVersionStability": "Versiestabiliteit",
+      "upgrade": {
+        "action": "Space upgraden",
+        "disabled": {
+          "already-default": "Deze space gebruikt al de standaard kamerversie van de homeserver.",
+          "already-replaced": "Deze space heeft al een vervanging.",
+          "capability-loading": "Kamerversiemogelijkheden worden nog geladen.",
+          "permission-denied": "Je hebt geen toestemming om deze space te upgraden.",
+          "settings-loading": "Space-instellingen worden nog geladen."
+        },
+        "noTarget": "Er wordt momenteel geen upgradeversie aanbevolen.",
+        "replacementCreated": "Vervangende space aangemaakt: {{spaceId}}",
+        "target": "Doel: kamerversie {{version}}",
+        "title": "Upgraden",
+        "upgrading": "Upgraden..."
+      },
+      "versionUpgrade": {
+        "description": "Deze space gebruikt een onstabiele kamerversie en je hebt toestemming om deze te upgraden.",
+        "title": "Upgrade aanbevolen"
+      }
+    },
+    "aliases": {
+      "aliasLabel": "Space-alias",
+      "canonicalDescription": "De hoofdalias moet al bestaan voordat deze het hoofdadres van de space kan worden.",
+      "description": "Beheer space-adressen die worden gebruikt voor delen en ontdekken.",
+      "permalinkDescription": "Deelbare matrix.to-link voor deze space.",
+      "setAsPrimaryDescription": "Stel dit na het toevoegen in als hoofdadres van de space.",
+      "validation": {
+        "duplicate": "Die alias is al gepubliceerd voor deze space."
+      }
+    },
+    "cards": {
+      "advanced": {
+        "description": "Bekijk protocol-ID’s, compatibiliteit en upgrade deze space.",
+        "title": "Spaceversie en -status"
+      },
+      "contents": {
+        "description": "Bekijk en organiseer de kamers in deze space.",
+        "title": "Kamers en subspaces"
+      },
+      "general": {
+        "description": "Wijzig de spacenaam, het onderwerp, de avatar en de banner.",
+        "title": "Spaceprofiel"
+      },
+      "members": {
+        "description": "Zoek iemand en beheer diens rol in deze space.",
+        "title": "Spaceleden"
+      },
+      "roles": {
+        "description": "Deze rechten gelden voor de space zelf. Elke kamer erin heeft eigen rechten.",
+        "title": "Spacerechten"
+      },
+      "soundboard": {
+        "description": "Beheer spacebrede soundboardbundels die door onderliggende kamers worden overgenomen.",
+        "title": "Spacesoundboard"
+      },
+      "visibility": {
+        "description": "Kies wie kan deelnemen, geschiedenis kan lezen en deze space kan vinden.",
+        "title": "Toegang en vindbaarheid"
+      }
+    },
+    "contents": {
+      "childType": {
+        "room": "Kamer",
+        "space": "Subspace"
+      },
+      "empty": "Deze space bevat nog geen kamers.",
+      "removeChild": "Verwijderen uit space",
+      "removeDialog": {
+        "description": "{{child}} verwijderen uit {{parent}}? Hiermee wordt alleen de koppeling verwijderd. De kamer of space zelf wordt niet verwijderd.",
+        "submit": "Verwijderen",
+        "title": "Verwijderen uit space"
+      },
+      "rooms": "Kamers",
+      "spaceId": "Space-ID",
+      "subspaces": "Subspaces"
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "Uitsnede toepassen",
+        "change": "Wijzigen",
+        "cropDescription": "Kies het deel van de afbeelding dat als space-avatar wordt gebruikt.",
+        "cropTitle": "Avatar positioneren",
+        "markedForRemoval": "Avatar wordt verwijderd.",
+        "remove": "Verwijderen",
+        "selected": "Geselecteerd: {{name}}",
+        "upload": "Avatar uploaden"
+      },
+      "banner": {
+        "clickToChange": "Banner wijzigen",
+        "markedForRemoval": "Banner wordt verwijderd.",
+        "remove": "Verwijderen",
+        "selected": "Geselecteerd: {{name}}"
+      },
+      "errors": {
+        "emptyName": "Spacenaam mag niet leeg zijn."
+      },
+      "fields": {
+        "banner": "Banner"
+      }
+    },
+    "leave": {
+      "action": "Space verlaten",
+      "description": "Verlaat deze space en verwijder hem uit de huidige spacelijst.",
+      "leaving": "Verlaten...",
+      "title": "Space verlaten"
+    },
+    "leaveDialog": {
+      "description": "Deze space wordt verwijderd uit je spacelijst. Mogelijk heb je een uitnodiging nodig om opnieuw deel te nemen.",
+      "title": "{{spaceName}} verlaten?"
+    },
+    "loading": "Space-instellingen laden...",
+    "permissions": {
+      "changeVisibility": "Toegang wijzigen",
+      "editAvatar": "Media bewerken",
+      "editChildren": "Inhoud bewerken",
+      "editName": "Naam bewerken",
+      "editTopic": "Onderwerp bewerken",
+      "invite": "Leden uitnodigen",
+      "upgrade": "Kamer upgraden"
+    },
+    "roles": {
+      "target": "space"
+    },
+    "soundboard": {
+      "description": "Soundboardbundels die in deze space zijn opgeslagen, worden automatisch overgenomen door alle spraakkanalen erin."
+    },
+    "tabs": {
+      "advanced": "Geavanceerd",
+      "contents": "Inhoud",
+      "general": "Algemeen",
+      "members": "Leden",
+      "roles": "Rollen",
+      "soundboard": "Soundboard",
+      "visibility": "Toegang"
+    },
+    "title": "Space-instellingen",
+    "visibility": {
+      "directoryVisibilityDescription": "Maak deze openbare space vindbaar in de openbare spacelijst.",
+      "directoryVisibilityRaw": "Huidige protocolwaarde: {{value}}",
+      "fields": {
+        "canonicalAlias": "Hoofdalias",
+        "directoryVisibility": "Vermelden in spacelijst",
+        "guestAccess": "Gasttoegang toestaan",
+        "historyVisibility": "Zichtbaarheid van geschiedenis",
+        "joinRule": "Toegangsregel"
+      },
+      "guestAccessDescription": "Laat gastgebruikers deelnemen wanneer de homeserver gasten ondersteunt.",
+      "joinRuleRaw": "Huidige protocolwaarde: {{value}}"
+    }
+  },
+  "timeline": {
+    "chat": {
+      "members": "Leden",
+      "roomNotFound": "Kamer niet gevonden"
+    },
+    "codeBlock": {
+      "actions": {
+        "collapse": "Codeblok inklappen",
+        "copy": "Code kopiëren",
+        "expand": "Meer tonen",
+        "restore": "Codeblok tonen",
+        "showLess": "Minder tonen"
+      },
+      "label": "Codeblok"
+    },
+    "composer": {
+      "actions": {
+        "cancelReply": "Antwoord annuleren",
+        "emojiPicker": "Emojikiezer",
+        "gifPicker": "GIF-kiezer",
+        "send": "Verzenden",
+        "sending": "Verzenden",
+        "uploadAttachment": "Bestand of afbeelding uploaden"
+      },
+      "attachments": {
+        "cancelUpload": "Upload annuleren",
+        "dropOverlayDescription": "Ze worden eerst in het berichtveld geplaatst zodat je ze kunt controleren.",
+        "dropOverlayTitle": "Sleep je bestanden hierheen om te uploaden",
+        "errors": {
+          "multipleFailed_one": "{{count}} bijlage kon niet worden geüpload. Bekijk het mislukte bestand hieronder.",
+          "multipleFailed_other": "{{count}} bijlagen konden niet worden geüpload. Bekijk de mislukte bestanden hieronder.",
+          "sendFailed": "Verzenden van bijlage mislukt.",
+          "tooLarge": "{{name}} is te groot. De maximale bestandsgrootte voor uploads is {{max}}, dit bestand is {{current}}.",
+          "tooLargeLabel": "Te groot",
+          "uploadFailed": "Uploaden van bijlage mislukt.",
+          "uploadFailedLabel": "Upload mislukt"
+        },
+        "failed": "Upload mislukt",
+        "itemEncrypting": "Versleutelen...",
+        "itemEncryptingPercent": "Versleutelen… {{percent}}%",
+        "itemFailed": "Mislukt",
+        "itemPreparing": "Voorbereiden...",
+        "itemReady": "Gereed",
+        "itemStaged": "Klaar om te verzenden",
+        "itemStaging": "Klaarzetten...",
+        "itemStagingPercent": "Klaarzetten… {{percent}}%",
+        "itemUploading": "Uploaden...",
+        "itemUploadingPercent": "Uploaden… {{percent}}%",
+        "metadataEmpty": "Er is geen verwijderbare metadata gevonden.",
+        "metadataGifDetails": "Het verwijderen van metadata wordt niet ondersteund voor GIF-bestanden. Ongewijzigd geüpload.",
+        "metadataNotRemoved": "Metadata niet verwijderd",
+        "metadataRemoved_one": "Verwijderd ({{count}})",
+        "metadataRemoved_other": "Verwijderd ({{count}})",
+        "metadataRetained_one": "Behouden ({{count}})",
+        "metadataRetained_other": "Behouden ({{count}})",
+        "metadataRetainedEmpty": "Er is geen aanvullende metadata behouden.",
+        "metadataRetainedReason": "Weergavemetadata blijft behouden om het uiterlijk van de afbeelding te bewaren.",
+        "metadataReview": "Metadata bekijken",
+        "metadataSkippedDetails": "Geüpload zonder de afbeeldingsmetadata te verwijderen.",
+        "metadataTruncated": "Sommige grote metadatawaarden zijn ingekort in dit voorbeeld.",
+        "metadataUnchanged": "Er is niets verwijderd.",
+        "one": "1 bijlage",
+        "readyMany_one": "{{count}} bijlage",
+        "readyMany_other": "{{count}} bijlagen",
+        "readyToSend": "Klaar om te verzenden",
+        "remove": "Bijlage verwijderen",
+        "removeNamed": "{{name}} verwijderen",
+        "retry": "Upload opnieuw proberen",
+        "retryNamed": "{{name}} opnieuw proberen",
+        "review": "Controleren vóór verzenden",
+        "sendAnywayNamed": "{{name}} toch verzenden zonder metadata te verwijderen",
+        "uploading": "Uploaden...",
+        "uploadingCountPercent_one": "Uploaden ({{count}}) · {{percent}}%",
+        "uploadingCountPercent_other": "Uploaden ({{count}}) · {{percent}}%",
+        "uploadingPercent": "Uploaden {{percent}}%",
+        "uploadProgressNamed": "Uploadvoortgang voor {{name}}"
+      },
+      "checkingPermissions": "Je schrijfrechten worden gecontroleerd…",
+      "draftSaveFailed": "Concept kon niet veilig worden opgeslagen. Houd dit venster open en probeer het opnieuw.",
+      "permissionsUnavailable": "Je schrijfrechten konden niet worden gecontroleerd.",
+      "postingRestricted": "Je hebt geen toestemming om berichten te plaatsen in deze kamer.",
+      "recoverDraft": "Nieuw opgeslagen concept starten",
+      "replyingTo": "Antwoorden op",
+      "roomUpgraded": "Dit gesprek gaat verder in de nieuwe kamer."
+    },
+    "gifPicker": {
+      "actions": {
+        "clearSearch": "GIF-zoekopdracht wissen",
+        "sendGifUrl": "GIF-URL verzenden",
+        "sendGifUrlFromHost": "GIF-URL verzenden · {{host}}"
+      },
+      "categories": {
+        "browseAria": "Blader door {{category}}-GIF’s"
+      },
+      "disabledPlaceholder": "GIF-zoeken uitgeschakeld in instellingen",
+      "empty": {
+        "disabled": "Schakel GIF-zoeken in en configureer een aangepast eindpunt in de instellingen om de kiezer te gebruiken.",
+        "noCustomStickers": "Geen aangepaste stickers beschikbaar in deze kamer.",
+        "noGifsMatched": "Geen GIF’s gevonden voor je zoekopdracht.",
+        "noStickersMatched": "Geen stickers gevonden voor je zoekopdracht.",
+        "searchPrompt": "Zoek een GIF om de URL ervan in de kamer te plaatsen."
+      },
+      "tabs": {
+        "gif": "GIF",
+        "stickers": "STICKERS"
+      },
+      "untrustedOrigins": {
+        "allowCompact": "Toestaan",
+        "allowHost": "Host toestaan",
+        "allowHostAria": "Afbeeldingen van {{origin}} altijd laden",
+        "allowHostTooltip": "Externe afbeeldingen van {{origin}} altijd laden",
+        "allowPrefix": "Toestaan",
+        "banner": "Externe voorbeeldhosts geblokkeerd",
+        "loadCompact": "Laden",
+        "loadPreview": "Voorbeeld laden",
+        "tooltip": "Voorbeelden van andere hosts dan je zoekeindpunt blijven geblokkeerd totdat je ze toestaat, zodat externe hosts je IP-adres niet zien."
+      }
+    },
+    "invite": {
+      "decline": "Afwijzen",
+      "declineAndBlock": "Afwijzen en blokkeren",
+      "dm": {
+        "accept": "Beginnen met chatten",
+        "title": "{{user}} heeft je uitgenodigd om te chatten"
+      },
+      "room": {
+        "accept": "Accepteren",
+        "subtitle": "Uitgenodigd door {{user}}",
+        "title": "Je bent uitgenodigd voor {{room}}"
+      }
+    },
+    "jumpToPresent": {
+      "action": "Naar nieuwste berichten"
+    },
+    "linkPreview": {
+      "open": "{{title}} openen",
+      "play": "{{title}} afspelen"
+    },
+    "loading": "Berichten laden…",
+    "loadOlder": "Oudere berichten laden",
+    "location": {
+      "fallbackName": "Locatie"
+    },
+    "markers": {
+      "beginning": "Begin van tijdlijn",
+      "newBadge": "NIEUW",
+      "newMessages": "Nieuwe berichten",
+      "newMessagesOnDate": "Nieuwe berichten, {{date}}"
+    },
+    "media": {
+      "actions": {
+        "openInBrowser": "Openen in browser"
+      },
+      "audio": {
+        "fallbackName": "Audio",
+        "loadFailed": "Laden van audio mislukt.",
+        "loadingAction": "Laden",
+        "loop": {
+          "disable": "Herhalen uitschakelen",
+          "enable": "Herhalen inschakelen",
+          "label": "Herhalen"
+        },
+        "mute": "Audio dempen",
+        "ready": "Klaar om af te spelen",
+        "seek": "Audiopositie aanpassen",
+        "trackerFailed": "Afspelen van tracker mislukt.",
+        "trackerModule": "Trackermodule",
+        "unmute": "Dempen van audio opheffen",
+        "volume": "Volume"
+      },
+      "file": {
+        "downloadFailed": "Downloaden mislukt.",
+        "fallbackName": "bijlage",
+        "previewTruncated": "Voorbeeld ingekort. Download het bestand om het volledig te lezen."
+      },
+      "image": {
+        "actions": {
+          "collapse": "Afbeelding inklappen",
+          "copy": "Afbeelding kopiëren",
+          "copying": "Afbeelding kopiëren...",
+          "expand": "Afbeelding uitklappen",
+          "view": "Afbeelding bekijken"
+        },
+        "alwaysAllow": "Altijd toestaan",
+        "alwaysAllowAria": "Afbeeldingen van {{origin}} altijd laden",
+        "alwaysAllowTooltip": "Externe afbeeldingen van {{origin}} altijd laden",
+        "cachedPreviewLabel": "Voorbeeld uit cache",
+        "downloadName": "afbeelding",
+        "errors": {
+          "tooLarge": "Afbeelding te groot",
+          "unavailable": "Niet beschikbaar"
+        },
+        "loadFromOrigin": "Afbeelding laden van {{origin}}",
+        "loadFullImage": "Volledige afbeelding laden",
+        "loading": "Afbeelding laden...",
+        "loadingFromOrigin": "Afbeelding laden van {{origin}}...",
+        "loadingFullImage": "Volledige afbeelding laden...",
+        "previewTitle": "Afbeeldingsvoorbeeld"
+      },
+      "uploading": "Uploaden...",
+      "video": {
+        "fallbackName": "Video"
+      }
+    },
+    "members": {
+      "actions": {
+        "changeRole": "Rol wijzigen",
+        "copyUserMxid": "Matrix-ID van gebruiker kopiëren",
+        "openDm": "DM openen"
+      },
+      "errors": {
+        "actionFailed": "Deelnemersactie mislukt: {{error}}"
+      },
+      "expandWidth": "Ledenlijst uitklappen",
+      "resizeHeight": "Hoogte van ledenlijst wijzigen",
+      "resizeWidth": "Breedte van ledenlijst wijzigen",
+      "search": {
+        "clear": "Zoekopdracht naar leden wissen",
+        "label": "Leden zoeken",
+        "noResults": "Geen leden gevonden."
+      },
+      "status": {
+        "openingDm": "DM openen…"
+      }
+    },
+    "message": {
+      "actions": {
+        "confirmDelete": "Bericht verwijderen",
+        "copyEventJson": "Gebeurtenis-JSON kopiëren",
+        "copyLink": "Link kopiëren",
+        "deleteWithShortcut": "Bericht verwijderen (Shift+klik om bevestiging over te slaan)",
+        "discard": "Verwijderen",
+        "edit": "Bericht bewerken",
+        "reply": "Antwoorden",
+        "retry": "Opnieuw proberen"
+      },
+      "call": {
+        "declined": "Oproep geweigerd",
+        "ended": "Gesprek beëindigd",
+        "inCall": "In gesprek",
+        "incomingVideo": "Inkomende video-oproep",
+        "incomingVoice": "Inkomende spraakoproep",
+        "ongoing": "Bezig",
+        "outgoingVideo": "Uitgaande video-oproep",
+        "outgoingVoice": "Uitgaande spraakoproep",
+        "theyDeclined": "De oproep is geweigerd",
+        "video": "Video-oproep",
+        "voice": "Spraakoproep",
+        "youDeclined": "Je hebt de oproep geweigerd"
+      },
+      "deleted": "Bericht verwijderd",
+      "deleteDialog": {
+        "description": "Dit kan niet ongedaan worden gemaakt. Het bericht wordt voor iedereen verwijderd.",
+        "title": "Bericht verwijderen?"
+      },
+      "deleteFailed": "Kan het bericht niet verwijderen. Probeer het opnieuw.",
+      "edit": {
+        "enter": "enter:",
+        "escape": "escape:",
+        "failed": "Opslaan van bewerking mislukt.",
+        "placeholder": "Bericht bewerken",
+        "saving": "opslaan…"
+      },
+      "edited": "(bewerkt)",
+      "encrypted": {
+        "beforeJoin": "Dit bericht is verzonden voordat je deelnam. Je hebt geen toegang tot de versleutelingssleutel.",
+        "confirmDevice": "Bevestig dit apparaat met een ander ingelogd apparaat of je herstelsleutel om toegang te krijgen tot beschikbare berichtgeschiedenis.",
+        "historyUnavailable": "Dit apparaat heeft de sleutel voor dit oudere bericht niet en er is geen sleutelback-up beschikbaar. Het is mogelijk nog leesbaar op een ouder apparaat.",
+        "identityChanged": "De identiteit van de afzender is niet meer geverifieerd. Controleer de identiteit op een vertrouwde manier voordat je nieuwe berichten vertrouwt.",
+        "missingKey": "Dit apparaat heeft de sleutel voor dit bericht niet. Deze kan beschikbaar komen vanaf een ander apparaat of een back-up.",
+        "reviewDevice": "Apparaatconfiguratie bekijken",
+        "title": "Versleuteld bericht niet beschikbaar",
+        "unknown": "Dit bericht kan niet worden ontsleuteld op dit apparaat. Controleer een ander ingelogd apparaat of vraag de afzender een nieuw bericht te sturen.",
+        "unknownSender": "Het verzendende apparaat kon niet veilig worden geïdentificeerd. Dit kan ook voorkomen bij geïmporteerde geschiedenis. Vraag de afzender om het apparaat te controleren en een nieuw bericht te sturen.",
+        "unsignedSender": "De afzender heeft dit verzendende apparaat niet bevestigd. Vraag de afzender om de apparaatconfiguratie af te ronden en een nieuw bericht te sturen.",
+        "unsupported": "Dit bericht gebruikt versleuteling die deze app niet kan lezen. Controleer op een app-update of vraag de afzender een nieuw bericht te sturen.",
+        "withheld": "Het apparaat van de afzender heeft de sleutel voor dit bericht niet gedeeld. Vraag de afzender om het apparaat te controleren en een nieuw bericht te sturen.",
+        "withheldUnverified": "De afzender heeft de sleutel van dit bericht niet gedeeld omdat dit apparaat niet aan de beveiligingsvereisten voldeed. Controleer je apparaatconfiguratie; hiermee wordt dit oudere bericht mogelijk niet hersteld."
+      },
+      "errors": {
+        "unsupportedEvent": "Niet-ondersteunde gebeurtenis ({{eventType}})"
+      },
+      "status": {
+        "discarding": "Verwijderen…",
+        "retrying": "Opnieuw proberen…",
+        "sending": "Verzenden"
+      },
+      "undelivered": "Niet bezorgd"
+    },
+    "noRecentMessages": "Geen recente berichten",
+    "pins": {
+      "close": "Vastgezette berichten sluiten",
+      "empty": "Geen vastgezette berichten.",
+      "failed": "Kan vastgezette berichten niet laden.",
+      "loading": "Vastgezette berichten laden…",
+      "loadingMessage": "Bericht laden…",
+      "pin": "Bericht vastzetten",
+      "title": "Vastgezette berichten",
+      "unavailable": "Bericht niet beschikbaar",
+      "unpin": "Bericht losmaken",
+      "writeFailed": "Kan vastgezette berichten niet bijwerken. Controleer je rechten en probeer het opnieuw."
+    },
+    "reactions": {
+      "add": "Reactie toevoegen",
+      "empty": "Geen reacties.",
+      "failed": "Kan de reactie niet bijwerken. Probeer het opnieuw.",
+      "loadFailed": "Niet alle reacties konden worden geladen.",
+      "loading": "Reacties laden…",
+      "more": "Meer reacties",
+      "others_one": "{{count}} andere persoon",
+      "others_other": "{{count}} anderen",
+      "preview": "<emoji/> van <people/>",
+      "reactWith": "Reageren met {{emoji}}",
+      "senders": "Mensen die met {{emoji}} hebben gereageerd",
+      "sendFailed": "Kan {{emoji}} niet verzenden.",
+      "summary_one": "{{emoji}}, {{count}} reactie",
+      "summary_other": "{{emoji}}, {{count}} reacties",
+      "title": "Reacties",
+      "view": "Reacties bekijken"
+    },
+    "roomHeader": {
+      "actions": {
+        "openSettings": "Kamerinstellingen openen",
+        "toggleMemberList": "Ledenlijst in-/uitklappen"
+      },
+      "encryption": {
+        "encrypted": "Eind-tot-eind versleutelde kamer",
+        "notEncrypted": "Niet versleuteld"
+      },
+      "resizePanel": "Formaat van paneel voor threads en vastgezette berichten wijzigen"
+    },
+    "search": {
+      "actions": {
+        "close": "Zoeken sluiten",
+        "jump": "Ga naar"
+      },
+      "emptyQuery": "Typ minstens 2 tekens.",
+      "indexing": "Versleutelde geschiedenis wordt nog geïndexeerd.",
+      "loading": "Zoeken",
+      "noResults": "Geen resultaten",
+      "pagination": {
+        "next": "Volgende pagina",
+        "previous": "Vorige pagina",
+        "range": "{{start}}-{{end}}"
+      },
+      "placeholder": "Berichten zoeken",
+      "scope": {
+        "all": "Alles",
+        "room": "Kamer"
+      },
+      "title": "Zoeken",
+      "warnings": {
+        "local": "Sommige versleutelde resultaten zijn niet beschikbaar.",
+        "localQuery": "Sommige versleutelde resultaten konden niet worden doorzocht voor deze zoekopdracht.",
+        "server": "Sommige homeserverresultaten zijn niet beschikbaar."
+      }
+    },
+    "sendFailure": {
+      "actions": {
+        "checkAgain": "Opnieuw controleren",
+        "confirmDevice": "Dit apparaat bevestigen",
+        "confirmIgnore": "Waarschuwingen negeren en opnieuw proberen",
+        "confirmRemove": "Verificatie verwijderen en opnieuw proberen",
+        "ignoreWarnings": "Apparaatwaarschuwingen negeren…",
+        "removeVerification": "Eerdere verificatie verwijderen…",
+        "resetOverride": "Uitzondering herstellen",
+        "verifyContact": "Contact opnieuw verifiëren"
+      },
+      "crossVerificationRequired": {
+        "description": "Gebruik een ander ingelogd apparaat of je herstelsleutel. Zodra dit apparaat gereed is, probeert Tungstn dit bericht in de wachtrij opnieuw te verzenden.",
+        "title": "Bevestig dit apparaat om te verzenden"
+      },
+      "details": "Technische details",
+      "generic": {
+        "description": "Probeer het opnieuw. Als verzenden nog steeds mislukt, controleer dan je verbinding en de berichtdetails hieronder.",
+        "title": "Bericht kon niet worden verzonden"
+      },
+      "identityViolations": {
+        "description": "Een eerder geverifieerd contact heeft een andere versleutelde identiteit. Controleer dit bij dit contact en verifieer opnieuw om het verzenden van dit bericht te hervatten.",
+        "title": "Een geverifieerde identiteit is gewijzigd"
+      },
+      "insecureDevices": {
+        "description": "Vraag de onderstaande personen om deze apparaten in hun eigen app te bevestigen en kies daarna Opnieuw controleren. Je kunt hun apparaten niet voor hen bevestigen.",
+        "title": "Een contact moet een apparaat bevestigen"
+      },
+      "invalidMimeType": {
+        "description": "Verwijder dit bericht en voeg de bijlage opnieuw toe met een geldig type.",
+        "title": "Bijlagetype is ongeldig"
+      },
+      "missingMedia": {
+        "description": "Verwijder dit bericht en voeg het bestand opnieuw toe.",
+        "title": "Bijlagegegevens zijn niet meer beschikbaar"
+      },
+      "otherOptions": "Andere opties",
+      "override": {
+        "devices": "Hiermee worden vertrouwenswaarschuwingen voor precies deze apparaten blijvend genegeerd op dit account. Toekomstige versleutelde berichten kunnen met deze apparaten worden gedeeld totdat je de uitzondering herstelt in de apparaatinstellingen.",
+        "identities": "Hiermee wordt je eerdere verificatie van deze personen verwijderd en wordt opnieuw geprobeerd het bericht te verzenden. Toekomstige berichten behandelen hen als niet geverifieerd totdat je hen opnieuw verifieert.",
+        "matching_one": "Probeer ook {{count}} bericht met hetzelfde probleem opnieuw",
+        "matching_other": "Probeer ook {{count}} berichten met hetzelfde probleem opnieuw",
+        "ordering": "Het bericht kan aankomen na nieuwere berichten; de oorspronkelijke volgorde kan niet worden hersteld.",
+        "title": "Vertrouwen wijzigen voor toekomstige berichten?"
+      },
+      "partial": "{{resolved}} berichten opnieuw verzonden, {{stale}} gewijzigd en {{failed}} konden niet worden hervat. Bekijk de overige berichten.",
+      "settingUpDevice": "Bevestig dit apparaat in het configuratievenster. Je bericht in de wachtrij wordt automatisch opnieuw verzonden zodra het apparaat klaar is.",
+      "setupAlreadyOpen": "Apparaatconfiguratie is al geopend. Rond deze af of sluit het venster en probeer dit bericht opnieuw te verzenden.",
+      "stale": "Het probleem met dit bericht is gewijzigd. Bekijk de huidige status voordat je het opnieuw probeert.",
+      "transient": {
+        "description": "Controleer je verbinding en probeer het opnieuw. Je bericht staat nog in de wachtrij; je hoeft het niet opnieuw te schrijven.",
+        "title": "Verzenden onderbroken"
+      },
+      "unknown": {
+        "description": "Tungstn kon het probleem niet vaststellen. Je kunt het opnieuw proberen of dit bericht verwijderen; er worden geen beveiligingsinstellingen gewijzigd.",
+        "title": "Bericht vereist aandacht"
+      },
+      "verification": {
+        "completing": "Wachten tot beide kanten de verificatie hebben afgerond…",
+        "starting": "Verificatie starten…",
+        "waiting": "Wachten tot {{userId}} het verificatieverzoek accepteert…"
+      },
+      "waitingForSdk": "Wachten tot de berichtstatus is bijgewerkt…"
+    },
+    "thread": {
+      "archiveFailed": "Kan dit bericht niet archiveren. Je oorspronkelijke concept is nog opgeslagen. Probeer het opnieuw zodra beveiligde opslag beschikbaar is.",
+      "archiveUnreadable": "Dit opgeslagen bericht kon niet worden gelezen. De versleutelde kopie blijft bewaard.",
+      "attachFile": "Bestand toevoegen aan thread",
+      "checkDelivery": "Bezorging controleren",
+      "close": "Thread sluiten",
+      "deliveryUnconfirmed": "Bezorging niet bevestigd",
+      "empty": "Geen antwoorden in deze thread.",
+      "failed": "Threadberichten konden niet worden geladen.",
+      "fileNotSent": "Bestand niet verzonden",
+      "fileSendFailed": "Kan dit bestand niet naar de oorspronkelijke thread verzenden. Probeer het hier opnieuw te verzenden of verwijder het.",
+      "fileUnavailable": "De oorspronkelijke thread is niet beschikbaar. Je bestand staat hier nog.",
+      "fileUnconfirmed": "Bezorging van het bestand is niet bevestigd. Controleer opnieuw nadat de verbinding is hersteld.",
+      "latest": "Nieuwste antwoorden tonen",
+      "loading": "Thread laden…",
+      "messageCount_one": "{{count}} bericht",
+      "messageCount_other": "{{count}} berichten",
+      "oneFile": "Kies één bestand tegelijk voor deze thread.",
+      "open": "Thread bekijken",
+      "positionUnavailable": "Je opgeslagen positie is niet beschikbaar.",
+      "previewUnavailable": "Nieuwste antwoord niet beschikbaar",
+      "recoveryFailed": "Kan dit threadbericht in de wachtrij niet bijwerken.",
+      "reply": "Antwoorden in thread",
+      "retryFile": "Bestand opnieuw verzenden",
+      "rootRedacted": "Het oorspronkelijke bericht is verwijderd.",
+      "savedReplyTarget": "Antwoord op {{name}} · {{event}}",
+      "savedSubmissions": "Opgeslagen berichten ({{total}})",
+      "savedText": "Opgeslagen berichttekst",
+      "sendFailed": "Kan niet naar deze thread verzenden. Je tekst staat nog in het concept.",
+      "sendFile": "Bestand verzenden",
+      "start": "Thread starten",
+      "startBlankDraft": "Leeg concept starten",
+      "submissionAccepted": "Geaccepteerd door de verzendwachtrij",
+      "submissionUnsent": "Bericht is niet verzonden",
+      "title": "Thread",
+      "unavailable": "Het oorspronkelijke bericht of de geschiedenis ervan is niet beschikbaar.",
+      "unconfirmed": "Bezorging is niet bevestigd. Controleer opnieuw nadat de verbinding is hersteld, of begin een leeg concept om een ander bericht te schrijven. Dit bericht blijft opgeslagen.",
+      "write": "Schrijf in thread"
+    },
+    "threads": {
+      "close": "Threads sluiten",
+      "dismissUnreadPill": "Melding van ongelezen threads sluiten",
+      "empty": "Geen threads gevonden.",
+      "emptyLoaded": "Geen threads gevonden in de geladen geschiedenis.",
+      "failed": "Kan threads niet laden.",
+      "loadedTitle": "Threads in geladen geschiedenis",
+      "loading": "Threads laden…",
+      "more": "Meer threads laden",
+      "partial": "Toont threads uit maximaal 200 recent geladen kamergebeurtenissen. Oudere threads kunnen ontbreken.",
+      "title": "Threads",
+      "titleUnread_one": "Threads ({{count}} ongelezen)",
+      "titleUnread_other": "Threads ({{count}} ongelezen)",
+      "titleUnreadMention_one": "Threads ({{count}} ongelezen, bevat vermeldingen)",
+      "titleUnreadMention_other": "Threads ({{count}} ongelezen, bevat vermeldingen)",
+      "unavailableRoot": "Thread {{id}}",
+      "unreadMentionStatus": "Ongelezen thread met vermeldingen",
+      "unreadPill_one": "{{count}} ongelezen thread",
+      "unreadPill_other": "{{count}} ongelezen threads",
+      "unreadStatus": "Ongelezen thread"
+    },
+    "upgrade": {
+      "newRoom": {
+        "historyUnavailable": "Vorige kamer is niet beschikbaar op dit account.",
+        "title": "Deze kamer zet een oudere kamer voort",
+        "viewPreviousRoom": "Vorige kamer bekijken"
+      },
+      "oldRoom": {
+        "cancelRequest": "Aanvraag annuleren",
+        "cancelRequestFailed": "Kan de toegangsaanvraag niet annuleren.",
+        "joinFailed": "Kan niet deelnemen aan de nieuwe kamer.",
+        "joinReplacement": "Deelnemen aan nieuwe kamer",
+        "openReplacement": "Nieuwe kamer openen",
+        "requestAccess": "Toegang aanvragen",
+        "requestFailed": "Kan geen toegang aanvragen tot de nieuwe kamer.",
+        "requestPending": "Aanvraag in behandeling",
+        "title": "Deze kamer is vervangen"
+      }
+    }
+  },
+  "updater": {
+    "admin": "Vraag je beheerder om deze installatie bij te werken.",
+    "autoUpdate": "Automatisch bijwerken",
+    "autoUpdateHint": "Updates op de achtergrond downloaden en bij het afsluiten installeren als deze installatie dat ondersteunt.",
+    "call": "Je gesprek wordt beëindigd.",
+    "check": "Controleren op updates",
+    "checking": "Controleren op updates…",
+    "confirm": "Opnieuw opstarten om Tungstn bij te werken?",
+    "current": "Tungstn is up-to-date.",
+    "dev": "Automatische updates zijn uitgeschakeld in ontwikkelbuilds.",
+    "downloading": "{{version}} downloaden · {{percent}}%",
+    "downloadOnly": "Alleen downloaden",
+    "downloadOnlyHint": "Updates op de achtergrond downloaden. Herstart Tungstn wanneer je ze wilt installeren.",
+    "failedDownload": "Kan de update niet ophalen en verifiëren. Controleer je verbinding en probeer het opnieuw.",
+    "failedInstall": "De update is niet voltooid. Probeer het opnieuw of download het installatieprogramma via Release notes.",
+    "installer": "Installeer het desktoppakket via Release notes om automatische updates te ontvangen.",
+    "installing": "{{version}} installeren…",
+    "managed": "Gebruik je pakketbeheerder om Tungstn bij te werken.",
+    "manual": "Automatische updates uitschakelen",
+    "manualHint": "Zoek handmatig naar updates en kies wanneer je ze installeert.",
+    "modeLabel": "Voorkeur voor automatische updates",
+    "modeSaveFailed": "Je updatevoorkeur kon niet worden opgeslagen. Probeer het opnieuw.",
+    "move": "Kopieer Tungstn naar Programma’s of je persoonlijke map Programma’s en open die kopie.",
+    "paused": "Automatische updatepogingen voor deze versie zijn gepauzeerd. Probeer het opnieuw of gebruik het volledige installatieprogramma via Release notes.",
+    "progress": "Update downloaden",
+    "ready": "Versie {{version}} staat klaar. Herstart via de titelbalk om de update te installeren.",
+    "restart": "Opnieuw opstarten om bij te werken",
+    "retry": "Opnieuw proberen",
+    "share": "Schermdeling wordt gestopt.",
+    "stay": "Doorwerken",
+    "transfer": "Actieve bestandsoverdrachten worden onderbroken."
+  },
+  "uploads": {
+    "emoticons": {
+      "tooLarge": "Emoji- en stickerafbeeldingen mogen niet groter zijn dan 8 MiB."
+    },
+    "images": {
+      "busy": "Er worden te veel afbeeldingen voorbereid. Wacht even en probeer het opnieuw.",
+      "cancelled": "Het voorbereiden van de afbeelding is geannuleerd.",
+      "failed": "De metadata van de afbeelding kon niet worden verwijderd. Probeer het opnieuw of kies een andere afbeelding.",
+      "invalid": "Deze afbeelding is beschadigd of bevat tegenstrijdige metadata. Kies een andere afbeelding.",
+      "preparationFailedLabel": "Afbeelding niet geüpload",
+      "sendAnyway": "Toch verzenden",
+      "timeout": "Het voorbereiden van de afbeelding duurde te lang. Probeer een kleinere afbeelding.",
+      "tooLarge": "Deze afbeelding is te groot om voor te bereiden. Kies een afbeelding kleiner dan 64 MiB.",
+      "unavailable": "Het hulpprogramma voor het voorbereiden van afbeeldingen is niet beschikbaar. Herstart Tungstn of installeer de app opnieuw en probeer het nogmaals.",
+      "unsupported": "Van dit afbeeldingsformaat of deze variant kan de metadata nog niet worden verwijderd. Kies een JPEG-, PNG-, WebP-, TIFF- of BMP-afbeelding of een GIF (wordt ongewijzigd geüpload)."
+    }
+  },
+  "userInfo": {
+    "localTrustOverrides": {
+      "description": "Deze Matrix-sessies kunnen versleutelde berichten ontvangen ondanks waarschuwingen voor niet-ondertekende sessies.",
+      "resetting": "Herstellen…",
+      "title": "Lokale vertrouwensuitzonderingen"
+    },
+    "verification": {
+      "start": "Identiteit verifiëren",
+      "starting": "Verificatie starten…",
+      "status": {
+        "unavailable": {
+          "description": "Deze gebruiker stelt momenteel geen cross-signing-identiteit beschikbaar die kan worden geverifieerd.",
+          "title": "Verificatie niet beschikbaar"
+        },
+        "unverified": {
+          "description": "Je hebt de identiteit van deze gebruiker nog niet geverifieerd. Vergelijk emoji’s om te bevestigen dat je met de juiste persoon praat.",
+          "title": "Niet geverifieerd"
+        },
+        "verified": {
+          "description": "Je hebt de identiteit van deze gebruiker geverifieerd. De huidige cross-signing-identiteit wordt vertrouwd.",
+          "title": "Geverifieerd"
+        },
+        "violation": {
+          "description": "De eerder geverifieerde identiteit van deze gebruiker is gewijzigd. Verifieer deze gebruiker opnieuw voordat je de identiteit vertrouwt.",
+          "title": "Identiteit gewijzigd"
+        }
+      }
+    }
+  },
+  "verification": {
+    "action": {
+      "busy": "Een andere actie voor apparaatbevestiging wordt nog afgerond. Wacht even en probeer het opnieuw.",
+      "pending": "Verificatie bijwerken…"
+    },
+    "complete": "Verificatie succesvol voltooid.",
+    "dialog": {
+      "description": "Rond de verificatie met {{userId}} af.",
+      "title": "Identiteit verifiëren"
+    },
+    "expired": "Het verificatieverzoek is verlopen.",
+    "incoming": {
+      "actions": {
+        "accept": "Accepteren",
+        "decline": "Afwijzen"
+      },
+      "description": "wil een verificatie met je uitvoeren",
+      "sasUnsupported": "De andere client ondersteunt geen SAS-verificatie."
+    },
+    "sdkState": {
+      "enableRecovery": {
+        "description": "Maak een herstelsleutel aan en bewaar deze veilig voordat je uitlogt."
+      },
+      "recover": {
+        "description": "Deze sessie heeft je versleutelde identiteit en berichtenback-up nog niet ontgrendeld."
+      },
+      "unverified": {
+        "title": "Deze sessie is niet geverifieerd"
+      }
+    }
+  },
+  "voice": {
+    "actions": {
+      "joinVoice": "Deelnemen aan gesprek"
+    },
+    "controls": {
+      "cameraOptions": "Cameraopties",
+      "changeCameraSettings": "Camera-instellingen wijzigen",
+      "changeScreenShare": "Streaminstellingen wijzigen",
+      "deafen": "Geluid uitschakelen",
+      "deafened": "Geluid uit",
+      "disconnect": "Verbinding verbreken",
+      "leaveCall": "Spraakoproep verlaten",
+      "mute": "Dempen",
+      "muted": "Gedempt",
+      "screenShareOptions": "Opties voor schermdeling",
+      "shareScreen": "Scherm delen",
+      "soundboard": "Soundboard",
+      "startCall": "Spraakoproep starten",
+      "startCamera": "Camera starten",
+      "stopCamera": "Camera stoppen",
+      "stopScreenShare": "Scherm delen stoppen",
+      "stopWatching": "Stoppen met kijken",
+      "undeafen": "Geluid inschakelen",
+      "unmute": "Dempen opheffen"
+    },
+    "details": {
+      "aria": "Details van spraakverbinding, latentie {{latency}}",
+      "encryption": "Versleuteling",
+      "mic": "Microfoon",
+      "packetLoss": "Pakketverlies",
+      "participants": "Deelnemers",
+      "rtt": "RTT",
+      "server": "Server",
+      "space": "Space",
+      "title": "Spraakverbinding"
+    },
+    "devices": {
+      "allowAccess": "Beschikbare apparaten tonen",
+      "input": "Invoerapparaat",
+      "openInputMenu": "Invoerapparaat kiezen",
+      "openOutputMenu": "Uitvoerapparaat kiezen",
+      "output": "Uitvoerapparaat",
+      "settings": "Instellingen voor spraak en video"
+    },
+    "empty": {
+      "noOneInVoice": "Niemand in het gesprek"
+    },
+    "externalFocus": {
+      "alwaysTrust": "Altijd vertrouwen en deelnemen",
+      "alwaysTrustConnect": "Altijd vertrouwen en verbinden",
+      "connectOnce": "Eenmalig verbinden",
+      "joinOnce": "Eenmalig deelnemen",
+      "openIdWarning": "Om je Matrix-account te verifiëren stuurt Tungstn een tijdelijk OpenID-identiteitstoken naar deze gespreksserver. Ga alleen door als je deze server vertrouwt.",
+      "serverOriginLabel": "Herkomst van gespreksserver",
+      "sourceActiveCall": "Als je deelneemt aan {{room}}, wordt er verbinding gemaakt met het actieve gesprek op een externe gespreksserver.",
+      "sourceActiveMember": "Als je deelneemt aan {{room}}, wordt er verbinding gemaakt met het actieve gesprek op een externe gespreksserver (gebruikt door {{userId}}).",
+      "sourceGeneric": "Als je deelneemt aan {{room}}, wordt er verbinding gemaakt met een externe gespreksserver buiten je homeserver.",
+      "sourceSubscriberCall": "Een andere deelnemer neemt deel aan {{room}} via een externe gespreksserver. Maak verbinding om diegene te horen en te zien.",
+      "sourceSubscriberMember": "{{userId}} neemt deel aan {{room}} via een externe gespreksserver. Maak verbinding om diegene te horen en te zien.",
+      "title": "Verbinden met externe gespreksserver?"
+    },
+    "incoming": {
+      "actions": {
+        "accept": "Accepteren",
+        "decline": "Weigeren"
+      },
+      "videoCall": "Video-oproep",
+      "voiceCall": "Spraakoproep"
+    },
+    "outgoing": {
+      "actions": {
+        "cancel": "Annuleren"
+      },
+      "calling": "{{name}} bellen"
+    },
+    "participants": {
+      "actions": {
+        "adjustStreamVolume": "Streamvolume aanpassen",
+        "deafen": "Geluid uitschakelen",
+        "mute": "Dempen",
+        "muteSoundboard": "Soundboard dempen",
+        "muteStream": "Stream dempen",
+        "unmuteStream": "Dempen van stream opheffen"
+      },
+      "liveBadge": "LIVE",
+      "profile": "Profiel bekijken van {{name}}",
+      "status": {
+        "camera": "Camera aan",
+        "deafened": "Geluid uit",
+        "locallyMuted": "Lokaal gedempt",
+        "muted": "Gedempt",
+        "screenShare": "Deelt scherm",
+        "video": "Deelt video"
+      },
+      "streamVolume": "Streamvolume",
+      "streamVolumeAdjust": "Streamvolume, {{value}}%, druk op Enter om aan te passen",
+      "volume": "Volume",
+      "volumeAdjust": "Volume, {{value}}%, druk op Enter om aan te passen"
+    },
+    "preJoin": {
+      "manyParticipants_one": "{{count}} persoon in het gesprek",
+      "manyParticipants_other": "{{count}} mensen in het gesprek",
+      "moreParticipants_one": "+{{count}} meer",
+      "moreParticipants_other": "+{{count}} meer",
+      "noPermission": "Jouw rol heeft geen toestemming om deel te nemen aan gesprekken in deze kamer.",
+      "oneParticipant": "{{name}} zit in het gesprek",
+      "twoParticipants": "{{first}} en {{second}} zitten in het gesprek"
+    },
+    "room": {
+      "chatTitle": "Chat",
+      "expandChatPanel": "Chatpaneel van spraakkanaal uitklappen",
+      "hideChat": "Chat verbergen",
+      "resizeChatPanel": "Formaat van chatpaneel in spraakkanaal wijzigen"
+    },
+    "roomFallback": "Spraakkanaal",
+    "screenShare": {
+      "audio": {
+        "applicationStream": {
+          "empty": "Geen applicatie-audiostreams gevonden.",
+          "placeholder": "Kies een audiostream",
+          "refresh": "Applicatie-audiostreams vernieuwen",
+          "title": "Applicatiestream"
+        },
+        "input": {
+          "title": "Audio-invoer"
+        },
+        "modes": {
+          "application": {
+            "description": "Verzend audio van een geselecteerde applicatiestream.",
+            "title": "Applicatie-audio"
+          },
+          "input": {
+            "description": "Verzend audio van een microfoon, capturekaart of virtueel audioapparaat.",
+            "title": "Invoerapparaat"
+          },
+          "none": {
+            "description": "Verzend geen audio bij deze schermdeling.",
+            "title": "Alleen video"
+          },
+          "system": {
+            "description": "Deel audio van het geselecteerde venster of scherm indien ondersteund.",
+            "title": "Bronaudio"
+          }
+        },
+        "permission": {
+          "allow": "Toestaan",
+          "description": "Apparaatnamen blijven verborgen totdat microfoontoegang is toegestaan.",
+          "requesting": "Aanvragen..."
+        },
+        "systemDescription": "Bronaudio hangt af van de geselecteerde bron en platformondersteuning.",
+        "title": "Audio"
+      },
+      "nativePickerHint": "De systeemkiezer wordt geopend nadat je eventueel systeem- of applicatie-audio hebt gekozen.",
+      "nativeVideoOnlyHint": "Alleen video. Bronaudio wordt nog niet ondersteund door deze native opname-backend. Je microfoon blijft gewoon werken.",
+      "picker": {
+        "audioGroupApps": "Applicaties",
+        "audioUnavailable": "Systeem- en app-audio vereisen Windows 11 of Windows 10 build 20348+.",
+        "emptySearch": "Geen vensters gevonden voor dit filter.",
+        "includeSystemAudio": "Systeemaudio meezenden",
+        "liveBadge": "Live",
+        "matchedBadge": "Gekoppeld",
+        "missingWindow": "Mis je een venster?",
+        "missingWindowHelp": "Geminimaliseerde vensters en games in exclusief volledig scherm kunnen niet door Windows worden vastgelegd. Herstel het venster of zet de game op Borderless Windowed-modus en vernieuw.",
+        "muteAudio": "Gedeelde audio dempen (M)",
+        "newWindowMany": "{{count}} nieuwe vensters gevonden ↓",
+        "newWindowSingle": "1 nieuw venster gevonden ↓",
+        "noSoundDetected": "Geen geluid gedetecteerd · Systeemaudio gebruiken",
+        "primaryBadge": "Primair",
+        "searchPlaceholder": "Vensters filteren...",
+        "sectionScreens": "Schermen",
+        "sectionWindows": "Vensters",
+        "soundDetectedInclude": "Geluid gedetecteerd · Meezenden",
+        "starting": "Starten...",
+        "switchAction": "Stream wisselen",
+        "systemAudio": "Systeemaudio",
+        "systemAudioDetail": "Exclusief gesprek",
+        "tabAll": "Alles",
+        "tabScreens": "Schermen",
+        "tabWindows": "Vensters",
+        "titleSwitch": "Schermdeling wisselen",
+        "unmuteAudio": "Gedeelde audio meezenden (M)",
+        "viewScreens": "Schermen bekijken"
+      },
+      "previewPaused": "Je stream loopt nog! Het voorbeeld is gepauzeerd om systeembronnen te besparen.",
+      "source": {
+        "empty": "Er zijn geen schermen of vensters beschikbaar om te delen.",
+        "refresh": "Bronnen vernieuwen",
+        "title": "Bron"
+      },
+      "status": {
+        "starting": "Schermdeling starten..."
+      },
+      "title": "Scherm delen"
+    },
+    "status": {
+      "connected": "Gesprek actief",
+      "connectedToVoice": "Verbonden met gesprek",
+      "connecting": "Verbinden met gesprek",
+      "connectingShort": "Verbinden",
+      "connectionFailed": "Spraakverbinding mislukt",
+      "encryption": {
+        "endToEnd": "Eind-tot-eind",
+        "error": "Fout",
+        "notEndToEnd": "Niet eind-tot-eind",
+        "settingUp": "Instellen",
+        "verificationNeeded": "Verificatie vereist"
+      },
+      "endToEndEncrypted": "Eind-tot-eind versleuteld",
+      "endToEndEncryptedTitle": "Eind-tot-eind versleuteld",
+      "measuring": "Meten...",
+      "mic": {
+        "muted": "Gedempt",
+        "open": "Open",
+        "pushToTalk": "Push-to-talk",
+        "starting": "Starten...",
+        "transmitting": "Verzenden",
+        "unavailable": "Niet beschikbaar"
+      },
+      "pushToTalkBlocked": "Push-to-talk geblokkeerd",
+      "pushToTalkBlockedDescription": "Hef dempen op of schakel het geluid in om te spreken terwijl je push-to-talk ingedrukt houdt.",
+      "pushToTalkIdle": "Push-to-talk inactief",
+      "transmittingAudio": "Audio verzenden"
+    },
+    "video": {
+      "actions": {
+        "watchStream": "Stream bekijken",
+        "watchStreamTitle": "Stream bekijken"
+      },
+      "receive": {
+        "decode": "Videodecodering niet beschikbaar. Opnieuw proberen…",
+        "import": "Video-import mislukt. Compatibele weergave wordt geprobeerd…",
+        "preparation": "Videoframes kunnen niet worden voorbereid. Opnieuw proberen…",
+        "presentation": "Videoweergave niet beschikbaar. Opnieuw proberen…",
+        "waiting_for_keyframe": "Wachten op een video-keyframe…"
+      },
+      "stats": {
+        "title": "Statistieken voor nerds"
+      }
+    }
+  }
+}

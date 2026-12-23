@@ -1,0 +1,191 @@
+[
+  {
+    "name": "absent events produce none",
+    "cinny": null,
+    "msc3949": null,
+    "source": "None",
+    "tags": []
+  },
+  {
+    "name": "empty cinny object wins with no tags",
+    "cinny": {},
+    "msc3949": {
+      "50": { "name": "Fallback Mod" }
+    },
+    "source": "Cinny",
+    "tags": []
+  },
+  {
+    "name": "cinny takes precedence over msc3949",
+    "cinny": {
+      "100": {
+        "name": "Admin",
+        "color": "#e5484d",
+        "icon": {
+          "key": "mxc://example.org/abc",
+          "info": {
+            "w": 152,
+            "h": 152,
+            "mimetype": "image/webp"
+          }
+        }
+      },
+      "50": { "name": "Moderator", "color": "#30a46c" },
+      "25": { "name": "Helper", "icon": { "key": "🛠️" } }
+    },
+    "msc3949": {
+      "100": { "name": "MSC Admin" }
+    },
+    "source": "Cinny",
+    "tags": [
+      {
+        "level": 100,
+        "name": "Admin",
+        "color": "#e5484d",
+        "icon": {
+          "kind": "image",
+          "mxc": "mxc://example.org/abc",
+          "width": 152,
+          "height": 152,
+          "mimetype": "image/webp"
+        }
+      },
+      {
+        "level": 50,
+        "name": "Moderator",
+        "color": "#30a46c",
+        "icon": null
+      },
+      {
+        "level": 25,
+        "name": "Helper",
+        "color": null,
+        "icon": {
+          "kind": "emoji",
+          "value": "🛠️"
+        }
+      }
+    ]
+  },
+  {
+    "name": "msc3949 fallback when cinny absent or non-object",
+    "cinny": ["not", "an", "object"],
+    "msc3949": {
+      "0": { "name": "Member" },
+      "-1": { "name": "Muted", "color": "#8899aa" }
+    },
+    "source": "Msc3949",
+    "tags": [
+      {
+        "level": 0,
+        "name": "Member",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": -1,
+        "name": "Muted",
+        "color": "#8899aa",
+        "icon": null
+      }
+    ]
+  },
+  {
+    "name": "drops bad keys and empty names while keeping valid entries and ignoring bad fields",
+    "cinny": {
+      "not-a-number": { "name": "Ignored" },
+      "+100": { "name": "Plus Sign" },
+      "050": { "name": "Leading Zero" },
+      "9007199254740992": { "name": "Above Max" },
+      "-9007199254740992": { "name": "Below Min" },
+      "9007199254740991": { "name": "Max Canonical" },
+      "-9007199254740991": { "name": "Min Canonical" },
+      "75": { "name": "   " },
+      "60": "not-an-object",
+      "40": {
+        "name": "  Curator  ",
+        "color": "red",
+        "icon": { "key": "mxc://bad" },
+        "extra_field": { "nested": true }
+      },
+      "30": {
+        "name": "Builder",
+        "color": "#12345",
+        "icon": { "key": "🔥🔥🔥🔥🔥🔥🔥🔥🔥" }
+      },
+      "20": {
+        "name": "TextIcon",
+        "icon": { "key": "https://evil.example/icon.png" }
+      },
+      "10": {
+        "name": "EmojiMax8",
+        "icon": { "key": "🔥🔥🔥🔥🔥🔥🔥🔥" }
+      },
+      "5": {
+        "name": "FamilyAndKeycap",
+        "icon": { "key": "👨‍👩‍👧‍👦1️⃣" }
+      },
+      "1": {
+        "name": "0123456789012345678901234567890123456789012345678901234567890123456789"
+      }
+    },
+    "msc3949": null,
+    "source": "Cinny",
+    "tags": [
+      {
+        "level": 9007199254740991,
+        "name": "Max Canonical",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": 40,
+        "name": "Curator",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": 30,
+        "name": "Builder",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": 20,
+        "name": "TextIcon",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": 10,
+        "name": "EmojiMax8",
+        "color": null,
+        "icon": {
+          "kind": "emoji",
+          "value": "🔥🔥🔥🔥🔥🔥🔥🔥"
+        }
+      },
+      {
+        "level": 5,
+        "name": "FamilyAndKeycap",
+        "color": null,
+        "icon": {
+          "kind": "emoji",
+          "value": "👨‍👩‍👧‍👦1️⃣"
+        }
+      },
+      {
+        "level": 1,
+        "name": "0123456789012345678901234567890123456789012345678901234567890123",
+        "color": null,
+        "icon": null
+      },
+      {
+        "level": -9007199254740991,
+        "name": "Min Canonical",
+        "color": null,
+        "icon": null
+      }
+    ]
+  }
+]

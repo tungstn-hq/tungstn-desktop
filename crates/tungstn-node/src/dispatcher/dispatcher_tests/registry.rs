@@ -1,0 +1,432 @@
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use tungstn_ipc_types::ErrorKind;
+
+use super::test_state;
+use crate::command_catalog::{
+    COMMAND_SPECS, CORE_COMMAND_IDS, DOMAIN_COMMAND_SPECS, PRIVATE_COMMAND_IDS,
+};
+use crate::command_registry::{CommandSpec, CommandVisibility};
+use crate::commands::{
+    auth, desktop_integration, ignored_users, media, notifications, preferences, profile, rooms,
+    search, spaces, sync, verification, voip,
+};
+use crate::dispatcher::dispatch;
+
+mod room_specs;
+
+fn public(id: &'static str) -> CommandSpec {
+    CommandSpec::new(id, CommandVisibility::Public)
+}
+
+fn private(id: &'static str) -> CommandSpec {
+    CommandSpec::new(id, CommandVisibility::Private)
+}
+
+#[test]
+fn command_catalog_matches_every_domain_spec_once() {
+    let declared = DOMAIN_COMMAND_SPECS
+        .iter()
+        .flat_map(|specs| specs.iter())
+        .copied()
+        .collect::<Vec<_>>();
+    let declared_ids = declared.iter().map(|spec| spec.id).collect::<BTreeSet<_>>();
+    let catalog_ids = COMMAND_SPECS
+        .iter()
+        .map(|spec| spec.id)
+        .collect::<BTreeSet<_>>();
+
+    assert_eq!(declared.len(), 303);
+    assert_eq!(
+        declared_ids.len(),
+        declared.len(),
+        "domain IDs must be unique"
+    );
+    assert_eq!(COMMAND_SPECS.len(), declared.len());
+    assert_eq!(
+        catalog_ids.len(),
+        COMMAND_SPECS.len(),
+        "catalog IDs must be unique"
+    );
+    assert_eq!(catalog_ids, declared_ids);
+
+    let declared_public = declared
+        .iter()
+        .filter(|spec| matches!(spec.visibility, CommandVisibility::Public))
+        .map(|spec| spec.id)
+        .collect::<BTreeSet<_>>();
+    let declared_private = declared
+        .iter()
+        .filter(|spec| matches!(spec.visibility, CommandVisibility::Private))
+        .map(|spec| spec.id)
+        .collect::<BTreeSet<_>>();
+
+    assert_eq!(
+        declared_public,
+        CORE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>()
+    );
+    assert_eq!(
+        declared_private,
+        PRIVATE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>()
+    );
+}
+
+#[test]
+fn command_ids_preserve_the_public_and_private_contract() {
+    let core = CORE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
+    let private_ids = PRIVATE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
+
+    assert_eq!(CORE_COMMAND_IDS.len(), 283);
+    assert_eq!(
+        core.len(),
+        CORE_COMMAND_IDS.len(),
+        "public IDs must be unique"
+    );
+    assert!(core.is_disjoint(&private_ids));
+    assert_eq!(
+        PRIVATE_COMMAND_IDS,
+        &[
+            "upload_attachment_file",
+            "upload_power_level_tag_icon_file",
+            "set_room_avatar_file",
+            "create_room_emoticon_pack_file",
+            "update_room_emoticon_pack_file",
+            "create_room_emoticon_file",
+            "update_room_emoticon_file",
+            "set_avatar_file",
+            "set_profile_banner_file",
+            "set_member_card_background_file",
+            "create_account_emoticon_pack_file",
+            "update_account_emoticon_pack_file",
+            "create_account_emoticon_file",
+            "update_account_emoticon_file",
+            "set_space_avatar_file",
+            "set_space_banner_file",
+            "read_cached_emoji",
+            "fetch_remote_animated_image",
+            "read_cached_soundboard_audio",
+            "get_native_screen_audio_candidates",
+        ]
+    );
+    assert_eq!(rooms::routing::COMMAND_SPECS, room_specs::EXPECTED);
+    assert_eq!(
+        auth::routing::COMMAND_SPECS,
+        &[
+            public("probe_homeserver"),
+            public("probe_token_registration"),
+            public("register_with_token"),
+            public("login_password"),
+            public("login_sso_token"),
+            public("begin_sso_login"),
+            public("prepare_sso_login"),
+            public("cancel_sso_login"),
+            public("begin_oauth_login"),
+            public("prepare_oauth_login"),
+            public("complete_oauth_login"),
+            public("cancel_oauth_login"),
+            public("begin_qr_login"),
+            public("qr_login_status"),
+            public("list_qr_logins"),
+            public("continue_qr_login"),
+            public("submit_qr_login_code"),
+            public("cancel_qr_login"),
+            public("release_qr_login"),
+            public("request_password_reset_email"),
+            public("reset_password_with_email_token"),
+            public("submit_password_reset_token"),
+            public("change_password"),
+            public("logout"),
+            public("is_logged_in"),
+            public("restore_sessions"),
+        ]
+    );
+    assert_eq!(
+        preferences::routing::COMMAND_SPECS,
+        &[public("get_preference"), public("set_preference")]
+    );
+    assert_eq!(
+        sync::routing::COMMAND_SPECS,
+        &[public("get_client_sync_status")]
+    );
+    assert_eq!(
+        notifications::routing::COMMAND_SPECS,
+        &[public("get_notification_state")]
+    );
+    assert_eq!(
+        ignored_users::routing::COMMAND_SPECS,
+        &[
+            public("get_ignored_users"),
+            public("ignore_user"),
+            public("unignore_user"),
+            public("is_user_ignored"),
+        ]
+    );
+    assert_eq!(
+        search::routing::COMMAND_SPECS,
+        &[
+            public("search_messages"),
+            public("search_messages_next"),
+            public("hydrate_search_results"),
+            public("get_search_index_status"),
+            public("rebuild_search_index"),
+            public("cancel_search_index_job"),
+        ]
+    );
+    assert_eq!(
+        media::routing::COMMAND_SPECS,
+        &[
+            private("read_cached_emoji"),
+            public("fetch_media"),
+            public("fetch_media_thumbnail"),
+            public("fetch_media_source"),
+            private("fetch_remote_animated_image"),
+            public("fetch_url_preview"),
+            public("fetch_gif_search"),
+            public("fetch_authenticated_gif_search"),
+            public("prefetch_soundboard_pack"),
+            private("read_cached_soundboard_audio"),
+        ]
+    );
+    assert_eq!(
+        desktop_integration::routing::COMMAND_SPECS,
+        &[
+            public("get_global_shortcuts_status"),
+            public("configure_global_shortcuts"),
+            public("reset_global_shortcuts"),
+            public("reload_global_shortcuts"),
+            public("record_native_shortcut"),
+            public("record_global_mouse_shortcut"),
+        ]
+    );
+    assert_eq!(
+        voip::routing::COMMAND_SPECS,
+        &[
+            public("join_room_voice"),
+            public("leave_call"),
+            public("set_room_voice_microphone_muted"),
+            public("set_room_voice_microphone_transmission_enabled"),
+            public("set_room_voice_deafened"),
+            public("set_room_voice_remote_participant_muted"),
+            public("set_room_voice_remote_capture_audio_muted"),
+            public("set_room_voice_remote_video_watched"),
+            public("get_room_voice_video_stats"),
+            public("get_room_voice_connection_stats"),
+            public("switch_room_voice_input_device"),
+            public("switch_room_voice_output_device"),
+            public("set_room_voice_audio_processing"),
+            public("start_room_voice_screen_share"),
+            public("stop_room_voice_screen_share"),
+            public("set_room_voice_screen_share_preview_enabled"),
+            private("get_native_screen_audio_candidates"),
+            public("get_native_screen_share_capabilities"),
+            public("get_room_voice_e2ee_status"),
+            public("get_native_voice_audio_devices"),
+            public("get_direct_call_eligibility"),
+            public("send_rtc_call_notification"),
+            public("send_rtc_call_decline"),
+            public("resolve_room_voice_focus"),
+            public("approve_room_voice_subscriber_focus"),
+            public("trigger_room_voice_soundboard"),
+            public("stop_room_voice_soundboard"),
+        ]
+    );
+    assert_eq!(
+        spaces::routing::COMMAND_SPECS,
+        &[
+            public("get_spaces"),
+            public("get_space_rail_snapshot"),
+            public("get_space_room_filters"),
+            public("set_space_order"),
+            public("add_space_child"),
+            public("remove_space_child"),
+            public("get_space_settings"),
+            public("get_space_members"),
+            public("get_space_moderation_state"),
+            public("mute_space_user"),
+            public("unmute_space_user"),
+            public("ban_space_user"),
+            public("unban_space_user"),
+            public("set_space_avatar"),
+            private("set_space_avatar_file"),
+            public("set_space_banner"),
+            private("set_space_banner_file"),
+            public("set_space_join_rule"),
+            public("set_space_guest_access"),
+            public("set_space_history_visibility"),
+            public("set_space_canonical_alias"),
+            public("add_space_local_alias"),
+            public("remove_space_local_alias"),
+            public("set_space_directory_visibility"),
+            public("open_space_branch"),
+            public("get_space_branch_snapshot"),
+            public("paginate_space_branch"),
+            public("reset_space_branch"),
+            public("close_space_branch"),
+        ]
+    );
+    assert_eq!(
+        profile::routing::COMMAND_SPECS,
+        &[
+            public("set_username_style"),
+            public("clear_username_style"),
+            public("set_display_name"),
+            public("set_avatar"),
+            private("set_avatar_file"),
+            public("remove_avatar"),
+            private("set_profile_banner_file"),
+            public("remove_profile_banner"),
+            private("set_member_card_background_file"),
+            public("remove_member_card_background"),
+            public("set_profile_status"),
+            public("set_profile_bio"),
+            public("get_user_profile"),
+            public("get_profile_field_support"),
+            public("get_account_emoticon_state"),
+            public("create_account_emoticon_pack"),
+            private("create_account_emoticon_pack_file"),
+            public("update_account_emoticon_pack"),
+            private("update_account_emoticon_pack_file"),
+            public("delete_account_emoticon_pack"),
+            public("create_account_emoticon"),
+            private("create_account_emoticon_file"),
+            public("update_account_emoticon"),
+            private("update_account_emoticon_file"),
+            public("delete_account_emoticon"),
+            public("remove_global_emoticon_pack"),
+            public("add_global_emoticon_pack"),
+            public("get_emoji_cache_stats"),
+            public("eagerly_cache_room_emoji"),
+            public("run_emoji_repair_worker"),
+            public("get_account_soundboard_state"),
+            public("create_personal_soundboard_pack"),
+            public("update_personal_soundboard_pack"),
+            public("delete_personal_soundboard_pack"),
+            public("add_personal_soundboard_sound"),
+            public("update_personal_soundboard_sound"),
+            public("delete_personal_soundboard_sound"),
+            public("subscribe_soundboard_pack"),
+            public("unsubscribe_soundboard_pack"),
+            public("set_soundboard_preferences"),
+            public("recreate_personal_soundboard_vault"),
+            public("share_personal_soundboard_pack"),
+        ]
+    );
+    assert_eq!(
+        verification::routing::COMMAND_SPECS,
+        &[
+            public("get_security_state"),
+            public("get_devices"),
+            public("get_user_identity_verification_state"),
+            public("get_ignored_device_trust_overrides"),
+            public("request_self_verification"),
+            public("request_device_verification"),
+            public("request_user_verification"),
+            public("accept_verification"),
+            public("confirm_sas_verification"),
+            public("mismatch_sas_verification"),
+            public("cancel_verification"),
+            public("get_sas_emojis"),
+            public("get_verification_flow_state"),
+            public("get_verification_sessions"),
+            public("reset_ignored_device_trust"),
+            public("delete_device"),
+            public("cleanup_all_other_sessions"),
+            public("enable_recovery"),
+            public("change_recovery_key"),
+            public("reset_identity"),
+            public("continue_reset_identity_with_password"),
+            public("continue_reset_identity_oauth"),
+            public("cancel_reset_identity"),
+            public("recover_with_recovery_key"),
+            public("restore_room_keys_from_backup"),
+            public("diagnose_unable_to_decrypt"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn migrated_request_dtos_preserve_anonymous_sequence_errors() {
+    let (state, data_dir) = test_state("registry-positional-errors");
+
+    for (command, args, expected_message) in [
+        (
+            preferences::routing::GET_PREFERENCE,
+            json!([]),
+            "Invalid arguments: invalid length 0, expected struct A with 1 element",
+        ),
+        (
+            preferences::routing::SET_PREFERENCE,
+            json!(["key"]),
+            "Invalid arguments: invalid length 1, expected struct A with 2 elements",
+        ),
+        (
+            sync::routing::GET_CLIENT_SYNC_STATUS,
+            json!([]),
+            "Invalid arguments: invalid length 0, expected struct A with 1 element",
+        ),
+        (
+            notifications::routing::GET_NOTIFICATION_STATE,
+            json!([]),
+            "Invalid arguments: invalid length 0, expected struct A with 1 element",
+        ),
+        (
+            ignored_users::routing::GET_IGNORED_USERS,
+            json!([]),
+            "Invalid arguments: invalid length 0, expected struct A with 1 element",
+        ),
+        (
+            ignored_users::routing::IGNORE_USER,
+            json!(["client"]),
+            "Invalid arguments: invalid length 1, expected struct A with 2 elements",
+        ),
+        (
+            preferences::routing::GET_PREFERENCE,
+            json!(["key", "extra"]),
+            "Invalid arguments: invalid length 2, expected fewer elements in array",
+        ),
+        (
+            preferences::routing::SET_PREFERENCE,
+            json!(["key", "value", "extra"]),
+            "Invalid arguments: invalid length 3, expected fewer elements in array",
+        ),
+        (
+            sync::routing::GET_CLIENT_SYNC_STATUS,
+            json!(["client", "extra"]),
+            "Invalid arguments: invalid length 2, expected fewer elements in array",
+        ),
+        (
+            notifications::routing::GET_NOTIFICATION_STATE,
+            json!(["client", "extra"]),
+            "Invalid arguments: invalid length 2, expected fewer elements in array",
+        ),
+        (
+            ignored_users::routing::GET_IGNORED_USERS,
+            json!(["client", "extra"]),
+            "Invalid arguments: invalid length 2, expected fewer elements in array",
+        ),
+        (
+            ignored_users::routing::IGNORE_USER,
+            json!(["client", "@user:example.org", "extra"]),
+            "Invalid arguments: invalid length 3, expected fewer elements in array",
+        ),
+    ] {
+        let error = dispatch(&state, command, args)
+            .await
+            .expect_err("invalid positional arguments should fail decoding");
+        assert!(matches!(error.kind, ErrorKind::InvalidArguments));
+        assert_eq!(error.message, expected_message, "{command}");
+    }
+
+    let error = dispatch(&state, preferences::routing::SET_PREFERENCE, Value::Null)
+        .await
+        .expect_err("scalar arguments should retain the anonymous DTO expectation");
+    assert!(matches!(error.kind, ErrorKind::InvalidArguments));
+    assert_eq!(
+        error.message,
+        "Invalid arguments: invalid type: null, expected struct A"
+    );
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}

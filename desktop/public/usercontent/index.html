@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Tungstn user content</title>
+  </head>
+  <body>
+    <script>
+      const DOWNLOAD_FILENAME_MAX_LENGTH = 180;
+      const expectedToken = (() => {
+        try {
+          return decodeURIComponent(window.location.hash.slice(1));
+        } catch {
+          return "";
+        }
+      })();
+      const unsafeDownloadFilenamePattern =
+        /[\/\\\0\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+      let currentUrl = null;
+
+      function trimDownloadFilenameEdges(value) {
+        return value.replace(/^[\s.]+|[\s.]+$/g, "");
+      }
+
+      function isSafeDownloadFilename(value) {
+        return (
+          typeof value === "string" &&
+          value.length > 0 &&
+          value.length <= DOWNLOAD_FILENAME_MAX_LENGTH &&
+          value === trimDownloadFilenameEdges(value) &&
+          !unsafeDownloadFilenamePattern.test(value)
+        );
+      }
+
+      window.addEventListener("message", (event) => {
+        if (!expectedToken || event.source !== window.parent) return;
+
+        const data = event.data;
+        if (
+          !data ||
+          data.token !== expectedToken ||
+          !(data.blob instanceof Blob) ||
+          !isSafeDownloadFilename(data.download) ||
+          (data.textContent != null && typeof data.textContent !== "string")
+        ) {
+          return;
+        }
+
+        const port = event.ports[0];
+        if (!port && currentUrl) URL.revokeObjectURL(currentUrl);
+        document.body.replaceChildren();
+
+        const anchor = document.createElement("a");
+        anchor.rel = "noreferrer noopener";
+        anchor.download = data.download;
+        const url = URL.createObjectURL(data.blob);
+        if (!port) currentUrl = url;
+        anchor.href = url;
+        anchor.textContent = data.textContent || data.download;
+        document.body.appendChild(anchor);
+
+        if (port) {
+          setTimeout(() => { URL.revokeObjectURL(url); port.close(); }, 60_000);
+          port.onmessage = ({ data: command }) => {
+            if (command === "download") anchor.click();
+            port.close();
+          };
+          port.postMessage(url);
+        } else if (data.auto !== false) anchor.click();
+      });
+    </script>
+  </body>
+</html>

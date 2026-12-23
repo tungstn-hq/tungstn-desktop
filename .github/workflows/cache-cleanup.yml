@@ -1,0 +1,117 @@
+name: Cache Cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_run:
+    workflows: ["Desktop Build"]
+    types: [completed]
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-cleanup-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'global' }}
+  cancel-in-progress: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  cleanup:
+    name: Prune stale Actions caches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Delete caches scoped to closed pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_REF" =~ ^refs/pull/[0-9]+/merge$ ]]; then
+            echo "Invalid pull request ref: $PR_REF" >&2
+            exit 1
+          fi
+          echo "Checking Actions caches for ${PR_REF}..."
+          caches_json="$(
+            gh api --method GET --paginate \
+              -f ref="$PR_REF" \
+              -F per_page=100 \
+              "repos/${GITHUB_REPOSITORY}/actions/caches"
+          )"
+          mapfile -t cache_entries < <(
+            jq -r --arg ref "$PR_REF" '.actions_caches[] | select(.ref == $ref) | "\(.id)\t\(.key)"' <<< "$caches_json"
+          )
+          deleted=0
+          for entry in "${cache_entries[@]}"; do
+            [[ -z "$entry" ]] && continue
+            IFS=$'\t' read -r cache_id cache_key <<< "$entry"
+            if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${cache_id}" >/dev/null 2>&1; then
+              echo "Deleted PR cache ${cache_id}: ${cache_key}"
+              deleted=$((deleted + 1))
+            else
+              echo "Skipped PR cache ${cache_id} (already evicted or unavailable): ${cache_key}"
+            fi
+          done
+          echo "Deleted ${deleted} cache(s) for ${PR_REF}."
+
+      - name: Prune superseded caches and caches older than 7 days
+        if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          CUTOFF="$(date -u -d '7 days ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          echo "Pruning superseded build caches and caches not accessed since ${CUTOFF}..."
+          caches_json="$(
+            gh api --method GET --paginate \
+              -F per_page=100 \
+              "repos/${GITHUB_REPOSITORY}/actions/caches"
+          )"
+          mapfile -t cache_entries < <(
+            jq -rs --arg cutoff "$CUTOFF" '
+              [.[].actions_caches[]] as $all
+              | (
+                  $all
+                  | map(select(
+                      (.key | startswith("v0-rust-"))
+                      or (.key | contains("-sidecars-"))
+                      or (.key | contains("-webrtc-"))
+                      or (.key | contains("-ffmpeg-"))
+                      or (.key | contains("-image-tools"))
+                      or (.key | contains("-electron-"))
+                      or (.key | startswith("node-cache-"))
+                    ))
+                  | map(select(.key | test("(-[0-9a-f]{8,})+$")))
+                  | group_by([.ref, (.key | sub("(-[0-9a-f]{8,})+$"; ""))])
+                  | map(sort_by((.created_at | sub("\\.[0-9]+Z$"; "Z")), .id) | .[:-1][])
+                ) as $superseded
+              | (
+                  $all
+                  | map(select((.last_accessed_at | sub("\\.[0-9]+Z$"; "Z")) < $cutoff))
+                ) as $stale
+              | ($superseded + $stale)
+              | unique_by(.id)
+              | .[]
+              | "\(.id)\t\(.ref)\t\(.key)"
+            ' <<< "$caches_json"
+          )
+          deleted=0
+          for entry in "${cache_entries[@]}"; do
+            [[ -z "$entry" ]] && continue
+            IFS=$'\t' read -r cache_id cache_ref cache_key <<< "$entry"
+            if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${cache_id}" >/dev/null 2>&1; then
+              echo "Deleted cache ${cache_id} (${cache_ref}): ${cache_key}"
+              deleted=$((deleted + 1))
+            else
+              echo "Skipped cache ${cache_id} (already evicted or unavailable): ${cache_key}"
+            fi
+          done
+          echo "Deleted ${deleted} cache(s)."

@@ -1,0 +1,166 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/tungstn-audio-linux",
+    "crates/tungstn-audio-macos",
+    "crates/tungstn-audio-windows",
+    "crates/tungstn-core",
+    "crates/tungstn-global-shortcuts-macos",
+    "crates/tungstn-global-shortcuts-windows",
+    "crates/tungstn-ipc-types",
+    "crates/tungstn-image-upload",
+    "crates/tungstn-media",
+    "crates/tungstn-media-presentation-protocol",
+    "crates/tungstn-media-presenter-node",
+    "crates/tungstn-media-worker-protocol",
+    "crates/tungstn-node",
+    "crates/tungstn-system-helper",
+    "crates/tungstn-shortcuts",
+    "crates/tungstn-video-linux",
+    "crates/tungstn-video-macos",
+    "crates/tungstn-video-windows",
+    "crates/tungstn-video-worker",
+    "crates/tungstn-video-decode-worker",
+    "crates/xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/tungstn-hq/tungstn-desktop"
+rust-version = "1.97"
+
+[workspace.lints.rust]
+unexpected_cfgs = "deny"
+unfulfilled_lint_expectations = "deny"
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "deny"
+cognitive_complexity = "warn"
+dbg_macro = "deny"
+large_futures = "warn"
+large_stack_arrays = "warn"
+large_stack_frames = "warn"
+needless_collect = "warn"
+redundant_clone = "warn"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unused_async = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+# Matrix
+matrix-sdk = { git = "https://github.com/polyv0x/matrix-rust-sdk", rev = "232e434e63561a4d294c72f10e9bdf932e2bbd36", features = [
+    "e2e-encryption",
+    "experimental-send-custom-to-device",
+    "sqlite",
+    "qrcode",
+    "markdown",
+    "sso-login",
+    "anyhow",
+] }
+matrix-sdk-base = { git = "https://github.com/polyv0x/matrix-rust-sdk", rev = "232e434e63561a4d294c72f10e9bdf932e2bbd36" }
+matrix-sdk-sqlite = { git = "https://github.com/polyv0x/matrix-rust-sdk", rev = "232e434e63561a4d294c72f10e9bdf932e2bbd36" }
+matrix-sdk-test = { git = "https://github.com/polyv0x/matrix-rust-sdk", rev = "232e434e63561a4d294c72f10e9bdf932e2bbd36" }
+matrix-sdk-ui = { git = "https://github.com/polyv0x/matrix-rust-sdk", rev = "232e434e63561a4d294c72f10e9bdf932e2bbd36" }
+
+# LiveKit
+livekit = { version = "=0.13.0", default-features = false, features = [
+    "native",
+    "rustls-tls-native-roots",
+] }
+
+# Linux desktop capture
+ashpd = { version = "=0.13.13", default-features = false, features = ["tokio"] }
+# Discord's branches carry the real-time/WebRTC VA-API encoder work that upstream cros-codecs
+# does not yet publish. Pin Tungstn's tested fixes so branch movement cannot alter builds.
+# Portable bitstream parsers are also used by the macOS sender. Hardware backend features
+# belong to the Linux target dependency; never link VA-API into the macOS worker.
+cros-codecs = { git = "https://github.com/polyv0x/cros-codecs", rev = "62d6e6e50ecaab89c0122a4ecfc74f20c126558a", default-features = false }
+gbm = { version = "=0.18.0", default-features = false }
+glow = { version = "=0.18.0", default-features = false }
+khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_5", "dynamic"] }
+libva = { package = "cros-libva", version = "=0.0.13", default-features = false }
+pipewire = "=0.10.1"
+libspa = "=0.10.1"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+futures-util = "0.3"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# HTTP
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "query", "rustls"] }
+
+# Error handling
+anyhow = "1"
+thiserror = "2"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# TLS provider selection
+rustls = { version = "=0.23.48", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+
+# Database (file cache, preferences)
+# Enable SQLCipher via direct `libsqlite3-sys/bundled-sqlcipher` in `tungstn-core` instead of
+# `rusqlite/bundled-sqlcipher` so `rusqlite`'s weak `sqlite-wasm-rs?/sqlcipher` dependency does
+# not emit unused `sqlite-wasm-rs` / duplicate `sqlcipher-src` entries in `Cargo.lock`.
+rusqlite = { version = "0.43.0", default-features = false, features = ["cache", "bundled", "codec"] }
+
+# Wire-contract schemas
+schemars = "1.2.1"
+
+# Utilities
+bytes = "1"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+mime = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+directories = "6"
+parking_lot = "0.12"
+ammonia = "4"
+sha2 = "0.10"
+zeroize = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[patch.crates-io]
+# The SDK requires a concrete reqwest client. Its opt-in request_body_policy
+# checks SDK-generated URLs before dispatch and bounds decoded streaming bodies.
+# Based on crates.io 0.13.5, SHA256 16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029.
+reqwest = { path = "patches/reqwest-0.13.5" }
+# Keep the patched LiveKit facade, safe wrapper, and native bindings on the same tested fork
+# revision. This exposes receiver timing/playout control, encrypted AV1 receive support,
+# application-owned native decoders, the post-E2EE diagnostic encoded-frame observer,
+# and measured VideoToolbox decoder acceleration without a sibling source checkout.
+# Linux x64 release builds verify the WebRTC archive that destroys the video sender transform queue in Reset().
+# The vendored facade routes remote tracks and data to reclaimable participant key rings.
+livekit = { path = "patches/livekit-0.13.0" }
+libwebrtc = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
+webrtc-sys = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
+# cros-codecs 0.0.5 names cros-libva 0.0.13 as a crates.io dependency. Patch that exact package
+# to Discord's matching fork so native-surface borrowing and dlopen fixes stay in lockstep.
+cros-libva = { git = "https://github.com/discord/cros-libva", rev = "896a248e003caae7a7120812f7eaa423c93a920d" }
+# Windows cannot statically link vendored OpenSSL for SQLCipher because libwebrtc statically
+# embeds BoringSSL with conflicting unprefixed OpenSSL symbols. This patch adds an opt-in
+# `bundled-sqlcipher-aws-lc` feature backed by `aws-lc-rs` (whose `aws-lc-sys` symbols are
+# version-prefixed), preserving full SQLCipher 4 format compatibility with hardware crypto,
+# and retains `sqlcipher-src = "=421.0.0"` (avoiding a downgrade to 4.20.0 while preserving
+# the SQLite 3.54.1 / `RUSTSEC-2026-0502` fix).
+# Based on crates.io 0.40.0, SHA256 b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215.
+libsqlite3-sys = { path = "patches/libsqlite3-sys-0.40.0" }

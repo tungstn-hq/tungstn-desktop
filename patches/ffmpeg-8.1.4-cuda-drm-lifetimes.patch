@@ -1,0 +1,337 @@
+FFmpeg 8.1.4: isolated Tungstn worker CUDA/DRM lifetime contract (revision 1)
+
+Local adaptation of upstream LGPL-2.1-or-later code; retain FFmpeg's notices.
+This build is used only by the receive worker, which never retries a failed
+CUDA presentation context and retains uncertain input/output frames until
+process exit. It must not be substituted for a general-purpose FFmpeg build:
+callers relying on this error contract must retain both frames after failure.
+
+Keep partially imported/submitted CUDA resources owned by the AVFrame without
+calling unbounded cuStreamSynchronize on failure. Check and bound the DRM
+producer wait. Do not register a DRM mapping until every export succeeds; close
+partial FDs exactly once on failure.
+
+Also restore queue-based layout transitions when no host transition is used;
+CUDA external ownership requires those barriers even without host-image copy.
+
+Probe the actual split image formats (retaining dedicated-allocation flags and
+OPAQUE_FD export probing on DRM-modifier images for CUDA interop) and retain
+each exported modifier. Release CUDA imports with their owning context current
+after successful presentation.
+
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -2398,7 +2398,9 @@
+     cu_internal = cuda_dev->internal;
+     cu = cu_internal->cuda_dl;
+ 
+-    for (int i = 0; i < planes; i++) {
++    CUcontext previous;
++    int current = CHECK_CU(cu->cuCtxPushCurrent(cuda_dev->cuda_ctx));
++    for (int i = 0; current >= 0 && i < planes; i++) {
+         if (internal->cu_sem[i])
+             CHECK_CU(cu->cuDestroyExternalSemaphore(internal->cu_sem[i]));
+         if (internal->cu_mma[i])
+@@ -2419,6 +2421,8 @@
+ #endif
+     }
+ 
++    if (current >= 0)
++        CHECK_CU(cu->cuCtxPopCurrent(&previous));
+     av_buffer_unref(&internal->cuda_fc_ref);
+ }
+ #endif
+@@ -2713,7 +2717,7 @@
+ static int prepare_frame(AVHWFramesContext *hwfc, FFVkExecPool *ectx,
+                          AVVkFrame *frame, enum PrepMode pmode)
+ {
+-    int err = 0;
++    int err = AVERROR(ENOTSUP);
+     AVVulkanFramesContext *hwfc_vk = hwfc->hwctx;
+     if (hwfc_vk->usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT &&
+         (pmode != PREP_MODE_EXTERNAL_EXPORT) &&
+@@ -2906,20 +2910,35 @@
+         if (has_mods)
+             phy_dev_mod_info.drmFormatModifier = drm_mod_info->pDrmFormatModifiers[i];
+ 
+-        ret = vk->GetPhysicalDeviceImageFormatProperties2(dev_hwctx->phys_dev,
+-                                                        &pinfo, &props);
+-
+-        if (has_mods)
+-            av_log(hwfc, AV_LOG_VERBOSE, "GetPhysicalDeviceImageFormatProperties2: mod[%d]=0x%llx -> %s\n",
+-                   i, (unsigned long long)phy_dev_mod_info.drmFormatModifier,
+-                   ret == VK_SUCCESS ? "OK" : "FAIL");
+-        if (ret == VK_SUCCESS) {
++        /* CUDA uses separate R8/RG8 images, not the software format's
++         * multiplane Vulkan format. Every allocated image must export. */
++        VkExternalMemoryHandleTypeFlags compatible = ~0U;
++        int supported = 1;
++        int requires_dedicated = 0;
++        for (int plane = 0; plane < AV_NUM_DATA_POINTERS && hwctx->format[plane]; plane++) {
++            pinfo.format = hwctx->format[plane];
++            pinfo.flags = hwctx->img_flags;
++            ret = vk->GetPhysicalDeviceImageFormatProperties2(dev_hwctx->phys_dev,
++                                                              &pinfo, &props);
++            if (has_mods)
++                av_log(hwfc, AV_LOG_VERBOSE, "GetPhysicalDeviceImageFormatProperties2: mod[%d]=0x%llx plane=%d -> %s\n",
++                       i, (unsigned long long)phy_dev_mod_info.drmFormatModifier, plane,
++                       ret == VK_SUCCESS ? "OK" : "FAIL");
++            if (ret != VK_SUCCESS || !(eprops.externalMemoryProperties.externalMemoryFeatures &
++                                       VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)) {
++                supported = 0;
++                break;
++            }
++            compatible &= eprops.externalMemoryProperties.compatibleHandleTypes;
++            requires_dedicated |= !!(eprops.externalMemoryProperties.externalMemoryFeatures &
++                                     VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT);
++        }
++        if (supported) {
+             *iexp |= exp;
+-            *comp_handle_types |= eprops.externalMemoryProperties.compatibleHandleTypes;
++            *comp_handle_types |= compatible;
+             if (exp == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) {
+                 VulkanFramesPriv *fp = hwfc->hwctx;
+-                fp->export_requires_dedicated = !!(eprops.externalMemoryProperties.externalMemoryFeatures &
+-                                                  VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT);
++                fp->export_requires_dedicated |= requires_dedicated;
+             }
+         }
+     }
+@@ -2948,8 +2967,9 @@
+                              ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT
+                              : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT);
+ #else
+-    if ((p->vkctx.extensions & FF_VK_EXT_EXTERNAL_FD_MEMORY) &&
+-        (hwctx->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT))
++    /* CUDA imports split DRM-modifier Vulkan images via OPAQUE_FD; keep probing
++     * all planes with the actual modifier/flags rather than disabling it. */
++    if (p->vkctx.extensions & FF_VK_EXT_EXTERNAL_FD_MEMORY)
+         try_export_flags(hwfc, &eiinfo.handleTypes, &e,
+                          VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT);
+ 
+@@ -4046,9 +4066,9 @@
+     return 0;
+ 
+ fail:
+-    /* Only the import failed: the frame is still valid and stays in its pool,
+-     * and the next transfer starts the import over. */
+-    vulkan_free_internal_cuda(dst_int);
++    /* Tungstn's isolated worker quarantines both frames after any transfer error.
++     * Preserve partial imports and the frame mutex for that lifetime; an error
++     * does not imply that previously submitted GPU work has completed. */
+     return err;
+ }
+ 
+@@ -4136,11 +4156,10 @@
+     return err = prepare_frame(hwfc, &fp->upload_exec, dst_f, PREP_MODE_EXTERNAL_IMPORT);
+ 
+ fail:
+-    /* Commands queued before the failure may still use the image, and the
+-     * frame stays usable, so return it the way a successful transfer does. */
+-    CHECK_CU(cu->cuStreamSynchronize(cuda_dev->stream));
+     CHECK_CU(cu->cuCtxPopCurrent(&dummy));
+-    prepare_frame(hwfc, &fp->upload_exec, dst_f, PREP_MODE_EXTERNAL_IMPORT);
++    /* The caller retains the source and destination until process exit after
++     * partial submission failure. Do not synchronize indefinitely, destroy imports,
++     * or recycle dst here. */
+     return err;
+ }
+ #endif
+@@ -4209,72 +4228,6 @@
+     return VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT;
+ }
+ 
+-#ifdef DMA_BUF_IOCTL_EXPORT_SYNC_FILE
+-static int vulkan_drm_export_sync_fd(AVHWFramesContext *hwfc, AVVkFrame *f,
+-                                     VulkanFramesPriv *fp, int nb_sems)
+-{
+-    int sync_fd = -1;
+-    VkResult ret;
+-    VulkanDevicePriv *p = hwfc->device_ctx->hwctx;
+-    AVVulkanDeviceContext *hwctx = &p->p;
+-    FFVulkanFunctions *vk = &p->vkctx.vkfn;
+-
+-    if (f->internal->drm_sync_sem == VK_NULL_HANDLE) {
+-        VkExportSemaphoreCreateInfo exp_info = {
+-            .sType       = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+-            .handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+-        };
+-        VkSemaphoreTypeCreateInfo type_info = {
+-            .sType         = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+-            .pNext         = &exp_info,
+-            .semaphoreType = VK_SEMAPHORE_TYPE_BINARY,
+-        };
+-        VkSemaphoreCreateInfo sem_create = {
+-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+-            .pNext = &type_info,
+-        };
+-        ret = vk->CreateSemaphore(hwctx->act_dev, &sem_create, hwctx->alloc,
+-                                  &f->internal->drm_sync_sem);
+-        if (ret != VK_SUCCESS) {
+-            av_log(hwctx, AV_LOG_ERROR, "Failed to create DRM export semaphore: %s\n",
+-                   ff_vk_ret2str(ret));
+-            return AVERROR_EXTERNAL;
+-        }
+-    }
+-
+-    /* Submit a lightweight exec that waits on the timeline semaphore
+-     * (true last operation on the frame) and signals the binary semaphore,
+-     * so any Vulkan frame can get a SYNC_FD regardless of origin. */
+-    FFVkExecContext *exec = ff_vk_exec_get(&p->vkctx, &fp->compute_exec);
+-    if (ff_vk_exec_start(&p->vkctx, exec) >= 0) {
+-        for (int i = 0; i < nb_sems; i++)
+-            ff_vk_exec_add_dep_wait_sem(&p->vkctx, exec, f->sem[i],
+-                                        f->sem_value[i],
+-                                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+-        ff_vk_exec_add_dep_bool_sem(&p->vkctx, exec, &f->internal->drm_sync_sem, 1,
+-                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
+-        if (ff_vk_exec_submit(&p->vkctx, exec) >= 0) {
+-            VkSemaphoreGetFdInfoKHR get_fd_info = {
+-                .sType      = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
+-                .semaphore  = f->internal->drm_sync_sem,
+-                .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+-            };
+-            ret = vk->GetSemaphoreFdKHR(hwctx->act_dev, &get_fd_info, &sync_fd);
+-            if (ret != VK_SUCCESS) {
+-                av_log(hwctx, AV_LOG_WARNING,
+-                       "Failed to get sync fd from DRM map export semaphore: %s\n",
+-                       ff_vk_ret2str(ret));
+-                sync_fd = -1;
+-            }
+-        } else {
+-            ff_vk_exec_discard_deps(&p->vkctx, exec);
+-        }
+-    }
+-
+-    return sync_fd;
+-}
+-#endif
+-
+ static int vulkan_map_to_drm(AVHWFramesContext *hwfc, AVFrame *dst,
+                              const AVFrame *src, int flags)
+ {
+@@ -4291,8 +4244,13 @@
+         .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_PROPERTIES_EXT,
+     };
+     const int nb_sems = nb_images;
+-    int free_drm_desc_on_err = 1;
+-    int sync_fd = -1;
++    VkSemaphoreWaitInfo wait_info = {
++        .sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
++        .flags          = 0x0,
++        .semaphoreCount = nb_sems,
++        .pSemaphores    = f->sem,
++        .pValues        = f->sem_value,
++    };
+ 
+     AVDRMFrameDescriptor *drm_desc = av_mallocz(sizeof(*drm_desc));
+     if (!drm_desc)
+@@ -4302,41 +4260,9 @@
+     if (err < 0)
+         goto end;
+ 
+-#ifdef DMA_BUF_IOCTL_EXPORT_SYNC_FILE
+-    if ((p->vkctx.extensions & FF_VK_EXT_EXTERNAL_FD_SEM) &&
+-        f->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
+-        vk->GetSemaphoreFdKHR && vk->CreateSemaphore) {
+-        err = vulkan_drm_export_sync_fd(hwfc, f, fp, nb_sems);
+-        if (err < 0)
+-            goto end;
+-        sync_fd = err;
+-        err = 0;
+-    }
+-#endif
+-
+-    if (sync_fd < 0) {
+-        VkSemaphoreWaitInfo wait_info = {
+-            .sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+-            .flags          = 0x0,
+-            .semaphoreCount = nb_sems,
+-            .pSemaphores    = f->sem,
+-            .pValues        = f->sem_value,
+-        };
+-        vk->WaitSemaphores(hwctx->act_dev, &wait_info, UINT64_MAX);
+-    }
+-
+-    err = ff_hwframe_map_create(src->hw_frames_ctx, dst, src, &vulkan_unmap_to_drm, drm_desc);
+-    if (err < 0)
+-        goto end;
+-
+-    /* It will be freed in ff_hwframe_map_create callback */
+-    free_drm_desc_on_err = 0;
+-
+-    ret = vk->GetImageDrmFormatModifierPropertiesEXT(hwctx->act_dev, f->img[0],
+-                                                     &drm_mod);
++    ret = vk->WaitSemaphores(hwctx->act_dev, &wait_info, UINT64_C(1000000000));
+     if (ret != VK_SUCCESS) {
+-        av_log(hwfc, AV_LOG_ERROR, "Failed to retrieve DRM format modifier!\n");
+-        err = AVERROR_EXTERNAL;
++        err = ret == VK_TIMEOUT ? AVERROR(ETIMEDOUT) : AVERROR_EXTERNAL;
+         goto end;
+     }
+ 
+@@ -4355,24 +4281,15 @@
+             goto end;
+         }
+ 
+-#if HAVE_LINUX_DMA_BUF_H && defined(DMA_BUF_IOCTL_IMPORT_SYNC_FILE)
+-        if (sync_fd >= 0) {
+-            int dup_fd = dup(sync_fd);
+-            if (dup_fd >= 0) {
+-                struct dma_buf_import_sync_file import_info = {
+-                    .flags = DMA_BUF_SYNC_WRITE,
+-                    .fd = dup_fd,
+-                };
+-                if (ioctl(drm_desc->objects[i].fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &import_info) < 0)
+-                    av_log(hwfc, AV_LOG_WARNING, "DMA_BUF_IOCTL_IMPORT_SYNC_FILE failed: %s\n", av_err2str(AVERROR(errno)));
+-                close(dup_fd);
+-            } else {
+-                av_log(hwfc, AV_LOG_WARNING, "dup(sync_fd) failed: %s\n", av_err2str(AVERROR(errno)));
+-            }
+-        }
+-#endif
+-
+         drm_desc->nb_objects++;
++        ret = vk->GetImageDrmFormatModifierPropertiesEXT(hwctx->act_dev,
++                                                         f->img[FFMIN(i, nb_images - 1)],
++                                                         &drm_mod);
++        if (ret != VK_SUCCESS) {
++            av_log(hwfc, AV_LOG_ERROR, "Failed to retrieve DRM format modifier!\n");
++            err = AVERROR_EXTERNAL;
++            goto end;
++        }
+         drm_desc->objects[i].size = f->size[i];
+         drm_desc->objects[i].format_modifier = drm_mod.drmFormatModifier;
+     }
+@@ -4417,14 +4334,16 @@
+ 
+     }
+ 
++    /* Publish the owning mapping only after all fallible exports succeeded. */
++    err = ff_hwframe_map_create(src->hw_frames_ctx, dst, src, &vulkan_unmap_to_drm, drm_desc);
++    if (err < 0)
++        goto end;
++
+     dst->width   = src->width;
+     dst->height  = src->height;
+     dst->data[0] = (uint8_t *)drm_desc;
+     dst->hw_frames_ctx = av_buffer_ref(src->hw_frames_ctx);
+ 
+-    if (sync_fd >= 0)
+-        close(sync_fd);
+-
+     av_log(hwfc, AV_LOG_VERBOSE, "Mapped AVVkFrame to a DRM object!\n");
+ 
+     return 0;
+@@ -4432,10 +4351,7 @@
+ end:
+     for (int i = 0; i < drm_desc->nb_objects; i++)
+         close(drm_desc->objects[i].fd);
+-    if (free_drm_desc_on_err)
+-        av_free(drm_desc);
+-    if (sync_fd >= 0)
+-        close(sync_fd);
++    av_free(drm_desc);
+     return err;
+ }
+ 

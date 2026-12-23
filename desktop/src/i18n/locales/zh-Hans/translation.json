@@ -1,0 +1,3756 @@
+{
+  "app": {
+    "name": "Tungstn"
+  },
+  "auth": {
+    "accountCreationFallback": {
+      "description": "此账号提供方暂不支持注册后自动返回 Tungstn。请前往其网站查看如何创建账号，完成后返回此处选择“登录”。",
+      "title": "前往账号提供方查看注册方式",
+      "unsupportedSignIn": "此账号提供方暂未提供 Tungstn 支持的登录方式。你可以前往其网站查看账号选项，或改用其他服务器登录 Tungstn。"
+    },
+    "accountProvider": "账号提供方",
+    "actions": {
+      "backToSignIn": "返回登录",
+      "connecting": "正在连接…",
+      "continueWith": "使用 {{provider}} 继续",
+      "createAccount": "创建账号",
+      "forgotPassword": "忘记密码？",
+      "logOut": "退出登录",
+      "openHomeserver": "打开主服务器",
+      "requestAnotherResetEmail": "重新发送邮件",
+      "requestingResetEmail": "正在发送邮件…",
+      "requestResetEmail": "发送重置邮件",
+      "resetPassword": "重置密码",
+      "resettingPassword": "正在重置密码…",
+      "signIn": "登录",
+      "signingIn": "正在登录…",
+      "signInWithBrowser": "在浏览器中登录",
+      "useAnotherServer": "使用其他服务器"
+    },
+    "browserSignIn": {
+      "alternative": "使用其他浏览器登录方式",
+      "alternativesDescription": "如果你的账号无法使用浏览器登录，请尝试以下其他方式。",
+      "failed": "无法完成浏览器登录。请重试或使用其他登录方式。",
+      "otherOptions": "其他登录方式",
+      "waiting": "请在浏览器中通过此账号提供方完成登录。返回后，Tungstn 将协助你完成设备设置。"
+    },
+    "checkingProvider": "正在检查账号提供方…",
+    "createAccountInBrowser": {
+      "returnDescription": "在浏览器中通过此账号提供方创建账号。完成后，Tungstn 将为你登录并协助设置此设备。是否允许注册新账号由提供方决定。",
+      "title": "在浏览器中创建账号",
+      "waiting": "请在浏览器中完成账号创建，正在等待提供方跳转回 Tungstn…"
+    },
+    "fields": {
+      "accountOrServer": "Matrix ID 或服务器",
+      "accountServer": "服务器名称或 URL",
+      "confirmNewPassword": "确认新密码",
+      "email": "电子邮箱",
+      "emailToken": "邮件令牌",
+      "newPassword": "新密码",
+      "password": "密码",
+      "username": "用户名"
+    },
+    "logout": {
+      "browser": "如果你通过浏览器登录，在此退出登录不会同时退出浏览器或登录提供方的登录状态。",
+      "checking": "正在检查恢复设置…",
+      "cleanupAccount": "{{account}} 的桌面端会话已停止。",
+      "cleanupTitle": "已退出登录，有清理事项需留意",
+      "continue": "继续退出登录",
+      "description": "这将移除此桌面端会话及其本地加密密钥。你的其他设备和账号恢复设置将保持不变。再次登录时需要确认新设备。",
+      "draftsIncomplete": "无法移除本地加密草稿。再次使用此桌面配置文件前，请检查磁盘空间和文件权限。",
+      "failed": "无法完成退出登录，请重试。此账号尚未从应用中移除。",
+      "localIncomplete": "无法确认部分本地凭据或加密文件是否已移除。该账号的自动登录已被阻止。请检查磁盘空间和文件权限，然后重新登录以重试本地清理。在清理成功之前，请避免共享此桌面配置文件。",
+      "localUnknown": "无法确认本地清理是否完成。请使用当前应用版本重启，并在共享此桌面配置文件前检查此账号是否仍在列表中。",
+      "recoveryEnabled": "已设置恢复功能，但这无法确认你是否已保存恢复密钥。退出登录前，请确认你能找到该密钥。",
+      "recoveryMissing": "此设备上的恢复功能尚未就绪。如果没有已保存的恢复密钥或其他受信任设备，你可能会失去对加密历史消息的访问权限。",
+      "recoverySaved": "你已确认在此桌面端保存了当前的恢复密钥。退出登录前，请确认仍能找到该密钥。",
+      "recoveryUnknown": "无法检查恢复状态。退出登录前，请确保你拥有已保存的恢复密钥或其他受信任设备。",
+      "reviewRecovery": "查看恢复选项",
+      "saveRecovery": "保存恢复密钥",
+      "serverUnconfirmed": "服务器未确认退出登录。请在其他已登录的应用中打开此账号的会话设置，并移除设备 {{device}}。桌面端不会保留凭据用于重试服务器端退出。",
+      "title": "退出 {{name}}？"
+    },
+    "noSupportedSignIn": "此账号提供方暂未提供 Tungstn 支持的登录方式。请使用其他服务器或稍后重试。",
+    "qrFlow": {
+      "approve": "请在另一台设备上批准此次登录。如果该应用要求核对，请确认以下批准码。",
+      "back": "返回登录",
+      "cancelHint": "取消将停止此次登录。移除未使用的会话可能需要较长时间；清理结果就绪后可随时查看。",
+      "checkFailed": "无法检查登录进度，因此已隐藏二维码和批准码。请重试检查，或取消此次登录。",
+      "closed": "此二维码页面已失效。未完成的登录已提交取消请求，其清理结果仍可供查看。",
+      "codeHint": "输入另一台设备上显示的核对码。输入错误将终止此次登录；如果不是你本人扫描了二维码，请立即取消。",
+      "codeInvalid": "请输入恰好两位数字（包含前导零）。",
+      "codeLabel": "两位核对码",
+      "codeUnconfirmed": "无法确认核对码是否已送达，且不会重复发送。请等待进度更新，或取消并重新开始登录。",
+      "continued": "已进入该账号。设备安全状态会单独检查，登录结果仍可供查看。",
+      "continueFailed": "登录已完成，但 Tungstn 无法检查该账号是否仍然可用。请重试打开账号，或返回登录页查看结果。",
+      "continuing": "正在检查已登录的账号，即将打开…",
+      "ended": "此次登录尝试已结束。点击“查看结果”以了解具体情况及是否有清理项需处理。",
+      "image": "用于从另一台设备登录的二维码",
+      "peer": "请使用已登录账号的兼容应用。由该设备决定要登录的账号及其服务器，连接服务器仅用于帮助两台设备建立连接。",
+      "preview": "开发预览：兼容的扫码应用仍在验证中。登录后，Tungstn 会检查账号是否仍然可用，并在需要时打开设备安全设置。",
+      "previewAction": "试用二维码登录（开发预览）",
+      "receiving": "两台设备正在传输加密聊天所需的密钥，正在等待登录完成…",
+      "retryCheck": "重试检查",
+      "retryContinue": "重试打开账号",
+      "scan": "使用已登录的应用扫描此二维码。请仅用于登录你自己的账号。",
+      "server": "连接服务器：{{server}}",
+      "show": "显示二维码",
+      "startFailed": "无法启动二维码登录。请重试，或改用密码登录或浏览器登录。未完成的尝试仍可在清理结果中查看。",
+      "starting": "正在生成二维码…",
+      "submit": "确认核对码",
+      "submitted": "正在等待另一台设备…",
+      "title": "使用其他设备登录",
+      "unavailable": "此次登录已无法打开账号，可能已被退出或替换。请返回登录页选择可用账号或重新登录；之前的结果仍可供查看。",
+      "unsupportedProgress": "此次登录返回了 Tungstn 无法显示的进度，已请求取消。请在其清理结果可用时查看，或改用密码或浏览器登录。"
+    },
+    "qrReview": {
+      "acknowledge": "我已查看此结果",
+      "acknowledgement": "请查看上方结果及所有清理步骤。确认后将关闭此提示。",
+      "available": "有先前的二维码登录结果等待查看。",
+      "cancelled": "此次二维码登录已取消。",
+      "cancelling": "正在取消中断的二维码登录。清理仍在进行中，等待期间你可以继续使用 Tungstn。",
+      "checkFailed": "无法检查未完成的二维码登录。请重试以查看清理结果。",
+      "description": "查看具体情况，以及是否有需要处理的清理步骤。",
+      "failed": "此次二维码登录未完成。你可以改用密码或浏览器登录。",
+      "localCleanup": "未使用的本地登录文件仍在等待移除或无法确认已移除。请检查磁盘空间和文件权限，并在共享此桌面配置文件前重启 Tungstn 以重试清理。",
+      "reauthentication": "此桌面端已保存的一个账号需要重新登录，其现有加密文件已保留。请使用密码或浏览器登录该账号。",
+      "releaseFailed": "无法关闭已查看的结果，该记录仍会保留。请再次确认。",
+      "remoteCleanup": "无法从服务器移除 {{userId}} 未使用的登录会话。请在其他已登录的应用中打开该账号的会话设置，并移除会话 {{deviceId}}。此桌面端未保留凭据用于重试移除。",
+      "review": "查看结果",
+      "signedIn": "之前的二维码登录已完成。请使用账号切换器查看已登录的账号。如果找不到该账号，请重启 Tungstn 以重新加载已保存的账号。设备安全与聊天可用性将在打开对应账号后显示。",
+      "title": "查看之前的二维码登录",
+      "unknown": "无法确认此次二维码登录的结果。请从其他已登录的应用检查账号会话，并移除任何未使用的会话。"
+    },
+    "resetPassword": {
+      "doneDescription": "请使用新密码登录。",
+      "doneTitle": "密码已重置",
+      "emailSentDescription": "请先点击邮件中的确认链接，然后在此输入新密码。",
+      "emailSentTitle": "请查收邮件",
+      "errors": {
+        "emailNotSent": "设置新密码前，请先发送重置邮件。",
+        "emailRequired": "请输入该账号的电子邮箱地址。",
+        "passwordMismatch": "两次输入的密码不一致。",
+        "passwordRequired": "请输入新密码。",
+        "tokenRequired": "请输入邮件中的令牌。",
+        "weakPassword": "请设置更强的密码。"
+      },
+      "requestDescription": "在修改密码前，你的主服务器会先发送一封确认邮件。",
+      "requestTitle": "重置密码",
+      "tokenDescription": "此主服务器要求先输入邮件中的令牌，才能修改密码。",
+      "tokenTitle": "输入邮件令牌"
+    },
+    "restore": {
+      "unavailable": "Tungstn 未能恢复所有已保存的账号。请确认配置文件文件夹可正常访问，然后重试。"
+    },
+    "serverEntryHint": "请输入服务器域名（如 example.org）或完整的 Matrix ID（如 @you:example.org）。电子邮箱地址无法用于识别服务器。如需直连特定服务器，请输入完整的 HTTPS URL。",
+    "serverUnavailable": "无法连接到此账号提供方。请检查地址和网络连接，然后重试。",
+    "sso": {
+      "cleanupFailed": "无法从服务器移除 {{userId}} 未使用的登录会话。请在该账号的安全设置或其他已登录的应用中移除会话 {{deviceId}}。此应用未保存该会话的登录凭据。"
+    },
+    "status": {
+      "loggingOut": "正在退出登录…"
+    },
+    "subtitle": {
+      "chooseProvider": "通过你的账号提供方登录或创建账号",
+      "createAccount": "创建账号",
+      "resetPassword": "重置密码",
+      "signIn": "登录以继续"
+    },
+    "tokenRegistration": {
+      "checking": "正在检查注册选项…",
+      "confirmPassword": "确认密码",
+      "create": "使用令牌创建账号",
+      "created": "账号已创建：{{userId}}。",
+      "creating": "正在创建账号…",
+      "failed": "无法确认账号是否创建成功。请重试；如果账号已创建，请尝试直接登录。",
+      "invalidUsername": "请为此主服务器选择一个有效的用户名。",
+      "probeFailed": "无法检查此主服务器是否支持注册令牌。",
+      "rateLimited": "主服务器收到过多请求，请稍后再试。",
+      "token": "注册令牌",
+      "tokenRejected": "主服务器拒绝了此注册令牌。请核对令牌或联系管理员获取新令牌。",
+      "unsupported": "主服务器的注册要求已更改，请重新查看可用的注册选项。",
+      "usernameTaken": "此用户名已被占用，请更换其他用户名。",
+      "weakPassword": "请设置符合主服务器要求的密码。"
+    }
+  },
+  "avatarCrop": {
+    "errors": {
+      "loadFailed": "无法加载此图片。"
+    },
+    "zoom": "缩放"
+  },
+  "common": {
+    "actions": {
+      "add": "添加",
+      "apply": "应用",
+      "back": "返回",
+      "cancel": "取消",
+      "clear": "清除",
+      "close": "关闭",
+      "continue": "继续",
+      "copy": "复制",
+      "create": "创建",
+      "delete": "删除",
+      "dismiss": "关闭",
+      "done": "完成",
+      "download": "下载",
+      "forward": "转发",
+      "later": "稍后",
+      "maximize": "最大化",
+      "minimize": "最小化",
+      "open": "打开",
+      "pause": "暂停",
+      "play": "播放",
+      "preview": "预览",
+      "refresh": "刷新",
+      "remove": "移除",
+      "reset": "重置",
+      "retry": "重试",
+      "save": "保存",
+      "saveChanges": "保存更改",
+      "saving": "正在保存…",
+      "stop": "停止",
+      "toggleSidebar": "切换侧边栏",
+      "tryAgain": "重试"
+    },
+    "cancel": "取消",
+    "conjunction": {
+      "or": "或"
+    },
+    "errors": {
+      "copyFailed": "无法复制到剪贴板，请重试。"
+    },
+    "refresh": "刷新",
+    "retry": "重试",
+    "status": {
+      "copied": "已复制",
+      "copiedToClipboard": "已复制到剪贴板",
+      "creating": "正在创建…",
+      "deleting": "正在删除…",
+      "disabled": "已禁用",
+      "enabled": "已启用",
+      "loading": "正在加载…",
+      "none": "无",
+      "notSet": "未设置",
+      "removing": "正在移除…",
+      "running": "正在运行…",
+      "saving": "正在保存…",
+      "savingEllipsis": "正在保存…",
+      "signingOut": "正在退出登录…",
+      "unknown": "未知"
+    },
+    "unknown": "未知",
+    "values": {
+      "no": "否",
+      "yes": "是"
+    }
+  },
+  "directMessages": {
+    "newChat": {
+      "actions": {
+        "start": "开始",
+        "startChat": "开始聊天",
+        "startChatButton": "发起聊天"
+      },
+      "description": "搜索现有私信，或输入 Matrix ID 发起新聊天。",
+      "errors": {
+        "noActiveSession": "当前没有活动的客户端会话。"
+      },
+      "fields": {
+        "recipient": "联系人"
+      },
+      "placeholders": {
+        "recipient": "搜索或输入 @user:server.com"
+      },
+      "status": {
+        "lookingUp": "正在查找…",
+        "starting": "正在发起…"
+      },
+      "title": "新建聊天"
+    }
+  },
+  "downloads": {
+    "actions": {
+      "downloading": "下载中",
+      "showInFolder": "在文件夹中显示"
+    },
+    "confirmOpen": "要在其他应用中打开此下载文件吗？",
+    "errors": {
+      "missing": "在下载位置已找不到该文件。"
+    },
+    "status": {
+      "downloaded": "已下载",
+      "downloading": "正在下载…",
+      "ready": "可下载"
+    },
+    "toast": {
+      "ready": "下载已完成"
+    }
+  },
+  "emoticons": {
+    "actions": {
+      "copyShortcode": "复制 {{token}}",
+      "deleteEmojiNamed": "删除 :{{shortcode}}:",
+      "editEmojiNamed": "编辑 :{{shortcode}}:"
+    },
+    "batch": {
+      "addMany_other": "添加 {{count}} 个表情",
+      "addOne": "添加表情",
+      "chooseImages": "选择图片",
+      "dropDescription": "选择一个或多个不超过 8 MiB 的 PNG、GIF、WebP 或 JPEG 文件。短代码将根据文件名自动填充，用途为 {{usage}}。",
+      "dropTitle": "将图片拖放到此处以添加到此表情包",
+      "partialFailure": "已添加 {{succeeded}} 个表情，但有 {{failed}} 个无法上传。",
+      "removeStaged": "移除 {{name}}",
+      "uploadingProgress": "正在添加（{{done}} / {{total}}）…"
+    },
+    "dialogs": {
+      "deleteEmoji": {
+        "description": "这将从“{{pack}}”中移除 :{{shortcode}}:。",
+        "title": "删除 :{{shortcode}}:？"
+      },
+      "deletePack": {
+        "confirm": "删除表情包",
+        "description_other": "这将永久删除此表情包及其包含的 {{count}} 个表情。",
+        "title": "删除“{{name}}”？"
+      }
+    },
+    "fields": {
+      "packName": "表情包名称",
+      "shortcode": "短代码",
+      "usage": "用途"
+    },
+    "pack": {
+      "empty": "此表情包中还没有表情。",
+      "filterLabel": "筛选短代码",
+      "filterPlaceholder": "筛选短代码…",
+      "itemCount_other": "{{count}} 个表情",
+      "noMatches": "没有符合此筛选条件的表情。"
+    },
+    "placeholders": {
+      "shortcode": "party_cat"
+    },
+    "upload": {
+      "change": "更换",
+      "choose": "选择",
+      "clearSelected": "移除已选图片",
+      "formatHint": "支持 PNG、GIF、WebP 或 JPEG，最大 8 MiB。可拖放或浏览选择。",
+      "packIconOptional": "表情包图标（可选）",
+      "replaceImage": "替换图片（可选）",
+      "replacePackIcon": "表情包图标"
+    },
+    "validation": {
+      "fileTooLarge": "表情和贴纸图片不能超过 8 MiB。",
+      "shortcodeDuplicate": "此表情包中已存在该短代码。",
+      "shortcodeInvalid": "请使用字母、数字、下划线、连字符或加号（不能包含空格）。"
+    }
+  },
+  "ignoredUsers": {
+    "actions": {
+      "ignoreUser": "忽略用户",
+      "unignoreUser": "取消忽略用户"
+    },
+    "dialog": {
+      "confirm": "忽略",
+      "description": "来自此用户的后续消息和邀请将被忽略。",
+      "title": "忽略 {{name}}？"
+    },
+    "settings": {
+      "addButton": "忽略",
+      "addLabel": "要忽略的 Matrix 用户 ID",
+      "addPlaceholder": "@user:example.org",
+      "description": "管理此账号已忽略的用户；系统将自动忽略这些用户发来的后续消息和邀请。",
+      "empty": "暂无已忽略的用户。",
+      "loading": "正在加载已忽略的用户",
+      "noMatches": "没有符合此筛选条件的已忽略用户。",
+      "searchPlaceholder": "筛选已忽略的用户",
+      "title": "已忽略的用户"
+    },
+    "status": {
+      "ignored": "已忽略 {{userId}}",
+      "unignored": "已取消忽略 {{userId}}"
+    }
+  },
+  "inbox": {
+    "caughtUp": "所有消息都已读完。",
+    "connection": "无法刷新，当前显示可用对话。",
+    "draft": "草稿",
+    "earlierMentions_other": "更早（{{count}}）",
+    "filters": {
+      "direct": "私信",
+      "drafts": "草稿",
+      "invitations_other": "邀请（{{count}}）",
+      "label": "收件箱筛选",
+      "mentions": "提及",
+      "unread": "未读"
+    },
+    "find": "查找对话",
+    "includeMuted": "包含免打扰",
+    "loading": "正在等待对话加载…",
+    "mentionCount_other": "{{count}} 条未读提及",
+    "mentionedYou": "有人提到了你",
+    "missingEvent": "该消息不可用，无法恢复你的阅读位置。",
+    "noConversations": "暂无对话。你可以查看邀请、发送新消息或加入房间。",
+    "noMatches": "没有符合此筛选条件的对话。",
+    "noPreview": "暂无预览",
+    "notificationAccount": "请登录收到此通知的账号以打开对话。",
+    "noUnreadMentions": "没有未读提及。",
+    "open": "打开收件箱",
+    "openLatest": "查看最新消息",
+    "restoreFailed": "无法加载你的阅读位置。请检查网络连接并重试。",
+    "restorePending": "正在等待恢复上次的对话。重连期间你可以继续浏览。",
+    "showMore": "显示更多对话",
+    "stay": "留在收件箱",
+    "title": "收件箱",
+    "unavailable": "该对话已不可用。",
+    "unreadCount_other": "{{count}} 条未读",
+    "unreadMention": "未读提及"
+  },
+  "invite": {
+    "actions": {
+      "roomInvite": "邀请加入房间",
+      "spaceInvite": "邀请成员",
+      "spaceInviteContext": "邀请加入空间"
+    },
+    "dialog": {
+      "description": "请输入 Matrix 用户 ID，例如 @user:server.com。",
+      "roomTitle": "邀请成员加入 {{name}}",
+      "spaceTitle": "邀请成员加入 {{name}}",
+      "submit": "发送邀请",
+      "userIdLabel": "Matrix 用户 ID"
+    }
+  },
+  "nativeShutdown": {
+    "acknowledge": "我知道了",
+    "forceStop": "跳过清理直接停止",
+    "keepWaiting": "继续等待",
+    "localDetail": "部分临时数据未能从此设备中移除。Tungstn 将在下次启动时重试本地清理。",
+    "remoteDetail": "无法从你的账号中移除临时登录会话。请使用其他已登录设备查看并移除不需要的会话。",
+    "reviewMessage": "继续前请先查看此结果。",
+    "reviewTitle": "登录清理需留意",
+    "unknownDetail": "Tungstn 无法确认登录清理是否完成。你的账号中可能仍有临时会话处于活动状态，且本地清理可能不完整。请使用其他已登录设备查看并移除不需要的会话。",
+    "waitDetail": "这可能需要几分钟。继续等待可让 Tungstn 移除临时登录会话；如果现在停止，可能会在你的账号中残留活动会话，或在此设备上残留临时数据。",
+    "waitQuit": "退出前，Tungstn 正在完成清理。",
+    "waitRestart": "重启前，Tungstn 正在完成清理。",
+    "waitTitle": "正在完成登录清理"
+  },
+  "navigation": {
+    "event": {
+      "account": "使用 {{account}} 打开",
+      "accountUnavailable": "此账号无法查看这条消息。",
+      "keys": "暂未获取到此消息的加密密钥。请在恢复或收到密钥后重试。",
+      "loading": "正在打开消息…",
+      "unavailable": "此账号无法查看这条消息。请重试，或选择其他账号。"
+    }
+  },
+  "roomEmoticons": {
+    "actions": {
+      "addEmoji": "添加表情",
+      "clearing": "正在清除…",
+      "createPack": "创建表情包",
+      "editPack": "编辑表情包",
+      "favorite": "收藏",
+      "favorited": "已收藏",
+      "newPack": "新建表情包",
+      "relink": "匹配表情",
+      "relinking": "正在匹配…",
+      "requesting": "正在请求…",
+      "requestRepair": "请求修复",
+      "savePack": "保存表情包",
+      "synthesizeMetadata": "创建修复信息",
+      "synthesizing": "正在创建修复信息…"
+    },
+    "empty": {
+      "editable": "暂无房间表情包。",
+      "readonly": "此房间未提供任何自定义表情包。"
+    },
+    "health": {
+      "atRisk": {
+        "description": "此表情有修复记录，但没有经过验证的本地副本或修复位置。",
+        "label": "存在风险",
+        "lastVerified": "此表情有修复记录，但没有经过验证的本地副本或修复位置。上次验证的图片：{{url}}"
+      },
+      "cached": {
+        "description": "此设备存有该表情的已验证副本。",
+        "label": "已保存到本机"
+      },
+      "healthy": {
+        "description": "此表情拥有修复信息以及 Tungstn 可用的图片位置。",
+        "label": "正常"
+      },
+      "missingMetadata": {
+        "description": "此表情尚无修复记录。",
+        "label": "缺少修复信息"
+      },
+      "orphaned": {
+        "description": "该修复记录已不再匹配此房间表情包中的任何表情。",
+        "label": "未匹配的记录"
+      },
+      "repairRequested": {
+        "description": "此表情已有待处理的修复请求。",
+        "label": "已请求修复"
+      },
+      "stale": {
+        "description": "此设备近期未能下载或验证此表情。",
+        "label": "无法验证"
+      },
+      "summaryIssues": "{{issues}} / {{total}} 个需处理",
+      "summaryOk": "已追踪 {{total}} 个表情",
+      "title": "表情健康状态"
+    },
+    "packs": {
+      "title": "房间表情包"
+    },
+    "placeholders": {
+      "newImageKey": "表情短代码",
+      "packName": "表情包名称"
+    },
+    "relink": {
+      "shortcodeLabel": "修复记录 {{recordId}} 对应的表情短代码"
+    },
+    "repairAuthority": "你在此房间拥有修复权限——无需完整编辑权限即可发布已验证的表情位置。",
+    "repairRequest": {
+      "claimedBy": "由 {{userId}} 认领，有效期至 {{time}}",
+      "compactRequestedBy": "{{userId}} · 第 {{attempts}} 次尝试",
+      "requestedBy": "由 {{userId}} 请求 · 第 {{attempts}} 次尝试",
+      "title": "已请求修复"
+    },
+    "status": {
+      "loading": "正在加载房间表情…"
+    },
+    "warnings": {
+      "activeRepair": {
+        "description": "每个表情标识同时只能有一个待处理的修复请求。发布新的修复位置后，请求会自动清除。",
+        "title_other": "有 {{count}} 个待处理的表情修复请求。"
+      },
+      "missingMetadata": {
+        "description": "Tungstn 可以根据房间当前的表情包为这些表情逐一创建修复记录。",
+        "title_other": "有 {{count}} 个房间表情缺少修复信息。"
+      },
+      "orphanedMetadata": {
+        "description": "将每条修复记录匹配到对应的表情，以便 Tungstn 重新找到图片。",
+        "title_other": "有 {{count}} 条修复记录不再匹配此房间中的表情。"
+      }
+    }
+  },
+  "roomList": {
+    "actions": {
+      "addToSpace": "添加到空间",
+      "cancelRequest": "取消申请",
+      "checkAccess": "检查权限",
+      "join": "加入",
+      "requestAccess": "申请加入"
+    },
+    "addRoom": {
+      "access": {
+        "title": "隐私与访问权限"
+      },
+      "dialog": {
+        "addToSpaceDescription": "创建新房间、关联现有房间，或直接加入房间并将其添加到此空间。",
+        "addToSpaceTitle": "添加到 {{spaceName}}",
+        "description": "加入现有房间或创建新房间。",
+        "title": "加入或创建"
+      },
+      "encryption": {
+        "description": "推荐用于私密房间，启用后无法关闭。",
+        "publicDisabled": "公开房间不使用端到端加密。",
+        "title": "启用加密"
+      },
+      "errors": {
+        "emptyAddress": "请输入此房间的公开地址。",
+        "emptyName": "请输入房间名称。",
+        "emptySpaceAddress": "请输入此空间的公开地址。",
+        "emptySpaceName": "请输入空间名称。",
+        "noActiveClient": "当前没有可用的客户端。"
+      },
+      "existing": {
+        "description": "将现有房间或子空间添加到 {{spaceName}}。",
+        "empty": "未找到当前客户端可添加的房间或空间。",
+        "listLabel": "可添加的房间和空间",
+        "searchLabel": "筛选房间和空间",
+        "searchPlaceholder": "搜索房间和空间"
+      },
+      "fields": {
+        "channelName": "房间名称",
+        "channelType": "类型",
+        "optional": "可选",
+        "roomAddress": "房间地址",
+        "roomAddressDescription": "此房间在公开目录中的地址。",
+        "spaceAddress": "空间地址",
+        "spaceAddressDescription": "此空间在公开目录中的地址。",
+        "spaceName": "空间名称",
+        "topic": "主题"
+      },
+      "join": {
+        "blocked": "此房间无法直接加入，请向房间版主请求邀请。",
+        "description": "通过别名或房间 ID 加入房间或空间。",
+        "knockReason": "给版主的留言",
+        "knockReasonPlaceholder": "申请加入的理由（可选）",
+        "memberCount_other": "{{count}} 位成员",
+        "spaceContextDescription": "在空间视图中，加入的房间也将自动关联到该空间。",
+        "status": {
+          "detailsUnavailable": "无法获取详情",
+          "inviteOnly": "需要邀请",
+          "joinable": "可加入",
+          "pending": "申请待审批",
+          "requestAccess": "需要审批"
+        }
+      },
+      "options": {
+        "type": {
+          "space": {
+            "description": "将相关的文字和语音房间归类到一起。",
+            "label": "空间"
+          },
+          "textChat": {
+            "description": "消息、文件以及持久聊天记录。",
+            "label": "文字聊天"
+          },
+          "voiceChat": {
+            "description": "专用于语音通话的房间。",
+            "label": "语音聊天"
+          }
+        },
+        "visibility": {
+          "private": {
+            "description": "仅限受邀成员加入，不在公开目录中显示。",
+            "label": "私密"
+          },
+          "public": {
+            "description": "显示在公开目录中。",
+            "label": "公开"
+          },
+          "restricted": {
+            "description": "此上级空间的成员可以加入。",
+            "label": "受限"
+          }
+        }
+      },
+      "placeholders": {
+        "channelName": "综合讨论",
+        "roomAddress": "my-room",
+        "spaceAddress": "my-space",
+        "spaceName": "社区",
+        "spaceTopic": "空间简介（可选）",
+        "topic": "主题（可选）",
+        "voiceTopic": "这个语音房间的用途是什么？"
+      },
+      "toolbar": {
+        "create": "创建",
+        "existingRoom": "现有房间",
+        "joinByAddress": "通过地址加入",
+        "label": "对话框模式"
+      }
+    },
+    "empty": {
+      "directMessages": "暂无私信。",
+      "rooms": "这里还没有房间。"
+    },
+    "fields": {
+      "roomOrSpaceAddress": "房间或空间地址"
+    },
+    "joinDialog": {
+      "description": "请输入房间别名（如 #general:matrix.org）或房间 ID",
+      "title": "加入房间或空间"
+    },
+    "kinds": {
+      "room": "房间",
+      "space": "空间"
+    },
+    "newChat": "新建聊天",
+    "otherRooms": {
+      "empty": {
+        "description": "不属于任何空间的房间会显示在这里。",
+        "title": "其他房间"
+      }
+    },
+    "placeholders": {
+      "roomOrSpaceAddress": "#room:matrix.org 或 !roomId:server"
+    },
+    "resize": "调整或折叠房间列表",
+    "room": {
+      "actions": {
+        "copyAddress": "复制房间地址",
+        "editRoom": "编辑房间",
+        "leaveRoom": "离开房间",
+        "muteRoom": "设为免打扰",
+        "useDefaultNotifications": "使用默认通知"
+      },
+      "invitedBadge": "受邀",
+      "leaveDialog": {
+        "action": "离开房间",
+        "description": "此房间将从你的房间列表中移除。如需再次加入，可能需要重新获得邀请。",
+        "leaving": "正在离开…",
+        "title": "离开 {{roomName}}？"
+      }
+    },
+    "search": {
+      "clear": "清除房间搜索",
+      "directMessages": "搜索私信",
+      "noResults": "没有匹配的房间。",
+      "otherRooms": "搜索其他房间"
+    },
+    "sections": {
+      "messages": "消息",
+      "rooms": "房间",
+      "voice": "语音房间"
+    },
+    "sidebar": {
+      "home": "消息",
+      "homeUnread": "{{label}}（{{displayCount}} 条未读）",
+      "joinOrCreate": "加入或创建",
+      "otherRooms": "其他房间"
+    },
+    "spaceFallback": "空间",
+    "spaceHeader": {
+      "open": "打开 {{name}}"
+    },
+    "spaces": {
+      "reorder": "调整 {{name}} 的顺序"
+    },
+    "status": {
+      "joining": "正在加入…"
+    },
+    "sync": {
+      "loading": "正在加载房间…",
+      "offline": "正在等待连接到 Matrix。",
+      "recovering": "正在重新连接到 Matrix…",
+      "unavailable": "房间同步不可用。"
+    },
+    "userMenu": {
+      "copyUserId": "复制用户 ID",
+      "open": "打开用户菜单",
+      "switchAccount": "切换账号"
+    }
+  },
+  "roomPeople": {
+    "advanced": "高级权限",
+    "applyRole": "应用角色",
+    "audience": {
+      "admins": "管理员及以上",
+      "custom": "权限等级 {{level}} 及以上",
+      "default": "默认角色及以上（等级 {{level}}）",
+      "members": "成员及以上",
+      "moderators": "版主及以上",
+      "named": "{{role}} 及以上"
+    },
+    "ban": "封禁 {{person}}",
+    "banReason": "确定在 {{name}} 中封禁 {{person}} 吗？你可以填写原因。",
+    "changed": "此设置在你编辑期间已发生变更。请关闭并重新打开以查看当前值。",
+    "changePerson": "更改 {{person}} 的角色",
+    "changeRole": "更改角色",
+    "current": "当前为 {{value}}",
+    "customRole": "{{role}}（等级 {{level}}）",
+    "find": "查找成员",
+    "membersReadOnly": "你当前的角色仅允许查看成员，需要管理角色的权限才能更改他人的角色。",
+    "mute": "禁言 {{person}}",
+    "noMatches": "未找到成员。",
+    "promoteEqualTitle": "将 {{person}} 提升至与你相同的等级？",
+    "promoteEqualWarning": "将 {{person}} 设为“{{role}}”后，其权限等级将与你相同。此后你将无法降级该成员或将其移出。",
+    "refresh": "刷新成员与权限",
+    "refreshAfterSave": "更改已保存。请刷新以查看最新设置。{{reason}}",
+    "roleScope": "此操作仅会更改 {{id}} 在 {{name}} 中的角色。",
+    "rules": {
+      "allowed": "你拥有此权限。",
+      "apply": "应用权限",
+      "change": "更改权限",
+      "children": "谁可以添加或移除房间和子空间？",
+      "editQuestion": "更改权限：{{question}}",
+      "invite": "谁可以邀请成员？",
+      "joinVoice": "谁可以加入语音通话？",
+      "pins": "谁可以置顶消息？",
+      "readOnly": "你可以查看这些权限。可更改权限的人员：{{audience}}。",
+      "restricted": "你当前的角色没有此权限。",
+      "roomScope": "为 {{name}} 中的所有成员选择最低角色要求。",
+      "spaceScope": "为 {{name}} 中的所有成员选择最低角色要求。此空间内的房间拥有各自独立的权限。",
+      "topic": "谁可以编辑主题？"
+    },
+    "search": "按名称或 Matrix ID 搜索",
+    "unban": "允许 {{id}} 重新加入？",
+    "unmute": "解除 {{person}} 的禁言",
+    "waitForUpdate": "请等待当前更新完成。",
+    "yourRole": "你的角色是 {{role}}。"
+  },
+  "roomProfile": {
+    "avatar": "头像",
+    "name": "名称",
+    "topic": "主题"
+  },
+  "roomSettings": {
+    "access": {
+      "directoryVisibilityDescription": "允许在公开房间目录中搜索到此房间。",
+      "fields": {
+        "directoryVisibility": "在房间目录中列出",
+        "guestAccess": "允许访客访问",
+        "historyVisibility": "历史记录可见性",
+        "joinRule": "加入规则"
+      },
+      "guestAccessDescription": "在主服务器支持时，允许访客用户加入。",
+      "loading": "正在加载访问设置…",
+      "protocolValue": "当前协议值：{{value}}",
+      "warnings": {
+        "encryptedPublic": "除非所有成员都希望此房间对外公开，否则加密房间通常应保持私密。",
+        "publicWithoutAlias": "设置主别名后，公开房间将更易于分享和发现。",
+        "publicWorldReadable": "任何能找到此房间的人都可以阅读其历史消息。"
+      }
+    },
+    "advanced": {
+      "history": {
+        "openPredecessor": "打开",
+        "openSuccessor": "打开",
+        "predecessor": "替换了 {{roomId}}",
+        "successor": "替换房间：{{roomId}}",
+        "title": "升级历史"
+      },
+      "upgrade": {
+        "action": "升级房间",
+        "disabled": {
+          "already-default": "此房间已使用主服务器默认版本。",
+          "already-replaced": "此房间已有替换房间。",
+          "capability-loading": "正在加载房间版本支持信息…",
+          "permission-denied": "你没有升级此房间的权限。",
+          "permissions-loading": "正在加载权限…"
+        },
+        "noTarget": "当前没有推荐的升级目标版本。",
+        "replacementCreated": "已创建替换房间：{{roomId}}",
+        "target": "目标：房间版本 {{version}}",
+        "title": "升级",
+        "upgrading": "正在升级…"
+      },
+      "version": {
+        "available": "可用版本",
+        "current": "当前：{{version}}",
+        "default": "主服务器默认",
+        "title": "房间版本"
+      }
+    },
+    "aliases": {
+      "addAlias": "添加别名",
+      "adding": "正在添加…",
+      "badgeLocal": "本地",
+      "badgePrimary": "主地址",
+      "canonicalAlias": "主别名",
+      "canonicalDescription": "需先添加该别名，才能将其设为房间的主地址。",
+      "clearPrimaryTooltip": "清除主地址",
+      "copyAlias": "复制 {{alias}}",
+      "copyLink": "复制链接",
+      "customAliasLabel": "自定义主别名",
+      "customOption": "自定义地址…",
+      "deleteDialog": {
+        "description": "这将从房间目录中取消发布该地址。",
+        "descriptionPrimary": "这将从房间目录中取消发布该地址，并清除其主地址设置。",
+        "title": "移除“{{alias}}”？"
+      },
+      "description": "管理用于分享和发现的房间地址。",
+      "empty": "尚未发布本地别名。",
+      "filterLabel": "筛选地址",
+      "filterPlaceholder": "筛选地址…",
+      "formatHint": "格式：#name:server.org",
+      "noMatches": "没有符合此筛选条件的地址。",
+      "permalinkDescription": "此房间可分享的 matrix.to 链接。",
+      "permalinkLabel": "永久链接",
+      "removeNamed": "移除 {{alias}}",
+      "roomAliasLabel": "房间别名",
+      "setAsPrimaryDescription": "添加后将其设为房间显示的主地址。",
+      "setAsPrimaryLabel": "设为主地址",
+      "setPrimary": "设为主地址",
+      "setPrimaryTooltip": "将 {{alias}} 设为主地址",
+      "title": "别名",
+      "validation": {
+        "duplicate": "此房间已发布该别名。",
+        "invalid": "请输入有效的别名，例如 #name:server.org。"
+      }
+    },
+    "bridges": {
+      "creator": "创建者",
+      "empty": "此房间没有桥接状态事件。",
+      "eventType": "状态事件",
+      "loading": "正在加载桥接…",
+      "manager": "管理员",
+      "network": "网络",
+      "open": "打开",
+      "unknownChannel": "未知频道",
+      "unknownProtocol": "未知协议"
+    },
+    "cards": {
+      "access": {
+        "description": "选择谁可以加入、阅读历史消息和找到此房间。",
+        "title": "加入与发现"
+      },
+      "advanced": {
+        "description": "查看兼容性信息并升级此房间。",
+        "title": "兼容性与升级"
+      },
+      "bridges": {
+        "description": "查看桥接连接及其 Matrix 状态。",
+        "title": "已连接的网络"
+      },
+      "emoticons": {
+        "description": "创建和管理存储在此房间中的表情包。",
+        "title": "房间表情"
+      },
+      "general": {
+        "description": "更改房间名称、主题和头像。",
+        "title": "房间资料"
+      },
+      "members": {
+        "description": "查找成员并管理其在此房间中的角色。",
+        "title": "房间成员"
+      },
+      "notifications": {
+        "description": "选择此房间的通知模式和提示音。",
+        "title": "房间通知"
+      },
+      "people": {
+        "description": "审核等待加入此房间的用户。",
+        "title": "待处理申请"
+      },
+      "pollHistory": {
+        "description": "查看此房间时间线中记录的投票。",
+        "title": "投票记录"
+      },
+      "roles": {
+        "description": "这些权限适用于此房间中的所有成员。如需更改某位成员的角色，请打开“成员”。",
+        "title": "房间权限"
+      },
+      "security": {
+        "description": "查看加密状态、标识符和房间版本元数据。",
+        "title": "房间安全"
+      },
+      "soundboard": {
+        "description": "管理房间音效包与语音通话权限规则。",
+        "title": "房间音效板"
+      }
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "应用裁剪",
+        "change": "更换头像",
+        "cropDescription": "选择要用作房间头像的图片区域。",
+        "cropTitle": "调整头像位置",
+        "markedForRemoval": "头像将被移除。",
+        "remove": "移除头像",
+        "selected": "已选择：{{name}}"
+      },
+      "errors": {
+        "emptyName": "房间名称不能为空。"
+      }
+    },
+    "leave": {
+      "action": "离开房间",
+      "description": "离开此房间并将其从当前聊天列表中移除。",
+      "leaving": "正在离开…",
+      "title": "离开房间"
+    },
+    "members": {
+      "knockRequests": {
+        "accept": "批准申请",
+        "ban": "封禁申请人",
+        "decline": "拒绝申请",
+        "title": "加入申请"
+      },
+      "loading": "正在加载成员…",
+      "roles": {
+        "administrator": "管理员",
+        "creator": "创建者",
+        "level": "等级 {{level}}",
+        "member": "成员",
+        "moderator": "版主"
+      }
+    },
+    "notifications": {
+      "counts": {
+        "highlights": "高亮提及",
+        "notifications": "通知",
+        "unread": "未读"
+      },
+      "defaultRule": "默认：{{rule}}",
+      "descriptions": {
+        "all": "此房间中的每条消息都发送通知。",
+        "default": "使用账号针对此类房间的默认通知规则。",
+        "mentions": "仅在被提及或匹配关键词时通知。",
+        "mute": "屏蔽此房间的所有通知。"
+      },
+      "effectiveRule": "生效规则：{{rule}}",
+      "encryption": {
+        "encrypted": "已加密",
+        "unencrypted": "未加密"
+      },
+      "globalSettings": "全局设置",
+      "loading": "正在加载通知设置…",
+      "messageSound": {
+        "globalDescription": "在选择房间专属提示音之前，将使用全局消息提示音。",
+        "roomDescription": "覆盖此房间的全局消息提示音。",
+        "title": "消息提示音"
+      },
+      "modes": {
+        "all": "所有消息",
+        "default": "默认",
+        "mentions": "提及和关键词",
+        "mute": "免打扰"
+      },
+      "modeTitle": "通知模式",
+      "muted": "已免打扰",
+      "roomType": {
+        "direct": "私信房间",
+        "room": "房间"
+      },
+      "soundDescription": "为此房间选择消息提示音（仅对当前账号和设备生效）。",
+      "soundReset": "使用全局设置",
+      "soundTitle": "房间提示音",
+      "stateTitle": "当前状态"
+    },
+    "people": {
+      "empty": "当前没有待处理的加入申请。",
+      "loading": "正在加载加入申请…"
+    },
+    "pollHistory": {
+      "answers": "选项",
+      "created": "创建时间",
+      "empty": "未在此房间找到投票。",
+      "ended": "已结束",
+      "event": "事件",
+      "loading": "正在加载投票历史…",
+      "responses": "投票数",
+      "unsupported": "此房间无法查看投票历史。"
+    },
+    "roleNames": {
+      "add": "添加角色名称",
+      "addTitle": "添加角色名称",
+      "creatorReadOnly": "无限制 · 只读",
+      "deleteConfirm": "移除名称",
+      "deleteDescription": "此操作仅移除等级 {{level}} 的名称标签，成员当前的权限等级和权限不受影响。",
+      "deleteRow": "删除 {{name}}",
+      "deleteTitle": "移除角色名称“{{name}}”？",
+      "description": "在不更改权限的情况下，为权限等级设置名称、颜色和图标。",
+      "dialogDescription": "标签仅用于描述权限等级数值，不会更改成员的实际权限。",
+      "editRow": "编辑 {{name}}",
+      "editTitle": "编辑角色名称",
+      "empty": "暂无自定义角色名称。",
+      "errors": {
+        "duplicateLevel": "等级 {{level}} 已有角色名称。",
+        "emptyName": "请输入角色名称。",
+        "iconTooLarge": "角色图标图片不能超过 8 MiB。",
+        "invalidColor": "请输入六位十六进制颜色值，例如 #E5484D。",
+        "invalidLevel": "请输入整数权限等级。"
+      },
+      "fields": {
+        "color": "颜色",
+        "colorPicker": "选择角色颜色",
+        "icon": "图标",
+        "level": "权限等级",
+        "name": "角色名称",
+        "namePlaceholder": "助手"
+      },
+      "icon": {
+        "chooseEmoji": "选择表情",
+        "clear": "清除图标",
+        "emoji": "表情",
+        "emojiInput": "角色表情",
+        "hidePicker": "隐藏选择器",
+        "image": "图片",
+        "none": "无",
+        "upload": "上传图片",
+        "uploading": "正在上传…",
+        "uploadInput": "上传角色图标"
+      },
+      "memberCount_other": "{{count}} 位成员",
+      "mscSourceNotice": "已从 m.room.power_level_tags（MSC3949）加载。保存时将写入 Cinny 格式（in.cinny.room.power_level_tags）。",
+      "nameThisLevel": "为此等级命名",
+      "readOnly": "你可以查看角色名称，但需要相应权限才能编辑。",
+      "title": "角色名称",
+      "untagged": "未命名"
+    },
+    "roles": {
+      "currentPower": "当前：{{level}}",
+      "currentPowerInfinite": "当前：无限制",
+      "defaults": {
+        "description": "设置房间各项操作的默认权限门槛。",
+        "title": "默认权限等级"
+      },
+      "events": {
+        "current": "当前：{{level}}",
+        "description": "为特定 Matrix 事件类型覆盖权限门槛。",
+        "editPower": "事件权限等级",
+        "empty": "当前未设置事件权限覆盖。",
+        "power": "权限等级",
+        "reset": "重置事件权限覆盖",
+        "title": "事件权限覆盖",
+        "type": "事件类型"
+      },
+      "loading": "正在加载角色…",
+      "moderation": {
+        "bannedTitle": "已封禁用户",
+        "description": "查看此{{target}}中被禁言和被封禁的用户。",
+        "mutedDetails": "权限等级 {{level}}；发言门槛 {{threshold}}",
+        "mutedTitle": "已禁言用户",
+        "title": "管理",
+        "unban": "解除封禁",
+        "unmute": "解除禁言"
+      },
+      "target": "房间",
+      "users": {
+        "description": "编辑具有指定 Matrix 权限等级的用户。",
+        "editPower": "用户权限等级",
+        "empty": "没有指定权限等级的用户。",
+        "reset": "重置用户权限等级",
+        "title": "指定用户角色"
+      }
+    },
+    "security": {
+      "encryption": {
+        "confirmAction": "启用加密",
+        "confirmDescription": "此房间启用加密后将无法关闭。成员需要房间密钥才能阅读后续的加密消息。",
+        "confirmTitle": "启用加密？",
+        "disabledDescription": "可以启用端到端加密，但启用后无法关闭。",
+        "enable": "启用加密",
+        "enabledDescription": "此房间已启用端到端加密。",
+        "irreversible": "此更改不可撤销，后续消息将需要房间密钥。",
+        "permissionsLoading": "正在加载权限…",
+        "title": "加密"
+      },
+      "facts": {
+        "address": "房间地址",
+        "directMessage": "私信",
+        "encryption": "加密",
+        "members": "成员",
+        "predecessor": "原房间",
+        "replacement": "替换房间",
+        "roomId": "房间 ID",
+        "roomVersion": "房间版本",
+        "roomVersionStability": "版本稳定性"
+      },
+      "versionUpgrade": {
+        "description": "此房间使用的是不稳定版本，且你拥有升级权限。",
+        "title": "建议升级"
+      }
+    },
+    "soundboard": {
+      "entrance": {
+        "accountLoadError": "无法加载你的音效板偏好设置：{{error}}",
+        "description": "选择加入此通话时播放的房间专属音效，或沿用账号默认设置。",
+        "externalRestrictedHint": "此房间已禁用外部音效。仅可使用此房间或其上级空间的音效。",
+        "heading": "你在此房间的进场音效",
+        "pickerAria": "此房间的进场音效",
+        "useDefault": "使用默认",
+        "useDefaultNamed": "使用默认（{{name}}）"
+      },
+      "fields": {
+        "allowExternal": "允许外部音效",
+        "allowExternalHint": "除房间和上级空间音效包外，还允许使用个人和已订阅的音效。",
+        "enabled": "在此房间启用音效板",
+        "enabledHint": "禁用后，通话参与者将无法在语音通话中播放音效板音效。",
+        "playPowerLevel": "播放所需最低权限等级",
+        "playPowerLevelHint": "设为 0 表示允许所有房间成员触发音效。"
+      },
+      "packsDescription": "上传到此处的音效可供此房间通话中的所有成员使用。",
+      "packsHeading": "房间音效包",
+      "policyEditableHint": "控制谁可以触发音效板音效，以及此房间是否允许使用外部音效包。",
+      "policyHeading": "管理策略",
+      "policyReadOnlyHint": "你没有权限更改此房间的音效板管理设置。",
+      "policySaved": "已保存房间音效板策略。",
+      "savePolicy": "保存策略"
+    },
+    "tabs": {
+      "access": "访问权限",
+      "advanced": "高级",
+      "bridges": "桥接",
+      "general": "常规",
+      "members": "成员",
+      "notifications": "通知",
+      "people": "加入申请",
+      "pollHistory": "投票记录",
+      "roles": "角色",
+      "security": "安全",
+      "soundboard": "音效板"
+    },
+    "title": "房间设置"
+  },
+  "securitySetup": {
+    "backupConnected": "此设备已连接到消息备份。",
+    "backupDisconnecting": "正在断开消息备份连接。",
+    "backupNotConnected": "消息备份已存在，但此设备尚未连接到该备份。",
+    "backupNotSetUp": "尚未设置消息备份。",
+    "backupUnknown": "暂无法获取消息备份状态。",
+    "checkDescription": "检查你对加密聊天的访问权限，并选择保持其可恢复的方式。",
+    "checkFailed": "无法检查安全选项。请检查网络连接后重试。",
+    "checkOptions": "检查恢复选项",
+    "checkTitle": "正在检查此设备",
+    "closeWithoutSaving": "不保存直接关闭",
+    "confirmationEnded": "设备确认未完成。请返回重试或使用恢复密钥。",
+    "confirmDescription": "使用另一台已登录设备或你的恢复密钥来访问加密聊天。",
+    "confirmSavedKey": "粘贴已保存的恢复密钥以确认",
+    "confirmTitle": "确认此设备",
+    "connectingBackup": "消息备份仍在后台连接中。",
+    "continueSetup": "继续设置",
+    "creationFailed": "无法完成恢复设置。重试前请先查看当前恢复选项；服务器可能已经保存了部分更改。",
+    "details": "安全详情",
+    "detailsDescription": "设备访问、恢复功能与消息备份彼此独立。你可以返回设置流程而不会更改任何内容。",
+    "deviceChecking": "仍在检查此设备对加密聊天的访问权限。",
+    "deviceNeedsConfirmation": "请确认此设备以访问你的加密聊天。",
+    "devicePreparing": "正在为此设备配置加密聊天。",
+    "deviceReadyDescription": "此设备已就绪，可以进行加密聊天。",
+    "downloadKit": "下载应急恢复包",
+    "existingRecovery": "已设置恢复功能，请妥善保管你现有的恢复密钥。Tungstn 无法显示先前创建的密钥；替换密钥将导致旧副本失效。",
+    "exportCancelled": "下载已取消。你可以重试或选择其他方式保存此密钥。",
+    "exportFailed": "无法保存应急恢复包。请重试，或将密钥复制到安全位置。你的密钥未发生变更。",
+    "exportUnavailable": "无法获取此恢复包所需的账号信息。请将密钥复制到密码管理器或其他安全位置保存。",
+    "identityAvailable": "此设备已保存用于确认其他设备的身份密钥。",
+    "identityIncomplete": "你的加密身份已存在，但此设备缺少部分私钥。请确认此设备或使用恢复密钥进行还原。",
+    "identityPending": "未找到你的加密身份，设置可能仍在进行中。",
+    "initialTitle": "正在设置此设备",
+    "invalidRecoveryKey": "此密钥无法解锁当前的恢复设置。请确认粘贴的是最新保存的完整密钥，然后重试。",
+    "keepBrowsing": "继续浏览",
+    "keyCreated": "恢复功能现已设置完成。请妥善保管此密钥；关闭此页面不会撤销设置，且 Tungstn 之后无法再次显示该密钥。",
+    "kit": {
+      "account": "Matrix ID：{{userId}}",
+      "created": "密钥创建时间（UTC）：{{createdAt}}",
+      "enterKey": "2. 当系统要求确认新设备或恢复加密聊天时，选择“使用恢复密钥”并粘贴上方完整的恢复密钥。在 Tungstn 中，你也可以前往“设置”>“安全”并打开引导式设置。",
+      "keepSafe": "请将此恢复包私密保存在密码管理器或其他安全位置，确保在丢失设备时仍能访问。任何持有此密钥的人都可能访问你的加密历史消息。",
+      "password": "你的账号密码无法解锁加密历史消息。此恢复包不包含账号密码、访问令牌或消息内容。",
+      "replacement": "如果你更换了恢复密钥，请保存新的恢复包。此恢复包将无法再用于还原当前的恢复设置。",
+      "restore": "恢复加密聊天的步骤：",
+      "server": "主服务器：{{homeserver}}",
+      "signIn": "1. 安装 Matrix 客户端（如 Tungstn），使用你常用的密码或登录提供方登录上述 Matrix ID；如有需要，请选择上述主服务器。此恢复包不能直接用于登录。",
+      "title": "Tungstn 应急恢复包",
+      "wait": "3. 等待设备确认和历史消息恢复。仅可恢复备份中已保存的消息，部分较早的消息可能仍不可用。"
+    },
+    "kitDownloaded": "应急恢复包已下载。确认前，请打开已保存的文件核实其中包含密钥。",
+    "later": "稍后",
+    "leaveKey": "不保存直接关闭…",
+    "leaveKeyDescription": "恢复功能已经设置完成。关闭后 Tungstn 无法再次显示此密钥。如果你尚未保存，之后需要手动替换密钥。",
+    "leaveKeyTitle": "不保存此密钥直接关闭？",
+    "lostDeviceOptions": "请在密码管理器或应急恢复包中查找你的恢复密钥。即使其他设备处于离线状态，也可以使用恢复密钥。如果你重新获得了另一台已登录设备的访问权限，请返回上一步。",
+    "lostDevices": "我无法访问其他设备",
+    "messageBackup": "消息备份",
+    "noRecoveryKey": "我没有恢复密钥",
+    "pendingDescription": "检查此设备对加密聊天的访问权限。",
+    "preparing": "正在准备加密聊天访问权限。设置期间你可以继续浏览。",
+    "previousKeyDetails": "Tungstn 无法显示先前创建的密钥。替换后，旧密钥和旧应急恢复包都将失效。",
+    "readyTitle": "此设备已就绪",
+    "recoveryNeedsKey": "使用恢复密钥来恢复此设备对加密聊天的访问权限。",
+    "recoveryNotSetUp": "尚未设置恢复功能。请保存恢复密钥，以便在丢失设备时恢复访问权限。",
+    "recoveryPurpose": "请将此密钥保存在密码管理器或其他安全位置，以便在丢失设备时恢复加密聊天。你的账号密码无法解锁加密历史消息。",
+    "recoverySetUp": "已设置恢复功能。",
+    "recoveryUnavailable": "无法完成恢复。请检查网络连接后重试，或返回设备选项。服务异常并不代表你的密钥有误。",
+    "replaceKitWarning": "这将替换你当前的恢复密钥，旧密钥将立即失效。之前的应急恢复包也将无法再恢复当前设置。替换后请务必保存新的恢复包。",
+    "reset": {
+      "approvalUnavailable": "账号提供方未提供可用的审批页面。请取消并查看当前设备选项。",
+      "approve": "批准重置身份",
+      "approved": "我已批准重置",
+      "authConsequences": "重置已开始。之前的备份已被删除，恢复功能已禁用。此时取消只会中止此身份验证流程，无法还原之前的备份或恢复设置。",
+      "cancelFailed": "无法停止正在进行的重置，请再次尝试取消。已发生的恢复或备份变更无法在此撤销。",
+      "commitWarning": "开始重置后，在账号提供方要求批准之前就会删除当前消息备份并禁用恢复功能。取消身份验证无法撤销这些更改，旧恢复密钥也无法恢复新的加密身份。",
+      "complete": "你的加密身份已替换，恢复功能目前仍处于禁用状态。接下来请检查此设备的状态，并在可用时保存新的恢复密钥。之前的恢复包无法恢复新身份。",
+      "contacts": "你的联系人可能会看到你的身份发生变更，需要重新验证你的身份。",
+      "continueSetup": "继续设备设置",
+      "description": "查看替换加密身份的后果及所需的账号审批步骤。",
+      "failed": "重置未能完成，恢复功能或备份可能已发生变更。请检查网络连接，然后返回当前设备选项再决定是否重试。",
+      "lastResort": "仅在无法使用其他已登录设备或已保存的恢复密钥时才执行重置。请先检查你的密码管理器和应急恢复包。",
+      "optionsChanged": "可用的设备选项已变化。请返回查看后再继续。",
+      "passwordHint": "请输入账号密码以批准替换你的加密身份。",
+      "passwordRejected": "密码未通过验证。请核对后重试，或取消重置。",
+      "review": "继续重置",
+      "stopped": "重置已停止。恢复功能可能已被禁用，且之前的消息备份可能已被删除。取消无法还原这些更改。请查看下方的当前选项。",
+      "unsupportedAuth": "你的服务器要求使用 Tungstn 当前无法在此完成的身份验证方式。请取消并使用支持你账号提供方的其他客户端来完成账号恢复。"
+    },
+    "restoringHistory": "仍在后台恢复较早的加密消息。",
+    "restoringVerification": "正在恢复设备确认…",
+    "saveConfirmationNotRemembered": "你的密钥匹配成功，但 Tungstn 无法在此桌面端记住你的保存确认状态。请保留已保存的副本。你可以重试确认或关闭此页面，之后可能仍会看到提醒。",
+    "saveDescription": "确保在丢失设备时仍可访问你的加密聊天。",
+    "savedKeyCheckFailed": "当前恢复设置与此密钥不匹配。请保留已保存的副本并重试。关闭后此密钥将无法再次显示。另一台设备可能已创建了替代密钥。",
+    "saveGuidance": "请将密钥保存在密码管理器或其他不依赖此设备即可访问的安全位置。仅复制或下载并不代表已完成保存确认。",
+    "showKey": "显示密钥",
+    "thisDevice": "此设备",
+    "useAnotherDevice": "使用其他设备",
+    "useRecovery": "使用恢复密钥",
+    "verificationCancelFailed": "无法取消设备确认，请重试。",
+    "verificationFailed": "无法启动设备确认，请重试或改用恢复密钥。",
+    "verificationRestoreFailed": "无法加载设备确认。请重试，或返回选择其他方式确认此设备。",
+    "verificationUpdateFailed": "无法更新设备确认，请重试。",
+    "working": "正在更新此设备…"
+  },
+  "settings": {
+    "about": {
+      "hero": {
+        "description": "在原生桌面客户端中畅享私密房间、共享空间、多媒体与实时语音。基于 Matrix 与自由软件构建，无付费墙、无跟踪、无平台锁定。",
+        "mascotAlt": "Tungstn 吉祥物",
+        "title": "属于你的社区聊天，始终由你掌控。"
+      },
+      "licenses": {
+        "categories": {
+          "audio": "音频与 Tracker 播放",
+          "cargo": "Rust 工作区依赖",
+          "fonts": "用户名字体（SIL OFL 1.1）",
+          "nativeMedia": "原生媒体与视频库",
+          "npm": "桌面端 npm 依赖",
+          "runtime": "Electron 与 Chromium 运行时",
+          "thirdParty": "第三方库与声明",
+          "tungstn": "Tungstn",
+          "urlTracking": "URL 跟踪参数清理"
+        },
+        "clearFilter": "清除筛选",
+        "dialogDescription": "Tungstn Desktop 许可条款与离线开源致谢声明。",
+        "dialogTitle": "许可证与声明",
+        "hideTransitive": "仅显示直接依赖",
+        "loadingList": "正在加载内置许可证声明…",
+        "loadingNotice": "正在加载声明内容…",
+        "loadListError": "无法加载内置声明：{{message}}",
+        "loadNoticeError": "无法读取此声明：{{message}}",
+        "noMatches": "未找到与“{{query}}”匹配的内置声明。",
+        "noticeCount": "共 {{total}} 条声明，已显示 {{shown}} 条",
+        "noticeUnavailable": "当前构建中未包含此声明文件。",
+        "openLicensingMd": "在 GitHub 上查看 LICENSING.md",
+        "openReleaseSources": "发行版源码归档",
+        "openRepository": "打开上游代码仓库",
+        "searchLabel": "筛选内置声明",
+        "searchPlaceholder": "按名称、版本、许可证或路径筛选内置声明…",
+        "showTransitive_other": "显示 {{count}} 项间接依赖",
+        "summaryBody": "Tungstn Desktop 基于 GPL-3.0-only 协议分发，并在打包发行版中提供对应源代码。Tungstn 致力于保持免费；此项目承诺不限制 GPL 授予的任何权利。",
+        "summaryHeading": "桌面端综合许可证",
+        "truncatedSummary": "当前仅显示截断后的纯文本摘要。完整的内置声明文件随此桌面安装包一并提供。",
+        "unavailableList": "内置离线许可证文本仅在桌面应用程序中可用。请使用上方的 GitHub 链接查看 LICENSING.md 和发行版源码归档。"
+      },
+      "links": {
+        "description": "代码仓库、发布说明、许可证与问题追踪。",
+        "license": {
+          "description": "查看 Tungstn 的 GPLv3 许可证与开源致谢声明。",
+          "label": "许可证与声明"
+        },
+        "releaseNotes": {
+          "description": "查看已打包的桌面发行版更新日志。",
+          "label": "发布说明"
+        },
+        "reportIssue": {
+          "description": "打开问题追踪页面。",
+          "label": "反馈问题"
+        },
+        "sourceCode": {
+          "description": "查看桌面客户端源代码仓库。",
+          "label": "源代码"
+        },
+        "title": "项目链接"
+      },
+      "productName": "Tungstn Desktop",
+      "release": {
+        "application": "应用程序",
+        "commit": "提交",
+        "description": "此桌面发行版的构建信息。",
+        "source": "来源",
+        "title": "版本信息"
+      },
+      "stats": {
+        "license": "许可证",
+        "version": "版本"
+      },
+      "tagline": "基于 Matrix 构建的开放式社区聊天客户端。"
+    },
+    "account": {
+      "developer": {
+        "accountDebug": {
+          "description": "来自当前活动 Matrix 会话的开发者账号元数据。",
+          "loading": "正在加载账号调试状态…",
+          "rawProfileJson": "原始资料 JSON",
+          "title": "账号调试"
+        },
+        "emojiCache": {
+          "cachedBlobs": "已缓存数据块",
+          "description": "用于存放已验证表情数据的内容寻址本地存储，按 SHA-256 哈希而非 MXC URL 索引。",
+          "localCache": "本地表情缓存",
+          "noData": "暂无数据",
+          "title": "表情缓存诊断",
+          "totalSize": "总大小"
+        },
+        "fields": {
+          "avatarUrl": "头像 URL",
+          "clientId": "客户端 ID",
+          "deviceId": "设备 ID",
+          "displayName": "显示名称",
+          "status": "状态",
+          "userId": "用户 ID"
+        },
+        "mode": {
+          "description": "在整个应用中启用诊断视图和原始调试详情。",
+          "title": "开发者模式",
+          "toggle": {
+            "description": "在整个应用中显示会话 ID、原始事件数据和其他调试详情。",
+            "title": "开发者模式"
+          }
+        },
+        "searchIndex": {
+          "activity": {
+            "idle": "当前没有运行中的历史索引任务",
+            "indexing": "正在为历史记录建立索引",
+            "paused": "历史索引已暂停"
+          },
+          "allEncryptedRooms": "所有加密房间",
+          "cancel": "取消任务",
+          "chooseRoom": "选择加密房间",
+          "currentJob": "当前索引任务",
+          "decryptionHint": "等待解密的消息暂不可搜索，Tungstn 会自动重试解密。",
+          "fields": {
+            "currentRoom": "当前房间",
+            "errors": "错误数",
+            "lastError": "最近错误",
+            "pendingCheckpoints": "待处理检查点"
+          },
+          "historyRange": "自动索引最多覆盖 {{days}} 天。已建立索引的更早消息仍保持可搜索。",
+          "indexOlder": "索引更早消息",
+          "jobCoverageHint": "任务完成度统计的是已处理的房间数；可搜索的消息取决于可用历史记录和解密状态。",
+          "jobId": "上次任务 ID",
+          "jobProgress": "当前任务房间进度",
+          "jobRoomsProcessed": "此任务已处理 {{processed}} / {{total}} 个房间",
+          "jobState": {
+            "cancelled": "已取消",
+            "completed": "已完成",
+            "failed": "失败",
+            "queued": "排队中",
+            "running": "运行中"
+          },
+          "knownEncryptedRooms": "当前已知的加密房间",
+          "lastJob": "上次索引任务",
+          "newestMessage": "最新已索引消息",
+          "noData": "尚未加载搜索索引状态",
+          "olderHistory": "更早消息",
+          "olderHistoryHint": "选择一个房间，为更早的历史消息建立索引。你可以随时取消任务。",
+          "overviewDescription": "此设备上当前活动账号的可搜索加密消息。",
+          "pausedHint": "部分房间的历史记录尚未检查。请在下方选择房间以继续为其建立索引。",
+          "rebuild": "重建索引",
+          "rebuildHint": "重建后，此账号的本地索引将仅保留自动索引时间范围内的记录；此前已索引的更早消息需要重新索引。",
+          "roomTypes": {
+            "deferred": "等待解密的消息",
+            "direct": "私信",
+            "hint": "私信遵循你 Matrix 账号的私信列表，可能包含两人以上。其余房间按其加入规则分组。未加密房间使用服务器搜索，不包含在此处。",
+            "invite": "仅限邀请房间",
+            "knock": "需申请加入的房间",
+            "knockRestricted": "受限且需申请的房间",
+            "private": "私密房间（保留）",
+            "public": "公开房间",
+            "restricted": "受限房间",
+            "roomType": "房间类型",
+            "searchable": "可搜索房间",
+            "title": "按房间类型统计的加密搜索",
+            "unknown": "未知",
+            "unknownHint": "部分已索引房间的元数据缺失或无法识别，因此其分类未知。"
+          },
+          "searchableRooms": "包含可搜索消息的房间",
+          "searchableRoomsHint": "房间中只要有至少一条已索引消息就会计入此处，这不代表该房间历史已完整索引。",
+          "searchAvailable": "你可以搜索此设备上已建立索引的消息。",
+          "technicalDetails": "技术详情",
+          "title": "搜索索引诊断",
+          "waitingForDecryption": "等待解密的消息"
+        }
+      },
+      "emoticons": {
+        "caching": {
+          "description": "在本地保留房间表情的副本，以防原始图片失效。下载范围包括 Tungstn 可验证的表情。",
+          "eager": {
+            "description": "按房间显示下载按钮，用于下载已收藏表情包中的已验证表情。",
+            "title": "显示表情下载选项"
+          },
+          "manualDescription": "在下方选择房间以保存其表情包中的表情。收藏房间的表情包后，该房间会显示在此处。",
+          "noFavoritePacks": "将一个房间或空间表情包添加到收藏后，即可在此看到下载选项。",
+          "savedFiles_other": "已从 {{roomName}} 保存 {{count}} 个新文件。",
+          "saveRoom": "保存来自 {{roomName}} 的表情",
+          "saving": "正在保存…",
+          "title": "在此设备上保存表情"
+        },
+        "emoji": {
+          "addEmoji": "添加表情"
+        },
+        "favoritePacks": {
+          "description": "这些是你标记为全局可用的房间或空间表情包。",
+          "empty": "暂无收藏的表情包。打开房间的表情设置并收藏表情包，即可在任意房间使用。",
+          "source": "来源：{{source}}",
+          "title": "收藏的表情包"
+        },
+        "personalPacks": {
+          "createPack": "创建表情包",
+          "description": "创建并编辑你的个人表情包。",
+          "editPack": "编辑表情包",
+          "empty": "暂无个人表情包。",
+          "loading": "正在加载个人表情包…",
+          "newPack": "新建表情包",
+          "packNamePlaceholder": "表情包名称",
+          "savePack": "保存表情包",
+          "title": "个人表情包"
+        },
+        "repair": {
+          "description": "你可以手动检查一次，或为此账号开启自动检查。",
+          "participate": {
+            "description": "当房间发出修复请求且你拥有权限时，Tungstn 可以从此设备上传已验证的副本。",
+            "title": "协助修复房间表情"
+          },
+          "roomAuthorityHint": "你可以在房间的表情设置中查看自己的修复权限。",
+          "runWorker": "检查表情修复",
+          "summary": "已发布 {{published}}，已认领 {{claimed}}，已跳过 {{skipped}}，失败 {{failed}}。",
+          "title": "房间表情修复"
+        }
+      },
+      "manage": {
+        "add": {
+          "description": "在不退出当前会话的情况下登录其他主服务器。",
+          "submit": "添加账号",
+          "title": "添加账号"
+        },
+        "current": {
+          "active": "当前使用",
+          "description": "查看并管理此桌面客户端上所有已登录的 Matrix 会话。",
+          "device": "设备：{{deviceId}}",
+          "loadingProfiles": "正在加载账号资料…",
+          "logOut": "退出登录",
+          "switch": "切换",
+          "title": "当前账号"
+        }
+      },
+      "memberCardBackground": {
+        "choose": "选择图片或 GIF",
+        "cropDescription": "选择要显示在成员列表行背景中的图片或 GIF 区域。",
+        "cropTitle": "调整卡片背景位置",
+        "description": "在桌面端成员列表侧边栏中为你的成员行添加静态图片或动态 GIF 背景。",
+        "errors": {
+          "removeFailed": "移除成员卡片背景失败",
+          "saveFailed": "保存成员卡片背景失败"
+        },
+        "previewHeading": "成员列表预览",
+        "previewLabel": "成员卡片背景预览",
+        "readOnly": "你的主服务器不允许编辑成员卡片背景。",
+        "title": "成员列表卡片背景",
+        "unknown": "无法检查此主服务器是否支持成员卡片背景。",
+        "unsupported": "你的主服务器不支持成员卡片背景。",
+        "updated": "成员卡片背景已更新。"
+      },
+      "nameStyle": {
+        "addColor": "添加颜色",
+        "angle": "角度：{{angle}}°",
+        "animation": "渐变动画",
+        "arcade": "街机",
+        "artDeco": "装饰艺术",
+        "bubble": "泡泡",
+        "cartoon": "卡通",
+        "color": "颜色 {{number}}",
+        "colorHeading": "颜色",
+        "colorsAdjusted": "已根据此背景自动调整颜色以确保清晰可读。",
+        "comic": "漫画",
+        "customHoverColors": "自定义悬停颜色",
+        "dark": "深色背景",
+        "default": "默认",
+        "description": "自定义你的名称在聊天和个人资料中的显示样式。",
+        "doodle": "手绘涂鸦",
+        "easing": "缓动曲线",
+        "easingIn": "缓入 · 加速",
+        "easingInOut": "缓入缓出",
+        "easingLinear": "线性 · 匀速",
+        "easingOut": "缓出 · 减速",
+        "familiar": "经典",
+        "fast": "较快（4 秒）",
+        "font": "字体",
+        "futuristic": "未来感",
+        "glitch": "故障风",
+        "gothic": "哥特",
+        "gradient": "渐变",
+        "graffiti": "街头涂鸦",
+        "handwritten": "手写",
+        "hexHeading": "十六进制色值",
+        "hexHelp": "请输入六位十六进制颜色值，例如 #A78BFA。",
+        "horror": "惊悚",
+        "hoverAutomatic": "使用此效果的自动配色。",
+        "hoverDiagonal": "对角扫色",
+        "hoverDimensional": "立体翻转",
+        "hoverDuotone": "双色分割",
+        "hoverEcho": "色彩回声",
+        "hoverEnabled": "悬停效果",
+        "hoverGlow": "柔和辉光",
+        "hoverLift": "轻微上浮",
+        "hoverLiquid": "液态填充",
+        "hoverPrimary": "效果主色",
+        "hoverPrism": "棱镜折射",
+        "hoverRoll": "柔和滚动",
+        "hoverSecondary": "效果副色",
+        "hoverShine": "流光掠过",
+        "hoverSpring": "弹性跃动",
+        "hoverStyle": "悬停样式",
+        "hoverTilt": "微倾效果",
+        "invalid": "样式无效或超过 2 KiB 大小限制。",
+        "light": "浅色背景",
+        "moonrocks": "月岩",
+        "motionIn": "径向循环 · 向内",
+        "motionLeft": "从右向左循环",
+        "motionOut": "径向循环 · 向外",
+        "motionRight": "从左向右循环",
+        "motionShift": "往返流动",
+        "motionStyle": "动画方式",
+        "moveEarlier": "将颜色 {{number}} 前移",
+        "moveLater": "将颜色 {{number}} 后移",
+        "neon": "霓虹",
+        "newerVersion": "此样式由较新版本的客户端创建。你可以手动重置，或保持不变。",
+        "normal": "正常（6 秒）",
+        "paint": "名称颜色",
+        "permission": "你的主服务器不允许更改此资料字段。",
+        "pixel": "像素",
+        "presets": {
+          "acidBloom": "酸彩绽放",
+          "acidGlitch": "酸性故障",
+          "acidGreen": "酸性荧光绿",
+          "aeroChrome": "Aero 镀铬",
+          "aeroWave": "Aero 波纹",
+          "afterglow": "余晖",
+          "aquaMist": "水雾青",
+          "berrySilk": "浆果丝绸",
+          "berryStorybook": "浆果绘本",
+          "customGradient": "自定义渐变",
+          "customSolid": "自定义纯色",
+          "customStyle": "自定义样式",
+          "electricTwilight": "电光暮色",
+          "fadedSky": "淡暮天空",
+          "forestPixel": "森林像素",
+          "gildedBronze": "鎏金古铜",
+          "goldRush": "淘金热",
+          "holoArcade": "全息街机",
+          "holoMist": "全息迷雾",
+          "hyperViolet": "超紫罗兰",
+          "lagoon": "泻湖蓝",
+          "lagoonRetro": "复古泻湖",
+          "mulberry": "桑葚紫",
+          "neonForest": "霓虹森林",
+          "oceanBreeze": "海风",
+          "oceanDrift": "海洋漂流",
+          "pistachio": "开心果绿",
+          "pistachioBubble": "开心果泡泡",
+          "plumEmber": "梅紫余烬",
+          "roseSignal": "玫瑰信号",
+          "roseVoltage": "玫瑰电光",
+          "solarArcade": "炽阳街机",
+          "solarCitrus": "阳光柑橘",
+          "style": "样式预设",
+          "sunsetScript": "日落手写",
+          "sunsetSorbet": "日落雪芭",
+          "tropicalPop": "热带波普",
+          "tropicalPunch": "热带果饮",
+          "velvetDusk": "天鹅绒黄昏",
+          "violetPop": "紫罗兰波普"
+        },
+        "preview": "预览",
+        "previewHover": "将鼠标悬停在名称上以预览效果。",
+        "publishing": "你的样式是公开的。兼容的客户端会按此样式显示，其他客户端可能会显示普通名称。",
+        "rateLimited": "主服务器正在限流，请稍后再试。",
+        "readability": "聊天、个人资料与紧凑尺寸预览。颜色会随背景自动适配，他人的显示偏好可能会影响动画效果。",
+        "readBack": "读取已发布的样式",
+        "readFailed": "无法读取已发布的样式，你的草稿已保留。",
+        "readOnly": "此字段由你的主服务器管理，名称样式为只读。",
+        "removeColor": "移除颜色",
+        "reset": "恢复默认",
+        "resetStaged": "保存后将移除已发布的样式。",
+        "retro": "复古",
+        "save": "保存样式",
+        "saved": "名称样式已发布。",
+        "slow": "较慢（10 秒）",
+        "solid": "纯色",
+        "speed": "动画速度",
+        "storybook": "绘本",
+        "surf": "冲浪",
+        "title": "名称样式",
+        "tooLarge": "你的个人资料过大，请精简后再保存。",
+        "uncertain": "无法确认保存是否成功，你的草稿已保留。请先读取已发布的样式再重试。",
+        "unknown": "无法检查个人资料权限，请重试以启用保存。",
+        "unsupported": "你的主服务器不支持发布名称样式。",
+        "western": "西部"
+      },
+      "privacy": {
+        "description": "按账号管理阅读进度、已读回执和正在输入提示的隐私开关。",
+        "editingFor": "正在编辑以下账号的隐私设置",
+        "loadingAccountDetails": "正在加载账号详情…",
+        "markRead": {
+          "description": "查看消息时自动移动阅读标记并清除未读计数。",
+          "title": "自动将消息标记为已读"
+        },
+        "noAccount": "当前没有可用账号。",
+        "readReceipts": {
+          "description": "让其他房间成员知道你已阅读他们的消息。关闭后，阅读进度将保持私密。",
+          "title": "发送已读回执"
+        },
+        "title": "聊天隐私",
+        "typingIndicator": {
+          "description": "让其他房间成员看到你正在输入消息。",
+          "title": "正在输入提示"
+        },
+        "urlTrackingCleanup": {
+          "description": "自动移除粘贴与发送的消息、显示与复制的链接以及链接预览中已知的跟踪和推广参数。关闭后会还原收到的链接，但无法恢复草稿或已发送消息中已移除的内容。",
+          "title": "移除 URL 跟踪参数"
+        }
+      },
+      "profile": {
+        "avatar": {
+          "applyCrop": "应用裁剪",
+          "change": "更换头像",
+          "cropDescription": "选择要用作头像的图片区域。",
+          "cropTitle": "调整头像位置",
+          "remove": "移除头像"
+        },
+        "banner": {
+          "change": "更换横幅",
+          "cropDescription": "选择要用作个人资料横幅的图片区域。",
+          "cropTitle": "调整个人资料横幅位置",
+          "preview": "个人资料横幅预览",
+          "readOnly": "你的主服务器不允许编辑个人资料横幅。",
+          "remove": "移除横幅",
+          "unknown": "无法检查此主服务器是否支持个人资料横幅。",
+          "unsupported": "你的主服务器不支持个人资料横幅。"
+        },
+        "edit": {
+          "description": "{{userId}} 的显示名称、横幅和头像",
+          "loadingDescription": "正在加载个人资料…",
+          "title": "编辑个人资料"
+        },
+        "errors": {
+          "removeAvatarFailed": "移除头像失败",
+          "removeBannerFailed": "移除横幅失败",
+          "saveFailed": "保存个人资料失败"
+        },
+        "fields": {
+          "bio": "个人简介",
+          "bioDescription": "支持多行文本，留空可移除个人简介。",
+          "bioPlaceholder": "简单介绍一下自己",
+          "bioUnavailablePlaceholder": "此主服务器不支持个人简介",
+          "displayName": "显示名称",
+          "displayNamePlaceholder": "你的显示名称",
+          "status": "状态",
+          "statusDescription": "设置一条状态，供查看你个人资料的人看到。",
+          "statusPlaceholder": "你想让别人看到什么状态？",
+          "statusUnavailablePlaceholder": "此主服务器不支持状态",
+          "unavailableWarning": "此主服务器当前不支持状态和个人简介。"
+        },
+        "success": {
+          "updated": "个人资料已更新。"
+        }
+      },
+      "soundboard": {
+        "defaultPacks": {
+          "description": "可在所有语音通话中使用的内置音效包。",
+          "title": "默认音效包"
+        },
+        "entrance": {
+          "description": "加入语音通话时自动播放一段短音效。房间设置可以覆盖此默认项；重连或通话人数超过 12 人时不会播放进场音效。",
+          "none": "无",
+          "pickerAria": "默认进场音效",
+          "title": "进场音效"
+        },
+        "legacyCompat": {
+          "description": "当房间中存在不支持 MSC4577 的客户端（如旧版 Element Call）时，通过单独的通话音轨传输音效板片段。Tungstn 及其他支持 MSC4577 的客户端会忽略该兼容音轨，以避免重复播放。此设置仅保存在本机。",
+          "title": "传统通话音频兼容模式",
+          "toggleHint": "仅在通话中存在不支持 MSC4577 音效板播放的参与者时生效。",
+          "toggleLabel": "为旧版客户端启用音频兼容模式"
+        },
+        "personalPacks": {
+          "description": "创建并整理个人音效包，内容会同步保存在你的私密库房间中。",
+          "title": "个人音效包"
+        },
+        "recreateKeepRefs": "创建全新私密库",
+        "recreatePurgeRefs": "创建全新私密库并清理失效引用",
+        "subscribedPacks": {
+          "description": "你已订阅的房间和空间音效包，可在各个语音通话中使用。",
+          "empty": "你尚未订阅任何房间或空间音效包。",
+          "encryptedRoomOnlyTooltip": "加密音频片段仅限其所属房间使用，无法从已订阅音效包中试听。",
+          "title": "已订阅音效包"
+        },
+        "vaultMissingDescription": "你已离开个人音效板私密库房间，或该房间已无法访问（例如在其他 Matrix 客户端中进行了操作）。现有引用尚未移除。你可以创建新的私密库并保留旧引用，或一并清理失效条目。",
+        "vaultMissingTitle": "个人音效板私密库不可用",
+        "vaultRecoveredKept": "已创建全新的个人音效板私密库。",
+        "vaultRecoveredPruned": "已创建全新的个人私密库并清理了失效引用。"
+      }
+    },
+    "appearance": {
+      "roomVisuals": {
+        "description": "选择房间在房间列表中的显示方式。",
+        "memberCardBackgrounds": {
+          "description": "在成员列表行背景中显示自定义图片和 GIF。关闭后可避免下载这些图片。紧凑模式下的成员栏不显示卡片背景。",
+          "title": "显示成员卡片背景"
+        },
+        "title": "房间外观",
+        "useRoomAvatars": {
+          "description": "房间有头像时，在房间列表中显示房间头像图片。",
+          "title": "显示房间头像"
+        }
+      },
+      "scaling": {
+        "appScale": {
+          "description": "调整整体界面大小。范围：0.80 至 1.50。",
+          "title": "应用缩放"
+        },
+        "description": "无需重启即可调整界面和文字大小。",
+        "textScale": {
+          "description": "调整基础字体大小。范围：0.50 至 2.00。",
+          "title": "文字缩放"
+        },
+        "title": "缩放"
+      },
+      "theme": {
+        "customColors": {
+          "background": "背景底色",
+          "clearBackground": "重置背景底色",
+          "clearPrimary": "重置主强调色",
+          "clearSidebar": "重置侧边栏底色",
+          "description": "微调主强调色、画布背景或侧边栏底色。",
+          "primary": "主强调色",
+          "reset": "重置自定义颜色",
+          "sidebar": "侧边栏底色",
+          "title": "自定义颜色覆盖"
+        },
+        "dark": "深色",
+        "description": "选择配色方案、浅色或深色模式，或匹配系统颜色。",
+        "externalFile": {
+          "copied": "已复制",
+          "copyPath": "复制路径",
+          "createFailed": "无法创建初始 theme.json 文件。",
+          "createStarter": "创建初始文件",
+          "description": "从本地 theme.json 文件动态加载配色，适合搭配桌面 Shell 或 dotfiles 配置管理。",
+          "fallbackNotice": "在有效的 theme.json 可用之前，将继续使用所选预设。",
+          "reload": "重新加载",
+          "statusActive": "当前使用的 theme.json",
+          "statusActiveNamed": "当前启用：{{name}}",
+          "statusDetected": "检测到有效的 theme.json",
+          "statusDetectedNamed": "已检测到：{{name}}",
+          "statusInvalid": "无效的 theme.json",
+          "statusMissing": "尚未找到文件。",
+          "title": "使用外部主题文件"
+        },
+        "followSystem": {
+          "description": "自动跟随操作系统的浅色或深色模式。",
+          "title": "跟随系统外观"
+        },
+        "light": "浅色",
+        "presets": {
+          "amethyst": "紫水晶",
+          "default": "Tungstn",
+          "description": "每个预设都包含调校好的深色和浅色配色。",
+          "ember": "余烬",
+          "glacier": "冰川",
+          "moss": "森林苔藓",
+          "oled": "纯黑 OLED",
+          "sakura": "玫瑰木",
+          "system": "系统",
+          "title": "主题预设"
+        },
+        "systemColors": {
+          "description": "根据系统强调色自动生成应用强调色与焦点边框。",
+          "detectedAccent": "已检测到系统强调色：{{color}}",
+          "title": "使用系统强调色",
+          "unsupported": "你的操作系统未提供强调色。"
+        },
+        "title": "主题",
+        "transparentMaterial": {
+          "accessibilityPaused": "当系统启用“降低透明度”或“高对比度”设置时暂停生效。",
+          "descriptionMacos": "为顶部栏和空间侧边栏启用 macOS 半透明毛玻璃效果。",
+          "descriptionWayland": "在支持模糊效果的 Wayland 合成器（如 Hyprland、Niri、SwayFX 或启用强制模糊的 KDE Plasma）下，使顶部栏和空间侧边栏呈现半透明效果。需要重启。",
+          "descriptionWindows": "为顶部栏和空间侧边栏启用 Windows Acrylic 材质。",
+          "experimental": "实验性",
+          "restartBlockedTransfers": "请等待当前下载或上传完成后再重启。",
+          "restartManually": "退出并重新启动 Tungstn 以应用此更改。",
+          "restartNow": "立即重启",
+          "restartToDisable": "已恢复不透明外观。请重启 Tungstn 以彻底关闭透明窗口材质。",
+          "restartToEnable": "重启 Tungstn 以应用透明窗口材质。",
+          "title": "透明窗口材质",
+          "unsupported": "透明窗口材质仅适用于 macOS、Windows 11（22H2+）和 Linux Wayland 会话。",
+          "waylandTip": "Tungstn 仅在外框上渲染逐像素透明，背景模糊由你的 Wayland 合成器控制。如果合成器使用按窗口模糊规则，请匹配应用 ID {{appId}}。"
+        }
+      },
+      "usernameStyles": {
+        "animate": {
+          "title": "启用名称渐变动画"
+        },
+        "animateDescription": "在未开启减弱动态效果时允许柔和的渐变动画。",
+        "colorByRole": {
+          "title": "按角色为名称着色"
+        },
+        "colorByRoleDescription": "在房间中使用角色颜色为发送者名称着色，同时保留渐变样式。",
+        "description": "选择已发布的名称样式在此设备上的显示方式。你的公开样式不会受到影响。",
+        "show": {
+          "title": "显示名称样式"
+        },
+        "showDescription": "为名称应用已发布的字体和清晰易读的配色。",
+        "title": "名称样式"
+      }
+    },
+    "general": {
+      "appBehavior": {
+        "alwaysOpenSpace": {
+          "description": "从其他位置进入房间时，如有上级空间则同时展开该空间。",
+          "title": "总是展开所属空间"
+        },
+        "askBeforeDeleting": {
+          "description": "移除消息前显示确认提示。",
+          "title": "删除消息前询问"
+        },
+        "autofocusMessageInput": {
+          "description": "打开房间时自动将键盘焦点移至消息输入框。",
+          "title": "自动聚焦消息输入框"
+        },
+        "description": "设置房间导航、消息和桌面应用更新的默认行为。",
+        "rememberLastOpenRoom": {
+          "description": "在消息、其他房间和空间之间切换时，重新打开上次查看的房间。",
+          "title": "记住上次打开的房间"
+        },
+        "title": "应用行为"
+      },
+      "language": {
+        "description": "选择 Tungstn 界面使用的语言。",
+        "displayLanguage": {
+          "title": "显示语言"
+        },
+        "title": "语言"
+      },
+      "mediaPreview": {
+        "autoplayGifs": {
+          "description": "当 Tungstn 窗口处于前台时，自动播放 GIF 和动图预览。",
+          "title": "自动播放 GIF"
+        },
+        "collapseImagesByDefault": {
+          "description": "默认折叠时间线中的图片和动态 GIF。",
+          "title": "默认折叠图片"
+        },
+        "description": "按房间隐私类型控制媒体的自动预览。",
+        "privateRooms": {
+          "description": "在私密聊天中预览图片、视频和贴纸。",
+          "title": "私密房间"
+        },
+        "publicRooms": {
+          "description": "在公开房间中预览图片、视频和贴纸。",
+          "title": "公开房间"
+        },
+        "title": "媒体预览"
+      },
+      "startup": {
+        "description": "选择启动 Tungstn 时默认打开的页面。",
+        "inbox": "打开收件箱",
+        "label": "启动时",
+        "previous": "从上次离开的位置继续"
+      },
+      "thirdParty": {
+        "autoLoadRemoteGifs": {
+          "description": "当启用链接预览和媒体预览时，自动加载来自任意外部主机的独立 .gif 和 .webp 链接。直连这些主机会暴露你的 IP 地址及查看消息的时间。",
+          "linkPreviewsOffHint": "请在上方启用“链接预览”，以便在时间线中显示外部 GIF 链接。",
+          "title": "自动加载外部 GIF 链接"
+        },
+        "description": "服务集成与涉及隐私的 URL 预览行为。",
+        "encryptedPreview": {
+          "description": "直接从 YouTube、Vimeo、Spotify、SoundCloud、X 和 TikTok（而非你的主服务器）自动获取链接预览。嵌入式播放器仅在你点击播放时才会加载。",
+          "title": "链接预览"
+        },
+        "gifSearch": {
+          "description": "使用你配置的 Tenor 兼容接口启用 GIF 搜索。",
+          "title": "GIF 搜索"
+        },
+        "gifSearchMatrixAuth": {
+          "description": "向自定义 HTTPS GIF 搜索接口发送短期 Matrix OpenID 令牌以验证账号身份。绝不会共享你的 Matrix 密码或会话令牌。",
+          "httpsRequiredHint": "Matrix 身份验证需要 https:// 格式的 GIF 搜索 URL，不会通过 http:// 发送令牌。",
+          "title": "使用 Matrix 验证 GIF 搜索"
+        },
+        "gifSearchUrl": {
+          "description": "用于 GIF 搜索请求的 Tenor 兼容基础 URL（必须提供 /api/v2/search 接口）。",
+          "title": "自定义 GIF 搜索 URL"
+        },
+        "title": "第三方服务",
+        "trustedGifOrigins": {
+          "alreadyTrusted": "该主机已在你的受信任列表中。",
+          "clearAll": "全部清除",
+          "description": "通过“始终允许”批准或在下方添加的来源（支持如 *.tenor.com、*.giphy.com 或 *.klipy.com 的子域名通配符）即使在关闭自动加载全部外部 GIF 链接时也会自动加载。请避免对共享托管域名使用通配符。",
+          "empty": "此账号暂无受信任的 GIF 主机。",
+          "inputAria": "添加受信任的 GIF 主机或通配符",
+          "inputPlaceholder": "*.tenor.com 或 https://gifdb.com",
+          "invalidInput": "请输入公开的 HTTPS 主机或子域名通配符（例如 *.tenor.com 或 https://gifdb.com）。",
+          "removeAria": "移除 {{origin}}",
+          "title": "受信任的 GIF 图片主机",
+          "unavailable": "请登录后管理受信任的 GIF 图片主机。"
+        }
+      }
+    },
+    "layout": {
+      "search": "搜索设置",
+      "title": "设置"
+    },
+    "navigation": {
+      "categories": {
+        "about": "关于",
+        "account": "账号",
+        "appSettings": "应用设置"
+      },
+      "sections": {
+        "about": "关于",
+        "appearance": "外观",
+        "developer": "开发者",
+        "emoticons": "表情",
+        "general": "行为与媒体",
+        "manageAccounts": "管理账号",
+        "notifications": "通知",
+        "privacy": "隐私",
+        "profile": "个人资料",
+        "security": "安全",
+        "shortcuts": "快捷键",
+        "soundboard": "音效板",
+        "voice": "语音和视频"
+      }
+    },
+    "nextCategory": "下一个分类",
+    "notifications": {
+      "audio": {
+        "chooseSound": "选择提示音",
+        "customSound": "自定义：{{label}}",
+        "description": "选择应用何时播放通知提示音以及使用哪些音效。",
+        "enable": {
+          "description": "为消息、提及和通话播放提示音。",
+          "title": "启用声音通知"
+        },
+        "incomingCallSound": {
+          "description": "用于私信来电时的响铃。",
+          "title": "来电铃声"
+        },
+        "mentionSound": {
+          "description": "仅在有人提及你时播放。",
+          "title": "提及提示音"
+        },
+        "messageSound": {
+          "description": "用于常规消息和私信。",
+          "title": "消息提示音"
+        },
+        "onlyUnfocused": {
+          "description": "正在使用应用时不播放通知提示音。",
+          "title": "仅在应用处于后台时播放提示音"
+        },
+        "outgoingCallSound": {
+          "description": "在等待对方接听私信通话时播放。",
+          "title": "呼出铃声"
+        },
+        "selectCustom": "选择自定义文件…",
+        "selectedCustomFile": "已选择自定义文件：{{label}}",
+        "title": "声音通知",
+        "volume": {
+          "description": "所有通知提示音共用的播放音量。",
+          "title": "音量"
+        }
+      },
+      "desktop": {
+        "description": "控制此应用是否显示操作系统级通知弹窗。",
+        "enable": {
+          "description": "收到新消息时显示系统通知。",
+          "title": "启用桌面通知"
+        },
+        "preview": {
+          "description": "在系统通知中显示消息正文。",
+          "title": "在通知中显示消息正文"
+        },
+        "title": "桌面通知"
+      },
+      "level": {
+        "all": {
+          "description": "任意房间收到新消息时均发送通知。",
+          "title": "所有消息"
+        },
+        "description": "选择哪些消息会触发桌面通知。",
+        "disabledHint": "请先启用桌面通知以选择通知级别。",
+        "mentions": {
+          "description": "仅在有人提及你或发送私信时通知。",
+          "title": "提及与私信"
+        },
+        "mute": {
+          "description": "不发送通知，你仍可看到未读计数。",
+          "title": "免打扰"
+        },
+        "title": "通知级别"
+      }
+    },
+    "security": {
+      "crossSigning": {
+        "reset": {
+          "title": "重置交叉签名"
+        },
+        "setup": {
+          "title": "设置交叉签名"
+        }
+      },
+      "devices": {
+        "lastSeen": "· 上次活跃于 {{date}}",
+        "signOutNamed": "退出 {{device}}",
+        "thisDeviceBadge": "此设备",
+        "unknown": "无法验证",
+        "unverified": "未验证",
+        "verified": "已验证",
+        "verifyDevice": "验证设备",
+        "verifyNamed": "验证 {{device}}"
+      },
+      "dialogs": {
+        "cleanStale": {
+          "title": "清理过期会话"
+        },
+        "removeOthers": {
+          "description_other": "这将退出其他 {{count}} 个会话，当前会话保持登录状态。请输入密码以确认。",
+          "submit": "退出所有其他会话",
+          "title": "退出所有其他会话？"
+        },
+        "removeSession": {
+          "busy": "正在退出设备…",
+          "description": "请输入账号密码，仅移除 {{sessionLabel}}（{{deviceId}}）；其他会话将保持登录状态。",
+          "submit": "退出设备",
+          "title": "移除会话"
+        }
+      },
+      "encryption": {
+        "crossSigning": {
+          "title": "交叉签名"
+        },
+        "identity": {
+          "title": "加密身份"
+        },
+        "messageBackup": {
+          "title": "消息备份"
+        },
+        "recovery": {
+          "confirmDevice": "创建恢复密钥前，请先确认此设备。",
+          "options": "查看恢复密钥选项",
+          "reconnectBackup": "你的消息备份已存在，但此设备无法访问。请在可访问该备份的设备上设置恢复功能。",
+          "title": "恢复",
+          "unavailable": "无法检查恢复选项，请重试以刷新你的安全状态。"
+        },
+        "thisDevice": {
+          "title": "此设备"
+        },
+        "title": "加密聊天与恢复",
+        "verification": "设备验证"
+      },
+      "identityReset": {
+        "oauth": {
+          "description": "请前往账号提供方页面批准重置，完成后返回此处。",
+          "open": "打开审批页面"
+        },
+        "resetting": "正在重置加密身份…",
+        "title": "重置加密身份",
+        "warning": {
+          "backup": "当前服务器端消息备份将被删除，且恢复功能将被禁用。",
+          "confirm": "重置加密身份",
+          "history": "此会话或其他可访问备份中不存在的消息可能将无法恢复。",
+          "identity": "你当前已验证的 Matrix 身份将被替换。",
+          "title": "重置加密身份？"
+        }
+      },
+      "password": {
+        "change": {
+          "description": "更改密码后，你的主服务器可能会退出其他已登录会话。",
+          "submit": "更改密码",
+          "success": "密码已更改。",
+          "title": "更改密码"
+        },
+        "changeAccount": "更改账号密码",
+        "dialog": {
+          "description": "请输入当前密码，并设置一个新的强密码。",
+          "title": "更改密码"
+        },
+        "errors": {
+          "currentRequired": "请输入当前密码。",
+          "mismatch": "两次输入的新密码不一致。",
+          "newRequired": "请输入新密码。",
+          "weak": "请设置更强的密码。"
+        },
+        "fields": {
+          "confirm": "确认新密码",
+          "current": "当前密码",
+          "new": "新密码"
+        },
+        "strength": {
+          "empty": "未输入密码",
+          "excellent": "极强",
+          "fair": "一般",
+          "required": "需要强密码",
+          "strong": "强",
+          "weak": "弱"
+        },
+        "title": "账号密码"
+      },
+      "recovery": {
+        "change": {
+          "submit": "替换恢复密钥",
+          "title": "恢复密钥"
+        },
+        "confirm": {
+          "mismatch": "恢复密钥不匹配。"
+        },
+        "enable": {
+          "submit": "创建恢复密钥"
+        },
+        "enter": {
+          "description": "请输入设置加密恢复时保存的恢复密钥。"
+        },
+        "keyLabel": "恢复密钥",
+        "save": {
+          "confirm": "我已保存密钥"
+        }
+      },
+      "sessions": {
+        "description": "当前已登录你账号的 Matrix 会话。",
+        "loading": "正在加载会话…",
+        "noDevices": "未找到会话",
+        "removeOthers_other": "退出所有其他会话（{{count}}）",
+        "title": "会话"
+      },
+      "verification": {
+        "compareEmoji": {
+          "confirm": "一致",
+          "description": "确认两台设备上显示的以下表情符号及顺序完全一致",
+          "reject": "不一致",
+          "title": "比对表情符号"
+        },
+        "complete": {
+          "description": "设备已验证成功。",
+          "title": "验证完成"
+        },
+        "failed": {
+          "description": "验证已取消或失败。",
+          "title": "验证失败"
+        },
+        "loading": "正在恢复验证状态…",
+        "starting": "正在请求设备确认…",
+        "unavailable": "无法恢复此设备确认。请重试，或返回重新开始。",
+        "waiting": {
+          "description": "请在另一台设备上接受验证请求",
+          "title": "正在等待设备"
+        }
+      }
+    },
+    "shortcuts": {
+      "columns": {
+        "action": "操作",
+        "keybind": "快捷键"
+      },
+      "keyboard": {
+        "addKeybind": "添加快捷键",
+        "defaultPrefix": " · 默认 ",
+        "description": "自定义窗口位于前台时的应用内快捷键。",
+        "empty": "尚未配置键盘快捷键。",
+        "pressKeys": "请按键",
+        "removeCommandShortcut": "移除“{{command}}”快捷键",
+        "removeUnassigned": "移除未分配的快捷键",
+        "resetCommandShortcut": "重置“{{command}}”快捷键",
+        "title": "键盘快捷键",
+        "unassignedHint": "选择一个操作并录制快捷键。"
+      },
+      "system": {
+        "addKeybind": "添加快捷键",
+        "applyShortcutRequest": "应用系统快捷键请求",
+        "backend": {
+          "desktopPortal": "桌面门户",
+          "desktopPortalOnDesktop": "{{backend}} · {{desktop}}",
+          "nativeShortcuts": "原生快捷键"
+        },
+        "configure": "配置系统快捷键",
+        "copyHyprlandHyprlangKeybinds": "复制 Hyprlang 快捷键",
+        "copyHyprlandLuaKeybinds": "复制 Hyprland Lua 快捷键",
+        "description": {
+          "native": "在 Tungstn 处于后台时依然生效的系统级全局快捷键。",
+          "portal": "桌面门户状态以及在 Tungstn 处于后台时依然生效的快捷键绑定。",
+          "portalHyprland": "Tungstn 会监听桌面门户操作。在 Hyprland 上，请在 hyprland.lua 中绑定键盘和鼠标触发器。",
+          "portalSystemApproval": "在 Tungstn 中录制期望的触发按键，然后通过 {{desktop}} 应用。",
+          "portalSystemDialog": "Tungstn 会向桌面门户注册操作，实际的按键分配由 {{desktop}} 管理。"
+        },
+        "duplicateKeybind": "该快捷键已被分配。",
+        "empty": "尚未配置系统快捷键。",
+        "enableCommandKeybind": "启用“{{command}}”系统快捷键",
+        "enableUnassigned": "启用未分配的系统快捷键",
+        "nativeSidecar": {
+          "disable": "禁用",
+          "disabled": "当前已禁用，需手动启用。",
+          "enable": "启用",
+          "enabled": "已为系统级全局快捷键启用。",
+          "notRunning": "未运行。请先修复权限问题，然后重新启用。",
+          "title": "Tungstn 系统助手"
+        },
+        "noActionsFound": "未找到操作。",
+        "noKeybindSet": "未设置快捷键",
+        "openInputMonitoring": "打开“输入监控”",
+        "openSystemDialog": "打开系统快捷键对话框",
+        "portalVersion": "桌面门户 v{{version}}",
+        "recordingFailed": "录制快捷键失败。",
+        "recordingTimedOut": "录制超时。",
+        "recordingWarning": {
+          "native": "操作系统保留的快捷键可能无法注册。在此平台上，长按快捷键和鼠标按键需要底层原生钩子支持。",
+          "portal": "由合成器占用的快捷键可能无法录制。请先临时禁用合成器绑定。",
+          "portalHyprland": "若要在 Hyprland 上使用鼠标按键说话，请将 Lua 绑定复制到 hyprland.lua，以确保按下和松开事件都能传递到 Tungstn。",
+          "portalSystemDialog": "请使用 {{desktop}} 的快捷键对话框分配键盘快捷键。该对话框可能不支持鼠标按键。",
+          "portalSystemDialogUnavailable": "请先在此录制快捷键，随后 {{desktop}} 会提示你批准并保存所请求的按键分配。"
+        },
+        "recordKeybind": "录制快捷键",
+        "removeCommandKeybind": "移除“{{command}}”系统快捷键",
+        "removeUnassigned": "移除未分配的系统快捷键",
+        "resetAssignments": "重置系统快捷键分配",
+        "rowStatus": {
+          "assigned": " · 已分配",
+          "bound": " · 已绑定",
+          "disabled": " · 已禁用",
+          "needsSetup": " · 需要设置",
+          "pendingApply": " · 待应用",
+          "unsupported": " · 不支持：{{reason}}"
+        },
+        "searchActions": "搜索操作",
+        "status": {
+          "disabled": "已禁用",
+          "error": "错误",
+          "needsSetup": "需要设置",
+          "pendingApply": "等待系统应用",
+          "ready": "就绪",
+          "unavailable": "不可用",
+          "unsupported": "不支持"
+        },
+        "title": "系统快捷键",
+        "unassigned": "未分配",
+        "unassignedHint": "此条目尚未绑定操作，请从下拉列表中选择一项。"
+      }
+    },
+    "voice": {
+      "audioProcessing": {
+        "description": "在语音发送前对麦克风输入进行音频处理。",
+        "noiseGate": {
+          "description": "在麦克风空闲时抑制轻微的背景噪声。",
+          "title": "噪声门"
+        },
+        "noiseGateThreshold": {
+          "description": "数值越高，噪声门越容易截断声音。范围：-80 dB 至 0 dB。",
+          "title": "噪声门阈值"
+        },
+        "title": "音频处理"
+      },
+      "devices": {
+        "allowCameraAccess": "允许访问摄像头",
+        "allowMicrophoneAccess": "允许访问麦克风",
+        "camera": {
+          "description": "开启视频时使用的摄像头。",
+          "title": "摄像头"
+        },
+        "description": "选择通话使用的摄像头和麦克风，以及用于通话和应用音效的输出设备。",
+        "microphone": {
+          "description": "加入语音通话时使用的麦克风。",
+          "title": "麦克风"
+        },
+        "output": {
+          "description": "用于语音通话、通话提示音和通知的扬声器或耳机。",
+          "title": "输出设备"
+        },
+        "selectedCameraUnavailable": "所选摄像头不可用",
+        "selectedMicrophoneUnavailable": "所选麦克风不可用",
+        "selectedOutputUnavailable": "所选输出设备不可用",
+        "title": "设备"
+      },
+      "pushToTalk": {
+        "configureKeybind": "配置快捷键",
+        "description": "仅在按住按键说话快捷键时传输语音。",
+        "enable": {
+          "description": "默认关闭麦克风，仅在按住已配置的快捷键时开启。",
+          "title": "启用按键说话"
+        },
+        "noShortcutWarning": "已启用按键说话，但尚未配置快捷键。",
+        "title": "按键说话"
+      },
+      "units": {
+        "decibels": "{{value}} dB",
+        "framesPerSecond": "fps"
+      },
+      "videoQuality": {
+        "description": "编解码器和画质更改将在你下次开始屏幕共享时生效。",
+        "diagnostics": "屏幕共享诊断",
+        "maxBitrate": {
+          "description": "更高的码率画面更清晰，但会占用更多上传带宽。",
+          "title": "最大视频码率"
+        },
+        "maxFramerate": {
+          "description": "更高的帧率使动态画面更流畅，但会占用更多 CPU 和带宽。即使捕获高刷新率显示器，输出上限仍为 60 fps。",
+          "title": "最大视频帧率"
+        },
+        "maxResolution": {
+          "description": "限制共享视频的分辨率。选择“原始”将使用原始捕获分辨率。",
+          "title": "最大视频分辨率"
+        },
+        "nativeRuntime": {
+          "active": "当前原生屏幕共享路径",
+          "inactive": "开始屏幕共享后，可在此查看当前采用的捕获与编码路径。",
+          "title": "原生屏幕共享路径"
+        },
+        "pauseLocalPreviewWhenUnfocused": {
+          "description": "当 Tungstn 处于后台时暂停本地屏幕共享预览，你的直播仍会继续进行。",
+          "title": "应用处于后台时暂停本地视频预览"
+        },
+        "preferredCodec": {
+          "checkFailed": "无法检查可用编码器，仍可使用“自动”。",
+          "checking": "正在检查可用编码器…",
+          "description": "“自动”会选择受支持的编码器。可用编解码器取决于你的设备。",
+          "title": "首选视频编解码器",
+          "unavailable": "你保存的编解码器在此设备上不可用。共享前请选择“自动”或可用的编解码器。"
+        },
+        "title": "屏幕共享"
+      }
+    }
+  },
+  "shell": {
+    "offlineBanner": "无网络连接——重新连接前消息将无法加载或发送。"
+  },
+  "shortcuts": {
+    "autocomplete": {
+      "accept": "确认当前选中的建议",
+      "dismiss": "关闭建议列表",
+      "next": "下一条建议",
+      "previous": "上一条建议"
+    },
+    "commands": {
+      "commandPaletteToggle": "切换命令面板",
+      "composerFocus": "聚焦消息输入框",
+      "dialogClose": "关闭对话框",
+      "inboxOpen": "打开收件箱",
+      "roomOpenNextUnread": "打开下一个未读房间",
+      "roomSearchMessages": "搜索消息",
+      "settingsClose": "关闭设置",
+      "settingsOpen": "打开设置",
+      "showKeyboardShortcuts": "显示键盘快捷键",
+      "soundboardFavorite1": "播放收藏音效 1",
+      "soundboardFavorite2": "播放收藏音效 2",
+      "soundboardFavorite3": "播放收藏音效 3",
+      "soundboardFavorite4": "播放收藏音效 4",
+      "soundboardFavorite5": "播放收藏音效 5",
+      "soundboardFavorite6": "播放收藏音效 6",
+      "soundboardFavorite7": "播放收藏音效 7",
+      "soundboardFavorite8": "播放收藏音效 8",
+      "soundboardStopAll": "停止所有音效板音频",
+      "voiceLeaveCall": "离开语音通话",
+      "voicePushToTalk": "按键说话",
+      "voiceToggleDeafen": "切换耳机静音",
+      "voiceToggleMute": "切换静音"
+    },
+    "composer": {
+      "editPrevious": "输入框为空时编辑上一条消息",
+      "lineBreak": "换行",
+      "send": "发送消息"
+    },
+    "context": {
+      "autocomplete": "输入建议",
+      "composer": "消息输入框",
+      "desktop": "桌面窗口",
+      "edit": "编辑消息",
+      "emoji": "表情选择器",
+      "gif": "GIF 选择器",
+      "global": "当前活动窗口",
+      "modal": "对话框",
+      "palette": "命令面板",
+      "panel": "面板大小调整条",
+      "reaction": "消息回应",
+      "room": "房间内",
+      "roomPanels": "房间面板",
+      "settings": "设置中",
+      "slash": "斜杠命令",
+      "system": "系统全局",
+      "tree": "空间内容",
+      "voice": "通话中"
+    },
+    "edit": {
+      "cancel": "取消编辑",
+      "save": "保存编辑"
+    },
+    "emoji": {
+      "choose": "选择当前高亮的表情",
+      "dismiss": "关闭选择器",
+      "move": "在表情间移动"
+    },
+    "gif": {
+      "choose": "在紧凑型选择器中发送所选结果",
+      "dismiss": "关闭选择器"
+    },
+    "overview": {
+      "hold": "按住",
+      "list": "按场景分类的快捷键",
+      "or": "或",
+      "title": "键盘快捷键"
+    },
+    "palette": {
+      "first": "第一条结果",
+      "last": "最后一条结果",
+      "next": "下一条结果",
+      "open": "打开所选结果",
+      "pageDown": "向下翻页",
+      "pageUp": "向上翻页",
+      "previous": "上一条结果"
+    },
+    "panel": {
+      "max": "最大面板尺寸",
+      "min": "最小面板尺寸",
+      "resize": "沿边缘调整面板大小"
+    },
+    "reaction": {
+      "closePreview": "关闭回应预览或选择器",
+      "details": "打开回应详情",
+      "focusPreview": "聚焦回应预览中的操作"
+    },
+    "roomPanels": {
+      "close": "关闭置顶消息、讨论串列表或讨论串视图"
+    },
+    "slash": {
+      "advance": "移至下一个字段或提交命令",
+      "cancel": "清除字段或取消命令",
+      "remove": "最后一个字段为空时取消",
+      "submit": "执行命令"
+    },
+    "tree": {
+      "collapse": "折叠空间或移至上级空间",
+      "expand": "展开空间或移至第一个子项",
+      "next": "下一行",
+      "open": "打开所选房间、空间或预览",
+      "previous": "上一行"
+    }
+  },
+  "soundboard": {
+    "entrance": {
+      "clearAria": "清除进场音效",
+      "noMatchingSounds": "未找到可用音效。",
+      "preview": "试听",
+      "previewAria": "试听所选进场音效",
+      "previewDisabledTooltip": "请选择一个音效以试听",
+      "previewTooltip": "试听进场音效",
+      "searchPlaceholder": "搜索音效…",
+      "unavailableSelection": "{{shortcode}}（不可用）"
+    },
+    "packs": {
+      "addSound": "添加音效",
+      "attributionPlaceholder": "署名（可选）",
+      "builtinBadge": "内置",
+      "defaultName": "音效包",
+      "deletedToast": "已删除音效包 {{name}}",
+      "deletePackAria": "删除音效包 {{name}}",
+      "deleteSoundAria": "删除 {{name}}",
+      "editPackAria": "编辑音效包 {{name}}",
+      "editSoundAria": "编辑 {{name}}",
+      "empty": "暂无音效包。",
+      "emptySounds": "此音效包中还没有音效。",
+      "encryptedBadge": "已加密",
+      "encryptedItemTooltip": "已加密（仅限本房间）",
+      "encryptedSubscribeDisabled": "加密房间音效包仅限本房间使用，无法全局订阅。",
+      "inheritedSpaceHeading": "继承自上级空间",
+      "loading": "正在加载音效包…",
+      "namePlaceholder": "音效包名称",
+      "newPack": "新建音效包",
+      "previewSoundAria": "试听 {{name}}",
+      "share": "分享",
+      "sharedAction": "分享",
+      "shareEmptyTooltip": "分享前请先至少添加一个音效。",
+      "soundCount_other": "{{count}} 个音效",
+      "stateBudgetLabel": "音效包状态大小",
+      "subscribe": "订阅",
+      "subscribed": "已订阅",
+      "unsubscribe": "取消订阅",
+      "volumeLabel": "音量 {{percent}}%"
+    },
+    "popover": {
+      "addSound": "添加音效",
+      "auditionAria": "试听 {{name}}",
+      "auditionTooltip": "本地试听",
+      "compatFallbackBadge": "兼容音频",
+      "compatFallbackTooltip": "由于此通话中至少有一位参与者不支持 MSC4577 音效板播放，当前已启用传统音频兼容模式。",
+      "disabled": {
+        "externalDisallowed": "此房间已禁用外部音效",
+        "noPublishData": "你在此通话中的权限不允许播放音效板音频",
+        "roomDisabled": "此房间已禁用音效板"
+      },
+      "emptyCatalog": "暂无可用音效。",
+      "favoriteAria": "收藏 {{name}}",
+      "favoriteSlotBoundTooltip": "收藏栏位 #{{slot}}（{{shortcut}}）",
+      "favoriteSlotUnboundTooltip": "收藏栏位 #{{slot}} —— 可在快捷键设置中绑定全局热键",
+      "listAria": "音效板片段",
+      "loading": "正在加载音效…",
+      "masterVolumeAria": "音效板音量",
+      "muteMaster": "静音音效板",
+      "noSearchResults": "没有符合搜索条件的音效。",
+      "personalPackDefaultName": "个人音效",
+      "playSoundAria": "播放 {{name}}",
+      "railAria": "音效板分组",
+      "roomPackDefaultName": "房间音效板",
+      "searchAria": "搜索音效板片段",
+      "searchPlaceholder": "搜索音效…",
+      "sections": {
+        "favorites": "收藏",
+        "personal": "个人"
+      },
+      "stopAll": "全部停止",
+      "title": "音效板",
+      "unfavoriteAria": "将 {{name}} 移出收藏",
+      "unmuteMaster": "取消音效板静音"
+    },
+    "share": {
+      "copied": "已复制",
+      "copyFailed": "无法将链接复制到剪贴板。",
+      "copyLink": "复制链接",
+      "createAndShareAction": "分享音效包",
+      "createdToast": "已为 {{name}} 创建可分享的房间。",
+      "existingDescription": "后续更新将同步到此音效包专用的可分享房间。你的个人私密库房间绝不会被分享。",
+      "failedInvitesHeading": "部分邀请未能发送：",
+      "invitedUsers": "已邀请：{{users}}",
+      "invitesHint": "多个用户 ID 请用逗号、空格或换行分隔。留空则仅创建或同步可分享房间并复制其链接。",
+      "invitesLabel": "通过 Matrix ID 邀请好友（可选）",
+      "invitesPlaceholder": "@alice:example.org, @bob:example.org",
+      "linkCopied": "已将音效包链接复制到剪贴板。",
+      "newDescription": "创建一个专用的私密只读 Matrix 房间来存放此音效包的副本，好友可以加入并订阅，而无需访问你的个人私密库。",
+      "resultCreated": "已创建可分享房间并发布音效包。",
+      "resultSynced": "已将最新音效同步到可分享房间。",
+      "shareableLinkLabel": "可分享房间链接",
+      "syncAndShareAction": "同步并分享",
+      "syncedToast": "已将更新同步到 {{name}} 的可分享房间。",
+      "title": "分享 {{name}}"
+    },
+    "upload": {
+      "addedToast": "已将 {{name}} 添加到音效板",
+      "changeFile": "更换文件",
+      "chooseEmoji": "选择表情",
+      "chooseFile": "选择文件",
+      "clearEmoji": "清除表情",
+      "createTitle": "添加音效",
+      "customEmoji": "自定义表情",
+      "defaultDescription": "上传音频片段（最长 5.2 秒，最大 512 KiB）。",
+      "directUploadHint": "直接上传",
+      "dropAudioPrompt": "将音频文件拖放到此处（OGG、WebM、MP3、WAV）",
+      "editTitle": "编辑音效",
+      "encryptAudioEditRequiresFile": "如需更改加密模式，请先选择新的音频文件替换。",
+      "encryptAudioHint": "仅为当前房间成员加密此音频数据。加密音效无法被其他房间订阅或播放。",
+      "encryptAudioLabel": "加密音频（仅限本房间）",
+      "errors": {
+        "audioContextUnavailable": "当前环境不支持 Web Audio 解码。",
+        "audioRequired": "请选择要上传的音频文件。",
+        "decodeFailed": "无法解码此音频文件。",
+        "duplicateShortcode": "此音效包中已存在使用该短代码的音效。",
+        "emptyAudio": "所选音频文件不包含可播放的音频。",
+        "inputTooLarge": "音频文件大小超过 16 MiB 上限。",
+        "invalidName": "显示名称长度必须为 2 至 32 个字符。",
+        "invalidShortcode": "短代码只能包含字母、数字、下划线和连字符（1–64 个字符）。",
+        "noTargetPack": "无法找到或创建音效包。",
+        "tooLarge": "音频片段仍超过 512 KiB 限制，请尝试裁剪为更短的区间。"
+      },
+      "fields": {
+        "clipVolume": "片段音量",
+        "displayName": "显示名称",
+        "emoji": "表情（可选）",
+        "shortcode": "短代码"
+      },
+      "fileInputLabel": "选择音频文件",
+      "hideEmojiPicker": "隐藏选择器",
+      "limitsHint": "超过 5.2 秒的片段将自动打开 5.0 秒波形裁剪器。",
+      "loadedAudioMeta": "总计 {{duration}} · 原始大小 {{size}}",
+      "normalizeLoudness": "响度标准化（-14 LUFS / -1 dBFS）",
+      "packTargetDescription": "音效包：{{packName}}（最长 5.2 秒，最大 512 KiB）",
+      "placeholders": {
+        "displayName": "汽笛",
+        "shortcode": "airhorn"
+      },
+      "previewClip": "试听",
+      "privacyDisclosure": "音效板片段会作为经过身份验证的 Matrix 媒体存储（类似自定义表情），以便跨通话使用；通话中的触发信号采用端到端加密。请勿上传私密录音。",
+      "privacyDisclosureEncrypted": "加密音频片段仅为此房间使用 Matrix 附件密钥加密，播放时在内存中解密，无法在其他房间订阅或播放。",
+      "reencodeHint": "导出大小将控制在 512 KiB 以内",
+      "replaceAudioPrompt": "保留当前音频或拖放替换片段",
+      "stopPreview": "停止",
+      "submitCreate": "添加音效",
+      "trimClip": "裁剪",
+      "trimRangeAria": "裁剪音频区间",
+      "trimWindowLabel": "裁剪区间（最长 5.0 秒）"
+    }
+  },
+  "spaces": {
+    "actions": {
+      "addToSpace": "添加到空间"
+    },
+    "contents": {
+      "add": "添加房间或空间",
+      "addFirst": "添加第一个房间或空间",
+      "alreadyInPath": "已在此路径中",
+      "branch": {
+        "error": "无法加载此分支。",
+        "loading": "正在加载此空间…",
+        "loadingMore": "正在加载更多…",
+        "loadMore": "加载更多"
+      },
+      "breadcrumbs": "空间导航路径",
+      "collapse": "折叠 {{name}}",
+      "depthLimit": "打开以继续查看",
+      "description": "无需离开此页面即可浏览房间并展开已加入的子空间。",
+      "empty": "此空间还没有房间或子空间。",
+      "expand": "展开 {{name}}",
+      "filters": {
+        "all": "全部",
+        "label": "筛选内容",
+        "rooms": "房间",
+        "spaces": "空间"
+      },
+      "noMatches": "没有符合此筛选条件的已加载内容。",
+      "partialResults": "结果仅包含已加载的分支。展开或加载更多分支以扩大搜索范围。",
+      "preview": {
+        "acceptInvite": "接受邀请",
+        "access": "访问权限",
+        "children_other": "{{count}} 个子项",
+        "conversation": "对话",
+        "join": "加入",
+        "members": "成员",
+        "request": "申请加入",
+        "room": "房间",
+        "space": "空间",
+        "unavailable": "不可用",
+        "working": "处理中…"
+      },
+      "search": {
+        "label": "搜索已加载内容",
+        "placeholder": "搜索已加载的房间和空间"
+      },
+      "suggested": "推荐",
+      "title": "内容",
+      "treeLabel": "空间内容"
+    },
+    "counts": {
+      "room": {
+        "one_other": "{{count}} 个房间",
+        "other_other": "{{count}} 个房间"
+      },
+      "space": {
+        "one_other": "{{count}} 个空间",
+        "other_other": "{{count}} 个空间"
+      },
+      "unread_other": "{{count}} 条未读"
+    },
+    "descriptionFallback": "此空间用于整理相关的房间和子空间。你可以从上次中断处继续浏览，或向其中添加新的房间。",
+    "invite": {
+      "accept": "接受",
+      "accepting": "正在接受…",
+      "decline": "拒绝",
+      "declining": "正在拒绝…",
+      "description": "请先接受邀请，再查看并加入此空间中的房间。",
+      "label": "邀请",
+      "title": "你受邀加入 {{spaceName}}"
+    },
+    "labels": {
+      "space": "空间"
+    },
+    "management": {
+      "add": {
+        "createOrJoin": "创建或通过地址加入",
+        "description": "选择已加入的房间和空间。每项关联都会独立保存。",
+        "deselect": "取消选择 {{name}}",
+        "empty": "没有符合此筛选条件的已加入房间或空间。",
+        "selected": "已选房间和空间",
+        "submit_other": "添加 {{count}} 项",
+        "title": "添加到 {{name}}"
+      }
+    },
+    "upgrade": {
+      "newSpace": {
+        "openHistory": "查看原有历史记录",
+        "title": "此空间替换了旧空间。"
+      },
+      "oldSpace": {
+        "openReplacement": "打开新空间",
+        "replacementUnavailable": "本地暂无法访问新空间",
+        "title": "此空间已升级"
+      }
+    }
+  },
+  "spaceSettings": {
+    "actions": {
+      "copyAddress": "复制空间地址",
+      "open": "打开空间设置",
+      "openShort": "空间设置"
+    },
+    "advanced": {
+      "address": "完整地址",
+      "altAliases": "备用别名",
+      "history": {
+        "openPredecessor": "打开",
+        "openSuccessor": "打开",
+        "predecessor": "替换了 {{spaceId}}",
+        "successor": "替换空间：{{spaceId}}",
+        "title": "升级历史"
+      },
+      "permissions": "你的权限",
+      "predecessor": "原空间",
+      "replacement": "替换空间",
+      "roomType": "房间类型",
+      "roomVersion": "房间版本",
+      "roomVersionStability": "版本稳定性",
+      "upgrade": {
+        "action": "升级空间",
+        "disabled": {
+          "already-default": "此空间已使用主服务器默认房间版本。",
+          "already-replaced": "此空间已有替换空间。",
+          "capability-loading": "正在加载房间版本支持信息…",
+          "permission-denied": "你没有升级此空间的权限。",
+          "settings-loading": "正在加载空间设置…"
+        },
+        "noTarget": "当前没有推荐的升级目标版本。",
+        "replacementCreated": "已创建替换空间：{{spaceId}}",
+        "target": "目标：房间版本 {{version}}",
+        "title": "升级",
+        "upgrading": "正在升级…"
+      },
+      "versionUpgrade": {
+        "description": "此空间使用的是不稳定房间版本，且你拥有升级权限。",
+        "title": "建议升级"
+      }
+    },
+    "aliases": {
+      "aliasLabel": "空间别名",
+      "canonicalDescription": "需先添加该别名，才能将其设为空间的主地址。",
+      "description": "管理用于分享和发现的空间地址。",
+      "permalinkDescription": "此空间可分享的 matrix.to 链接。",
+      "setAsPrimaryDescription": "添加后将其设为空间显示的主地址。",
+      "validation": {
+        "duplicate": "此空间已发布该别名。"
+      }
+    },
+    "cards": {
+      "advanced": {
+        "description": "查看协议标识符、兼容性信息并升级此空间。",
+        "title": "空间版本与状态"
+      },
+      "contents": {
+        "description": "查看并整理此空间中展示的房间。",
+        "title": "房间与子空间"
+      },
+      "general": {
+        "description": "更改空间名称、主题、头像和横幅。",
+        "title": "空间资料"
+      },
+      "members": {
+        "description": "查找成员并管理其在此空间中的角色。",
+        "title": "空间成员"
+      },
+      "roles": {
+        "description": "这些权限仅适用于空间本身，空间内的每个房间拥有各自独立的权限。",
+        "title": "空间权限"
+      },
+      "soundboard": {
+        "description": "管理由子房间继承的空间级音效包。",
+        "title": "空间音效板"
+      },
+      "visibility": {
+        "description": "选择谁可以加入、阅读历史消息和找到此空间。",
+        "title": "加入与发现"
+      }
+    },
+    "contents": {
+      "childType": {
+        "room": "房间",
+        "space": "子空间"
+      },
+      "empty": "此空间尚未包含任何房间。",
+      "removeChild": "从空间移除",
+      "removeDialog": {
+        "description": "确定将 {{child}} 从 {{parent}} 中移除吗？这仅会解除关联关系，房间或空间本身不会被删除。",
+        "submit": "移除",
+        "title": "从空间移除"
+      },
+      "rooms": "房间",
+      "spaceId": "空间 ID",
+      "subspaces": "子空间"
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "应用裁剪",
+        "change": "更换",
+        "cropDescription": "选择要用作空间头像的图片区域。",
+        "cropTitle": "调整头像位置",
+        "markedForRemoval": "头像将被移除。",
+        "remove": "移除",
+        "selected": "已选择：{{name}}",
+        "upload": "上传头像"
+      },
+      "banner": {
+        "clickToChange": "更换横幅",
+        "markedForRemoval": "横幅将被移除。",
+        "remove": "移除",
+        "selected": "已选择：{{name}}"
+      },
+      "errors": {
+        "emptyName": "空间名称不能为空。"
+      },
+      "fields": {
+        "banner": "横幅"
+      }
+    },
+    "leave": {
+      "action": "离开空间",
+      "description": "离开此空间并将其从当前空间列表中移除。",
+      "leaving": "正在离开…",
+      "title": "离开空间"
+    },
+    "leaveDialog": {
+      "description": "此空间将从你的空间列表中移除。如需再次加入，可能需要重新获得邀请。",
+      "title": "离开 {{spaceName}}？"
+    },
+    "loading": "正在加载空间设置…",
+    "permissions": {
+      "changeVisibility": "更改访问权限",
+      "editAvatar": "编辑媒体",
+      "editChildren": "编辑内容",
+      "editName": "编辑名称",
+      "editTopic": "编辑主题",
+      "invite": "邀请成员",
+      "upgrade": "升级房间"
+    },
+    "roles": {
+      "target": "空间"
+    },
+    "soundboard": {
+      "description": "存储在此空间中的音效包将自动被其中的所有语音房间继承。"
+    },
+    "tabs": {
+      "advanced": "高级",
+      "contents": "内容",
+      "general": "常规",
+      "members": "成员",
+      "roles": "角色",
+      "soundboard": "音效板",
+      "visibility": "访问权限"
+    },
+    "title": "空间设置",
+    "visibility": {
+      "directoryVisibilityDescription": "允许在公开空间目录中搜索到此空间。",
+      "directoryVisibilityRaw": "当前协议值：{{value}}",
+      "fields": {
+        "canonicalAlias": "主别名",
+        "directoryVisibility": "在空间目录中列出",
+        "guestAccess": "允许访客访问",
+        "historyVisibility": "历史记录可见性",
+        "joinRule": "加入规则"
+      },
+      "guestAccessDescription": "在主服务器支持时，允许访客用户加入。",
+      "joinRuleRaw": "当前协议值：{{value}}"
+    }
+  },
+  "timeline": {
+    "chat": {
+      "members": "成员",
+      "roomNotFound": "未找到房间"
+    },
+    "codeBlock": {
+      "actions": {
+        "collapse": "折叠代码块",
+        "copy": "复制代码",
+        "expand": "展开更多",
+        "restore": "显示代码块",
+        "showLess": "收起"
+      },
+      "label": "代码块"
+    },
+    "composer": {
+      "actions": {
+        "cancelReply": "取消回复",
+        "emojiPicker": "表情选择器",
+        "gifPicker": "GIF 选择器",
+        "send": "发送",
+        "sending": "发送中",
+        "uploadAttachment": "上传文件或图片"
+      },
+      "attachments": {
+        "cancelUpload": "取消上传",
+        "dropOverlayDescription": "文件将添加到输入框中供发送前确认。",
+        "dropOverlayTitle": "将文件拖放到此处上传",
+        "errors": {
+          "multipleFailed_other": "有 {{count}} 个附件无法上传，请在下方查看失败的文件。",
+          "sendFailed": "发送附件失败。",
+          "tooLarge": "{{name}} 过大。最大允许上传 {{max}}，当前文件大小为 {{current}}。",
+          "tooLargeLabel": "文件过大",
+          "uploadFailed": "上传附件失败。",
+          "uploadFailedLabel": "上传失败"
+        },
+        "failed": "上传失败",
+        "itemEncrypting": "正在加密…",
+        "itemEncryptingPercent": "正在加密… {{percent}}%",
+        "itemFailed": "失败",
+        "itemPreparing": "正在处理…",
+        "itemReady": "已就绪",
+        "itemStaged": "准备发送",
+        "itemStaging": "正在暂存…",
+        "itemStagingPercent": "正在暂存… {{percent}}%",
+        "itemUploading": "正在上传…",
+        "itemUploadingPercent": "正在上传… {{percent}}%",
+        "metadataEmpty": "未发现可移除的元数据。",
+        "metadataGifDetails": "不支持移除 GIF 的元数据，文件已原样上传。",
+        "metadataNotRemoved": "未移除元数据",
+        "metadataRemoved_other": "已移除（{{count}}）",
+        "metadataRetained_other": "已保留（{{count}}）",
+        "metadataRetainedEmpty": "未保留其他元数据。",
+        "metadataRetainedReason": "已保留显示相关元数据，以确保图片正常显示。",
+        "metadataReview": "查看元数据",
+        "metadataSkippedDetails": "已上传，但未移除图片元数据。",
+        "metadataTruncated": "此预览中部分较长的元数据内容已截断显示。",
+        "metadataUnchanged": "未移除任何内容。",
+        "one": "1 个附件",
+        "readyMany_other": "{{count}} 个附件",
+        "readyToSend": "准备发送",
+        "remove": "移除附件",
+        "removeNamed": "移除 {{name}}",
+        "retry": "重试上传",
+        "retryNamed": "重试 {{name}}",
+        "review": "发送前确认",
+        "sendAnywayNamed": "不移除元数据，仍然发送 {{name}}",
+        "uploading": "正在上传…",
+        "uploadingCountPercent_other": "正在上传 {{count}} 个 · {{percent}}%",
+        "uploadingPercent": "正在上传 {{percent}}%",
+        "uploadProgressNamed": "{{name}} 的上传进度"
+      },
+      "checkingPermissions": "正在检查发言权限…",
+      "draftSaveFailed": "无法安全保存草稿，请保持此窗口打开并重试。",
+      "permissionsUnavailable": "无法检查你的发言权限。",
+      "postingRestricted": "你没有在此房间发言的权限。",
+      "recoverDraft": "新建草稿并保存",
+      "replyingTo": "正在回复",
+      "roomUpgraded": "此对话已移至新房间。"
+    },
+    "gifPicker": {
+      "actions": {
+        "clearSearch": "清除 GIF 搜索",
+        "sendGifUrl": "发送 GIF 链接",
+        "sendGifUrlFromHost": "发送 GIF 链接 · {{host}}"
+      },
+      "categories": {
+        "browseAria": "浏览 {{category}} 分类的 GIF"
+      },
+      "disabledPlaceholder": "已在设置中禁用 GIF 搜索",
+      "empty": {
+        "disabled": "请在设置中启用 GIF 搜索并配置自定义接口地址以使用选择器。",
+        "noCustomStickers": "此房间没有可用的自定义贴纸。",
+        "noGifsMatched": "没有符合搜索条件的 GIF。",
+        "noStickersMatched": "没有符合搜索条件的贴纸。",
+        "searchPrompt": "搜索 GIF 并将其链接发送到房间。"
+      },
+      "tabs": {
+        "gif": "GIF",
+        "stickers": "贴纸"
+      },
+      "untrustedOrigins": {
+        "allowCompact": "允许",
+        "allowHost": "允许主机",
+        "allowHostAria": "始终加载来自 {{origin}} 的图片",
+        "allowHostTooltip": "始终加载来自 {{origin}} 的外部图片",
+        "allowPrefix": "允许",
+        "banner": "已阻止外部预览主机",
+        "loadCompact": "加载",
+        "loadPreview": "加载预览",
+        "tooltip": "在允许之前，来自搜索接口以外主机的预览会保持阻止状态，以防第三方主机获取你的 IP。"
+      }
+    },
+    "invite": {
+      "decline": "拒绝",
+      "declineAndBlock": "拒绝并屏蔽",
+      "dm": {
+        "accept": "开始聊天",
+        "title": "{{user}} 邀请你聊天"
+      },
+      "room": {
+        "accept": "接受",
+        "subtitle": "由 {{user}} 邀请",
+        "title": "你受邀加入 {{room}}"
+      }
+    },
+    "jumpToPresent": {
+      "action": "跳至最新消息"
+    },
+    "linkPreview": {
+      "open": "打开 {{title}}",
+      "play": "播放 {{title}}"
+    },
+    "loading": "正在加载消息…",
+    "loadOlder": "加载更早的消息",
+    "location": {
+      "fallbackName": "位置"
+    },
+    "markers": {
+      "beginning": "时间线起点",
+      "newBadge": "新",
+      "newMessages": "新消息",
+      "newMessagesOnDate": "新消息，{{date}}"
+    },
+    "media": {
+      "actions": {
+        "openInBrowser": "在浏览器中打开"
+      },
+      "audio": {
+        "fallbackName": "音频",
+        "loadFailed": "音频加载失败。",
+        "loadingAction": "加载中",
+        "loop": {
+          "disable": "关闭循环",
+          "enable": "开启循环",
+          "label": "循环"
+        },
+        "mute": "静音",
+        "ready": "准备播放",
+        "seek": "拖动音频进度",
+        "trackerFailed": "Tracker 播放失败。",
+        "trackerModule": "Tracker 模块",
+        "unmute": "取消静音",
+        "volume": "音量"
+      },
+      "file": {
+        "downloadFailed": "下载失败。",
+        "fallbackName": "附件",
+        "previewTruncated": "预览已截断，请下载文件以查看完整内容。"
+      },
+      "image": {
+        "actions": {
+          "collapse": "折叠图片",
+          "copy": "复制图片",
+          "copying": "正在复制图片…",
+          "expand": "展开图片",
+          "view": "查看图片"
+        },
+        "alwaysAllow": "始终允许",
+        "alwaysAllowAria": "始终加载来自 {{origin}} 的图片",
+        "alwaysAllowTooltip": "始终加载来自 {{origin}} 的外部图片",
+        "cachedPreviewLabel": "已缓存预览",
+        "downloadName": "图片",
+        "errors": {
+          "tooLarge": "图片过大",
+          "unavailable": "不可用"
+        },
+        "loadFromOrigin": "从 {{origin}} 加载图片",
+        "loadFullImage": "加载原图",
+        "loading": "正在加载图片…",
+        "loadingFromOrigin": "正在从 {{origin}} 加载图片…",
+        "loadingFullImage": "正在加载原图…",
+        "previewTitle": "图片预览"
+      },
+      "uploading": "正在上传…",
+      "video": {
+        "fallbackName": "视频"
+      }
+    },
+    "members": {
+      "actions": {
+        "changeRole": "更改角色",
+        "copyUserMxid": "复制用户 MXID",
+        "openDm": "打开私信"
+      },
+      "errors": {
+        "actionFailed": "成员操作失败：{{error}}"
+      },
+      "expandWidth": "展开成员列表",
+      "resizeHeight": "调整成员列表高度",
+      "resizeWidth": "调整成员列表宽度",
+      "search": {
+        "clear": "清除成员搜索",
+        "label": "搜索成员",
+        "noResults": "没有匹配的成员。"
+      },
+      "status": {
+        "openingDm": "正在打开私信…"
+      }
+    },
+    "message": {
+      "actions": {
+        "confirmDelete": "删除消息",
+        "copyEventJson": "复制事件 JSON",
+        "copyLink": "复制链接",
+        "deleteWithShortcut": "删除消息（按住 Shift 点击可跳过确认）",
+        "discard": "丢弃",
+        "edit": "编辑消息",
+        "reply": "回复",
+        "retry": "重试"
+      },
+      "call": {
+        "declined": "通话已拒绝",
+        "ended": "通话已结束",
+        "inCall": "通话中",
+        "incomingVideo": "视频来电",
+        "incomingVoice": "语音来电",
+        "ongoing": "进行中",
+        "outgoingVideo": "呼出视频通话",
+        "outgoingVoice": "呼出语音通话",
+        "theyDeclined": "对方拒绝了通话",
+        "video": "视频通话",
+        "voice": "语音通话",
+        "youDeclined": "你拒绝了通话"
+      },
+      "deleted": "消息已删除",
+      "deleteDialog": {
+        "description": "此操作无法撤销，该消息将对所有成员删除。",
+        "title": "删除消息？"
+      },
+      "deleteFailed": "无法删除该消息，请重试。",
+      "edit": {
+        "enter": "按 Enter",
+        "escape": "按 Esc",
+        "failed": "保存编辑失败。",
+        "placeholder": "编辑消息",
+        "saving": "保存中"
+      },
+      "edited": "（已编辑）",
+      "encrypted": {
+        "beforeJoin": "此消息发送于你加入房间之前，你没有该消息的加密密钥。",
+        "confirmDevice": "请使用另一台已登录设备或恢复密钥确认此设备，以访问可用的历史消息。",
+        "historyUnavailable": "此设备没有这条较早消息的密钥，且没有可用的密钥备份。该消息可能仍可在旧设备上查看。",
+        "identityChanged": "发送者的身份验证已失效。在信任新消息前，请通过可信方式重新确认其身份。",
+        "missingKey": "此设备没有此消息的密钥，稍后可能会从其他设备或备份中获取。",
+        "reviewDevice": "查看设备设置",
+        "title": "无法查看加密消息",
+        "unknown": "此设备无法解密这条消息。你可以查看其他已登录设备，或请发送者重新发送。",
+        "unknownSender": "无法安全识别发送设备，导入历史记录时也可能出现此情况。请让发送者检查其设备并重新发送消息。",
+        "unsignedSender": "发送者尚未确认此发送设备。请让对方在其应用中完成设备设置并重新发送消息。",
+        "unsupported": "此消息使用了当前应用无法读取的加密方式。请检查应用更新或请发送者重新发送消息。",
+        "withheld": "发送者的设备未共享此消息的密钥。你可以请发送者检查其设备并重新发送消息。",
+        "withheldUnverified": "由于此设备未满足对方的安全要求，发送者未共享此消息的密钥。请检查你的设备设置；此操作可能无法恢复这条较早的消息。"
+      },
+      "errors": {
+        "unsupportedEvent": "不支持的事件（{{eventType}}）"
+      },
+      "status": {
+        "discarding": "正在丢弃…",
+        "retrying": "正在重试…",
+        "sending": "发送中"
+      },
+      "undelivered": "未送达"
+    },
+    "noRecentMessages": "暂无近期消息",
+    "pins": {
+      "close": "关闭置顶消息",
+      "empty": "暂无置顶消息。",
+      "failed": "无法加载置顶消息。",
+      "loading": "正在加载置顶消息…",
+      "loadingMessage": "正在加载消息…",
+      "pin": "置顶消息",
+      "title": "置顶消息",
+      "unavailable": "消息不可用",
+      "unpin": "取消置顶",
+      "writeFailed": "无法更新置顶消息，请检查你的权限后重试。"
+    },
+    "reactions": {
+      "add": "添加回应",
+      "empty": "暂无回应。",
+      "failed": "无法更新回应，请重试。",
+      "loadFailed": "无法加载所有回应。",
+      "loading": "正在加载回应…",
+      "more": "更多回应",
+      "others_other": "其他 {{count}} 人",
+      "preview": "<people/> 用 <emoji/> 回应了这条消息",
+      "reactWith": "使用 {{emoji}} 回应",
+      "senders": "使用 {{emoji}} 回应的成员",
+      "sendFailed": "无法发送 {{emoji}}。",
+      "summary_other": "{{emoji}}，{{count}} 个回应",
+      "title": "回应",
+      "view": "查看回应"
+    },
+    "roomHeader": {
+      "actions": {
+        "openSettings": "打开房间设置",
+        "toggleMemberList": "切换成员列表"
+      },
+      "encryption": {
+        "encrypted": "端到端加密房间",
+        "notEncrypted": "未加密"
+      },
+      "resizePanel": "调整讨论串与置顶面板宽度"
+    },
+    "search": {
+      "actions": {
+        "close": "关闭搜索",
+        "jump": "跳转"
+      },
+      "emptyQuery": "请至少输入 2 个字符。",
+      "indexing": "加密历史记录仍在建立索引中。",
+      "loading": "搜索中",
+      "noResults": "无结果",
+      "pagination": {
+        "next": "下一页",
+        "previous": "上一页",
+        "range": "{{start}}-{{end}}"
+      },
+      "placeholder": "搜索消息",
+      "scope": {
+        "all": "全部",
+        "room": "当前房间"
+      },
+      "title": "搜索",
+      "warnings": {
+        "local": "部分加密搜索结果不可用。",
+        "localQuery": "此关键词无法搜索部分加密消息。",
+        "server": "部分主服务器搜索结果不可用。"
+      }
+    },
+    "sendFailure": {
+      "actions": {
+        "checkAgain": "重新检查",
+        "confirmDevice": "确认此设备",
+        "confirmIgnore": "忽略警告并重试",
+        "confirmRemove": "移除验证并重试",
+        "ignoreWarnings": "忽略设备警告…",
+        "removeVerification": "移除先前验证…",
+        "resetOverride": "重置覆盖",
+        "verifyContact": "重新验证联系人"
+      },
+      "crossVerificationRequired": {
+        "description": "请使用另一台已登录设备或恢复密钥。此设备就绪后，Tungstn 将自动重试发送队列中的消息。",
+        "title": "确认此设备以发送消息"
+      },
+      "details": "技术详情",
+      "generic": {
+        "description": "请重试。如果仍无法发送，请检查网络连接及下方的消息详情。",
+        "title": "消息无法发送"
+      },
+      "identityViolations": {
+        "description": "一位先前已验证的联系人更改了加密身份。请向对方核实并重新验证，以继续发送此消息。",
+        "title": "已验证身份发生变更"
+      },
+      "insecureDevices": {
+        "description": "请让下方列出的联系人在各自的应用中确认这些设备，然后点击“重新检查”。你无法代他们确认设备。",
+        "title": "联系人需要确认设备"
+      },
+      "invalidMimeType": {
+        "description": "请丢弃此消息，并使用有效的文件类型重新添加附件。",
+        "title": "附件类型无效"
+      },
+      "missingMedia": {
+        "description": "请丢弃此消息，并重新添加附件文件。",
+        "title": "附件数据已不可用"
+      },
+      "otherOptions": "其他选项",
+      "override": {
+        "devices": "此操作将在此账号中持续忽略所列设备的信任警告。在设备设置中重置该项前，后续加密消息可能会发送给这些设备。",
+        "identities": "这将移除你对这些联系人的先前验证并重试发送消息。在重新验证之前，后续消息会将他们视为未验证状态。",
+        "matching_other": "同时重试受同一问题影响的 {{count}} 条消息",
+        "ordering": "该消息可能会排在较新消息之后到达，无法恢复原有顺序。",
+        "title": "更改后续消息的信任设置？"
+      },
+      "partial": "已恢复发送 {{resolved}} 条消息，{{stale}} 条状态已变化，{{failed}} 条未能恢复。请查看其余消息。",
+      "settingUpDevice": "请在设置窗口中确认此设备。设备就绪后，排队中的消息将自动重试发送。",
+      "setupAlreadyOpen": "设备设置窗口已经打开。请先完成或关闭该窗口，然后再重试此消息。",
+      "stale": "此消息的问题已发生变化，请先查看当前状态后再重试。",
+      "transient": {
+        "description": "请检查网络连接并重试。你的消息仍在发送队列中，无需重新输入。",
+        "title": "发送已中断"
+      },
+      "unknown": {
+        "description": "Tungstn 无法识别该问题。你可以重试或丢弃此消息，不会更改任何安全设置。",
+        "title": "消息需处理"
+      },
+      "verification": {
+        "completing": "正在等待双方完成验证…",
+        "starting": "正在启动验证…",
+        "waiting": "正在等待 {{userId}} 接受验证请求…"
+      },
+      "waitingForSdk": "正在等待消息状态更新…"
+    },
+    "thread": {
+      "archiveFailed": "无法归档此提交内容。你的原始草稿仍然保留，请在安全存储可用时重试。",
+      "archiveUnreadable": "无法读取此已保存的提交内容，其加密副本已保留。",
+      "attachFile": "向讨论串添加文件",
+      "checkDelivery": "检查送达状态",
+      "close": "关闭讨论串",
+      "deliveryUnconfirmed": "送达状态未确认",
+      "empty": "此讨论串暂无回复。",
+      "failed": "无法加载讨论串消息。",
+      "fileNotSent": "文件未发送",
+      "fileSendFailed": "无法将此文件发送到原讨论串。请在此重试发送或将其移除。",
+      "fileUnavailable": "原讨论串已不可用，但你的文件仍保留在此处。",
+      "fileUnconfirmed": "文件送达状态未确认，请在重新连接后再次检查。",
+      "latest": "查看最新回复",
+      "loading": "正在加载讨论串…",
+      "messageCount_other": "{{count}} 条消息",
+      "oneFile": "此讨论串每次只能选择一个文件。",
+      "open": "查看讨论串",
+      "positionUnavailable": "你上次保存的阅读位置不可用。",
+      "previewUnavailable": "最新回复不可用",
+      "recoveryFailed": "无法更新排队中的讨论串消息。",
+      "reply": "在讨论串中回复",
+      "retryFile": "重试发送文件",
+      "rootRedacted": "原消息已被删除。",
+      "savedReplyTarget": "回复 {{name}} · {{event}}",
+      "savedSubmissions": "已保存的提交（{{total}}）",
+      "savedText": "已保存的消息文本",
+      "sendFailed": "无法发送到此讨论串，你的文本仍保存在草稿中。",
+      "sendFile": "发送文件",
+      "start": "发起讨论串",
+      "startBlankDraft": "新建空白草稿",
+      "submissionAccepted": "已加入发送队列",
+      "submissionUnsent": "提交内容尚未发送",
+      "title": "讨论串",
+      "unavailable": "原消息或其历史记录不可用。",
+      "unconfirmed": "送达状态未确认。请在重新连接后再次检查，或新建空白草稿编写另一条消息；此次提交的内容仍会保留。",
+      "write": "在讨论串中输入"
+    },
+    "threads": {
+      "close": "关闭讨论串列表",
+      "dismissUnreadPill": "关闭未读讨论串提示",
+      "empty": "未找到讨论串。",
+      "emptyLoaded": "已加载的历史记录中未找到讨论串。",
+      "failed": "无法加载讨论串。",
+      "loadedTitle": "已加载历史中的讨论串",
+      "loading": "正在加载讨论串…",
+      "more": "加载更多讨论串",
+      "partial": "仅显示最近加载的最多 200 条房间事件中的讨论串，更早的讨论串可能未显示。",
+      "title": "讨论串",
+      "titleUnread_other": "讨论串（{{count}} 个未读）",
+      "titleUnreadMention_other": "讨论串（{{count}} 个未读，含提及）",
+      "unavailableRoot": "讨论串 {{id}}",
+      "unreadMentionStatus": "包含提及的未读讨论串",
+      "unreadPill_other": "{{count}} 个未读讨论串",
+      "unreadStatus": "未读讨论串"
+    },
+    "upgrade": {
+      "newRoom": {
+        "historyUnavailable": "此账号无法访问原房间。",
+        "title": "此房间承接了旧房间",
+        "viewPreviousRoom": "查看原房间"
+      },
+      "oldRoom": {
+        "cancelRequest": "取消申请",
+        "cancelRequestFailed": "无法取消加入申请。",
+        "joinFailed": "无法加入新房间。",
+        "joinReplacement": "加入新房间",
+        "openReplacement": "打开新房间",
+        "requestAccess": "申请加入",
+        "requestFailed": "无法申请加入新房间。",
+        "requestPending": "申请待审批",
+        "title": "此房间已被替换"
+      }
+    }
+  },
+  "updater": {
+    "admin": "请联系管理员更新此应用。",
+    "autoUpdate": "自动更新",
+    "autoUpdateHint": "在后台下载更新。如果当前安装方式支持，退出 Tungstn 时会自动安装。",
+    "call": "当前通话将会结束。",
+    "check": "检查更新",
+    "checking": "正在检查更新…",
+    "confirm": "重启以更新 Tungstn？",
+    "current": "Tungstn 已是最新版本。",
+    "dev": "开发版本中已禁用自动更新。",
+    "downloading": "正在下载 {{version}} · {{percent}}%",
+    "downloadOnly": "仅下载",
+    "downloadOnlyHint": "在后台下载更新。准备好安装时，请重启 Tungstn。",
+    "failedDownload": "无法获取并验证更新。请检查网络连接并重试。",
+    "failedInstall": "更新未完成。请重试，或从“发布说明”下载安装程序。",
+    "installer": "请从“发布说明”下载并安装桌面安装包，以接收自动更新。",
+    "installing": "正在安装 {{version}}…",
+    "managed": "请使用你的软件包管理器更新 Tungstn。",
+    "manual": "关闭自动更新",
+    "manualHint": "手动检查更新，并自行选择何时安装。",
+    "modeLabel": "自动更新方式",
+    "modeSaveFailed": "无法保存更新设置，请重试。",
+    "move": "请将 Tungstn 复制到“应用程序”或个人“应用程序”文件夹，然后从该位置打开。",
+    "paused": "此版本的自动更新已暂停。请重试，或使用“发布说明”中的完整安装程序。",
+    "progress": "更新下载进度",
+    "ready": "版本 {{version}} 已就绪。请在标题栏点击重启以安装。",
+    "restart": "重启并更新",
+    "retry": "重试",
+    "share": "屏幕共享将会停止。",
+    "stay": "继续使用",
+    "transfer": "正在进行的文件传输将会中断。"
+  },
+  "uploads": {
+    "emoticons": {
+      "tooLarge": "表情和贴纸图片不能超过 8 MiB。"
+    },
+    "images": {
+      "busy": "正在处理的图片过多，请稍候重试。",
+      "cancelled": "图片处理已取消。",
+      "failed": "无法移除图片元数据，请重试或选择其他图片。",
+      "invalid": "此图片已损坏或包含冲突的元数据，请选择其他图片。",
+      "preparationFailedLabel": "图片未上传",
+      "sendAnyway": "仍然发送",
+      "timeout": "图片处理超时，请尝试较小的图片。",
+      "tooLarge": "此图片过大，无法处理。请选择小于 64 MiB 的图片。",
+      "unavailable": "图片处理工具不可用。请重启或重新安装 Tungstn 后重试。",
+      "unsupported": "暂时无法移除此图片格式或变体的元数据。请选择 JPEG、PNG、WebP、TIFF 或 BMP 图片，或 GIF（将原样上传）。"
+    }
+  },
+  "userInfo": {
+    "localTrustOverrides": {
+      "description": "尽管存在未签名会话警告，这些 Matrix 会话仍可接收加密消息。",
+      "resetting": "正在重置…",
+      "title": "本地信任覆盖"
+    },
+    "verification": {
+      "start": "验证身份",
+      "starting": "正在启动验证…",
+      "status": {
+        "unavailable": {
+          "description": "此用户当前未提供可供验证的交叉签名身份。",
+          "title": "无法验证"
+        },
+        "unverified": {
+          "description": "你尚未验证此用户的身份。请比对表情符号以确认对方是本人。",
+          "title": "未验证"
+        },
+        "verified": {
+          "description": "你已验证此用户的身份，其当前的交叉签名身份受信任。",
+          "title": "已验证"
+        },
+        "violation": {
+          "description": "此用户先前已验证的身份发生了变更，请重新验证后再信任。",
+          "title": "身份已变更"
+        }
+      }
+    }
+  },
+  "verification": {
+    "action": {
+      "busy": "另一项设备确认操作仍在进行中，请稍候重试。",
+      "pending": "正在更新验证…"
+    },
+    "complete": "验证已完成。",
+    "dialog": {
+      "description": "与 {{userId}} 完成身份验证。",
+      "title": "验证身份"
+    },
+    "expired": "验证请求已过期。",
+    "incoming": {
+      "actions": {
+        "accept": "接受",
+        "decline": "拒绝"
+      },
+      "description": "请求与你进行身份验证",
+      "sasUnsupported": "对方客户端不支持 SAS 验证。"
+    },
+    "sdkState": {
+      "enableRecovery": {
+        "description": "退出登录前，请创建并妥善保存恢复密钥。"
+      },
+      "recover": {
+        "description": "此会话尚未解锁你的加密身份和消息备份。"
+      },
+      "unverified": {
+        "title": "此会话未验证"
+      }
+    }
+  },
+  "voice": {
+    "actions": {
+      "joinVoice": "加入语音通话"
+    },
+    "controls": {
+      "cameraOptions": "摄像头选项",
+      "changeCameraSettings": "更改摄像头设置",
+      "changeScreenShare": "更改直播设置",
+      "deafen": "耳机静音",
+      "deafened": "耳机已静音",
+      "disconnect": "断开连接",
+      "leaveCall": "离开语音通话",
+      "mute": "静音",
+      "muted": "已静音",
+      "screenShareOptions": "屏幕共享选项",
+      "shareScreen": "共享屏幕",
+      "soundboard": "音效板",
+      "startCall": "发起语音通话",
+      "startCamera": "开启摄像头",
+      "stopCamera": "关闭摄像头",
+      "stopScreenShare": "停止屏幕共享",
+      "stopWatching": "停止观看",
+      "undeafen": "取消耳机静音",
+      "unmute": "取消静音"
+    },
+    "details": {
+      "aria": "语音连接详情，延迟 {{latency}}",
+      "encryption": "加密",
+      "mic": "麦克风",
+      "packetLoss": "丢包率",
+      "participants": "参与者",
+      "rtt": "往返延迟",
+      "server": "服务器",
+      "space": "空间",
+      "title": "语音连接"
+    },
+    "devices": {
+      "allowAccess": "显示可用设备",
+      "input": "输入设备",
+      "openInputMenu": "选择输入设备",
+      "openOutputMenu": "选择输出设备",
+      "output": "输出设备",
+      "settings": "语音和视频设置"
+    },
+    "empty": {
+      "noOneInVoice": "暂无人在语音通话中"
+    },
+    "externalFocus": {
+      "alwaysTrust": "始终信任并加入",
+      "alwaysTrustConnect": "始终信任并连接",
+      "connectOnce": "仅本次连接",
+      "joinOnce": "仅本次加入",
+      "openIdWarning": "为验证你的 Matrix 账号，Tungstn 将向此语音服务器发送一个短期 OpenID 身份令牌。请仅在信任此服务器时继续。",
+      "serverOriginLabel": "语音服务器来源",
+      "sourceActiveCall": "加入 {{room}} 将连接到外部语音服务器托管的当前通话。",
+      "sourceActiveMember": "加入 {{room}} 将连接到外部语音服务器托管的当前通话（由 {{userId}} 使用）。",
+      "sourceGeneric": "加入 {{room}} 将连接到主服务器以外的语音服务器。",
+      "sourceSubscriberCall": "另一位参与者通过外部语音服务器加入了 {{room}}。连接后即可看到对方并听到声音。",
+      "sourceSubscriberMember": "{{userId}} 通过外部语音服务器加入了 {{room}}。连接后即可看到对方并听到声音。",
+      "title": "连接到外部语音服务器？"
+    },
+    "incoming": {
+      "actions": {
+        "accept": "接听",
+        "decline": "拒绝"
+      },
+      "videoCall": "视频通话",
+      "voiceCall": "语音通话"
+    },
+    "outgoing": {
+      "actions": {
+        "cancel": "取消"
+      },
+      "calling": "正在呼叫 {{name}}"
+    },
+    "participants": {
+      "actions": {
+        "adjustStreamVolume": "调整直播音量",
+        "deafen": "耳机静音",
+        "mute": "静音",
+        "muteSoundboard": "静音音效板",
+        "muteStream": "将直播静音",
+        "unmuteStream": "取消直播静音"
+      },
+      "liveBadge": "直播中",
+      "profile": "查看 {{name}} 的个人资料",
+      "status": {
+        "camera": "摄像头已开启",
+        "deafened": "耳机已静音",
+        "locallyMuted": "已在本地静音",
+        "muted": "已静音",
+        "screenShare": "正在共享屏幕",
+        "video": "正在共享视频"
+      },
+      "streamVolume": "直播音量",
+      "streamVolumeAdjust": "直播音量，{{value}}%，按 Enter 调整",
+      "volume": "音量",
+      "volumeAdjust": "音量，{{value}}%，按 Enter 调整"
+    },
+    "preJoin": {
+      "manyParticipants_other": "{{count}} 人正在语音通话中",
+      "moreParticipants_other": "+{{count}} 人",
+      "noPermission": "你当前的角色没有权限加入此房间的语音通话。",
+      "oneParticipant": "{{name}} 正在语音通话中",
+      "twoParticipants": "{{first}} 和 {{second}} 正在语音通话中"
+    },
+    "room": {
+      "chatTitle": "聊天",
+      "expandChatPanel": "展开语音聊天面板",
+      "hideChat": "隐藏聊天",
+      "resizeChatPanel": "调整语音聊天面板宽度"
+    },
+    "roomFallback": "语音房间",
+    "screenShare": {
+      "audio": {
+        "applicationStream": {
+          "empty": "未找到应用音频流。",
+          "placeholder": "选择音频流",
+          "refresh": "刷新应用音频流",
+          "title": "应用音频流"
+        },
+        "input": {
+          "title": "音频输入"
+        },
+        "modes": {
+          "application": {
+            "description": "共享所选应用音频流的声音。",
+            "title": "应用音频"
+          },
+          "input": {
+            "description": "共享麦克风、采集卡或虚拟音频设备的声音。",
+            "title": "输入设备"
+          },
+          "none": {
+            "description": "此次屏幕共享不包含音频。",
+            "title": "仅视频"
+          },
+          "system": {
+            "description": "在支持的情况下捕获所选窗口或屏幕的音频。",
+            "title": "源音频"
+          }
+        },
+        "permission": {
+          "allow": "允许",
+          "description": "允许访问麦克风后才会显示设备名称。",
+          "requesting": "正在请求…"
+        },
+        "systemDescription": "源音频是否可用取决于所选共享源及平台支持情况。",
+        "title": "音频"
+      },
+      "nativePickerHint": "选择系统音频或应用音频（可选）后，将打开桌面系统选择器。",
+      "nativeVideoOnlyHint": "仅视频。此原生捕获后端暂不支持源音频，你的麦克风不受影响。",
+      "picker": {
+        "audioGroupApps": "应用程序",
+        "audioUnavailable": "系统与应用音频需要 Windows 11 或 Windows 10 内部版本 20348 及以上。",
+        "emptySearch": "没有符合筛选条件的窗口。",
+        "includeSystemAudio": "包含系统音频",
+        "liveBadge": "正在共享",
+        "matchedBadge": "已匹配",
+        "missingWindow": "找不到窗口？",
+        "missingWindowHelp": "Windows 无法捕获已最小化的窗口和独占全屏游戏。请还原窗口或将游戏切换为无边框窗口模式，然后刷新。",
+        "muteAudio": "关闭共享音频（M）",
+        "newWindowMany": "发现 {{count}} 个新窗口 ↓",
+        "newWindowSingle": "发现 1 个新窗口 ↓",
+        "noSoundDetected": "未检测到声音 · 使用系统音频",
+        "primaryBadge": "主屏幕",
+        "searchPlaceholder": "筛选窗口…",
+        "sectionScreens": "屏幕",
+        "sectionWindows": "窗口",
+        "soundDetectedInclude": "检测到声音 · 包含音频",
+        "starting": "正在启动…",
+        "switchAction": "切换直播画面",
+        "systemAudio": "系统音频",
+        "systemAudioDetail": "不含通话音频",
+        "tabAll": "全部",
+        "tabScreens": "屏幕",
+        "tabWindows": "窗口",
+        "titleSwitch": "切换屏幕共享",
+        "unmuteAudio": "开启共享音频（M）",
+        "viewScreens": "查看屏幕"
+      },
+      "previewPaused": "你的直播仍在进行中！为节省资源，预览已暂停。",
+      "source": {
+        "empty": "没有可共享的屏幕或窗口。",
+        "refresh": "刷新共享源",
+        "title": "共享源"
+      },
+      "status": {
+        "starting": "正在开始屏幕共享…"
+      },
+      "title": "共享屏幕"
+    },
+    "status": {
+      "connected": "语音已连接",
+      "connectedToVoice": "已连接语音通话",
+      "connecting": "正在连接语音通话",
+      "connectingShort": "正在连接",
+      "connectionFailed": "语音连接失败",
+      "encryption": {
+        "endToEnd": "端到端加密",
+        "error": "错误",
+        "notEndToEnd": "非端到端加密",
+        "settingUp": "正在设置",
+        "verificationNeeded": "需要验证"
+      },
+      "endToEndEncrypted": "端到端加密",
+      "endToEndEncryptedTitle": "端到端加密",
+      "measuring": "正在测量…",
+      "mic": {
+        "muted": "已静音",
+        "open": "已开启",
+        "pushToTalk": "按键说话",
+        "starting": "正在启动…",
+        "transmitting": "正在发言",
+        "unavailable": "不可用"
+      },
+      "pushToTalkBlocked": "按键说话受阻",
+      "pushToTalkBlockedDescription": "请先取消麦克风或耳机静音，再按住按键说话。",
+      "pushToTalkIdle": "按键说话待命中",
+      "transmittingAudio": "正在发送语音"
+    },
+    "video": {
+      "actions": {
+        "watchStream": "观看直播",
+        "watchStreamTitle": "观看直播"
+      },
+      "receive": {
+        "decode": "视频解码不可用，正在重试…",
+        "import": "视频导入失败，正在尝试兼容播放…",
+        "preparation": "无法准备视频帧，正在重试…",
+        "presentation": "无法播放视频，正在重试…",
+        "waiting_for_keyframe": "正在等待视频关键帧…"
+      },
+      "stats": {
+        "title": "详细统计信息"
+      }
+    }
+  }
+}

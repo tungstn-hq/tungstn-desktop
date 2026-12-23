@@ -1,0 +1,316 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as ts from "typescript";
+import type { NativeVideoFrameMetadata } from "./native-video-presentation-metadata";
+import type { ElectronAPI } from "./preload-api";
+
+type SharedTextureReceiver = (
+  payload: { importedSharedTexture: { release: () => void } },
+  metadata: unknown,
+) => Promise<void>;
+
+const electronMock = vi.hoisted(() => {
+  const ipcListeners = new Map<string, (...args: unknown[]) => unknown>();
+  let exposedApi: ElectronAPI | null = null;
+  let sharedTextureReceiver: SharedTextureReceiver | null = null;
+  return {
+    ipcListeners,
+    get exposedApi() {
+      return exposedApi;
+    },
+    get sharedTextureReceiver() {
+      return sharedTextureReceiver;
+    },
+    reset() {
+      ipcListeners.clear();
+      exposedApi = null;
+      sharedTextureReceiver = null;
+    },
+    contextBridge: {
+      exposeInMainWorld: vi.fn((_name: string, api: ElectronAPI) => {
+        exposedApi = api;
+      }),
+    },
+    ipcRenderer: {
+      invoke: vi.fn(async () => undefined),
+      on: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
+        ipcListeners.set(channel, listener);
+      }),
+      removeListener: vi.fn(),
+      send: vi.fn(),
+      sendSync: vi.fn(() => []),
+    },
+    sharedTexture: {
+      setSharedTextureReceiver: vi.fn((receiver: SharedTextureReceiver) => {
+        sharedTextureReceiver = receiver;
+      }),
+    },
+  };
+});
+
+vi.mock("electron", () => ({
+  contextBridge: electronMock.contextBridge,
+  ipcRenderer: electronMock.ipcRenderer,
+  sharedTexture: electronMock.sharedTexture,
+}));
+
+function sampleMetadata(
+  overrides: Partial<NativeVideoFrameMetadata> = {},
+): NativeVideoFrameMetadata {
+  return {
+    deadlineFallback: false,
+    decodeOutputEpochUs: 1_700_000_000_000_000,
+    decodeOutputMonotonicUs: 10_000_000_000,
+    decodeOutputWebrtcClockUs: 900_000,
+    electronDeliveryMeasurementUnavailable: false,
+    electronDeliveryUs: 250,
+    electronImportUs: 100,
+    electronQueueWaitUs: 50,
+    electronSendMonotonicUs: 10_000_000_500,
+    formatNamespace: "drm",
+    frameId: "1:1",
+    kind: "tungstn-native-video-frame",
+    nativeBridgeElapsedUs: 500,
+    nativeReceiveMonotonicUs: 10_000_000_400,
+    preparationDurationUs: 0,
+    preparationPath: "direct",
+    presentationEpoch: "1",
+    protocolVersion: 8,
+    remainingRenderLeadUs: 30_000,
+    renderDeadlineEpochUs: 1_700_000_000_030_000,
+    renderLeadUs: 30_000,
+    rotationDegrees: 0,
+    sourcePixelFormat: 0x3231_564e,
+    surfacePixelFormat: 0x3231_564e,
+    trackId: "TR_screen",
+    webrtcRenderDeadlineUs: 930_000,
+    zeroCpuReadback: true,
+    ...overrides,
+  };
+}
+
+async function loadPreloadModule() {
+  vi.resetModules();
+  electronMock.reset();
+  vi.stubGlobal("window", {
+    addEventListener: vi.fn(),
+    postMessage: vi.fn(),
+  });
+  return import("./preload");
+}
+
+describe("sandboxed preload", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "electron/preload.ts",
+    "electron/screen-share-picker-preload.ts",
+  ])("%s does not import local modules at runtime", (relativePath) => {
+    const path = resolve(process.cwd(), relativePath);
+    const source = ts.createSourceFile(
+      path,
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+
+    const runtimeRelativeImports = source.statements.flatMap((statement) => {
+      if (
+        !ts.isImportDeclaration(statement)
+        || !ts.isStringLiteral(statement.moduleSpecifier)
+        || !statement.moduleSpecifier.text.startsWith(".")
+        || statement.importClause?.isTypeOnly
+      ) {
+        return [];
+      }
+      return [statement.moduleSpecifier.text];
+    });
+
+    expect(runtimeRelativeImports).toEqual([]);
+  });
+
+  it("estimates sandboxed IPC delivery via running-min performance.now and detects renderer stalls", async () => {
+    const { createElectronDeliveryEstimator } = await loadPreloadModule();
+    // Main clock starts at 10,000,000,000 us; renderer performance.now() starts at 5,000 ms (5,000,000 us).
+    // True constant offset is -9,995,000,000 us.
+    let perfNowMs = 5_000.3; // Frame 1 arrives with 300 us true IPC latency.
+    const estimate = createElectronDeliveryEstimator({
+      hrtimeUs: () => null,
+      performanceNowMs: () => perfNowMs,
+    });
+
+    // First valid sample anchors the lower bound.
+    expect(estimate(10_000_000_000)).toBe(0);
+
+    // Frame 2 arrives 150 us faster -> tightens running minimum cleanly.
+    perfNowMs = 5_016.817;
+    expect(estimate(10_000_016_667)).toBe(0);
+
+    // Frame 3 arrives with +100 us jitter over the minimum.
+    perfNowMs = 5_033.583;
+    expect(estimate(10_000_033_333)).toBe(100);
+
+    // Frame 4 suffers a +20 ms main-thread stall.
+    perfNowMs = 5_070.15;
+    expect(estimate(10_000_050_000)).toBe(20_000);
+
+    // Wall-clock jumps (Date.now) do not affect the monotonic estimator.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    perfNowMs = 5_066.817;
+    expect(estimate(10_000_066_667)).toBe(0);
+
+    // Invalid timestamps do not poison minClockDeltaUs.
+    expect(estimate(0)).toBeNull();
+    expect(estimate(-100)).toBeNull();
+    expect(estimate(Number.NaN)).toBeNull();
+    expect(estimate(Number.MAX_SAFE_INTEGER + 1)).toBeNull();
+
+    // Subsequent valid frame still measures accurately against the existing anchor.
+    perfNowMs = 5_088.483;
+    expect(estimate(10_000_083_333)).toBe(5_000);
+
+    // A single future-outlier timestamp (+10 s) must NOT poison the existing anchor.
+    perfNowMs = 5_100.15;
+    expect(estimate(20_000_100_000)).toBeNull();
+    perfNowMs = 5_118.817;
+    expect(estimate(10_000_116_667)).toBe(2_000);
+
+    // A single past-outlier timestamp (-10 s) must NOT poison the existing anchor.
+    perfNowMs = 5_133.483;
+    expect(estimate(100_000)).toBeNull();
+    perfNowMs = 5_151.15;
+    expect(estimate(10_000_150_000)).toBe(1_000);
+
+    // Genuine downward epoch discontinuity (> 5 s) re-anchors on the second consistent sample.
+    perfNowMs = 5_166.817;
+    expect(estimate(20_000_000_000)).toBeNull();
+    perfNowMs = 5_186.817;
+    expect(estimate(20_000_016_667)).toBe(3_333);
+
+    // Genuine upward clock discontinuity (> 5 s, e.g. suspend/resume) also re-anchors cleanly.
+    perfNowMs = 15_203.484;
+    expect(estimate(20_000_033_334)).toBeNull();
+    perfNowMs = 15_222.151;
+    expect(estimate(20_000_050_001)).toBe(2_000);
+  });
+
+  it("uses direct hrtime delta when process.hrtime.bigint is available", async () => {
+    const { createElectronDeliveryEstimator } = await loadPreloadModule();
+    let hrtimeUs = 10_000_000_450;
+    const estimate = createElectronDeliveryEstimator({
+      hrtimeUs: () => hrtimeUs,
+      performanceNowMs: () => 0,
+    });
+
+    expect(estimate(10_000_000_000)).toBe(450);
+    hrtimeUs = 10_000_000_000;
+    expect(estimate(10_000_001_000)).toBeNull();
+  });
+
+  it("applies the sandboxed monotonic estimator on both sharedTexture and CPU frame receivers", async () => {
+    const originalHrtime = process.hrtime;
+    Object.defineProperty(process, "hrtime", {
+      configurable: true,
+      value: undefined,
+    });
+    let perfNowMs = 1_000.0;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => perfNowMs);
+
+    class FakeVideoFrame {
+      closed = false;
+      clone() {
+        return new FakeVideoFrame();
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+
+    try {
+      await loadPreloadModule();
+      vi.stubGlobal("VideoFrame", FakeVideoFrame);
+
+      const received: NativeVideoFrameMetadata[] = [];
+      electronMock.exposedApi?.onNativeVideoFrame?.(async (_texture, metadata) => {
+        received.push(metadata);
+      });
+
+      const release = vi.fn();
+      const receiver = electronMock.sharedTextureReceiver;
+      expect(receiver).not.toBeNull();
+
+      // Anchor on first sharedTexture frame.
+      await receiver!(
+        { importedSharedTexture: { release } },
+        sampleMetadata({
+          electronSendMonotonicUs: 50_000_000_000,
+          electronDeliveryUs: 200,
+          remainingRenderLeadUs: 30_000,
+        }),
+      );
+
+      // Deliver a stalled sharedTexture frame (+20 ms delay).
+      perfNowMs = 1_036.667;
+      await receiver!(
+        { importedSharedTexture: { release } },
+        sampleMetadata({
+          electronSendMonotonicUs: 50_000_016_667,
+          electronDeliveryUs: 200,
+          remainingRenderLeadUs: 30_000,
+        }),
+      );
+
+      // Deliver a CPU compatibility frame with a +10 ms delay using the same anchor.
+      const cpuHandler = electronMock.ipcListeners.get("native-video-cpu-frame");
+      expect(cpuHandler).toBeDefined();
+      perfNowMs = 1_043.333;
+      await cpuHandler!(
+        {},
+        {
+          metadata: sampleMetadata({
+            electronSendMonotonicUs: 50_000_033_333,
+            electronDeliveryUs: 300,
+            formatNamespace: "cpu",
+            preparationPath: "cpu-frame",
+            remainingRenderLeadUs: 25_000,
+            zeroCpuReadback: false,
+          }),
+          pixels: new Uint8Array(6),
+          width: 2,
+          height: 2,
+        },
+      );
+
+      expect(received).toHaveLength(3);
+      expect(received[0]).toMatchObject({
+        electronDeliveryMeasurementUnavailable: false,
+        electronDeliveryUs: 200,
+        remainingRenderLeadUs: 30_000,
+        deadlineFallback: false,
+      });
+      expect(received[1]).toMatchObject({
+        electronDeliveryMeasurementUnavailable: false,
+        electronDeliveryUs: 20_200,
+        remainingRenderLeadUs: 10_000,
+        deadlineFallback: false,
+      });
+      expect(received[2]).toMatchObject({
+        electronDeliveryMeasurementUnavailable: false,
+        electronDeliveryUs: 10_300,
+        remainingRenderLeadUs: 15_000,
+        deadlineFallback: false,
+      });
+    } finally {
+      perfSpy.mockRestore();
+      Object.defineProperty(process, "hrtime", {
+        configurable: true,
+        value: originalHrtime,
+      });
+    }
+  });
+});

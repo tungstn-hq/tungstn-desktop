@@ -1,0 +1,271 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreCommandError } from "@/core/bridge/common";
+import type { TimelineEventData, TimelineSubscription } from "@/core/types";
+import { openFocusedEvent, useEventNavigation, useNavigationStore } from "@/features/navigation";
+import { useClientStore } from "@/stores/client-store";
+import { useRoomStore } from "@/stores/room-store";
+import { useSpaceStore } from "@/stores/space-store";
+import { launchRoom } from "@/test/launch-fixtures";
+import { textEvent } from "../messages/message-panel-test-utils";
+import { closeThread, useThreadReader } from "../../state/thread-reader";
+import { timelineRoomKey, useTimelineStore } from "../../state/timeline-store";
+import { ChatView } from "./chat-view";
+
+const mocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  openAround: vi.fn(),
+  openThread: vi.fn(),
+  closeThread: vi.fn(async () => {}),
+  resolveThreadRoot: vi.fn(),
+  resolveEventNavigation: vi.fn(),
+  paginateBackward: vi.fn(),
+  paginateForward: vi.fn(),
+}));
+
+vi.mock("@/core/bridge/rooms", async (original) => ({
+  ...await original<typeof import("@/core/bridge/rooms")>(),
+  openRoomTimeline: mocks.open,
+  openRoomTimelineAroundEvent: mocks.openAround,
+  openThreadTimeline: mocks.openThread,
+  closeThreadTimeline: mocks.closeThread,
+  resolveThreadRoot: mocks.resolveThreadRoot,
+  resolveEventNavigation: mocks.resolveEventNavigation,
+  unsubscribe: vi.fn(async () => {}),
+  closeRoomTimeline: vi.fn(async () => {}),
+  getRoomEmoticonState: vi.fn(async () => ({ packs: [] })),
+  getRoomMembers: vi.fn(async () => []),
+  getSearchIndexStatus: vi.fn(async () => null),
+  sendTypingNotice: vi.fn(async () => {}),
+  listRoomPins: vi.fn(async () => []),
+  getRoomPinPreview: vi.fn(async () => textEvent({ id: "$pin" })),
+  getRoomPermissions: vi.fn(async () => ({ can_send_message: true })),
+  sendFullyReadMarker: vi.fn(async () => {}),
+  sendTimelineReadReceipt: vi.fn(async () => {}),
+  paginateBackward: mocks.paginateBackward,
+  paginateForward: mocks.paginateForward,
+}));
+
+vi.mock("@/hooks/use-preference", async (original) => ({
+  ...await original<typeof import("@/hooks/use-preference")>(),
+  usePreference: (_key: string, fallback: unknown) => ({ value: fallback, isLoading: false }),
+}));
+vi.mock("@/hooks/use-window-active", () => ({ useWindowActive: () => true }));
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/core/platform/local-drafts", () => ({
+  localDraftApi: () => ({
+    read: async () => ({ epoch: "fixture", draft: null }),
+    write: async () => {},
+  }),
+}));
+
+function roomSnapshot(clientId: string, roomId: string, events: TimelineEventData[], generation = 1): TimelineSubscription {
+  return {
+    view: { clientId, roomId, scope: { kind: "room" } },
+    generation,
+    initialEvents: events,
+    initialItems: events.map((event) => ({ type: "Event", event })),
+    subscriptionId: `${roomId}:${generation}`,
+  };
+}
+
+describe("ChatView loading presentation and deadlock regressions", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.paginateBackward.mockImplementation(async (clientId: string, roomId: string, options: { requestId?: string }) => ({
+      view: { clientId, roomId, scope: { kind: "room" } },
+      generation: 1,
+      direction: "Backward",
+      requestId: options?.requestId ?? "back",
+      requestedLimit: 20,
+      hitBoundary: true,
+      itemCountBefore: 0,
+      itemCountAfter: 0,
+      firstItemIdBefore: null,
+      lastItemIdBefore: null,
+      firstItemIdAfter: null,
+      lastItemIdAfter: null,
+    }));
+    mocks.paginateForward.mockImplementation(async (clientId: string, roomId: string, options: { requestId?: string }) => ({
+      view: { clientId, roomId, scope: { kind: "room" } },
+      generation: 1,
+      direction: "Forward",
+      requestId: options?.requestId ?? "fwd",
+      requestedLimit: 20,
+      hitBoundary: true,
+      itemCountBefore: 0,
+      itemCountAfter: 0,
+      firstItemIdBefore: null,
+      lastItemIdBefore: null,
+      firstItemIdAfter: null,
+      lastItemIdAfter: null,
+    }));
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    const activeThread = useThreadReader.getState().reader;
+    if (activeThread) closeThread(activeThread.target);
+    useTimelineStore.getState().clearAll();
+    useEventNavigation.setState({ request: null, returning: null });
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("hides the loading spinner below warning banners on openError and focus.unavailable", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const room = launchRoom({ room_id: "!err:example.org" });
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    let resolveRetry!: (value: TimelineSubscription) => void;
+    mocks.open
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
+
+    await act(async () => root.render(<ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} />));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+
+    expect(container.textContent).toContain("Your reading position could not be loaded");
+    expect(container.querySelector("[data-timeline-loading-overlay]")?.className).toContain("opacity-0");
+
+    // Clicking Retry clears openError so the spinner becomes eligible again after 500ms.
+    const retryButton = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Retry")!;
+    await act(async () => retryButton.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(container.querySelector("[data-timeline-loading-overlay]")?.className).toContain("opacity-100");
+
+    // Resolving the open and triggering a 404 M_NOT_FOUND focus request suppresses the spinner again.
+    mocks.openAround.mockRejectedValueOnce(new CoreCommandError({
+      kind: "MatrixApi",
+      code: null,
+      matrixErrorCode: "M_NOT_FOUND",
+      httpStatusCode: 404,
+      message: "Missing event",
+    }));
+    useTimelineStore.getState().requestEventFocus(room.client_id, room.room_id, "$missing", 12);
+    await act(async () => {
+      resolveRetry(roomSnapshot(room.client_id, room.room_id, [textEvent({ id: "$live" })]));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+
+    expect(container.textContent).toContain("That message is unavailable");
+    expect(container.querySelector("[data-timeline-loading-overlay]")?.className).toContain("opacity-0");
+  });
+
+  it("settles cleanly when a saved restoreLatest position points to a threaded reply omitted by projectThreadRoots", async () => {
+    const room = launchRoom({ room_id: "!threaded:example.org" });
+    const rootEvent = textEvent({ id: "$root" });
+    const replyEvent: TimelineEventData = {
+      ...textEvent({ id: "$reply" }),
+      thread_root_event_id: "$root",
+    };
+    const newerEvent = textEvent({ id: "$newer" });
+
+    mocks.open.mockResolvedValueOnce(roomSnapshot(room.client_id, room.room_id, [rootEvent, replyEvent, newerEvent]));
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+    useTimelineStore.getState().requestEventFocus(room.client_id, room.room_id, "$reply", 12, true);
+
+    await act(async () => root.render(<ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} />));
+
+    await vi.waitFor(() => {
+      expect(useTimelineStore.getState().focusRequests[timelineRoomKey(room.client_id, room.room_id)]).toBeUndefined();
+      expect(container.querySelector('[data-room-main] [data-timeline-presentation-settled="true"]')).toBeTruthy();
+    });
+    const contentLayer = container.querySelector<HTMLElement>("[data-room-main] [data-timeline-content-layer]");
+    expect(contentLayer?.className).toContain("opacity-100");
+    expect(contentLayer?.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector('[data-room-main] [data-timeline-remote-event-id="$root"]')).toBeTruthy();
+    expect(container.querySelector('[data-room-main] [data-timeline-remote-event-id="$reply"]')).toBeNull();
+  });
+
+  it("reveals the main room timeline instead of stalling blank when entering a room directly into a thread", async () => {
+    const room = launchRoom({ room_id: "!direct-thread:example.org" });
+    const rootEvent = textEvent({ id: "$root" });
+    const replyEvent: TimelineEventData = {
+      ...textEvent({ id: "$reply" }),
+      thread_root_event_id: "$root",
+    };
+
+    mocks.open.mockResolvedValueOnce(roomSnapshot(room.client_id, room.room_id, [rootEvent, replyEvent], 7));
+    mocks.resolveEventNavigation.mockResolvedValueOnce({
+      view: { clientId: room.client_id, roomId: room.room_id, scope: { kind: "thread", root_event_id: "$root" } },
+      eventId: "$reply",
+      displayEventId: "$reply",
+      via: [],
+    });
+    mocks.openAround.mockResolvedValueOnce({
+      view: { clientId: room.client_id, roomId: room.room_id, scope: { kind: "thread", root_event_id: "$root" } },
+      generation: 9,
+      initialItems: [{ type: "Event", event: rootEvent }, { type: "Event", event: replyEvent }],
+      initialEvents: [],
+      subscriptionId: "thread-focused",
+    });
+
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+    useNavigationStore.setState({
+      clientId: room.client_id,
+      destination: { kind: "inbox" },
+      entries: [{ clientId: room.client_id, destination: { kind: "inbox" } }],
+      cursor: 0,
+      pending: null,
+      revision: 1,
+    });
+
+    await act(async () => openFocusedEvent(room.client_id, room.room_id, "$reply"));
+    const revision = useNavigationStore.getState().revision;
+    await act(async () => {
+      useNavigationStore.getState().settle(revision, useNavigationStore.getState().pending!.destination);
+      root.render(<ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} />);
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('aside[data-thread-root-id="$root"]')).toBeTruthy();
+      expect(container.querySelector('[data-room-main] [data-timeline-presentation-settled="true"]')).toBeTruthy();
+    });
+    const mainContent = container.querySelector<HTMLElement>("[data-room-main] [data-timeline-content-layer]");
+    expect(mainContent?.className).toContain("opacity-100");
+    expect(mainContent?.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector("[data-room-main] [data-timeline-loading-overlay]")?.className).toContain("opacity-0");
+  });
+
+  it("settles the initial loading overlay instead of spinning forever when backward pagination fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const room = launchRoom({ room_id: "!voice-chat:example.org" });
+    mocks.open.mockResolvedValueOnce(roomSnapshot(room.client_id, room.room_id, [], 1));
+    mocks.paginateBackward.mockRejectedValue(new Error("Failed to load more messages"));
+
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    try {
+      await act(async () => root.render(<ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} />));
+
+      await vi.waitFor(() => {
+        expect(mocks.paginateBackward).toHaveBeenCalledTimes(1);
+        expect(container.querySelector('[data-room-main] [data-timeline-presentation-settled="true"]')).toBeTruthy();
+      });
+      const mainContent = container.querySelector<HTMLElement>("[data-room-main] [data-timeline-content-layer]");
+      expect(mainContent?.className).toContain("opacity-100");
+      expect(container.querySelector("[data-room-main] [data-timeline-loading-overlay]")?.className).toContain("opacity-0");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});

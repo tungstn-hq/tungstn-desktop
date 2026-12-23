@@ -1,0 +1,1055 @@
+name: Desktop Build
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/check-action-pins.rb"
+      - ".github/pillow-requirements.txt"
+      - ".xcode-version"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "clippy.toml"
+      - "crates/**"
+      - "desktop/**"
+      - "patches/**"
+      - "LICENSES/**"
+      - "rust-toolchain.toml"
+  push:
+    # Branch pushes are intentionally excluded; release tags still build.
+    tags:
+      - "v*"
+    paths:
+      - ".github/workflows/**"
+      - ".github/check-action-pins.rb"
+      - ".github/pillow-requirements.txt"
+      - ".xcode-version"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "clippy.toml"
+      - "crates/**"
+      - "desktop/**"
+      - "patches/**"
+      - "LICENSES/**"
+      - "rust-toolchain.toml"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform(s) to build
+        type: choice
+        default: all
+        options:
+          - all
+          - linux
+          - windows
+          - macos
+      package_mode:
+        description: Package format
+        type: choice
+        default: smoke
+        options:
+          - smoke
+          - installer
+      run_checks:
+        description: Run quality checks before packaging
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  GIT_TERMINAL_PROMPT: "0"
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+
+jobs:
+  plan:
+    name: Plan build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sidecar_matrix: ${{ steps.plan.outputs.sidecar_matrix }}
+      has_sidecars: ${{ steps.plan.outputs.has_sidecars }}
+      platform_check_matrix: ${{ steps.plan.outputs.platform_check_matrix }}
+      has_platform_checks: ${{ steps.plan.outputs.has_platform_checks }}
+      release: ${{ steps.plan.outputs.release }}
+      owner: ${{ steps.plan.outputs.owner }}
+      repository: ${{ steps.plan.outputs.repository }}
+      package_mode: ${{ steps.plan.outputs.package_mode }}
+      run_checks: ${{ steps.plan.outputs.run_checks }}
+      webrtc_sha_linux: ${{ steps.plan.outputs.webrtc_sha_linux }}
+      webrtc_sha_windows: ${{ steps.plan.outputs.webrtc_sha_windows }}
+      webrtc_sha_macos: ${{ steps.plan.outputs.webrtc_sha_macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check workflow action pins
+        run: ruby .github/check-action-pins.rb
+      - id: plan
+        name: Select build targets
+        env:
+          DIST_REPO: ${{ vars.TUNGSTN_RELEASE_REPOSITORY }}
+          PROTECTED: ${{ github.ref_protected }}
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            platform="${{ github.event.inputs.platform }}"
+            package_mode="${{ github.event.inputs.package_mode }}"
+            run_checks="${{ github.event.inputs.run_checks }}"
+          else
+            platform="all"
+            package_mode="installer"
+            run_checks="true"
+          fi
+
+          platform="${platform:-all}"
+          package_mode="${package_mode:-installer}"
+          run_checks="${run_checks:-true}"
+
+          case "$package_mode" in
+            smoke|installer) ;;
+            *)
+              echo "Unsupported package_mode: $package_mode" >&2
+              exit 1
+              ;;
+          esac
+
+          release=false
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            [[ "$PROTECTED" == true && "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            [[ "$GITHUB_REF_NAME" == "v$(node -p 'require("./desktop/package.json").version')" ]]
+            [[ "$DIST_REPO" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ ]]
+            release=true
+            echo "owner=${DIST_REPO%/*}" >> "$GITHUB_OUTPUT"
+            echo "repository=${DIST_REPO#*/}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          linux='{"os":"ubuntu-24.04","platform":"linux","arch":"x64","node_platform":"linux","label":"Linux x64","xtask_cmd":"build-linux"}'
+          windows='{"os":"windows-2025","platform":"windows","arch":"x64","node_platform":"win32","label":"Windows x64","xtask_cmd":"build-win"}'
+          macos='{"os":"macos-26","platform":"macos","arch":"arm64","node_platform":"darwin","label":"macOS arm64","xtask_cmd":"build-mac"}'
+          macos_check='{"os":"macos-26","platform":"macos"}'
+          windows_check='{"os":"windows-2025","platform":"windows"}'
+
+          # Keep fallback matrices non-empty when skipped by has_sidecars / has_platform_checks.
+          case "$platform" in
+            all)
+              matrix="{\"include\":[$linux,$windows,$macos]}"
+              sidecar_matrix="{\"include\":[$linux,$windows,$macos]}"
+              has_sidecars=true
+              platform_check_matrix="{\"include\":[$macos_check,$windows_check]}"
+              has_platform_checks=true
+              ;;
+            linux)
+              matrix="{\"include\":[$linux]}"
+              sidecar_matrix="{\"include\":[$linux]}"
+              has_sidecars=true
+              platform_check_matrix="{\"include\":[$macos_check]}"
+              has_platform_checks=false
+              ;;
+            windows)
+              matrix="{\"include\":[$windows]}"
+              sidecar_matrix="{\"include\":[$windows]}"
+              has_sidecars=true
+              platform_check_matrix="{\"include\":[$windows_check]}"
+              has_platform_checks=true
+              ;;
+            macos)
+              matrix="{\"include\":[$macos]}"
+              sidecar_matrix="{\"include\":[$macos]}"
+              has_sidecars=true
+              platform_check_matrix="{\"include\":[$macos_check]}"
+              has_platform_checks=true
+              ;;
+            *)
+              echo "Unsupported platform: $platform" >&2
+              exit 1
+              ;;
+          esac
+
+          webrtc_outputs="$(node -e '
+            const inputs = require("./desktop/scripts/desktop-source-inputs.json");
+            for (const [key, out] of [["linux", "webrtc_sha_linux"], ["win32", "webrtc_sha_windows"], ["darwin", "webrtc_sha_macos"]]) {
+              const matches = inputs.filter((entry) => entry.webrtcPlatform === key);
+              if (matches.length !== 1) process.exit(1);
+              console.log(`${out}=${matches[0].sha256}`);
+            }
+          ')"
+          while IFS='=' read -r name digest; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+          done <<< "$webrtc_outputs"
+
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "sidecar_matrix=$sidecar_matrix" >> "$GITHUB_OUTPUT"
+          echo "has_sidecars=$has_sidecars" >> "$GITHUB_OUTPUT"
+          echo "platform_check_matrix=$platform_check_matrix" >> "$GITHUB_OUTPUT"
+          echo "has_platform_checks=$has_platform_checks" >> "$GITHUB_OUTPUT"
+          echo "package_mode=$package_mode" >> "$GITHUB_OUTPUT"
+          echo "run_checks=$run_checks" >> "$GITHUB_OUTPUT"
+
+  rust_lint:
+    name: Rust lint & docs
+    needs: plan
+    if: ${{ needs.plan.outputs.run_checks == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux system dependencies
+        run: bash desktop/scripts/install-linux-ci-deps.sh
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        if: needs.plan.outputs.release != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-debug-ubuntu-24.04
+          save-if: false
+
+      - name: Cache pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tungstn-webrtc
+          key: ${{ runner.os }}-${{ runner.arch }}-webrtc-${{ needs.plan.outputs.webrtc_sha_linux }}
+
+      - name: Stage pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Cache Linux FFmpeg build
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg
+          key: linux-ubuntu-24.04-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-linux-ffmpeg.py', 'patches/ffmpeg-8.1.4-cuda-drm-lifetimes.patch') }}
+
+      - name: Run Rust formatting, Clippy, and rustdoc checks
+        run: cargo xtask check-rust --only lint
+
+  rust_tests:
+    name: Rust tests
+    needs: plan
+    if: ${{ needs.plan.outputs.run_checks == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free Linux runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install Linux system dependencies
+        run: bash desktop/scripts/install-linux-ci-deps.sh
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+
+      - name: Cache Rust build
+        if: needs.plan.outputs.release != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-debug-ubuntu-24.04
+
+      - name: Cache pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tungstn-webrtc
+          key: ${{ runner.os }}-${{ runner.arch }}-webrtc-${{ needs.plan.outputs.webrtc_sha_linux }}
+
+      - name: Stage pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Cache Linux FFmpeg build
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg
+          key: linux-ubuntu-24.04-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-linux-ffmpeg.py', 'patches/ffmpeg-8.1.4-cuda-drm-lifetimes.patch') }}
+
+      - name: Cache image tools downloads
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/image-tools-downloads
+          key: ${{ runner.os }}-${{ runner.arch }}-image-tools-downloads-${{ hashFiles('desktop/scripts/stage-image-tools.py') }}
+
+      - name: Run Rust workspace tests and bindings check
+        run: cargo xtask check-rust --only test
+
+      - name: Set up pnpm for image decoder qualification
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+
+      - name: Set up Node.js for image decoder qualification
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.plan.outputs.release != 'true' && 'pnpm' || '' }}
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install independent image decoder dependencies
+        run: pnpm install --frozen-lockfile --prod
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Set up Python for BMP qualification
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install independent BMP decoder
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/pillow-requirements.txt
+
+      - name: Compare prepared image pixels, color, pages and animation
+        run: node desktop/scripts/qualify-image-uploads.mjs
+        env:
+          PYTHON: python
+
+      - name: Reclaim workspace space before post-job caching
+        if: always()
+        run: |
+          rm -rf desktop/node_modules
+          df -h /
+
+  platform_rust_checks:
+    name: Rust platform checks (${{ matrix.platform }})
+    needs: plan
+    if: ${{ needs.plan.outputs.run_checks == 'true' && needs.plan.outputs.has_platform_checks == 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.platform_check_matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Exclude workspace and Cargo paths from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+
+      - name: Select pinned Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode_version="$(tr -d '[:space:]' < .xcode-version)"
+          sudo xcode-select --switch "/Applications/Xcode_${xcode_version}.app/Contents/Developer"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+          components: clippy
+
+      - name: Cache Rust build
+        if: needs.plan.outputs.release != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.os }}
+
+      - name: Cache pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tungstn-webrtc
+          key: ${{ runner.os }}-${{ runner.arch }}-webrtc-${{ needs.plan.outputs[format('webrtc_sha_{0}', matrix.platform)] }}
+
+      - name: Stage pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Cache macOS FFmpeg build
+        if: runner.os == 'macOS' && needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg-macos
+          key: ${{ matrix.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('.xcode-version', 'desktop/scripts/build-macos-ffmpeg.py', 'patches/ffmpeg-8.1.4-videotoolbox-encoder.patch') }}
+
+      - name: Cache macOS image tools
+        if: runner.os == 'macOS' && needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/image-tools
+          key: ${{ matrix.os }}-${{ runner.arch }}-image-tools-${{ hashFiles('.xcode-version', 'desktop/scripts/stage-image-tools.py', 'LICENSES/exiv2/**') }}
+
+      - name: Cache Windows image tools downloads
+        if: runner.os == 'Windows' && needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/image-tools-downloads
+          key: ${{ runner.os }}-${{ runner.arch }}-image-tools-downloads-${{ hashFiles('desktop/scripts/stage-image-tools.py') }}
+
+      - name: Check macOS native toolchain
+        if: runner.os == 'macOS'
+        run: cargo xtask doctor --native-only
+
+      - name: Build private macOS FFmpeg for feature checks
+        if: runner.os == 'macOS'
+        run: python3 desktop/scripts/build-macos-ffmpeg.py
+
+      - name: Stage pinned image preparation tools
+        run: python3 desktop/scripts/stage-image-tools.py
+
+      - name: Qualify image preparation on this platform
+        run: cargo test -p tungstn-image-upload --all-features --locked
+
+      - name: Set up pnpm for image decoder qualification
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+
+      - name: Set up Node.js for image decoder qualification
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.plan.outputs.release != 'true' && 'pnpm' || '' }}
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install independent image decoder dependencies
+        run: pnpm install --frozen-lockfile --prod
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Set up Python for BMP qualification
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install independent BMP decoder
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/pillow-requirements.txt
+
+      - name: Compare prepared image pixels, color, pages and animation
+        run: node desktop/scripts/qualify-image-uploads.mjs
+        env:
+          PYTHON: python
+
+      - name: Run workspace Clippy on macOS
+        if: runner.os == 'macOS'
+        run: cargo clippy --workspace --all-targets --all-features --no-deps --locked
+
+      - name: Run workspace Clippy on Windows
+        if: runner.os == 'Windows'
+        run: cargo clippy --workspace --all-targets --all-features --no-deps --locked
+
+      - name: Run macOS platform tests
+        if: runner.os == 'macOS'
+        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-macos -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presenter-node -p tungstn-audio-macos -p tungstn-video-macos -p tungstn-video-worker --all-features --locked
+
+      - name: Audit macOS encoder linkage without opening a codec
+        if: runner.os == 'macOS'
+        run: |
+          cargo build -p tungstn-video-worker --features ffmpeg-videotoolbox --locked
+          node desktop/scripts/stage-macos-video.mjs
+          python3 desktop/scripts/audit-macos-video.py --directory target/debug
+
+      - name: Run Windows platform tests
+        if: runner.os == 'Windows'
+        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-windows -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presentation-protocol -p tungstn-media-presenter-node -p tungstn-video-windows -p tungstn-audio-windows -p tungstn-video-worker --all-features --locked
+
+      - name: Exercise Windows video worker and presenter startup
+        if: runner.os == 'Windows'
+        run: |
+          cargo build -p tungstn-media-presenter-node --all-features --locked
+          cargo build -p tungstn-media-presentation-protocol --example windows_presentation_fixture --all-features --locked
+          node desktop/scripts/stage-media-presenter.mjs
+          node desktop/scripts/check-windows-presenter.cjs target/debug/tungstn-media-presenter.node target/debug/examples/windows_presentation_fixture.exe
+
+  frontend_checks:
+    name: Frontend checks
+    needs: plan
+    if: ${{ needs.plan.outputs.run_checks == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.plan.outputs.release != 'true' && 'pnpm' || '' }}
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Run frontend checks
+        run: pnpm check
+        working-directory: desktop
+
+  desktop_bundle:
+    name: Desktop web bundle
+    needs: plan
+    if: ${{ needs.plan.outputs.release != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.plan.outputs.release != 'true' && 'pnpm' || '' }}
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build desktop web bundle
+        run: pnpm build:ci-package
+        working-directory: desktop
+
+      - name: Upload desktop web bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-web-bundle
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            desktop/dist
+            desktop/electron-dist
+
+  sidecars:
+    name: Sidecars (${{ matrix.platform }})
+    needs: plan
+    if: ${{ needs.plan.outputs.release != 'true' && needs.plan.outputs.has_sidecars == 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.sidecar_matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free Linux runner disk space
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Exclude workspace and Cargo paths from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+
+      - name: Select pinned Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode_version="$(tr -d '[:space:]' < .xcode-version)"
+          sudo xcode-select --switch "/Applications/Xcode_${xcode_version}.app/Contents/Developer"
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: bash desktop/scripts/install-linux-ci-deps.sh
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+
+      - name: Look up cached sidecar binaries
+        id: sidecar-cache-lookup
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: |
+            target/release/tungstn-node
+            target/release/tungstn-node.exe
+            target/release/tungstn-system-helper
+            target/release/tungstn-system-helper.exe
+            target/release/tungstn-video-worker
+            target/release/tungstn-video-worker.exe
+            target/release/tungstn-video-decode-worker.exe
+            target/release/tungstn-video-decode-worker
+            target/release/tungstn-media-presenter.node
+            target/release/tungstn-sharp-audit.so
+            target/release/native-video-ffmpeg
+            target/release/image-tools
+          key: ${{ runner.os }}-${{ runner.arch }}-sidecars-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.xcode-version', '.cargo/config.toml', 'crates/**/Cargo.toml', 'crates/**/build.rs', 'crates/**/src/**', 'desktop/electron/native/linux-sharp-audit.c', 'desktop/scripts/install-linux-ci-deps.sh', 'desktop/scripts/build-linux-ffmpeg.py', 'desktop/scripts/build-linux-sharp-audit.mjs', 'desktop/scripts/build-macos-ffmpeg.py', 'desktop/scripts/stage-image-tools.py', 'LICENSES/exiv2/**', 'patches/**', 'desktop/scripts/stage-linux-video.mjs', 'desktop/scripts/stage-macos-video.mjs', 'desktop/scripts/stage-media-presenter.mjs', 'desktop/scripts/macos-codesign-identity.mjs', 'desktop/shared/desktop-release.cjs') }}
+
+      - name: Cache Rust build
+        if: needs.plan.outputs.release != 'true' && steps.sidecar-cache-lookup.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.os }}
+
+      - name: Restore xtask build cache on sidecar hit
+        if: needs.plan.outputs.release != 'true' && steps.sidecar-cache-lookup.outputs.cache-hit == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: xtask-${{ matrix.os }}
+          save-if: false
+
+      - name: Cache pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true' && steps.sidecar-cache-lookup.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tungstn-webrtc
+          key: ${{ runner.os }}-${{ runner.arch }}-webrtc-${{ needs.plan.outputs[format('webrtc_sha_{0}', matrix.platform)] }}
+
+      - name: Stage pinned WebRTC SDK
+        if: needs.plan.outputs.release != 'true' && steps.sidecar-cache-lookup.outputs.cache-hit != 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Cache sidecar binaries
+        id: sidecar-cache
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/tungstn-node
+            target/release/tungstn-node.exe
+            target/release/tungstn-system-helper
+            target/release/tungstn-system-helper.exe
+            target/release/tungstn-video-worker
+            target/release/tungstn-video-worker.exe
+            target/release/tungstn-video-decode-worker.exe
+            target/release/tungstn-video-decode-worker
+            target/release/tungstn-media-presenter.node
+            target/release/tungstn-sharp-audit.so
+            target/release/native-video-ffmpeg
+            target/release/image-tools
+          key: ${{ steps.sidecar-cache-lookup.outputs.cache-primary-key }}
+
+      - name: Cache Linux FFmpeg build
+        if: runner.os == 'Linux' && needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg
+          key: linux-ubuntu-24.04-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-linux-ffmpeg.py', 'patches/ffmpeg-8.1.4-cuda-drm-lifetimes.patch') }}
+
+      - name: Restore cached macOS image tools
+        id: macos-image-tools-cache
+        if: needs.plan.outputs.release != 'true' && runner.os == 'macOS' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/image-tools
+          key: ${{ matrix.os }}-${{ runner.arch }}-image-tools-${{ hashFiles('.xcode-version', 'desktop/scripts/stage-image-tools.py', 'LICENSES/exiv2/**') }}
+
+      - name: Reuse cached macOS image tools for release staging
+        if: needs.plan.outputs.release != 'true' && runner.os == 'macOS' && steps.sidecar-cache.outputs.cache-hit != 'true' && steps.macos-image-tools-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p target/release
+          rm -rf target/release/image-tools
+          cp -a target/debug/image-tools target/release/image-tools
+
+      - name: Cache image tools downloads
+        if: needs.plan.outputs.release != 'true' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/image-tools-downloads
+          key: ${{ runner.os }}-${{ runner.arch }}-image-tools-downloads-${{ hashFiles('desktop/scripts/stage-image-tools.py') }}
+
+      - name: Build sidecars
+        run: cargo xtask build-sidecars
+        env:
+          TUNGSTN_SKIP_SIDECAR_BUILD: ${{ steps.sidecar-cache.outputs.cache-hit == 'true' && '1' || '' }}
+          TUNGSTN_MAC_CODESIGN_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+
+      - name: Test Linux surface ownership without a GPU
+        if: runner.os == 'Linux'
+        run: |
+          python3 desktop/scripts/build-linux-ffmpeg.py
+          python3 desktop/scripts/test-linux-video-surfaces.py
+
+      - name: Audit Linux media runtime
+        if: runner.os == 'Linux'
+        run: python3 desktop/scripts/audit-linux-video.py
+
+      - name: Stage sidecar binaries
+        run: |
+          rm -rf target/sidecar-artifact
+          mkdir -p target/sidecar-artifact
+          for binary in \
+            target/release/tungstn-node \
+            target/release/tungstn-node.exe \
+            target/release/tungstn-system-helper \
+            target/release/tungstn-system-helper.exe \
+            target/release/tungstn-video-worker \
+            target/release/tungstn-video-worker.exe \
+            target/release/tungstn-video-decode-worker.exe \
+            target/release/tungstn-video-decode-worker \
+            target/release/tungstn-media-presenter.node \
+            target/release/tungstn-sharp-audit.so
+          do
+            if [[ -f "$binary" ]]; then
+              cp "$binary" target/sidecar-artifact/
+            fi
+          done
+          cp -a target/release/image-tools target/sidecar-artifact/
+          if [[ -d target/release/native-video-ffmpeg ]]; then
+            cp -a target/release/native-video-ffmpeg target/sidecar-artifact/
+          fi
+
+      - name: Preserve executable modes and library symlinks
+        run: COPYFILE_DISABLE=1 tar -cf target/desktop-sidecars.tar -C target/sidecar-artifact .
+
+      - name: Upload sidecar binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-sidecars-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 1
+          path: target/desktop-sidecars.tar
+
+  build:
+    name: ${{ matrix.label }}
+    needs:
+      - plan
+      - rust_lint
+      - rust_tests
+      - platform_rust_checks
+      - frontend_checks
+      - desktop_bundle
+      - sidecars
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && (needs.plan.outputs.release == 'true' || (needs.desktop_bundle.result == 'success'
+      && (needs.plan.outputs.has_sidecars == 'false' || needs.sidecars.result == 'success')))
+      && (needs.plan.outputs.run_checks == 'false' || (needs.rust_lint.result == 'success'
+      && needs.rust_tests.result == 'success'
+      && (needs.plan.outputs.has_platform_checks == 'false' || needs.platform_rust_checks.result == 'success')
+      && needs.frontend_checks.result == 'success')) }}
+    outputs:
+      receipt_linux: ${{ steps.receipt.outputs.receipt_linux }}
+      receipt_win32: ${{ steps.receipt.outputs.receipt_win32 }}
+      receipt_darwin: ${{ steps.receipt.outputs.receipt_darwin }}
+    environment: ${{ needs.plan.outputs.release == 'true' && 'desktop-signing' || 'desktop-build' }}
+    env:
+      TUNGSTN_DISTRIBUTION_BUILD: ${{ needs.plan.outputs.release == 'true' && '1' || '0' }}
+      TUNGSTN_RELEASE_REPOSITORY: ${{ vars.TUNGSTN_RELEASE_REPOSITORY }}
+      TUNGSTN_RELEASE_PUBLIC_KEY: ${{ vars.TUNGSTN_RELEASE_PUBLIC_KEY }}
+      TUNGSTN_MAC_SIGNING_MODE: ${{ vars.TUNGSTN_MAC_SIGNING_MODE }}
+      TUNGSTN_WINDOWS_SIGNING_MODE: ${{ vars.TUNGSTN_WINDOWS_SIGNING_MODE }}
+      TUNGSTN_WINDOWS_PUBLISHER: ${{ vars.TUNGSTN_WINDOWS_PUBLISHER }}
+      TUNGSTN_QUALIFIED_QUIT_PLATFORMS: ${{ vars.TUNGSTN_QUALIFIED_QUIT_PLATFORMS }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free Linux runner disk space
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Exclude workspace and Cargo paths from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", $env:RUNNER_TEMP
+
+      - name: Select pinned Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode_version="$(tr -d '[:space:]' < .xcode-version)"
+          sudo xcode-select --switch "/Applications/Xcode_${xcode_version}.app/Contents/Developer"
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux' && needs.plan.outputs.release == 'true'
+        run: bash desktop/scripts/install-linux-ci-deps.sh
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.plan.outputs.release != 'true' && 'pnpm' || '' }}
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Cache Electron downloads
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/electron
+            .cache/electron-builder
+          key: ${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('desktop/pnpm-lock.yaml') }}
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+
+      - name: Cache Rust build (xtask)
+        if: needs.plan.outputs.release != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: xtask-${{ matrix.os }}
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: desktop
+
+      - name: Download sidecar binaries
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-sidecars-${{ matrix.platform }}
+          path: target
+      - name: Restore sidecar binaries
+        if: needs.plan.outputs.release != 'true'
+        run: |
+          mkdir -p target/release
+          tar -xf target/desktop-sidecars.tar -C target/release
+
+      - name: Download desktop web bundle
+        if: needs.plan.outputs.release != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-web-bundle
+          path: desktop
+
+      - name: Check release feed before embedding it
+        if: needs.plan.outputs.release == 'true'
+        run: node desktop/scripts/desktop-release.mjs preflight
+
+      - name: Pin native WebRTC input for the release
+        if: needs.plan.outputs.release == 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Import Developer ID for nested helpers and app
+        if: needs.plan.outputs.release == 'true' && runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc'
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
+        with:
+          p12-file-base64: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          p12-password: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+
+      - name: Compile release inputs inside the signing environment
+        if: needs.plan.outputs.release == 'true'
+        env:
+          TUNGSTN_MAC_CODESIGN_IDENTITY: ${{ vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && vars.TUNGSTN_MAC_CODESIGN_IDENTITY || '-' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && vars.APPLE_TEAM_ID || '' }}
+        run: |
+          cargo xtask build-sidecars
+          pnpm --dir desktop build:ci-package
+
+      - name: Qualify Linux release sidecars
+        if: needs.plan.outputs.release == 'true' && runner.os == 'Linux'
+        run: |
+          python3 desktop/scripts/test-linux-video-surfaces.py
+          python3 desktop/scripts/audit-linux-video.py
+
+      - name: Build and package
+        run: cargo xtask ${{ matrix.xtask_cmd }}
+        env:
+          TUNGSTN_DESKTOP_BUILD_SCRIPT: build:ci-package
+          TUNGSTN_SKIP_DESKTOP_BUILD: "1"
+          TUNGSTN_PACKAGE_MODE: ${{ needs.plan.outputs.package_mode }}
+          TUNGSTN_SKIP_SIDECAR_BUILD: "1"
+          TUNGSTN_MAC_CODESIGN_IDENTITY: ${{ needs.plan.outputs.release == 'true' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && vars.TUNGSTN_MAC_CODESIGN_IDENTITY || '-' }}
+          APPLE_TEAM_ID: ${{ needs.plan.outputs.release == 'true' && runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && vars.APPLE_TEAM_ID || '' }}
+          APPLE_ID: ${{ needs.plan.outputs.release == 'true' && runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ needs.plan.outputs.release == 'true' && runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ needs.plan.outputs.release == 'true' && runner.os == 'Windows' && vars.TUNGSTN_WINDOWS_SIGNING_MODE != 'ed25519' && secrets.WINDOWS_CERTIFICATE_P12 || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ needs.plan.outputs.release == 'true' && runner.os == 'Windows' && vars.TUNGSTN_WINDOWS_SIGNING_MODE != 'ed25519' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+
+      - name: Check packaged Windows video startup
+        if: runner.os == 'Windows'
+        run: node desktop/scripts/check-windows-video-package.cjs desktop/dist/win-unpacked/resources
+
+      - name: Verify final packages and stage release files
+        if: needs.plan.outputs.release == 'true'
+        run: node desktop/scripts/verify-desktop-package.mjs
+        env:
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && vars.APPLE_TEAM_ID || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && vars.TUNGSTN_MAC_SIGNING_MODE != 'adhoc' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+
+      - name: Collect test packages
+        if: needs.plan.outputs.release != 'true'
+        env:
+          MODE: ${{ needs.plan.outputs.package_mode }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p target/desktop-artifacts
+          if [[ "$MODE" == smoke ]]; then
+            case "$PLATFORM" in
+              linux) dir=linux-unpacked ;;
+              windows) dir=win-unpacked ;;
+              macos) dir=mac-arm64 ;;
+            esac
+            tar -czf "target/desktop-artifacts/Tungstn-$PLATFORM-smoke.tar.gz" -C desktop/dist "$dir"
+          else
+            case "$PLATFORM" in
+              linux) cp desktop/dist/*.AppImage target/desktop-artifacts/ ;;
+              windows) cp desktop/dist/*.exe target/desktop-artifacts/ ;;
+              macos) cp desktop/dist/*.dmg desktop/dist/*.zip target/desktop-artifacts/ ;;
+            esac
+          fi
+
+      - name: Upload build artifacts
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ needs.plan.outputs.release == 'true' && 'release' || 'test' }}-${{ matrix.node_platform }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: target/desktop-artifacts/*
+
+      - name: Record the signing job's immutable artifact ID and digest
+        id: receipt
+        if: needs.plan.outputs.release == 'true'
+        env:
+          PLATFORM: ${{ matrix.node_platform }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_SHA256: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ARTIFACT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          echo "receipt_$PLATFORM=$ARTIFACT_ID:$ARTIFACT_SHA256" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Publish complete desktop release
+    needs: [plan, rust_lint, rust_tests, platform_rust_checks, frontend_checks, build]
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref_protected && needs.plan.outputs.release == 'true' && needs.rust_lint.result == 'success' && needs.rust_tests.result == 'success' && needs.platform_rust_checks.result == 'success' && needs.frontend_checks.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: desktop-release
+    concurrency:
+      group: desktop-release-${{ vars.TUNGSTN_RELEASE_REPOSITORY }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: desktop
+      - name: Verify artifacts against the protected build receipts
+        id: verify
+        run: node desktop/scripts/desktop-release.mjs verify-builds
+        env:
+          RELEASE_RECEIPTS: ${{ toJSON(needs.build.outputs) }}
+          SOURCE_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.verify.outputs.ids }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: target/desktop-release
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: publisher
+        with:
+          app-id: ${{ vars.DESKTOP_RELEASE_APP_ID }}
+          private-key: ${{ secrets.DESKTOP_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ needs.plan.outputs.owner }}
+          repositories: ${{ needs.plan.outputs.repository }}
+          permission-contents: write
+          permission-administration: read
+      - run: node desktop/scripts/desktop-release.mjs promote target/desktop-release
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          VERIFIED_ARTIFACTS: ${{ steps.verify.outputs.artifacts }}
+          TUNGSTN_RELEASE_REPOSITORY: ${{ vars.TUNGSTN_RELEASE_REPOSITORY }}
+          TUNGSTN_RELEASE_PUBLIC_KEY: ${{ vars.TUNGSTN_RELEASE_PUBLIC_KEY }}
+          TUNGSTN_RELEASE_SIGNING_PUBLIC_KEY: ${{ vars.TUNGSTN_RELEASE_SIGNING_PUBLIC_KEY }}
+          TUNGSTN_RELEASE_PRIVATE_KEY: ${{ secrets.TUNGSTN_RELEASE_PRIVATE_KEY }}

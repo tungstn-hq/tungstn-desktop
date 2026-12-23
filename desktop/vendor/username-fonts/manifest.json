@@ -1,0 +1,286 @@
+[
+  {
+    "id": "bungee",
+    "family": "Bungee",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/bungee/Bungee-Regular.ttf",
+    "original_filename": "Bungee-Regular.ttf",
+    "sha256": "c4f5361ce120af3e6b9156d0bf379fa19cda2ea0cd18ac01fd99596c6bf66e3f",
+    "size": 118996,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://openfontlicense.org\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [],
+    "license_sha256": "d5787a50dde5be6c6daecab9ed459939b1bc37cff0d0e00257eaf1ec2cf4c16c"
+  },
+  {
+    "id": "bangers",
+    "family": "Bangers",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/bangers/Bangers-Regular.ttf",
+    "original_filename": "Bangers-Regular.ttf",
+    "sha256": "4160a7311de9342674cce9160cde9fcbb30f48190397d86ff1b70b455af65824",
+    "size": 93148,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers)\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [],
+    "license_sha256": "630dd5a307c0657b094d324e069b390edf90182fe5003639e06c02a0e5769af7"
+  },
+  {
+    "id": "press_start_2p",
+    "family": "Pixelify Sans",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/pixelifysans/PixelifySans[wght].ttf",
+    "original_filename": "PixelifySans[wght].ttf",
+    "sha256": "9ba86cd010a4de309d263ceff8e8044092c9db7efda869620cb9ff1c4389e8a5",
+    "size": 79160,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)",
+    "reserved_font_names": [],
+    "license_sha256": "b66ba46f511a851ab09998b5a5a9fdbb102545a3864cb993095e1745996873a7"
+  },
+  {
+    "id": "rubik_glitch",
+    "family": "Rubik Glitch",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/rubikglitch/RubikGlitch-Regular.ttf",
+    "original_filename": "RubikGlitch-Regular.ttf",
+    "sha256": "260245012483d56956269100ebece747aa95b4b67e5a9411a81a36e91f55e653",
+    "size": 407304,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Rubik Filtered Project Authors (https://https://github.com/NaN-xyz/Rubik-Filtered)\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [],
+    "license_sha256": "f9e2d4498ea80d38bac7b8841d68af68c132fa67e1552e7c05717e6987de1d74"
+  },
+  {
+    "id": "rubik_wet_paint",
+    "family": "Rubik Wet Paint",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/rubikwetpaint/RubikWetPaint-Regular.ttf",
+    "original_filename": "RubikWetPaint-Regular.ttf",
+    "sha256": "3f35d1c77219c5219826b23c2f0c72dd0eed46425a0d4fff21b8827cdce61693",
+    "size": 442628,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Rubik Filtered Project Authors (https://https://github.com/NaN-xyz/Rubik-Filtered)\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [],
+    "license_sha256": "f9e2d4498ea80d38bac7b8841d68af68c132fa67e1552e7c05717e6987de1d74"
+  },
+  {
+    "id": "creepster",
+    "family": "Creepster",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/creepster/Creepster-Regular.ttf",
+    "original_filename": "Creepster-Regular.ttf",
+    "sha256": "402aeb734586c74aecd3dbdc454589b1fb12e2e1c71f782fd019ae68066d9f44",
+    "size": 62724,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011, Font Diner, Inc (diner@fontdiner.com),\nwith Reserved Font Names \"Creepster\"\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttp://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [
+      "Reserved Font Names \"Creepster\""
+    ],
+    "license_sha256": "c09e3b81d9cfeec46bc29a3374000e8ad013d694bdf24a288088491dd4cd5c69"
+  },
+  {
+    "id": "pirata_one",
+    "family": "Pirata One",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/pirataone/PirataOne-Regular.ttf",
+    "original_filename": "PirataOne-Regular.ttf",
+    "sha256": "5347a2e155589ecf667d4b766613c8ee003edde9f83717fd24c09599a4b1ecc0",
+    "size": 56316,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi (www.taip.com.ar / abc.taip.com.ar), with Reserved Font Name 'Pirata'\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttp://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [
+      "Reserved Font Name 'Pirata'"
+    ],
+    "license_sha256": "e8ad3f3de5baeff6bac6e711d8c406e0a6b8a61d2944741532d8965d893a2681"
+  },
+  {
+    "id": "pacifico",
+    "family": "Pacifico",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/pacifico/Pacifico-Regular.ttf",
+    "original_filename": "Pacifico-Regular.ttf",
+    "sha256": "5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701",
+    "size": 329380,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttp://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------",
+    "reserved_font_names": [],
+    "license_sha256": "a47e5daeda73568969395c656823102678f2eefb0d7d7ecb47aac4cc17e42204"
+  },
+  {
+    "id": "audiowide",
+    "family": "Audiowide",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/audiowide/Audiowide-Regular.ttf",
+    "original_filename": "Audiowide-Regular.ttf",
+    "sha256": "c7c0f2b0f6fad8c623e31772ce79f94a4edb9321ffce9fce978ea892d20ae730",
+    "size": 69916,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names \"Audiowide\"",
+    "reserved_font_names": [
+      "Reserved Font Names \"Audiowide\""
+    ],
+    "license_sha256": "4fe01b13ffb41faa8f030d84843a95dab32792dfeeca7c072abbfd3f4d6896ad"
+  },
+  {
+    "id": "righteous",
+    "family": "Righteous",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/righteous/Righteous-Regular.ttf",
+    "original_filename": "Righteous-Regular.ttf",
+    "sha256": "2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a",
+    "size": 43104,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI)\n(astigma@astigmatic.com), with Reserved Font Names \"Righteous\"",
+    "reserved_font_names": [
+      "Reserved Font Names \"Righteous\""
+    ],
+    "license_sha256": "1c5bc055869d5e9151ec7774082727db720ec4293c65be67f91a4bdcaeb02998"
+  },
+  {
+    "id": "kalam",
+    "family": "Kalam",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/kalam/Kalam-Regular.ttf",
+    "original_filename": "Kalam-Regular.ttf",
+    "sha256": "57cecb63d4608019371954274ae1d8c397764debd5b19d4a33c1efa4dc923c0b",
+    "size": 427360,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2014, Indian Type Foundry (info@indiantypefoundry.com).",
+    "reserved_font_names": [],
+    "license_sha256": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f"
+  },
+  {
+    "id": "rye",
+    "family": "Rye",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/rye/Rye-Regular.ttf",
+    "original_filename": "Rye-Regular.ttf",
+    "sha256": "b7edee5e615ae1b6b07e9d030c1309152bf3672a0e8a2a46293e273730f5adba",
+    "size": 183244,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),\nwith Reserved Font Name \"Rye\".",
+    "reserved_font_names": [
+      "Reserved Font Name \"Rye\"."
+    ],
+    "license_sha256": "399b33eb38cdfc76b8665defa5f81d52e8193d630ad5858c893db6bc20031bc9"
+  },
+  {
+    "id": "berkshire_swash",
+    "family": "Berkshire Swash",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/berkshireswash/BerkshireSwash-Regular.ttf",
+    "original_filename": "BerkshireSwash-Regular.ttf",
+    "sha256": "f0c80837dc6f32b89b10894a7e39295db4a00ab697cada682a3f5942c342fe00",
+    "size": 58400,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names \"Berkshire Swash\"",
+    "reserved_font_names": [
+      "Reserved Font Names \"Berkshire Swash\""
+    ],
+    "license_sha256": "d941aa56e280b4f204272c4b1add01a8ebc7af3e8e69ba8ba9118aa2a5306dde"
+  },
+  {
+    "id": "fredoka",
+    "family": "Fredoka",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/fredoka/Fredoka[wdth,wght].ttf",
+    "original_filename": "Fredoka[wdth,wght].ttf",
+    "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8",
+    "size": 159184,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)",
+    "reserved_font_names": [],
+    "license_sha256": "5c9e7eee5c6b25f4b05b8d53b2e470ea4962f9ced742d044a98f7d95d1375bab"
+  },
+  {
+    "id": "monoton",
+    "family": "Monoton",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/monoton/Monoton-Regular.ttf",
+    "original_filename": "Monoton-Regular.ttf",
+    "sha256": "951c4cea65ffede784a7c9672feec5d329a7e1e12216c42d53ecf36c90d04dea",
+    "size": 51604,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk),\nwith Reserved Font Names \"Monoton\"",
+    "reserved_font_names": [
+      "Reserved Font Names \"Monoton\""
+    ],
+    "license_sha256": "585c6d2da8bcd8ffa651e0016f2e992a6891b625143a46a1dacf00699a817d9a"
+  },
+  {
+    "id": "limelight",
+    "family": "Limelight",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/limelight/Limelight-Regular.ttf",
+    "original_filename": "Limelight-Regular.ttf",
+    "sha256": "f5bf8a9159adfc5b9c756c85d812a4fd1299b8916fefdf39ad4b24ade6d8d0cf",
+    "size": 132292,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com),\nwith Reserved Font Name \"Limelight\".",
+    "reserved_font_names": [
+      "Reserved Font Name \"Limelight\"."
+    ],
+    "license_sha256": "6b53fb03a50914cc382f4d025ee595c17c43f24ae870f840bc51969d3e316c7e"
+  },
+  {
+    "id": "lilita_one",
+    "family": "Lilita One",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/lilitaone/LilitaOne-Regular.ttf",
+    "original_filename": "LilitaOne-Regular.ttf",
+    "sha256": "f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59",
+    "size": 28092,
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), \nwith Reserved Font Name Lilita",
+    "reserved_font_names": [
+      "Reserved Font Name Lilita"
+    ],
+    "license_sha256": "255d5debbb80eb2ea762644311f266a279e8778f00156655a516e2b7781a63e1"
+  },
+  {
+    "id": "rubik_puddles",
+    "family": "Rubik Puddles",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/rubikpuddles/RubikPuddles-Regular.ttf",
+    "original_filename": "RubikPuddles-Regular.ttf",
+    "sha256": "ac690b0790b890a24c54997cfc66bde14d4648cb1a914e9b8754e9023bb0d342",
+    "size": 404956,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Rubik Filtered Project Authors (https://https://github.com/NaN-xyz/Rubik-Filtered)",
+    "reserved_font_names": [],
+    "license_sha256": "f9e2d4498ea80d38bac7b8841d68af68c132fa67e1552e7c05717e6987de1d74"
+  },
+  {
+    "id": "rubik_moonrocks",
+    "family": "Rubik Moonrocks",
+    "source_repository": "https://github.com/google/fonts",
+    "revision": "6c1dbe27dcf7d817d4b62cec033ba77fa8e2a5ec",
+    "source_path": "ofl/rubikmoonrocks/RubikMoonrocks-Regular.ttf",
+    "original_filename": "RubikMoonrocks-Regular.ttf",
+    "sha256": "39ff4d96b906e8cc2fd7a350aa13620d5eff18d776fedb5c98c12cbf6e1f2c1e",
+    "size": 403712,
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Rubik Filtered Project Authors (https://https://github.com/NaN-xyz/Rubik-Filtered)",
+    "reserved_font_names": [],
+    "license_sha256": "f9e2d4498ea80d38bac7b8841d68af68c132fa67e1552e7c05717e6987de1d74"
+  }
+]

@@ -1,0 +1,144 @@
+use napi::bindgen_prelude::Buffer;
+use napi_derive::napi;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use tungstn_media_presentation_protocol::{
+    adjusted_remaining_render_lead_us,
+    windows::{CPU_I420, Frame},
+};
+
+#[napi(object)]
+pub struct WindowsFrameColor {
+    pub primaries: u32,
+    pub transfer: u32,
+    pub matrix: u32,
+    pub full_range: Option<bool>,
+}
+
+#[napi(object)]
+pub struct WindowsPresentationFrame {
+    pub protocol_version: u32,
+    pub platform: String,
+    pub format_namespace: String,
+    pub frame_token: String,
+    pub track_id: String,
+    pub pixel_format: String,
+    pub source_pixel_format: u32,
+    pub surface_pixel_format: u32,
+    pub preparation_path: String,
+    pub preparation_duration_us: u32,
+    pub width: u32,
+    pub height: u32,
+    pub visible_x: u32,
+    pub visible_y: u32,
+    pub visible_width: u32,
+    pub visible_height: u32,
+    pub rotation_degrees: u32,
+    pub webrtc_render_deadline_us: i64,
+    pub decode_output_webrtc_clock_us: i64,
+    pub render_lead_us: i64,
+    pub decode_output_monotonic_us: i64,
+    pub native_receive_monotonic_us: i64,
+    pub native_bridge_elapsed_us: i64,
+    pub remaining_render_lead_us: i64,
+    pub deadline_fallback: bool,
+    pub render_deadline_epoch_us: i64,
+    pub decode_output_epoch_us: i64,
+    pub presentation_epoch: String,
+    pub zero_cpu_readback: bool,
+    pub color: WindowsFrameColor,
+    pub pixels: Option<Buffer>,
+    pub nt_handle: Option<Buffer>,
+    pub adapter_luid: Option<String>,
+}
+
+pub fn project(
+    frame: &Frame,
+    pixels: Option<Vec<u8>>,
+    handle: Option<&OwnedHandle>,
+    received: i64,
+) -> WindowsPresentationFrame {
+    let lead = frame
+        .webrtc_deadline_us
+        .saturating_sub(frame.webrtc_clock_us);
+    let remaining = adjusted_remaining_render_lead_us(lead, frame.decode_monotonic_us, received);
+    WindowsPresentationFrame {
+        protocol_version: u32::from(frame.version),
+        platform: "windows".into(),
+        format_namespace: if frame.texture.is_some() {
+            "dxgi"
+        } else {
+            "cpu"
+        }
+        .into(),
+        frame_token: format!("{}:{}", frame.generation, frame.token),
+        track_id: frame.track_id.clone(),
+        pixel_format: if frame.texture.is_some() {
+            "bgra"
+        } else {
+            "i420"
+        }
+        .into(),
+        source_pixel_format: frame
+            .texture
+            .as_ref()
+            .map_or(CPU_I420, |texture| texture.source_format),
+        surface_pixel_format: frame
+            .texture
+            .as_ref()
+            .map_or(CPU_I420, |texture| texture.dxgi_format),
+        preparation_path: if let Some(texture) = &frame.texture {
+            if texture.cpu_upload || frame.cpu_readback {
+                "cpu-upload"
+            } else if texture.source_format != texture.dxgi_format {
+                "gpu-conversion"
+            } else {
+                "direct"
+            }
+        } else if frame.cpu_readback {
+            "cpu-readback"
+        } else {
+            "cpu-frame"
+        }
+        .into(),
+        preparation_duration_us: frame.preparation_us,
+        width: frame.width,
+        height: frame.height,
+        visible_x: 0,
+        visible_y: 0,
+        visible_width: frame.width,
+        visible_height: frame.height,
+        rotation_degrees: frame.rotation,
+        webrtc_render_deadline_us: frame.webrtc_deadline_us,
+        decode_output_webrtc_clock_us: frame.webrtc_clock_us,
+        render_lead_us: lead,
+        decode_output_monotonic_us: frame.decode_monotonic_us,
+        native_receive_monotonic_us: received,
+        native_bridge_elapsed_us: received.saturating_sub(frame.decode_monotonic_us).max(0),
+        remaining_render_lead_us: remaining.unwrap_or(0),
+        deadline_fallback: remaining.is_none(),
+        render_deadline_epoch_us: frame.decode_epoch_us.saturating_add(lead),
+        decode_output_epoch_us: frame.decode_epoch_us,
+        presentation_epoch: frame.generation.to_string(),
+        zero_cpu_readback: frame
+            .texture
+            .as_ref()
+            .is_some_and(|texture| !texture.cpu_upload && !frame.cpu_readback),
+        color: WindowsFrameColor {
+            primaries: frame.color.primaries.into(),
+            transfer: frame.color.transfer.into(),
+            matrix: frame.color.matrix.into(),
+            full_range: frame.color.full_range,
+        },
+        pixels: pixels.map(Into::into),
+        nt_handle: handle.map(|handle| {
+            (handle.as_raw_handle() as usize)
+                .to_ne_bytes()
+                .to_vec()
+                .into()
+        }),
+        adapter_luid: frame
+            .texture
+            .as_ref()
+            .map(|texture| texture.adapter_luid.clone()),
+    }
+}

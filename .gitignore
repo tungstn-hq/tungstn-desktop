@@ -1,0 +1,16 @@
+/target/
+/logs/
+.security-key
+/node_modules/
+/desktop/node_modules/
+/desktop/dist/
+/desktop/electron-dist/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+/.pnpm-store/
+__pycache__/
+*.py[cod]
+/desktop/assets/sound/raw/
+/desktop/assets/sound/default_soundboard/

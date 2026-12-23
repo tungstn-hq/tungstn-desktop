@@ -1,0 +1,51 @@
+[package]
+name = "tungstn-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "tungstn-node"
+path = "src/main.rs"
+
+[dependencies]
+tungstn-shortcuts = { path = "../tungstn-shortcuts" }
+tungstn-core = { path = "../tungstn-core" }
+tungstn-ipc-types = { path = "../tungstn-ipc-types" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+zeroize = { workspace = true, features = ["serde"] }
+base64 = "0.22"
+tokio-util = { workspace = true, features = ["codec"] }
+futures-util = "0.3"
+rustls.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["stdio", "fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { workspace = true, features = ["global_shortcuts"] }
+zbus = { version = "5.13", default-features = false, features = ["tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tungstn-core = { path = "../tungstn-core", features = ["loopback-test-fixtures"] }
+wiremock = "0.6.5"
+matrix-sdk = { workspace = true, features = ["testing"] }
+matrix-sdk-test.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+rusqlite.workspace = true
+schemars.workspace = true

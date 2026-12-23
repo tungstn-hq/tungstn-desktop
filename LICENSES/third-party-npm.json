@@ -1,0 +1,2336 @@
+{
+  "schemaVersion": 1,
+  "ecosystem": "npm",
+  "generator": "desktop/scripts/generate-third-party-notices.mjs",
+  "packageCount": 233,
+  "directCount": 49,
+  "packages": [
+    {
+      "name": "@adguard/agtree",
+      "version": "4.4.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Adguard Software Ltd.",
+      "copyright": "Copyright (c) AdGuard Software Ltd.",
+      "repository": "https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter",
+      "homepage": "https://github.com/AdguardTeam/tsurlfilter/tree/master/packages/agtree#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@adguard/css-tokenizer",
+      "version": "1.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Adguard Software Ltd.",
+      "copyright": "Copyright (c) AdGuard Software Ltd.",
+      "repository": "https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter",
+      "homepage": "https://github.com/AdguardTeam/tsurlfilter/tree/master/packages/css-tokenizer#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@adguard/logger",
+      "version": "2.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Adguard Software Ltd.",
+      "copyright": "Copyright (c) Adguard Software Ltd.",
+      "repository": "https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter",
+      "homepage": "https://github.com/AdguardTeam/tsurlfilter/tree/master/packages/logger#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@adguard/scriptlets",
+      "version": "2.6.0",
+      "license": "GPL-3.0-only",
+      "direct": false,
+      "author": "AdGuard",
+      "repository": "https://github.com/AdguardTeam/Scriptlets",
+      "homepage": "https://github.com/AdguardTeam/Scriptlets#adguard-scriptlets-and-redirect-resources",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@adguard/tsurlfilter",
+      "version": "6.1.0",
+      "license": "GPL-3.0-only",
+      "direct": true,
+      "author": "Adguard Software Ltd.",
+      "repository": "https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter",
+      "homepage": "https://github.com/AdguardTeam/tsurlfilter/tree/master/packages/tsurlfilter#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@babel/runtime",
+      "version": "7.29.14",
+      "license": "MIT",
+      "direct": false,
+      "author": "The Babel Team (https://babel.dev/team)",
+      "copyright": "Copyright (c) 2014-present Sebastian McKenzie and other contributors",
+      "repository": "https://github.com/babel/babel",
+      "homepage": "https://babel.dev/docs/en/next/babel-runtime",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@bufbuild/protobuf",
+      "version": "1.10.1",
+      "license": "(Apache-2.0 AND BSD-3-Clause)",
+      "direct": false,
+      "repository": "https://github.com/bufbuild/protobuf-es"
+    },
+    {
+      "name": "@chenglou/pretext",
+      "version": "0.0.9",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2026 Pretext contributors",
+      "repository": "https://github.com/chenglou/pretext",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@dnd-kit/accessibility",
+      "version": "3.1.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Claudéric Demers",
+      "copyright": "Copyright (c) 2021, Claudéric Demers",
+      "repository": "https://github.com/clauderic/dnd-kit",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@dnd-kit/core",
+      "version": "6.3.1",
+      "license": "MIT",
+      "direct": true,
+      "author": "Claudéric Demers",
+      "copyright": "Copyright (c) 2021, Claudéric Demers",
+      "repository": "https://github.com/clauderic/dnd-kit",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@dnd-kit/modifiers",
+      "version": "9.0.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Claudéric Demers",
+      "copyright": "Copyright (c) 2021, Claudéric Demers",
+      "repository": "https://github.com/clauderic/dnd-kit",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@dnd-kit/sortable",
+      "version": "10.0.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Claudéric Demers",
+      "copyright": "Copyright (c) 2021, Claudéric Demers",
+      "repository": "https://github.com/clauderic/dnd-kit",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@dnd-kit/utilities",
+      "version": "3.2.2",
+      "license": "MIT",
+      "direct": true,
+      "author": "Claudéric Demers",
+      "copyright": "Copyright (c) 2021, Claudéric Demers",
+      "repository": "https://github.com/clauderic/dnd-kit",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@emoji-mart/data",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) Missive.",
+      "repository": "https://github.com/missive/emoji-mart",
+      "homepage": "https://missiveapp.com/open/emoji-mart",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@emoji-mart/react",
+      "version": "1.1.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) Missive.",
+      "repository": "https://github.com/missive/emoji-mart",
+      "homepage": "https://missiveapp.com/open/emoji-mart",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@floating-ui/core",
+      "version": "1.8.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "atomiks",
+      "copyright": "Copyright (c) 2021-present Floating UI contributors",
+      "repository": "https://github.com/floating-ui/floating-ui",
+      "homepage": "https://floating-ui.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@floating-ui/dom",
+      "version": "1.8.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "atomiks",
+      "copyright": "Copyright (c) 2021-present Floating UI contributors",
+      "repository": "https://github.com/floating-ui/floating-ui",
+      "homepage": "https://floating-ui.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@floating-ui/react-dom",
+      "version": "2.1.9",
+      "license": "MIT",
+      "direct": false,
+      "author": "atomiks",
+      "copyright": "Copyright (c) 2021-present Floating UI contributors",
+      "repository": "https://github.com/floating-ui/floating-ui",
+      "homepage": "https://floating-ui.com/docs/react-dom",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@floating-ui/utils",
+      "version": "0.2.12",
+      "license": "MIT",
+      "direct": false,
+      "author": "atomiks",
+      "copyright": "Copyright (c) 2021-present Floating UI contributors",
+      "repository": "https://github.com/floating-ui/floating-ui",
+      "homepage": "https://floating-ui.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@img/colour",
+      "version": "1.1.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2012 Heather Arthur; Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>.",
+      "repository": "https://github.com/lovell/colour",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "@img/sharp-darwin-arm64",
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "Lovell Fuller",
+      "repository": "https://github.com/lovell/sharp",
+      "platforms": [
+        "darwin-arm64"
+      ]
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-arm64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "direct": false,
+      "author": "Lovell Fuller",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "platforms": [
+        "darwin-arm64"
+      ]
+    },
+    {
+      "name": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.4",
+      "license": "LGPL-3.0-or-later",
+      "direct": false,
+      "author": "Lovell Fuller",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "platforms": [
+        "linux-x64"
+      ]
+    },
+    {
+      "name": "@img/sharp-linux-x64",
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "Lovell Fuller",
+      "repository": "https://github.com/lovell/sharp",
+      "platforms": [
+        "linux-x64"
+      ]
+    },
+    {
+      "name": "@img/sharp-win32-x64",
+      "version": "0.35.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "direct": false,
+      "author": "Lovell Fuller",
+      "repository": "https://github.com/lovell/sharp",
+      "platforms": [
+        "win32-x64"
+      ]
+    },
+    {
+      "name": "@livekit/mutex",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "direct": false,
+      "repository": "https://github.com/livekit/ts-mutex",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@livekit/protocol",
+      "version": "1.50.4",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "LiveKit",
+      "repository": "https://github.com/livekit/protocol",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/number",
+      "version": "1.1.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/primitive",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-accessible-icon",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-accordion",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-alert-dialog",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-arrow",
+      "version": "1.1.17",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-aspect-ratio",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-avatar",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-checkbox",
+      "version": "1.4.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-collapsible",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-collection",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-compose-refs",
+      "version": "1.1.5",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-context",
+      "version": "1.3.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-context-menu",
+      "version": "2.4.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-dialog",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-direction",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-dismissable-layer",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-dropdown-menu",
+      "version": "2.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-focus-guards",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-focus-scope",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-form",
+      "version": "0.3.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-hover-card",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-id",
+      "version": "1.1.4",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-label",
+      "version": "2.1.17",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-menu",
+      "version": "2.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-menubar",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-navigation-menu",
+      "version": "1.4.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-one-time-password-field",
+      "version": "0.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-password-toggle-field",
+      "version": "0.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-popover",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-popper",
+      "version": "1.4.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-portal",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-presence",
+      "version": "1.1.11",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-primitive",
+      "version": "2.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-progress",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-radio-group",
+      "version": "1.5.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-roving-focus",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-scroll-area",
+      "version": "1.4.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-select",
+      "version": "2.4.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-separator",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-slider",
+      "version": "1.6.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-slot",
+      "version": "1.5.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-switch",
+      "version": "1.4.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-tabs",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-toast",
+      "version": "1.3.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-toggle",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-toggle-group",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-toolbar",
+      "version": "1.2.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-tooltip",
+      "version": "1.4.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-callback-ref",
+      "version": "1.1.5",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-controllable-state",
+      "version": "1.3.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-effect-event",
+      "version": "0.0.5",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-escape-keydown",
+      "version": "1.1.6",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-is-hydrated",
+      "version": "0.1.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-layout-effect",
+      "version": "1.1.4",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-previous",
+      "version": "1.1.4",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-rect",
+      "version": "1.1.4",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-use-size",
+      "version": "1.1.5",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/react-visually-hidden",
+      "version": "1.2.13",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@radix-ui/rect",
+      "version": "1.1.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@types/dom-mediacapture-record",
+      "version": "1.0.22",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/dom-mediacapture-record",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@types/node",
+      "version": "24.19.2",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@types/react",
+      "version": "19.3.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@types/react-dom",
+      "version": "19.3.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@types/trusted-types",
+      "version": "2.0.7",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/trusted-types",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@virtuoso.dev/gurx",
+      "version": "1.2.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2024 Petyo Ivanov",
+      "repository": "https://github.com/petyosi/react-virtuoso",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@virtuoso.dev/masonry",
+      "version": "1.4.3",
+      "license": "MIT",
+      "direct": true,
+      "author": "The Virtuoso team <support@virtuoso.dev>",
+      "copyright": "Copyright (c) Petyo Ivanov",
+      "repository": "https://github.com/petyosi/react-virtuoso",
+      "homepage": "https://virtuoso.dev/virtuoso-masonry",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "@zxcvbn-ts/core",
+      "version": "3.0.4",
+      "license": "MIT",
+      "direct": true,
+      "author": "zxcvbn-ts",
+      "copyright": "Copyright (c) 2012-2016 Dan Wheeler and Dropbox, Inc.",
+      "repository": "https://github.com/zxcvbn-ts/zxcvbn",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "@zxcvbn-ts/language-common",
+      "version": "3.0.4",
+      "license": "MIT",
+      "direct": true,
+      "author": "zxcvbn-ts",
+      "copyright": "Copyright (c) 2012-2016 Dan Wheeler and Dropbox, Inc.",
+      "repository": "https://github.com/zxcvbn-ts/zxcvbn",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "@zxcvbn-ts/language-en",
+      "version": "3.0.2",
+      "license": "MIT",
+      "direct": true,
+      "author": "zxcvbn-ts",
+      "copyright": "Copyright (c) 2012-2016 Dan Wheeler and Dropbox, Inc.",
+      "repository": "https://github.com/zxcvbn-ts/zxcvbn",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "ansi-regex",
+      "version": "5.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/chalk/ansi-regex",
+      "licenseFile": "license"
+    },
+    {
+      "name": "ansi-styles",
+      "version": "4.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/chalk/ansi-styles",
+      "licenseFile": "license"
+    },
+    {
+      "name": "argparse",
+      "version": "1.0.10",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (C) 2012 by Vitaly Puzrin",
+      "repository": "https://github.com/nodeca/argparse",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "argparse",
+      "version": "2.0.1",
+      "license": "Python-2.0",
+      "direct": false,
+      "copyright": "Copyright (c) 1991 - 1995, Stichting Mathematisch Centrum Amsterdam,",
+      "repository": "https://github.com/nodeca/argparse",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "aria-hidden",
+      "version": "1.2.6",
+      "license": "MIT",
+      "direct": false,
+      "author": "Anton Korzunov <thekashey@gmail.com>",
+      "copyright": "Copyright (c) 2017 Anton Korzunov",
+      "repository": "https://github.com/theKashey/aria-hidden",
+      "homepage": "https://github.com/theKashey/aria-hidden#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "builder-util-runtime",
+      "version": "9.7.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Vladimir Krivosheev",
+      "copyright": "Copyright (c) 2015 Loopline Systems",
+      "repository": "https://github.com/electron-userland/electron-builder",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "camelcase",
+      "version": "5.3.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/camelcase",
+      "licenseFile": "license"
+    },
+    {
+      "name": "camelcase",
+      "version": "6.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/camelcase",
+      "licenseFile": "license"
+    },
+    {
+      "name": "camelcase-keys",
+      "version": "7.0.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/camelcase-keys",
+      "licenseFile": "license"
+    },
+    {
+      "name": "cidr-regex",
+      "version": "3.1.1",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "silverwind <me@silverwind.io>",
+      "copyright": "Copyright (c) silverwind",
+      "repository": "https://github.com/silverwind/cidr-regex",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "cidr-regex",
+      "version": "4.0.3",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "silverwind <me@silverwind.io>",
+      "copyright": "Copyright (c) silverwind",
+      "repository": "https://github.com/silverwind/cidr-regex",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "cidr-tools",
+      "version": "6.4.2",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "silverwind <me@silverwind.io>",
+      "repository": "https://github.com/silverwind/cidr-tools"
+    },
+    {
+      "name": "class-variance-authority",
+      "version": "0.7.1",
+      "license": "Apache-2.0",
+      "direct": true,
+      "author": "Joe Bell (https://joebell.co.uk)",
+      "copyright": "Copyright 2022 Joe Bell",
+      "repository": "https://github.com/joe-bell/cva",
+      "homepage": "https://github.com/joe-bell/cva#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "cliui",
+      "version": "6.0.0",
+      "license": "ISC",
+      "direct": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "copyright": "Copyright (c) 2015, Contributors",
+      "repository": "http://github.com/yargs/cliui",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "clone-deep",
+      "version": "4.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "copyright": "Copyright (c) 2014-2018, Jon Schlinkert.",
+      "repository": "https://github.com/jonschlinkert/clone-deep",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "clsx",
+      "version": "2.1.1",
+      "license": "MIT",
+      "direct": true,
+      "author": "Luke Edwards",
+      "copyright": "Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)",
+      "repository": "https://github.com/lukeed/clsx",
+      "licenseFile": "license"
+    },
+    {
+      "name": "cmdk",
+      "version": "1.1.1",
+      "license": "MIT",
+      "direct": true,
+      "author": "Paco",
+      "copyright": "Copyright (c) 2022 Paco Coursey",
+      "repository": "https://github.com/pacocoursey/cmdk",
+      "homepage": "https://github.com/pacocoursey/cmdk#readme",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "color-convert",
+      "version": "2.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Heather Arthur <fayearthur@gmail.com>",
+      "copyright": "Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>",
+      "repository": "https://github.com/Qix-/color-convert",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "color-name",
+      "version": "1.1.4",
+      "license": "MIT",
+      "direct": false,
+      "author": "DY <dfcreative@gmail.com>",
+      "copyright": "Copyright (c) 2015 Dmitry Ivanov",
+      "repository": "https://github.com/colorjs/color-name",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "csstype",
+      "version": "3.2.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Fredrik Nicol <fredrik.nicol@gmail.com>",
+      "copyright": "Copyright (c) 2017-2018 Fredrik Nicol",
+      "repository": "https://github.com/frenic/csstype",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Josh Junon (https://github.com/qix-)",
+      "copyright": "Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>; Copyright (c) 2018-2021 Josh Junon",
+      "repository": "https://github.com/debug-js/debug",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "decamelize",
+      "version": "1.2.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/decamelize",
+      "licenseFile": "license"
+    },
+    {
+      "name": "detect-libc",
+      "version": "2.1.2",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "Lovell Fuller <npm@lovell.info>",
+      "repository": "https://github.com/lovell/detect-libc",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "detect-node-es",
+      "version": "1.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Ilya Kantor",
+      "copyright": "Copyright (c) 2017 Ilya Kantor",
+      "repository": "https://github.com/thekashey/detect-node",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "dijkstrajs",
+      "version": "1.0.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (C) 2008",
+      "repository": "https://github.com/tcort/dijkstrajs",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "dompurify",
+      "version": "3.5.0",
+      "license": "(MPL-2.0 OR Apache-2.0)",
+      "direct": true,
+      "author": "Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)",
+      "repository": "https://github.com/cure53/DOMPurify",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "electron",
+      "version": "45.8.0",
+      "license": "MIT",
+      "direct": true,
+      "runtimeShell": true,
+      "author": "Electron Community",
+      "copyright": "Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc.",
+      "repository": "https://github.com/electron/electron",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "electron-updater",
+      "version": "6.8.12",
+      "license": "MIT",
+      "direct": true,
+      "author": "Vladimir Krivosheev",
+      "copyright": "Copyright (c) 2015 Loopline Systems",
+      "repository": "https://github.com/electron-userland/electron-builder",
+      "licenseFile": "LICENSE",
+      "patch": "desktop/patches/electron-updater@6.8.12.patch"
+    },
+    {
+      "name": "emoji-mart",
+      "version": "5.6.0",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) Missive.",
+      "repository": "https://github.com/missive/emoji-mart",
+      "homepage": "https://missiveapp.com/open/emoji-mart",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "emoji-regex",
+      "version": "8.0.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Mathias Bynens",
+      "repository": "https://github.com/mathiasbynens/emoji-regex",
+      "homepage": "https://mths.be/emoji-regex"
+    },
+    {
+      "name": "entities",
+      "version": "4.5.0",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "Felix Boehm <me@feedic.com>",
+      "copyright": "Copyright (c) Felix Böhm",
+      "repository": "https://github.com/fb55/entities",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "esprima",
+      "version": "4.0.1",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "Ariya Hidayat",
+      "repository": "https://github.com/jquery/esprima",
+      "homepage": "http://esprima.org"
+    },
+    {
+      "name": "events",
+      "version": "3.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Irakli Gozalishvili <rfobic@gmail.com> (http://jeditoolkit.com)",
+      "repository": "https://github.com/Gozala/events",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "fastest-levenshtein",
+      "version": "1.0.16",
+      "license": "MIT",
+      "direct": false,
+      "author": "Kasper U. Weihe",
+      "copyright": "Copyright (c) 2020 Kasper Unn Weihe",
+      "repository": "https://github.com/ka-weihe/fastest-levenshtein",
+      "homepage": "https://github.com/ka-weihe/fastest-levenshtein#README",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "find-up",
+      "version": "4.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/find-up",
+      "licenseFile": "license"
+    },
+    {
+      "name": "fs-extra",
+      "version": "10.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "JP Richardson <jprichardson@gmail.com>",
+      "copyright": "Copyright (c) 2011-2017 JP Richardson",
+      "repository": "https://github.com/jprichardson/node-fs-extra",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "fzf",
+      "version": "0.5.2",
+      "license": "BSD-3-Clause",
+      "direct": true,
+      "author": "Ajit",
+      "copyright": "Copyright (c) 2021, Ajit",
+      "repository": "https://github.com/ajitid/fzf-for-js",
+      "homepage": "https://fzf.netlify.app",
+      "licenseFile": "license.txt"
+    },
+    {
+      "name": "get-caller-file",
+      "version": "2.0.5",
+      "license": "ISC",
+      "direct": false,
+      "author": "Stefan Penner",
+      "copyright": "Copyright 2018 Stefan Penner",
+      "repository": "https://github.com/stefanpenner/get-caller-file",
+      "homepage": "https://github.com/stefanpenner/get-caller-file#readme",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "get-nonce",
+      "version": "1.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Anton Korzunov <thekashey@gmail.com>",
+      "copyright": "Copyright (c) 2020 Anton Korzunov",
+      "repository": "https://github.com/theKashey/get-nonce",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "glob-to-regexp",
+      "version": "0.4.1",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "Nick Fitzgerald <fitzgen@gmail.com>",
+      "repository": "https://github.com/fitzgen/glob-to-regexp"
+    },
+    {
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "license": "BlueOak-1.0.0",
+      "direct": false,
+      "repository": "https://github.com/isaacs/node-graceful-fs",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "highlight.js",
+      "version": "11.12.0",
+      "license": "BSD-3-Clause",
+      "direct": true,
+      "author": "Josh Goebel <hello@joshgoebel.com>",
+      "copyright": "Copyright (c) 2006, Ivan Sagalaev.",
+      "repository": "https://github.com/highlightjs/highlight.js",
+      "homepage": "https://highlightjs.org",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "html-parse-stringify",
+      "version": "4.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Henrik Joreteg <henrik@joreteg.com>",
+      "copyright": "Copyright (c) 2025 Henrik Joreteg <henrik@joreteg.com>; Copyright (c) 2026-present i18next (https://github.com/i18next)",
+      "repository": "https://github.com/i18next/html-parse-stringify",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "i18next",
+      "version": "26.7.2",
+      "license": "MIT",
+      "direct": true,
+      "author": "Jan Mühlemann <jan.muehlemann@gmail.com> (https://github.com/jamuhl)",
+      "copyright": "Copyright (c) 2011-present i18next",
+      "repository": "https://github.com/i18next/i18next",
+      "homepage": "https://www.i18next.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "immer",
+      "version": "11.1.4",
+      "license": "MIT",
+      "direct": false,
+      "author": "Michel Weststrate <info@michel.codes>",
+      "copyright": "Copyright (c) 2017 Michel Weststrate",
+      "repository": "https://github.com/immerjs/immer",
+      "homepage": "https://github.com/immerjs/immer#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "ip-bigint",
+      "version": "7.3.0",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "silverwind <me@silverwind.io>",
+      "repository": "https://github.com/silverwind/ip-bigint"
+    },
+    {
+      "name": "ip-regex",
+      "version": "4.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/ip-regex",
+      "licenseFile": "license"
+    },
+    {
+      "name": "ip-regex",
+      "version": "5.0.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/ip-regex",
+      "licenseFile": "license"
+    },
+    {
+      "name": "is-cidr",
+      "version": "4.0.2",
+      "license": "BSD-2-Clause",
+      "direct": false,
+      "author": "silverwind <me@silverwind.io>",
+      "copyright": "Copyright (c) silverwind",
+      "repository": "https://github.com/silverwind/is-cidr",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "is-fullwidth-code-point",
+      "version": "3.0.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/is-fullwidth-code-point",
+      "licenseFile": "license"
+    },
+    {
+      "name": "is-ip",
+      "version": "3.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/is-ip",
+      "licenseFile": "license"
+    },
+    {
+      "name": "is-plain-object",
+      "version": "2.0.4",
+      "license": "MIT",
+      "direct": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "copyright": "Copyright (c) 2014-2017, Jon Schlinkert.",
+      "repository": "https://github.com/jonschlinkert/is-plain-object",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "isobject",
+      "version": "3.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "copyright": "Copyright (c) 2014-2017, Jon Schlinkert.",
+      "repository": "https://github.com/jonschlinkert/isobject",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "jose",
+      "version": "6.2.17",
+      "license": "MIT",
+      "direct": false,
+      "author": "Filip Skokan <panva.ip@gmail.com>",
+      "copyright": "Copyright (c) 2018 Filip Skokan",
+      "repository": "https://github.com/panva/jose",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "js-yaml",
+      "version": "3.15.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "Vladimir Zapparov <dervus.grim@gmail.com>",
+      "copyright": "Copyright (C) 2011-2015 by Vitaly Puzrin",
+      "repository": "https://github.com/nodeca/js-yaml",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "js-yaml",
+      "version": "4.3.2",
+      "license": "MIT",
+      "direct": true,
+      "author": "Vladimir Zapparov <dervus.grim@gmail.com>",
+      "copyright": "Copyright (C) 2011-2015 by Vitaly Puzrin",
+      "repository": "https://github.com/nodeca/js-yaml",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "json5",
+      "version": "2.2.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Aseem Kishore <aseem.kishore@gmail.com>",
+      "copyright": "Copyright (c) 2012-2018 Aseem Kishore, and [others].",
+      "repository": "https://github.com/json5/json5",
+      "homepage": "http://json5.org",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "jsonfile",
+      "version": "6.2.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "JP Richardson <jprichardson@gmail.com>",
+      "copyright": "Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>",
+      "repository": "https://github.com/jprichardson/node-jsonfile",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "kind-of",
+      "version": "6.0.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "copyright": "Copyright (c) 2014-2017, Jon Schlinkert.",
+      "repository": "https://github.com/jonschlinkert/kind-of",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "lazy-val",
+      "version": "1.0.5",
+      "license": "MIT",
+      "direct": false,
+      "author": "Vladimir Krivosheev",
+      "repository": "https://github.com/develar/lazy-val"
+    },
+    {
+      "name": "linkify-html",
+      "version": "4.3.3",
+      "license": "MIT",
+      "direct": true,
+      "author": "Nick Frasser (https://nfrasser.com)",
+      "copyright": "Copyright (c) 2024 Nick Frasser",
+      "repository": "https://github.com/nfrasser/linkifyjs",
+      "homepage": "https://linkify.js.org",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "linkify-it",
+      "version": "5.0.2",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2015 Vitaly Puzrin.",
+      "repository": "https://github.com/markdown-it/linkify-it",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "linkifyjs",
+      "version": "4.3.3",
+      "license": "MIT",
+      "direct": true,
+      "author": "Nick Frasser (https://nfrasser.com)",
+      "copyright": "Copyright (c) 2024 Nick Frasser",
+      "repository": "https://github.com/nfrasser/linkifyjs",
+      "homepage": "https://linkify.js.org",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "livekit-client",
+      "version": "2.21.0",
+      "license": "Apache-2.0",
+      "direct": true,
+      "author": "LiveKit <hello@livekit.io>",
+      "repository": "https://github.com/livekit/client-sdk-js",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "locate-path",
+      "version": "5.0.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/locate-path",
+      "licenseFile": "license"
+    },
+    {
+      "name": "lodash.escaperegexp",
+      "version": "4.1.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "John-David Dalton <john.david.dalton@gmail.com> (http://allyoucanleet.com/)",
+      "repository": "https://github.com/lodash/lodash",
+      "homepage": "https://lodash.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "lodash.isequal",
+      "version": "4.5.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "John-David Dalton <john.david.dalton@gmail.com> (http://allyoucanleet.com/)",
+      "repository": "https://github.com/lodash/lodash",
+      "homepage": "https://lodash.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "loglevel",
+      "version": "1.9.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "Tim Perry",
+      "repository": "https://github.com/pimterry/loglevel"
+    },
+    {
+      "name": "lru-cache",
+      "version": "11.5.3",
+      "license": "BlueOak-1.0.0",
+      "direct": false,
+      "author": "Isaac Z. Schlueter <i@izs.me>",
+      "repository": "https://github.com/isaacs/node-lru-cache",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "lucide-react",
+      "version": "0.577.0",
+      "license": "ISC",
+      "direct": true,
+      "author": "Eric Fennis",
+      "copyright": "Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.; Copyright (c) 2013-2026 Cole Bemis",
+      "repository": "https://github.com/lucide-icons/lucide",
+      "homepage": "https://lucide.dev",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "map-obj",
+      "version": "4.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/map-obj",
+      "licenseFile": "license"
+    },
+    {
+      "name": "markdown-it",
+      "version": "14.3.3",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.",
+      "repository": "https://github.com/markdown-it/markdown-it",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "mdurl",
+      "version": "2.1.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin.",
+      "repository": "https://github.com/markdown-it/mdurl",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "mime",
+      "version": "2.6.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Robert Kieffer",
+      "copyright": "Copyright (c) 2010 Benjamin Thomas, Robert Kieffer",
+      "repository": "https://github.com/broofa/mime",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) 2020 Vercel, Inc.",
+      "repository": "https://github.com/vercel/ms",
+      "licenseFile": "license.md"
+    },
+    {
+      "name": "next-themes",
+      "version": "0.4.6",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 Paco Coursey",
+      "repository": "https://github.com/pacocoursey/next-themes",
+      "licenseFile": "license.md"
+    },
+    {
+      "name": "p-limit",
+      "version": "2.3.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/p-limit",
+      "licenseFile": "license"
+    },
+    {
+      "name": "p-locate",
+      "version": "4.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/p-locate",
+      "licenseFile": "license"
+    },
+    {
+      "name": "p-try",
+      "version": "2.2.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/p-try",
+      "licenseFile": "license"
+    },
+    {
+      "name": "path-exists",
+      "version": "4.0.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/path-exists",
+      "licenseFile": "license"
+    },
+    {
+      "name": "pngjs",
+      "version": "5.0.0",
+      "license": "MIT",
+      "direct": false,
+      "repository": "https://github.com/lukeapage/pngjs",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "punycode",
+      "version": "2.3.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Mathias Bynens",
+      "repository": "https://github.com/mathiasbynens/punycode.js",
+      "homepage": "https://mths.be/punycode"
+    },
+    {
+      "name": "punycode.js",
+      "version": "2.3.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Mathias Bynens",
+      "repository": "https://github.com/mathiasbynens/punycode.js",
+      "homepage": "https://mths.be/punycode"
+    },
+    {
+      "name": "qrcode",
+      "version": "1.5.4",
+      "license": "MIT",
+      "direct": true,
+      "author": "Ryan Day <soldair@gmail.com>",
+      "copyright": "Copyright (c) 2012 Ryan Day",
+      "repository": "https://github.com/soldair/node-qrcode",
+      "homepage": "http://github.com/soldair/node-qrcode",
+      "licenseFile": "license"
+    },
+    {
+      "name": "quick-lru",
+      "version": "5.1.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/quick-lru",
+      "licenseFile": "license"
+    },
+    {
+      "name": "radix-ui",
+      "version": "1.8.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) 2022 WorkOS",
+      "repository": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "react",
+      "version": "19.3.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) Meta Platforms, Inc. and affiliates.",
+      "repository": "https://github.com/react/react",
+      "homepage": "https://react.dev",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "license": "MIT",
+      "direct": true,
+      "copyright": "Copyright (c) Meta Platforms, Inc. and affiliates.",
+      "repository": "https://github.com/react/react",
+      "homepage": "https://react.dev",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "react-i18next",
+      "version": "17.1.13",
+      "license": "MIT",
+      "direct": true,
+      "author": "Jan Mühlemann <jan.muehlemann@gmail.com> (https://github.com/jamuhl)",
+      "copyright": "Copyright (c) 2015-present i18next",
+      "repository": "https://github.com/i18next/react-i18next",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "react-remove-scroll",
+      "version": "2.7.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "Anton Korzunov <thekashey@gmail.com>",
+      "copyright": "Copyright (c) 2017 Anton Korzunov",
+      "repository": "https://github.com/theKashey/react-remove-scroll",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "react-remove-scroll-bar",
+      "version": "2.3.8",
+      "license": "MIT",
+      "direct": false,
+      "author": "Anton Korzunov <thekashey@gmail.com>",
+      "repository": "https://github.com/theKashey/react-remove-scroll-bar"
+    },
+    {
+      "name": "react-style-singleton",
+      "version": "2.2.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Anton Korzunov (thekashey@gmail.com)",
+      "copyright": "Copyright (c) 2017 Anton Korzunov",
+      "repository": "https://github.com/theKashey/react-style-singleton",
+      "homepage": "https://github.com/theKashey/react-style-singleton#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "require-directory",
+      "version": "2.1.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Troy Goode <troygoode@gmail.com> (http://github.com/troygoode/)",
+      "copyright": "Copyright (c) 2011 Troy Goode <troygoode@gmail.com>",
+      "repository": "https://github.com/troygoode/node-require-directory",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "require-main-filename",
+      "version": "2.0.0",
+      "license": "ISC",
+      "direct": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "copyright": "Copyright (c) 2016, Contributors",
+      "repository": "https://github.com/yargs/require-main-filename",
+      "homepage": "https://github.com/yargs/require-main-filename#readme",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "rxjs",
+      "version": "7.8.2",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "Ben Lesh <ben@benlesh.com>",
+      "copyright": "Copyright (c) 2015-2018 Google, Inc., Netflix, Inc., Microsoft Corp. and contributors",
+      "repository": "https://github.com/reactivex/rxjs",
+      "homepage": "https://rxjs.dev",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "sax",
+      "version": "1.6.1",
+      "license": "BlueOak-1.0.0",
+      "direct": false,
+      "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)",
+      "repository": "https://github.com/isaacs/sax-js",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "scheduler",
+      "version": "0.28.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Meta Platforms, Inc. and affiliates.",
+      "repository": "https://github.com/react/react",
+      "homepage": "https://react.dev",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "sdp",
+      "version": "3.2.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Philipp Hancke",
+      "copyright": "Copyright (c) 2017 Philipp Hancke",
+      "repository": "https://github.com/fippo/sdp",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "sdp-transform",
+      "version": "2.15.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Eirik Albrigtsen <sszynrae@gmail.com>",
+      "copyright": "Copyright (c) 2013 Eirik Albrigtsen",
+      "repository": "https://github.com/clux/sdp-transform",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "semver",
+      "version": "7.7.4",
+      "license": "ISC",
+      "direct": false,
+      "author": "GitHub Inc.",
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "repository": "https://github.com/npm/node-semver",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "semver",
+      "version": "7.8.6",
+      "license": "ISC",
+      "direct": false,
+      "author": "GitHub Inc.",
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "repository": "https://github.com/npm/node-semver",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "set-blocking",
+      "version": "2.0.0",
+      "license": "ISC",
+      "direct": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "copyright": "Copyright (c) 2016, Contributors",
+      "repository": "https://github.com/yargs/set-blocking",
+      "homepage": "https://github.com/yargs/set-blocking#readme",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "shallow-clone",
+      "version": "3.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Jon Schlinkert (https://github.com/jonschlinkert)",
+      "copyright": "Copyright (c) 2015-present, Jon Schlinkert.",
+      "repository": "https://github.com/jonschlinkert/shallow-clone",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "sharp",
+      "version": "0.35.5",
+      "license": "Apache-2.0",
+      "direct": true,
+      "author": "Lovell Fuller <npm@lovell.info>",
+      "repository": "https://github.com/lovell/sharp",
+      "homepage": "https://sharp.pixelplumbing.com",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "sonner",
+      "version": "2.0.8",
+      "license": "MIT",
+      "direct": true,
+      "author": "Emil Kowalski <e@emilkowal.ski>",
+      "copyright": "Copyright (c) 2023 Emil Kowalski",
+      "repository": "https://github.com/emilkowalski/sonner",
+      "homepage": "https://sonner.emilkowal.ski",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "sprintf-js",
+      "version": "1.0.3",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "author": "Alexandru Marasteanu <hello@alexei.ro> (http://alexei.ro/)",
+      "copyright": "Copyright (c) 2007-2014, Alexandru Marasteanu <hello [at) alexei (dot] ro>",
+      "repository": "https://github.com/alexei/sprintf.js",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "sprintf-js",
+      "version": "1.1.3",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "author": "Alexandru Mărășteanu <hello@alexei.ro>",
+      "copyright": "Copyright (c) 2007-present, Alexandru Mărășteanu <hello@alexei.ro>",
+      "repository": "https://github.com/alexei/sprintf.js",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "string-natural-compare",
+      "version": "3.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Nathan Woltman <nwoltman@outlook.com>",
+      "copyright": "Copyright (c) 2015-2016 Nathan Woltman",
+      "repository": "https://github.com/nwoltman/string-natural-compare",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "string-width",
+      "version": "4.2.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/string-width",
+      "licenseFile": "license"
+    },
+    {
+      "name": "strip-ansi",
+      "version": "6.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/chalk/strip-ansi",
+      "licenseFile": "license"
+    },
+    {
+      "name": "tailwind-merge",
+      "version": "3.7.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Dany Castillo",
+      "copyright": "Copyright (c) 2021 Dany Castillo",
+      "repository": "https://github.com/dcastil/tailwind-merge",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "tiny-typed-emitter",
+      "version": "2.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Zurab Benashvili <zura.benashvili@gmail.com>",
+      "copyright": "Copyright (c) 2020 Zurab Benashvili (binier) <zura.bena@gmail.com>",
+      "repository": "https://github.com/binier/tiny-typed-emitter",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "tldts",
+      "version": "7.0.32",
+      "license": "MIT",
+      "direct": false,
+      "author": "Rémi Berson",
+      "copyright": "Copyright (c) 2017 Thomas Parisot, 2018 Rémi Berson",
+      "repository": "https://github.com/remusao/tldts",
+      "homepage": "https://github.com/remusao/tldts#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "tldts-core",
+      "version": "7.5.2",
+      "license": "MIT",
+      "direct": false,
+      "author": "Rémi Berson",
+      "copyright": "Copyright (c) 2017 Thomas Parisot, 2018 Rémi Berson",
+      "repository": "https://github.com/remusao/tldts",
+      "homepage": "https://github.com/remusao/tldts#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "tslib",
+      "version": "2.8.1",
+      "license": "0BSD",
+      "direct": false,
+      "author": "Microsoft Corp.",
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/Microsoft/tslib",
+      "homepage": "https://www.typescriptlang.org",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "tslib",
+      "version": "2.9.1",
+      "license": "0BSD",
+      "direct": false,
+      "author": "Microsoft Corp.",
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "repository": "https://github.com/Microsoft/tslib",
+      "homepage": "https://www.typescriptlang.org",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "tw-animate-css",
+      "version": "1.4.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Luca Bosin",
+      "copyright": "Copyright (c) 2025 Wombosvideo",
+      "repository": "https://github.com/Wombosvideo/tw-animate-css",
+      "homepage": "https://github.com/Wombosvideo/tw-animate-css#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "type-fest",
+      "version": "1.4.0",
+      "license": "(MIT OR CC0-1.0)",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "repository": "https://github.com/sindresorhus/type-fest",
+      "licenseFile": "license"
+    },
+    {
+      "name": "typed-emitter",
+      "version": "2.1.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Andy Wermke (https://github.com/andywer)",
+      "copyright": "Copyright (c) 2018 Andy Wermke",
+      "repository": "https://github.com/andywer/typed-emitter",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "typescript",
+      "version": "5.9.3",
+      "license": "Apache-2.0",
+      "direct": false,
+      "author": "Microsoft Corp.",
+      "repository": "https://github.com/microsoft/TypeScript",
+      "homepage": "https://www.typescriptlang.org",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "uc.micro",
+      "version": "2.1.0",
+      "license": "MIT",
+      "direct": false,
+      "repository": "https://github.com/markdown-it/uc.micro",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "undici-types",
+      "version": "7.24.6",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Matteo Collina and Undici contributors",
+      "repository": "https://github.com/nodejs/undici",
+      "homepage": "https://undici.nodejs.org",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "universalify",
+      "version": "2.0.1",
+      "license": "MIT",
+      "direct": false,
+      "author": "Ryan Zimmerman <opensrc@ryanzim.com>",
+      "copyright": "Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>",
+      "repository": "https://github.com/RyanZim/universalify",
+      "homepage": "https://github.com/RyanZim/universalify#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "use-callback-ref",
+      "version": "1.3.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "theKashey <thekashey@gmail.com>",
+      "copyright": "Copyright (c) 2017 Anton Korzunov",
+      "repository": "https://github.com/theKashey/use-callback-ref",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "use-sidecar",
+      "version": "1.1.3",
+      "license": "MIT",
+      "direct": false,
+      "author": "theKashey <thekashey@gmail.com>",
+      "copyright": "Copyright (c) 2017 Anton Korzunov",
+      "repository": "https://github.com/theKashey/use-sidecar",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "use-sync-external-store",
+      "version": "1.7.0",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright (c) Meta Platforms, Inc. and affiliates.",
+      "repository": "https://github.com/react/react",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "virtua",
+      "version": "0.48.8",
+      "license": "MIT",
+      "direct": true,
+      "author": "inokawa <stratoooo-taster@yahoo.co.jp> (https://github.com/inokawa/)",
+      "copyright": "Copyright (c) 2022 inokawa",
+      "repository": "https://github.com/inokawa/virtua",
+      "homepage": "https://github.com/inokawa/virtua#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "webrtc-adapter",
+      "version": "9.0.6",
+      "license": "BSD-3-Clause",
+      "direct": false,
+      "copyright": "Copyright (c) 2014, The WebRTC project authors. All rights reserved.; Copyright (c) 2018, The adapter.js project authors. All rights reserved.",
+      "repository": "https://github.com/webrtchacks/adapter",
+      "licenseFile": "LICENSE.md"
+    },
+    {
+      "name": "which-module",
+      "version": "2.0.1",
+      "license": "ISC",
+      "direct": false,
+      "author": "nexdrew",
+      "copyright": "Copyright (c) 2016, Contributors",
+      "repository": "https://github.com/nexdrew/which-module",
+      "homepage": "https://github.com/nexdrew/which-module#readme",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "wrap-ansi",
+      "version": "6.2.0",
+      "license": "MIT",
+      "direct": false,
+      "author": "Sindre Sorhus",
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "repository": "https://github.com/chalk/wrap-ansi",
+      "licenseFile": "license"
+    },
+    {
+      "name": "y18n",
+      "version": "4.0.3",
+      "license": "ISC",
+      "direct": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "copyright": "Copyright (c) 2015, Contributors",
+      "repository": "https://github.com/yargs/y18n",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "yargs",
+      "version": "15.4.1",
+      "license": "MIT",
+      "direct": false,
+      "copyright": "Copyright 2010 James Halliday (mail@substack.net); Modified work Copyright 2014 Contributors (ben@npmjs.com)",
+      "repository": "https://github.com/yargs/yargs",
+      "homepage": "https://yargs.js.org",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "yargs-parser",
+      "version": "18.1.3",
+      "license": "ISC",
+      "direct": false,
+      "author": "Ben Coe <ben@npmjs.com>",
+      "copyright": "Copyright (c) 2016, Contributors",
+      "repository": "https://github.com/yargs/yargs-parser",
+      "licenseFile": "LICENSE.txt"
+    },
+    {
+      "name": "zod",
+      "version": "3.24.4",
+      "license": "MIT",
+      "direct": false,
+      "author": "Colin McDonnell <colin@colinhacks.com>",
+      "copyright": "Copyright (c) 2020 Colin McDonnell",
+      "repository": "https://github.com/colinhacks/zod",
+      "homepage": "https://zod.dev",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "zod-validation-error",
+      "version": "3.5.4",
+      "license": "MIT",
+      "direct": false,
+      "author": "Dimitrios C. Michalakos",
+      "copyright": "Copyright 2022 Causaly, Inc <front-end@causaly.com>",
+      "repository": "https://github.com/causaly/zod-validation-error",
+      "licenseFile": "LICENSE"
+    },
+    {
+      "name": "zustand",
+      "version": "5.1.0",
+      "license": "MIT",
+      "direct": true,
+      "author": "Paul Henschel",
+      "copyright": "Copyright (c) 2019 Paul Henschel",
+      "repository": "https://github.com/pmndrs/zustand",
+      "licenseFile": "LICENSE"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+[package]
+name = "tungstn-global-shortcuts-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tungstn-shortcuts = { path = "../tungstn-shortcuts" }
+anyhow.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "std"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGEvent", "CGEventTypes", "std"] }

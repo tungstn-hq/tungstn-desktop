@@ -1,0 +1,28 @@
+Element Web ScrollPanel (adapted component)
+https://github.com/element-hq/element-web
+
+Tungstn files retaining Element Web-derived code
+(under desktop/src/features/timeline/components/messages/):
+  - scroll-panel.tsx
+  - scroll-panel-timer.ts
+  - scroll-panel-prevent-shrinking.ts
+  - scroll-panel-scroll-state.ts
+  - scroll-panel-unfill.ts
+  - scroll-panel-shell.tsx
+  - scroll-panel-types.ts
+
+Copyright 2024 New Vector Ltd.
+Copyright 2015-2022 The Matrix.org Foundation C.I.C.
+
+Upstream SPDX identifier:
+  AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+
+Selected license in Tungstn:
+  GPL-3.0-only (full text in LICENSE at the repository root / licenses/LICENSE).
+
+Modifications made by Tungstn:
+  Ported from Element Web's ScrollPanel on 2026-05-30 and adapted to Tungstn's
+  timeline tile renderer (dependency removal, React ref shape, local chat
+  layout integration, viewport safety guards, and window-cache/viewport anchor
+  recovery). Extracted the companion modules listed above out of
+  scroll-panel.tsx on 2026-06-28.

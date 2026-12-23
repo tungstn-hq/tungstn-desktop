@@ -1,0 +1,336 @@
+// @vitest-environment happy-dom
+
+import { act, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useVoiceStore, type VoiceSession } from "@/features/voice";
+import { LeftPanelVoiceSection } from "./voice-section";
+import {
+  formatVoiceEncryptionStatus,
+  UserStatusBadge,
+  useMutedPushToTalkFeedback,
+} from "./voice-status";
+
+const voiceSessionControlsRenderSpy = vi.hoisted(() => vi.fn());
+
+vi.mock("./voice-session-controls", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./voice-session-controls")>();
+  const Original = actual.VoiceSessionControls;
+  const TrackedVoiceSessionControls = (props: ComponentProps<typeof Original>) => {
+    voiceSessionControlsRenderSpy();
+    return <Original {...props} />;
+  };
+  return {
+    ...actual,
+    VoiceSessionControls: TrackedVoiceSessionControls,
+  };
+});
+
+function voiceSession(): VoiceSession {
+  return {
+    sessionId: "session-1",
+    roomId: "!voice:example.org",
+    clientId: "client-1",
+    liveKitServerUrl: "wss://livekit.example.org",
+    isMuted: false,
+    isDeafened: false,
+    isPushToTalkEnabled: false,
+    isPushToTalkActive: false,
+    isTransmitting: true,
+    e2eeRequired: false,
+    e2eeEnabled: false,
+    e2eeSetup: false,
+    e2eeKeyId: null,
+    e2eeAuthority: null,
+    e2eeVerificationRequired: false,
+    e2eeError: null,
+    participants: ["@me:example.org"],
+    participantUserIds: {},
+    activeSpeakers: [],
+    participantMuteStates: {},
+    isCameraSharing: false,
+    isCameraSharingPending: false,
+    isScreenSharing: false,
+    isScreenSharingPending: false,
+    mediaError: null,
+    videoPublications: [],
+    videoTracks: [],
+    audioTracks: [],
+  };
+}
+
+function FeedbackAvatar({ session }: { session: VoiceSession }) {
+  const { feedbackActive, warningOpen } = useMutedPushToTalkFeedback(session);
+  return (
+    <button type="button" aria-label="Open user menu">
+      <UserStatusBadge
+        voiceSession={session}
+        borderClassName="border-background"
+        warningActive={feedbackActive}
+        warningOpen={warningOpen}
+      />
+    </button>
+  );
+}
+
+describe("left panel voice status", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const refreshVoiceConnectionStats = vi.fn(async () => undefined);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    refreshVoiceConnectionStats.mockClear();
+    voiceSessionControlsRenderSpy.mockClear();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    useVoiceStore.setState({
+      voiceConnectionStats: {
+        sessionId: "session-1",
+        latencyMs: 37,
+        packetLossPercent: 0.5,
+      },
+      refreshVoiceConnectionStats,
+    });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useVoiceStore.setState({ voiceConnectionStats: null });
+    vi.useRealTimers();
+  });
+
+  it("renders the current session sample and keeps the existing polling cadence", async () => {
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={voiceSession()}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      container.querySelector(
+        'button[aria-label="Voice connection details, latency 37ms"]',
+      ),
+    ).not.toBeNull();
+    expect(refreshVoiceConnectionStats).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(refreshVoiceConnectionStats).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not display a sample belonging to another session", async () => {
+    useVoiceStore.setState({
+      voiceConnectionStats: {
+        sessionId: "session-previous",
+        latencyMs: 999,
+        packetLossPercent: 99,
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={voiceSession()}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      container.querySelector(
+        'button[aria-label="Voice connection details, latency Measuring..."]',
+      ),
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain("999ms");
+  });
+
+  it.each([
+    [false, "Push to talk idle"],
+    [true, "Transmitting audio"],
+  ])("keeps push-to-talk activity on the avatar when transmitting is %s", async (isTransmitting, label) => {
+    const session = { ...voiceSession(), isPushToTalkEnabled: true, isTransmitting };
+    await act(async () => {
+      root.render(
+        <>
+          <LeftPanelVoiceSection
+            session={session}
+            voiceRoomName="Voice Lounge"
+            voiceSpaceName={null}
+            showVoiceLatencyTooltip
+            onOpenVoiceSettings={() => undefined}
+          />
+          <FeedbackAvatar session={session} />
+        </>,
+      );
+    });
+
+    const header = container.querySelector('[data-voice-panel-state] [aria-live="polite"]')!;
+    expect(header.querySelectorAll("button")).toHaveLength(2);
+    expect(header.querySelector('button[aria-label^="Voice connection details"]')).not.toBeNull();
+    expect(header.querySelector('button[aria-label="Leave voice call"]')).not.toBeNull();
+    expect(container.querySelector(`button[aria-label="${label}"]`)).toBeNull();
+    expect(container.querySelector('button[aria-label="Open user menu"] [role="img"]')?.getAttribute("aria-label")).toBe(label);
+    expect(container.querySelector('button[aria-label="Mute"]')).not.toBeNull();
+  });
+
+  it("shows a timed blocked push-to-talk warning on the avatar without moving focus", async () => {
+    const session = { ...voiceSession(), isPushToTalkEnabled: true, isMuted: true, isTransmitting: false };
+    const render = (isPushToTalkActive: boolean) => root.render(
+      <>
+        <input aria-label="Message" />
+        <FeedbackAvatar session={{ ...session, isPushToTalkActive }} />
+      </>,
+    );
+    await act(async () => { render(false); });
+    const input = container.querySelector("input")!;
+    input.focus();
+
+    await act(async () => { render(true); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      "Unmute or undeafen to transmit while holding push to talk.",
+    );
+    expect(container.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Push to talk blocked");
+    expect(document.activeElement).toBe(input);
+
+    await act(async () => { vi.advanceTimersByTime(3_000); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(container.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Muted");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("formats encryption statuses and hides the header lock icon when an encryption error is active", async () => {
+    const t = ((_key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? _key) as Parameters<typeof formatVoiceEncryptionStatus>[1];
+    expect(formatVoiceEncryptionStatus({ ...voiceSession(), e2eeEnabled: true, e2eeRequired: true }, t))
+      .toBe("End-to-end");
+    expect(formatVoiceEncryptionStatus({ ...voiceSession(), e2eeRequired: true, e2eeEnabled: false }, t))
+      .toBe("Setting up");
+    expect(formatVoiceEncryptionStatus({ ...voiceSession(), e2eeRequired: false, e2eeEnabled: false }, t))
+      .toBe("Not end-to-end");
+    expect(
+      formatVoiceEncryptionStatus(
+        { ...voiceSession(), e2eeEnabled: true, e2eeError: "MatrixRTC key material is invalid" },
+        t,
+      ),
+    ).toBe("Error");
+    expect(
+      formatVoiceEncryptionStatus(
+        { ...voiceSession(), e2eeEnabled: true, e2eeVerificationRequired: true, e2eeError: "err" },
+        t,
+      ),
+    ).toBe("Verification needed");
+
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={{ ...voiceSession(), e2eeEnabled: true, e2eeRequired: true }}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+    expect(container.querySelector('[aria-label="End-to-end encrypted"]')).not.toBeNull();
+
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={{
+            ...voiceSession(),
+            e2eeEnabled: true,
+            e2eeRequired: true,
+            e2eeError: "MatrixRTC key material is invalid",
+          }}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+    expect(container.querySelector('[aria-label="End-to-end encrypted"]')).toBeNull();
+  });
+
+  it("keeps voice control icons non-shrinking with compact horizontal padding", async () => {
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={voiceSession()}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    for (const label of ["Mute", "Deafen"]) {
+      const btn = container.querySelector(`button[aria-label="${label}"]`);
+      expect(btn).not.toBeNull();
+      expect(btn?.className).toContain("[&_svg]:shrink-0");
+      expect(btn?.className).toContain("px-1");
+    }
+
+    for (const label of ["Share screen", "Start camera"]) {
+      const btn = container.querySelector(`button[aria-label="${label}"]`);
+      expect(btn).not.toBeNull();
+      expect(btn?.className).toContain("[&_svg]:shrink-0");
+      expect(btn?.className).toContain("px-2");
+    }
+  });
+
+  it("does not re-render VoiceSessionControls when voiceConnectionStats updates", async () => {
+    const session = voiceSession();
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={session}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    expect(voiceSessionControlsRenderSpy).toHaveBeenCalledTimes(1);
+    expect(
+      container.querySelector(
+        'button[aria-label="Voice connection details, latency 37ms"]',
+      ),
+    ).not.toBeNull();
+
+    await act(async () => {
+      useVoiceStore.setState({
+        voiceConnectionStats: {
+          sessionId: "session-1",
+          latencyMs: 64,
+          packetLossPercent: 1.5,
+        },
+      });
+      vi.advanceTimersByTime(2_000);
+    });
+
+    expect(
+      container.querySelector(
+        'button[aria-label="Voice connection details, latency 64ms"]',
+      ),
+    ).not.toBeNull();
+    expect(refreshVoiceConnectionStats).toHaveBeenCalledTimes(2);
+    expect(voiceSessionControlsRenderSpy).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,0 +1,17 @@
+import type { KeyObject } from "node:crypto";
+import type { UpdateInfo } from "electron-updater";
+export type ReleasePlatform = "linux" | "win32" | "darwin";
+export type MacSigningMode = "developer-id" | "adhoc";
+export type WindowsSigningMode = "authenticode" | "ed25519";
+export type ReleaseSigningMode = MacSigningMode | WindowsSigningMode;
+export const targets: Record<ReleasePlatform, { manifest: string; suffix: string; arch: string }>;
+export function readMacSigningMode(value?: unknown): MacSigningMode;
+export function readWindowsSigningMode(value?: unknown): WindowsSigningMode;
+export function readSigningMode(platform: ReleasePlatform, value?: unknown): ReleaseSigningMode;
+export function fullWindowsPublisher(value: unknown): value is string;
+export function stableVersion(value: unknown): value is string;
+export function compareVersions(left: string, right: string): number;
+export function distributionRepo(value: unknown): string;
+export function readPublicKey(encoded: unknown): KeyObject;
+export function verifyReleaseSignature(bytes: Buffer, signature: Buffer, publicKey: string): void;
+export function readManifest(bytes: Buffer, tag: string, platform: ReleasePlatform, signature: Buffer, publicKey: string): UpdateInfo;

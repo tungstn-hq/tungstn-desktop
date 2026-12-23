@@ -1,0 +1,16 @@
+pub mod auth;
+pub mod desktop_integration;
+mod error_projection;
+pub mod helpers;
+pub mod ignored_users;
+pub mod media;
+pub mod notifications;
+pub mod preferences;
+pub mod profile;
+pub mod rooms;
+pub mod search;
+pub mod spaces;
+mod staged_upload;
+pub mod sync;
+pub mod verification;
+pub mod voip;

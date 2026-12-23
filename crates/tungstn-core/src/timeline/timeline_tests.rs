@@ -1,0 +1,587 @@
+use matrix_sdk::ruma::{
+    events::{
+        AnySyncMessageLikeEvent,
+        room::{
+            ImageInfo, MediaSource,
+            message::{
+                AudioInfo, AudioMessageEventContent, EmoteMessageEventContent, FileInfo,
+                FileMessageEventContent, FormattedBody, ImageMessageEventContent, MessageType,
+                NoticeMessageEventContent, TextMessageEventContent, VideoInfo,
+                VideoMessageEventContent,
+            },
+        },
+    },
+    owned_mxc_uri, uint,
+};
+
+use crate::timeline::{
+    EventContent, convert_message_like_event, convert_message_type_pub, should_hide_state_event,
+};
+
+#[test]
+fn converts_text_message_with_formatted_body() {
+    let mut content = TextMessageEventContent::plain("hello");
+    content.formatted = Some(FormattedBody::html("<b>hello</b>"));
+
+    let result = convert_message_type_pub(&MessageType::Text(content));
+    match result {
+        EventContent::Text {
+            body,
+            formatted_body,
+            format,
+        } => {
+            assert_eq!(body, "hello");
+            assert_eq!(formatted_body.as_deref(), Some("<b>hello</b>"));
+            assert_eq!(format.as_deref(), Some("org.matrix.custom.html"));
+        }
+        other => panic!("expected text content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_media_message_metadata() {
+    let mut image =
+        ImageMessageEventContent::plain("photo".into(), owned_mxc_uri!("mxc://example/image"));
+    let mut info = ImageInfo::new();
+    info.width = Some(uint!(320));
+    info.height = Some(uint!(240));
+    info.size = Some(uint!(1024));
+    info.mimetype = Some("image/gif".to_string());
+    info.is_animated = Some(true);
+    image.info = Some(Box::new(info));
+
+    let result = convert_message_type_pub(&MessageType::Image(image));
+    match result {
+        EventContent::Image {
+            body,
+            filename,
+            caption,
+            formatted_caption,
+            url,
+            source_json,
+            mime_type,
+            width,
+            height,
+            thumbnail_url,
+            thumbnail_mime_type,
+            blurhash,
+            size,
+            is_animated,
+        } => {
+            assert_eq!(body, "photo");
+            assert_eq!(filename.as_deref(), Some("photo"));
+            assert_eq!(caption, None);
+            assert_eq!(formatted_caption, None);
+            assert_eq!(url, "mxc://example/image");
+            assert_eq!(source_json, None);
+            assert_eq!(mime_type.as_deref(), Some("image/gif"));
+            assert_eq!(width, Some(320));
+            assert_eq!(height, Some(240));
+            assert_eq!(thumbnail_url, None);
+            assert_eq!(thumbnail_mime_type, None);
+            assert_eq!(blurhash, None);
+            assert_eq!(size, Some(1024));
+            assert_eq!(is_animated, Some(true));
+        }
+        other => panic!("expected image content, got {other:?}"),
+    }
+
+    let mut captioned_image = ImageMessageEventContent::plain(
+        "caption text".into(),
+        owned_mxc_uri!("mxc://example/captioned-image"),
+    );
+    captioned_image.filename = Some("photo.png".to_owned());
+    captioned_image.formatted = Some(FormattedBody::html("<strong>caption text</strong>"));
+    match convert_message_type_pub(&MessageType::Image(captioned_image)) {
+        EventContent::Image {
+            body,
+            filename,
+            caption,
+            formatted_caption,
+            ..
+        } => {
+            assert_eq!(body, "caption text");
+            assert_eq!(filename.as_deref(), Some("photo.png"));
+            assert_eq!(caption.as_deref(), Some("caption text"));
+            assert_eq!(
+                formatted_caption.as_deref(),
+                Some("<strong>caption text</strong>"),
+            );
+        }
+        other => panic!("expected captioned image content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_encrypted_image_source_metadata() {
+    let source: MediaSource = serde_json::from_value(serde_json::json!({
+        "file": {
+            "url": "mxc://example/encrypted-image",
+            "key": {
+                "kty": "oct",
+                "key_ops": ["encrypt", "decrypt"],
+                "alg": "A256CTR",
+                "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "ext": true
+            },
+            "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+            "hashes": {
+                "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            },
+            "v": "v2"
+        }
+    }))
+    .expect("encrypted media source");
+
+    let file = match source {
+        MediaSource::Encrypted(file) => *file,
+        MediaSource::Plain(_) => panic!("expected encrypted media source"),
+    };
+    let image = ImageMessageEventContent::encrypted("secret".into(), file);
+
+    let result = convert_message_type_pub(&MessageType::Image(image));
+    match result {
+        EventContent::Image {
+            body,
+            url,
+            source_json,
+            ..
+        } => {
+            assert_eq!(body, "secret");
+            assert_eq!(url, "");
+            let source_json = source_json.expect("encrypted source json");
+            let decoded: MediaSource =
+                serde_json::from_str(&source_json).expect("serialized media source");
+            assert!(matches!(decoded, MediaSource::Encrypted(_)));
+        }
+        other => panic!("expected image content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_encrypted_file_source_metadata() {
+    let source: MediaSource = serde_json::from_value(serde_json::json!({
+        "file": {
+            "url": "mxc://example/encrypted-file",
+            "key": {
+                "kty": "oct",
+                "key_ops": ["encrypt", "decrypt"],
+                "alg": "A256CTR",
+                "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "ext": true
+            },
+            "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+            "hashes": {
+                "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            },
+            "v": "v2"
+        }
+    }))
+    .expect("encrypted media source");
+
+    let file = match source {
+        MediaSource::Encrypted(file) => *file,
+        MediaSource::Plain(_) => panic!("expected encrypted media source"),
+    };
+    let file = FileMessageEventContent::encrypted("archive.tar.gz".into(), file);
+
+    let result = convert_message_type_pub(&MessageType::File(file));
+    match result {
+        EventContent::File {
+            body,
+            url,
+            source_json,
+            ..
+        } => {
+            assert_eq!(body, "archive.tar.gz");
+            assert_eq!(url, "");
+            let source_json = source_json.expect("encrypted source json");
+            let decoded: MediaSource =
+                serde_json::from_str(&source_json).expect("serialized media source");
+            assert!(matches!(decoded, MediaSource::Encrypted(_)));
+        }
+        other => panic!("expected file content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_encrypted_audio_source_metadata() {
+    let source: MediaSource = serde_json::from_value(serde_json::json!({
+        "file": {
+            "url": "mxc://example/encrypted-audio",
+            "key": {
+                "kty": "oct",
+                "key_ops": ["encrypt", "decrypt"],
+                "alg": "A256CTR",
+                "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "ext": true
+            },
+            "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+            "hashes": {
+                "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            },
+            "v": "v2"
+        }
+    }))
+    .expect("encrypted media source");
+
+    let file = match source {
+        MediaSource::Encrypted(file) => *file,
+        MediaSource::Plain(_) => panic!("expected encrypted media source"),
+    };
+    let audio = AudioMessageEventContent::encrypted("module".into(), file);
+
+    let result = convert_message_type_pub(&MessageType::Audio(audio));
+    match result {
+        EventContent::Audio {
+            body,
+            url,
+            source_json,
+            ..
+        } => {
+            assert_eq!(body, "module");
+            assert_eq!(url, "");
+            let source_json = source_json.expect("encrypted source json");
+            let decoded: MediaSource =
+                serde_json::from_str(&source_json).expect("serialized media source");
+            assert!(matches!(decoded, MediaSource::Encrypted(_)));
+        }
+        other => panic!("expected audio content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_video_file_audio_notice_and_emote_messages() {
+    let mut video =
+        VideoMessageEventContent::plain("clip".into(), owned_mxc_uri!("mxc://example/video"));
+    let mut video_info = VideoInfo::new();
+    video_info.duration = Some(std::time::Duration::from_secs(9));
+    video_info.mimetype = Some("video/mp4".to_string());
+    video_info.size = Some(uint!(2048));
+    video.info = Some(Box::new(video_info));
+    match convert_message_type_pub(&MessageType::Video(video)) {
+        EventContent::Video {
+            body,
+            filename,
+            caption,
+            formatted_caption,
+            url,
+            source_json,
+            mime_type,
+            thumbnail_mime_type,
+            duration_ms,
+            size,
+            ..
+        } => {
+            assert_eq!(body, "clip");
+            assert_eq!(filename.as_deref(), Some("clip"));
+            assert_eq!(caption, None);
+            assert_eq!(formatted_caption, None);
+            assert_eq!(url, "mxc://example/video");
+            assert_eq!(source_json, None);
+            assert_eq!(mime_type.as_deref(), Some("video/mp4"));
+            assert_eq!(thumbnail_mime_type, None);
+            assert_eq!(duration_ms, Some(9000));
+            assert_eq!(size, Some(2048));
+        }
+        other => panic!("expected video content, got {other:?}"),
+    }
+
+    let mut file =
+        FileMessageEventContent::plain("doc".into(), owned_mxc_uri!("mxc://example/file"));
+    let mut file_info = FileInfo::new();
+    file_info.mimetype = Some("application/pdf".to_string());
+    file_info.size = Some(uint!(4096));
+    file.info = Some(Box::new(file_info));
+    match convert_message_type_pub(&MessageType::File(file)) {
+        EventContent::File {
+            body,
+            filename,
+            caption,
+            formatted_caption,
+            url,
+            source_json,
+            mime_type,
+            size,
+        } => {
+            assert_eq!(body, "doc");
+            assert_eq!(filename.as_deref(), Some("doc"));
+            assert_eq!(caption, None);
+            assert_eq!(formatted_caption, None);
+            assert_eq!(url, "mxc://example/file");
+            assert_eq!(source_json, None);
+            assert_eq!(mime_type.as_deref(), Some("application/pdf"));
+            assert_eq!(size, Some(4096));
+        }
+        other => panic!("expected file content, got {other:?}"),
+    }
+
+    let mut audio =
+        AudioMessageEventContent::plain("voice".into(), owned_mxc_uri!("mxc://example/audio"));
+    let mut audio_info = AudioInfo::new();
+    audio_info.duration = Some(std::time::Duration::from_millis(1500));
+    audio_info.mimetype = Some("audio/mpeg".to_string());
+    audio_info.size = Some(uint!(512));
+    audio.info = Some(Box::new(audio_info));
+    match convert_message_type_pub(&MessageType::Audio(audio)) {
+        EventContent::Audio {
+            body,
+            filename,
+            caption,
+            formatted_caption,
+            url,
+            source_json,
+            mime_type,
+            duration_ms,
+            size,
+        } => {
+            assert_eq!(body, "voice");
+            assert_eq!(filename.as_deref(), Some("voice"));
+            assert_eq!(caption, None);
+            assert_eq!(formatted_caption, None);
+            assert_eq!(url, "mxc://example/audio");
+            assert_eq!(source_json, None);
+            assert_eq!(mime_type.as_deref(), Some("audio/mpeg"));
+            assert_eq!(duration_ms, Some(1500));
+            assert_eq!(size, Some(512));
+        }
+        other => panic!("expected audio content, got {other:?}"),
+    }
+
+    let mut notice = NoticeMessageEventContent::plain("notice");
+    notice.formatted = Some(FormattedBody::html("<i>notice</i>"));
+    match convert_message_type_pub(&MessageType::Notice(notice)) {
+        EventContent::Notice {
+            body,
+            formatted_body,
+        } => {
+            assert_eq!(body, "notice");
+            assert_eq!(formatted_body.as_deref(), Some("<i>notice</i>"));
+        }
+        other => panic!("expected notice content, got {other:?}"),
+    }
+
+    let mut emote = EmoteMessageEventContent::plain("waves");
+    emote.formatted = Some(FormattedBody::html("<em>waves</em>"));
+    match convert_message_type_pub(&MessageType::Emote(emote)) {
+        EventContent::Emote {
+            body,
+            formatted_body,
+        } => {
+            assert_eq!(body, "waves");
+            assert_eq!(formatted_body.as_deref(), Some("<em>waves</em>"));
+        }
+        other => panic!("expected emote content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_encrypted_video_source_metadata() {
+    let source: MediaSource = serde_json::from_value(serde_json::json!({
+        "file": {
+            "url": "mxc://example/encrypted-video",
+            "key": {
+                "kty": "oct",
+                "key_ops": ["encrypt", "decrypt"],
+                "alg": "A256CTR",
+                "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "ext": true
+            },
+            "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+            "hashes": {
+                "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            },
+            "v": "v2"
+        }
+    }))
+    .expect("encrypted media source");
+
+    let file = match source {
+        MediaSource::Encrypted(file) => *file,
+        MediaSource::Plain(_) => panic!("expected encrypted media source"),
+    };
+    let video = VideoMessageEventContent::encrypted("secret.webm".into(), file);
+
+    let result = convert_message_type_pub(&MessageType::Video(video));
+    match result {
+        EventContent::Video {
+            body,
+            url,
+            source_json,
+            ..
+        } => {
+            assert_eq!(body, "secret.webm");
+            assert_eq!(url, "");
+            let source_json = source_json.expect("encrypted source json");
+            let decoded: MediaSource =
+                serde_json::from_str(&source_json).expect("serialized media source");
+            assert!(matches!(decoded, MediaSource::Encrypted(_)));
+        }
+        other => panic!("expected video content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_location_messages_to_location_content() {
+    let location = matrix_sdk::ruma::events::room::message::LocationMessageEventContent::new(
+        "Somewhere".to_string(),
+        "geo:52.1,4.3".to_string(),
+    );
+
+    let result = convert_message_type_pub(&MessageType::Location(location));
+    match result {
+        EventContent::Location { body, geo_uri } => {
+            assert_eq!(body, "Somewhere");
+            assert_eq!(geo_uri, "geo:52.1,4.3");
+        }
+        other => panic!("expected location content, got {other:?}"),
+    }
+}
+
+#[test]
+fn converts_rtc_notification_to_call_timeline_content() {
+    let event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "sender_ts": 1_700_000_000_000u64,
+            "lifetime": 30_000,
+            "notification_type": "ring",
+            "m.call.intent": "video",
+            "m.mentions": {
+                "user_ids": ["@bob:example.com"]
+            },
+            "m.relates_to": {
+                "rel_type": "m.reference",
+                "event_id": "$member:example.com"
+            }
+        },
+        "event_id": "$notification:example.com",
+        "origin_server_ts": 1_700_000_000_000u64,
+        "sender": "@alice:example.com",
+        "type": "m.rtc.notification"
+    }))
+    .expect("rtc notification event");
+
+    let (content, is_redacted, _) =
+        convert_message_like_event(&event).expect("converted notification");
+    assert!(!is_redacted);
+    match content {
+        EventContent::RtcNotification {
+            call_intent,
+            declined_by_user_ids,
+            active_call,
+            sender_ts,
+        } => {
+            assert_eq!(call_intent.as_deref(), Some("video"));
+            assert!(declined_by_user_ids.is_empty());
+            assert_eq!(active_call, None);
+            assert_eq!(sender_ts, Some(1_700_000_000_000));
+        }
+        other => panic!("expected rtc notification content, got {other:?}"),
+    }
+}
+
+#[test]
+fn hides_legacy_call_notify_and_rtc_member_message_like_events() {
+    for event_type in [
+        "org.matrix.msc4075.call.notify",
+        "m.call.notify",
+        "org.matrix.msc4143.rtc.member",
+        "m.rtc.member",
+    ] {
+        let event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+            "content": {
+                "application": "m.call",
+                "call_id": "",
+                "m.mentions": {
+                    "room": true,
+                    "user_ids": []
+                },
+                "notify_type": "ring"
+            },
+            "event_id": "$notify:example.com",
+            "origin_server_ts": 1_700_000_000_000u64,
+            "sender": "@alice:example.com",
+            "type": event_type
+        }))
+        .expect("matrixrtc message-like event");
+
+        assert!(
+            convert_message_like_event(&event).is_none(),
+            "expected {event_type} to be hidden from timeline"
+        );
+    }
+}
+
+#[test]
+fn hides_call_member_state_events_whether_active_or_empty() {
+    for event_type in [
+        "org.matrix.msc3401.call.member",
+        "m.call.member",
+        "org.matrix.msc4143.rtc.member",
+        "m.rtc.member",
+    ] {
+        assert!(
+            should_hide_state_event(event_type),
+            "expected {event_type} state event to be hidden"
+        );
+    }
+}
+
+#[test]
+fn hides_standalone_redaction_message_like_events() {
+    let event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "redacts": "$target:example.com"
+        },
+        "event_id": "$redaction:example.com",
+        "origin_server_ts": 1_700_000_000_000u64,
+        "sender": "@alice:example.com",
+        "type": "m.room.redaction"
+    }))
+    .expect("redaction event");
+
+    assert!(convert_message_like_event(&event).is_none());
+}
+
+#[test]
+fn converts_rtc_decline_to_call_timeline_content() {
+    let event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "m.relates_to": {
+                "rel_type": "m.reference",
+                "event_id": "$notification:example.com"
+            }
+        },
+        "event_id": "$decline:example.com",
+        "origin_server_ts": 1_700_000_001_000u64,
+        "sender": "@bob:example.com",
+        "type": "m.rtc.decline"
+    }))
+    .expect("rtc decline event");
+
+    let (content, is_redacted, _) = convert_message_like_event(&event).expect("converted decline");
+    assert!(!is_redacted);
+    match content {
+        EventContent::RtcDecline {
+            notification_event_id,
+        } => assert_eq!(notification_event_id, "$notification:example.com"),
+        other => panic!("expected rtc decline content, got {other:?}"),
+    }
+}
+#[test]
+fn non_matrix_urls_are_excluded_from_timeline_media() {
+    for source in [
+        "https://external.example/image",
+        "tungstn-media-playback://media",
+        "mxc://server/id?query",
+    ] {
+        let uri = matrix_sdk::ruma::OwnedMxcUri::from(source);
+        assert!(super::media_source_url(&MediaSource::Plain(uri.clone())).is_none());
+        assert!(
+            super::sticker_source_url(
+                &matrix_sdk::ruma::events::sticker::StickerMediaSource::Plain(uri)
+            )
+            .is_empty()
+        );
+    }
+}

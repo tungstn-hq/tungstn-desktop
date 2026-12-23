@@ -1,0 +1,3756 @@
+{
+  "app": {
+    "name": "Tungstn"
+  },
+  "auth": {
+    "accountCreationFallback": {
+      "description": "このプロバイダーは、作成後に Tungstn へ戻る新規登録に対応していません。ウェブサイトでアカウントの作成方法を確認してから、ここに戻って「ログイン」を選択してください。",
+      "title": "プロバイダーでアカウント作成方法を確認",
+      "unsupportedSignIn": "このプロバイダーは、Tungstn が対応しているログイン方法をまだ提供していません。ウェブサイトでアカウントのオプションを確認するか、別のサーバーを使って Tungstn にログインしてください。"
+    },
+    "accountProvider": "アカウントプロバイダー",
+    "actions": {
+      "backToSignIn": "ログインに戻る",
+      "connecting": "接続中…",
+      "continueWith": "{{provider}} で続行",
+      "createAccount": "アカウントを作成",
+      "forgotPassword": "パスワードをお忘れですか？",
+      "logOut": "ログアウト",
+      "openHomeserver": "ホームサーバーを開く",
+      "requestAnotherResetEmail": "メールを再送信",
+      "requestingResetEmail": "メールを送信中…",
+      "requestResetEmail": "リセットメールを送信",
+      "resetPassword": "パスワードをリセット",
+      "resettingPassword": "パスワードをリセット中…",
+      "signIn": "ログイン",
+      "signingIn": "ログイン中…",
+      "signInWithBrowser": "ブラウザーでログイン",
+      "useAnotherServer": "別のサーバーを使用"
+    },
+    "browserSignIn": {
+      "alternative": "別のブラウザーログインを使用",
+      "alternativesDescription": "お使いのアカウントでブラウザーログインができない場合は、以下のいずれかをお試しください。",
+      "failed": "ブラウザーでのログインを完了できませんでした。もう一度試すか、別のログイン方法を使用してください。",
+      "otherOptions": "その他のログイン方法",
+      "waiting": "ブラウザーでこのプロバイダーのログインを完了してください。戻ると Tungstn がこのデバイスのセットアップを案内します。"
+    },
+    "checkingProvider": "アカウントプロバイダーを確認中…",
+    "createAccountInBrowser": {
+      "returnDescription": "ブラウザーでこのプロバイダーのアカウントを作成してください。完了すると Tungstn にログインし、このデバイスのセットアップを案内します。新規アカウントの作成可否はプロバイダーによって決まります。",
+      "title": "ブラウザーでアカウントを作成",
+      "waiting": "ブラウザーでアカウント作成を完了してください。プロバイダーから Tungstn へ戻るのを待っています…"
+    },
+    "fields": {
+      "accountOrServer": "Matrix ID またはサーバー",
+      "accountServer": "サーバー名または URL",
+      "confirmNewPassword": "新しいパスワード（確認）",
+      "email": "メールアドレス",
+      "emailToken": "メールトークン",
+      "newPassword": "新しいパスワード",
+      "password": "パスワード",
+      "username": "ユーザー名"
+    },
+    "logout": {
+      "browser": "ブラウザー経由でログインした場合、ここでログアウトしてもブラウザーやログインプロバイダーからはログアウトされません。",
+      "checking": "リカバリーを確認中…",
+      "cleanupAccount": "{{account}} のデスクトップセッションが停止しました。",
+      "cleanupTitle": "ログアウト済み（クリーンアップの確認が必要）",
+      "continue": "ログアウトを続行",
+      "description": "このデスクトップセッションとローカルの暗号鍵を削除します。他のデバイスやアカウントのリカバリー設定はそのまま残ります。再度ログインする際は、新しいデバイスの確認が必要になります。",
+      "draftsIncomplete": "ローカルの暗号化された下書きを削除できませんでした。このデスクトッププロファイルを再び使用する前に、ディスク容量とファイルの権限を確認してください。",
+      "failed": "ログアウトを完了できませんでした。もう一度お試しください。このアカウントはアプリから削除されていません。",
+      "localIncomplete": "一部のローカル認証情報または暗号化ファイルの削除を確認できませんでした。このアカウントの自動ログインはブロックされています。ディスク容量とファイルの権限を確認してから、再度ログインしてローカルクリーンアップを再試行してください。クリーンアップが成功するまで、このデスクトッププロファイルを共有しないでください。",
+      "localUnknown": "ローカルクリーンアップの結果を確認できませんでした。現在のアプリバージョンで再起動し、このデスクトッププロファイルを共有する前にこのアカウントがまだ一覧に残っていないか確認してください。",
+      "recoveryEnabled": "リカバリーは設定されていますが、キーが保存済みかは確認できていません。ログアウトする前に、キーが手元にあることを確認してください。",
+      "recoveryMissing": "このデバイスではリカバリーの準備ができていません。保存済みのリカバリーキーや信頼済みの別デバイスがない場合、暗号化された履歴にアクセスできなくなる可能性があります。",
+      "recoverySaved": "このデスクトップで現在のリカバリーキーを保存済みと確認しています。ログアウトする前に、引き続きキーを取り出せることを確認してください。",
+      "recoveryUnknown": "リカバリーの状態を確認できませんでした。ログアウトする前に、保存済みのリカバリーキーまたは信頼済みの別デバイスがあることを確認してください。",
+      "reviewRecovery": "リカバリーオプションを確認",
+      "saveRecovery": "リカバリーキーを保存",
+      "serverUnconfirmed": "サーバー側でログアウトを確認できませんでした。ログイン済みの別のアプリからこのアカウントのセッション設定を開き、デバイス {{device}} を削除してください。サーバーログアウトを再試行するための認証情報はデスクトップに保持されません。",
+      "title": "{{name}} からログアウトしますか？"
+    },
+    "noSupportedSignIn": "このプロバイダーは、Tungstn が対応しているログイン方法をまだ提供していません。別のサーバーを使用するか、しばらくしてからもう一度お試しください。",
+    "qrFlow": {
+      "approve": "もう一方のデバイスでこのログインを承認してください。アプリから求められた場合は、この承認コードを確認してください。",
+      "back": "ログインに戻る",
+      "cancelHint": "キャンセルするとこのログインを中止します。未使用セッションの削除には時間がかかる場合があります。クリーンアップ結果が利用可能になったら確認してください。",
+      "checkFailed": "進行状況を確認できなかったため、QRコードと承認コードを非表示にしました。確認を再試行するか、このログインをキャンセルしてください。",
+      "closed": "このQR画面はすでに無効です。未完了のログインにはキャンセル要求が送信されました。クリーンアップ結果は引き続き確認できます。",
+      "codeHint": "もう一方のデバイスに表示されたコードを入力してください。コードが誤っているとログインは終了します。自分でQRコードをスキャンしていない場合はキャンセルしてください。",
+      "codeInvalid": "先頭の 0 を含め、2 桁の数字を入力してください。",
+      "codeLabel": "2桁の確認コード",
+      "codeUnconfirmed": "確認コードの送信を確認できませんでした。再送信は行われません。進行を待つか、キャンセルして新しくログインを開始してください。",
+      "continued": "アカウントを開きました。デバイスのセキュリティは別途確認されます。ログイン結果は引き続き確認できます。",
+      "continueFailed": "ログインは完了しましたが、そのアカウントがまだ利用可能か Tungstn で確認できませんでした。アカウントを開く操作を再試行するか、ログイン画面に戻って結果を確認してください。",
+      "continuing": "開く前にログイン済みアカウントを確認中…",
+      "ended": "このログイン試行は終了しました。「結果を確認」を開いて、経過とクリーンアップの要否を確認してください。",
+      "image": "別のデバイスからログインするためのQRコード",
+      "peer": "すでにログイン済みの対応アプリを使用してください。アカウントとサーバーはそのデバイス側で選択されます。接続サーバーは 2 台のデバイスの接続を仲介するためにのみ使用されます。",
+      "preview": "開発プレビュー: 対応するスキャン用アプリの検証を進めています。ログイン後、Tungstn はアカウントが利用可能か確認し、必要に応じてデバイスセキュリティのセットアップを開きます。",
+      "previewAction": "QRログインを試す（開発中）",
+      "receiving": "デバイス間で暗号化チャットの鍵を転送しています。ログインの完了を待っています…",
+      "retryCheck": "確認を再試行",
+      "retryContinue": "アカウントを再度開く",
+      "scan": "ログイン済みのアプリでこのコードをスキャンしてください。必ずご自身のアカウントでのみスキャンしてください。",
+      "server": "接続サーバー: {{server}}",
+      "show": "QRコードを表示",
+      "startFailed": "QRログインを開始できませんでした。もう一度試すか、パスワードまたはブラウザーでのログインに戻ってください。未完了の試行は後からクリーンアップ結果で確認できます。",
+      "starting": "QRコードを準備中…",
+      "submit": "確認コードを送信",
+      "submitted": "もう一方のデバイスの応答を待っています…",
+      "title": "別のデバイスでログイン",
+      "unavailable": "そのログインではアカウントを開けなくなりました。ログアウトされたか置き換えられた可能性があります。ログイン画面に戻って利用可能なアカウントを選ぶか、再度ログインしてください。前回の結果は引き続き確認できます。",
+      "unsupportedProgress": "このログインから Tungstn で表示できない進行状況が返されました。キャンセルを要求しました。利用可能になり次第クリーンアップ結果を確認するか、パスワードまたはブラウザーでのログインを使用してください。"
+    },
+    "qrReview": {
+      "acknowledge": "結果を確認しました",
+      "acknowledgement": "上記の結果とクリーンアップ手順を確認してください。確認済みにするとこの通知は閉じられます。",
+      "available": "前回のQRログインに確認が必要な結果があります。",
+      "cancelled": "このQRログインはキャンセルされました。",
+      "cancelling": "中断されたQRログインをキャンセルしています。クリーンアップは進行中ですが、完了を待つ間も Tungstn をそのまま使用できます。",
+      "checkFailed": "未完了のQRログインを確認できませんでした。もう一度試してクリーンアップ結果を確認してください。",
+      "description": "経過と、対応が必要なクリーンアップがないか確認してください。",
+      "failed": "このQRログインは完了しませんでした。代わりにパスワードまたはブラウザーでのログインを使用できます。",
+      "localCleanup": "未使用のローカルログインファイルの削除が保留中か、確認できませんでした。ディスク容量とファイルの権限を確認し、このデスクトッププロファイルを共有する前に Tungstn を再起動してクリーンアップを再試行してください。",
+      "reauthentication": "このデスクトップに保存済みのアカウントで再ログインが必要です。既存の暗号化ファイルは保持されています。そのアカウントでパスワードまたはブラウザーでのログインを使用してください。",
+      "releaseFailed": "確認済みの結果を閉じられませんでした。結果はまだ残っていますので、もう一度確認ボタンを押してください。",
+      "remoteCleanup": "{{userId}} の未使用のログインをサーバーから削除できませんでした。ログイン済みの別のアプリからそのアカウントのセッション設定を開き、セッション {{deviceId}} を削除してください。このデスクトップには削除を再試行するための認証情報が保存されていません。",
+      "review": "結果を確認",
+      "signedIn": "前回のQRログインが完了しました。アカウント切り替えでログイン済みのアカウントを確認してください。アカウントが表示されない場合は、Tungstn を再起動して保存済みアカウントを再読み込みしてください。デバイスのセキュリティとチャット利用状況は、開いたアカウントごとに表示されます。",
+      "title": "前回のQRログイン結果を確認",
+      "unknown": "このQRログインの結果を確認できませんでした。ログイン済みの別のアプリからアカウントのセッションを確認し、未使用のセッションを削除してください。"
+    },
+    "resetPassword": {
+      "doneDescription": "新しいパスワードでログインしてください。",
+      "doneTitle": "パスワードをリセットしました",
+      "emailSentDescription": "メール内のリンクを確認してから、ここで新しいパスワードを入力してください。",
+      "emailSentTitle": "メールを確認してください",
+      "errors": {
+        "emailNotSent": "新しいパスワードを設定する前に、リセットメールを送信してください。",
+        "emailRequired": "アカウントのメールアドレスを入力してください。",
+        "passwordMismatch": "パスワードが一致しません。",
+        "passwordRequired": "新しいパスワードを入力してください。",
+        "tokenRequired": "メールに記載されたトークンを入力してください。",
+        "weakPassword": "より強力なパスワードを設定してください。"
+      },
+      "requestDescription": "パスワードを変更する前に、ホームサーバーから確認用リンクが送信されます。",
+      "requestTitle": "パスワードをリセット",
+      "tokenDescription": "このホームサーバーでは、パスワード変更の前にメールに記載されたトークンが必要です。",
+      "tokenTitle": "メールトークンを入力"
+    },
+    "restore": {
+      "unavailable": "保存済みのアカウントをすべて復元できませんでした。プロファイルフォルダーにアクセスできることを確認してから、もう一度お試しください。"
+    },
+    "serverEntryHint": "example.org のようなサーバー名、または @you:example.org のような完全な Matrix ID を入力してください。メールアドレスではサーバーを特定できません。特定のサーバーへ直接接続するには完全な HTTPS URL を使用してください。",
+    "serverUnavailable": "このプロバイダーに接続できませんでした。アドレスとネットワーク接続を確認してから、もう一度お試しください。",
+    "sso": {
+      "cleanupFailed": "{{userId}} の未使用のログインセッションをサーバーから削除できませんでした。このアカウントのセキュリティ設定、またはログイン済みの別のアプリを開いて、セッション {{deviceId}} を削除してください。このアプリには、そのセッションの認証情報は保存されていません。"
+    },
+    "status": {
+      "loggingOut": "ログアウト中…"
+    },
+    "subtitle": {
+      "chooseProvider": "プロバイダーでログインまたはアカウントを作成",
+      "createAccount": "アカウントを作成",
+      "resetPassword": "パスワードをリセット",
+      "signIn": "続行するにはログインしてください"
+    },
+    "tokenRegistration": {
+      "checking": "登録オプションを確認中…",
+      "confirmPassword": "パスワード（確認）",
+      "create": "トークンでアカウントを作成",
+      "created": "{{userId}} としてアカウントを作成しました。",
+      "creating": "アカウントを作成中…",
+      "failed": "アカウント作成を確認できませんでした。再試行するか、アカウントが作成済みの場合はログインをお試しください。",
+      "invalidUsername": "このホームサーバーで有効なユーザー名を入力してください。",
+      "probeFailed": "このホームサーバーが登録トークンに対応しているか確認できませんでした。",
+      "rateLimited": "ホームサーバーへの試行回数が多すぎます。しばらく待ってからもう一度お試しください。",
+      "token": "登録トークン",
+      "tokenRejected": "ホームサーバーにより登録トークンが拒否されました。トークンを確認するか、管理者に新しいトークンを依頼してください。",
+      "unsupported": "ホームサーバーの登録要件が変更されました。利用可能な登録オプションをもう一度確認してください。",
+      "usernameTaken": "このユーザー名はすでに使用されています。別のユーザー名を入力してください。",
+      "weakPassword": "ホームサーバーの要件を満たすパスワードを設定してください。"
+    }
+  },
+  "avatarCrop": {
+    "errors": {
+      "loadFailed": "この画像を読み込めませんでした。"
+    },
+    "zoom": "ズーム"
+  },
+  "common": {
+    "actions": {
+      "add": "追加",
+      "apply": "適用",
+      "back": "戻る",
+      "cancel": "キャンセル",
+      "clear": "クリア",
+      "close": "閉じる",
+      "continue": "続行",
+      "copy": "コピー",
+      "create": "作成",
+      "delete": "削除",
+      "dismiss": "閉じる",
+      "done": "完了",
+      "download": "ダウンロード",
+      "forward": "転送",
+      "later": "後で",
+      "maximize": "最大化",
+      "minimize": "最小化",
+      "open": "開く",
+      "pause": "一時停止",
+      "play": "再生",
+      "preview": "プレビュー",
+      "refresh": "更新",
+      "remove": "削除",
+      "reset": "リセット",
+      "retry": "再試行",
+      "save": "保存",
+      "saveChanges": "変更を保存",
+      "saving": "保存中…",
+      "stop": "停止",
+      "toggleSidebar": "サイドバーを切り替え",
+      "tryAgain": "もう一度試す"
+    },
+    "cancel": "キャンセル",
+    "conjunction": {
+      "or": "または"
+    },
+    "errors": {
+      "copyFailed": "クリップボードにコピーできませんでした。もう一度お試しください。"
+    },
+    "refresh": "更新",
+    "retry": "再試行",
+    "status": {
+      "copied": "コピーしました",
+      "copiedToClipboard": "クリップボードにコピーしました",
+      "creating": "作成中…",
+      "deleting": "削除中…",
+      "disabled": "無効",
+      "enabled": "有効",
+      "loading": "読み込み中…",
+      "none": "なし",
+      "notSet": "未設定",
+      "removing": "削除中…",
+      "running": "実行中…",
+      "saving": "保存中…",
+      "savingEllipsis": "保存中…",
+      "signingOut": "ログアウト中…",
+      "unknown": "不明"
+    },
+    "unknown": "不明",
+    "values": {
+      "no": "いいえ",
+      "yes": "はい"
+    }
+  },
+  "directMessages": {
+    "newChat": {
+      "actions": {
+        "start": "開始",
+        "startChat": "チャットを開始",
+        "startChatButton": "チャットを開始"
+      },
+      "description": "既存のダイレクトメッセージを検索するか、Matrix ID を入力して新しいチャットを開始します。",
+      "errors": {
+        "noActiveSession": "アクティブなクライアントセッションがありません。"
+      },
+      "fields": {
+        "recipient": "宛先"
+      },
+      "placeholders": {
+        "recipient": "検索、または @user:server.com を入力"
+      },
+      "status": {
+        "lookingUp": "検索中…",
+        "starting": "開始中…"
+      },
+      "title": "新しいチャット"
+    }
+  },
+  "downloads": {
+    "actions": {
+      "downloading": "ダウンロード中",
+      "showInFolder": "フォルダーで表示"
+    },
+    "confirmOpen": "ダウンロードしたファイルを別のアプリケーションで開きますか？",
+    "errors": {
+      "missing": "そのファイルはダウンロード先に存在しません。"
+    },
+    "status": {
+      "downloaded": "ダウンロード済み",
+      "downloading": "ダウンロード中…",
+      "ready": "ダウンロード可能"
+    },
+    "toast": {
+      "ready": "ダウンロード完了"
+    }
+  },
+  "emoticons": {
+    "actions": {
+      "copyShortcode": "{{token}} をコピー",
+      "deleteEmojiNamed": ":{{shortcode}}: を削除",
+      "editEmojiNamed": ":{{shortcode}}: を編集"
+    },
+    "batch": {
+      "addMany_other": "{{count}}個の絵文字を追加",
+      "addOne": "絵文字を追加",
+      "chooseImages": "画像を選択",
+      "dropDescription": "8 MiB 以下の PNG、GIF、WebP、または JPEG ファイルを 1 つ以上選択してください。ショートコードはファイル名から自動入力され、用途は「{{usage}}」に設定されます。",
+      "dropTitle": "画像をここにドロップしてパックに追加",
+      "partialFailure": "{{succeeded}}個の絵文字を追加しましたが、{{failed}}個はアップロードできませんでした。",
+      "removeStaged": "{{name}} を削除",
+      "uploadingProgress": "{{total}}個中 {{done}}個を追加中…"
+    },
+    "dialogs": {
+      "deleteEmoji": {
+        "description": "「{{pack}}」から :{{shortcode}}: を削除します。",
+        "title": ":{{shortcode}}: を削除しますか？"
+      },
+      "deletePack": {
+        "confirm": "パックを削除",
+        "description_other": "このパックと含まれる {{count}}個の絵文字が完全に削除されます。",
+        "title": "「{{name}}」を削除しますか？"
+      }
+    },
+    "fields": {
+      "packName": "パック名",
+      "shortcode": "ショートコード",
+      "usage": "用途"
+    },
+    "pack": {
+      "empty": "このパックにはまだ絵文字がありません。",
+      "filterLabel": "ショートコードを絞り込み",
+      "filterPlaceholder": "ショートコードを絞り込み…",
+      "itemCount_other": "{{count}}個の絵文字",
+      "noMatches": "条件に一致する絵文字はありません。"
+    },
+    "placeholders": {
+      "shortcode": "party_cat"
+    },
+    "upload": {
+      "change": "変更",
+      "choose": "選択",
+      "clearSelected": "選択した画像を解除",
+      "formatHint": "8 MiB 以下の PNG・GIF・WebP・JPEG に対応。ドラッグ＆ドロップ、またはファイルを選択してください。",
+      "packIconOptional": "パックアイコン（任意）",
+      "replaceImage": "画像を置き換え（任意）",
+      "replacePackIcon": "パックアイコン"
+    },
+    "validation": {
+      "fileTooLarge": "絵文字およびスタンプ画像は 8 MiB 以下にしてください。",
+      "shortcodeDuplicate": "このショートコードはすでにこのパック内に存在します。",
+      "shortcodeInvalid": "英数字、アンダースコア、ハイフン、プラス記号のみ使用できます（スペース不可）。"
+    }
+  },
+  "ignoredUsers": {
+    "actions": {
+      "ignoreUser": "ユーザーを無視",
+      "unignoreUser": "無視を解除"
+    },
+    "dialog": {
+      "confirm": "無視する",
+      "description": "今後、このユーザーからのメッセージや招待は無視されます。",
+      "title": "{{name}} を無視しますか？"
+    },
+    "settings": {
+      "addButton": "無視する",
+      "addLabel": "無視する Matrix ユーザー ID",
+      "addPlaceholder": "@user:example.org",
+      "description": "このアカウントで今後のメッセージや招待を無視するユーザーを管理します。",
+      "empty": "無視しているユーザーはいません。",
+      "loading": "無視しているユーザーを読み込み中",
+      "noMatches": "条件に一致するユーザーはいません。",
+      "searchPlaceholder": "無視しているユーザーを絞り込み",
+      "title": "無視しているユーザー"
+    },
+    "status": {
+      "ignored": "{{userId}} を無視しました",
+      "unignored": "{{userId}} の無視を解除しました"
+    }
+  },
+  "inbox": {
+    "caughtUp": "すべて確認済みです。",
+    "connection": "更新できませんでした。現在取得済みの会話を表示しています。",
+    "draft": "下書き",
+    "earlierMentions_other": "以前（{{count}}件）",
+    "filters": {
+      "direct": "ダイレクトメッセージ",
+      "drafts": "下書き",
+      "invitations_other": "招待（{{count}}件）",
+      "label": "受信トレイのフィルター",
+      "mentions": "メンション",
+      "unread": "未読"
+    },
+    "find": "会話を検索",
+    "includeMuted": "ミュート中を含める",
+    "loading": "会話を読み込み中…",
+    "mentionCount_other": "未読のメンション {{count}}件",
+    "mentionedYou": "メンションされました",
+    "missingEvent": "そのメッセージは利用できません。前回の閲覧位置を復元できませんでした。",
+    "noConversations": "まだ会話がありません。招待を確認するか、新しいチャットを始めるか、ルームに参加してください。",
+    "noMatches": "条件に一致する会話はありません。",
+    "noPreview": "プレビューなし",
+    "notificationAccount": "この会話を開くには、通知元のアカウントにログインしてください。",
+    "noUnreadMentions": "未読のメンションはありません。",
+    "open": "受信トレイを開く",
+    "openLatest": "最新のメッセージを開く",
+    "restoreFailed": "前回の閲覧位置を読み込めませんでした。接続を確認してから、もう一度お試しください。",
+    "restorePending": "前回の会話を読み込んでいます。再接続を待つ間も他の画面を閲覧できます。",
+    "showMore": "さらに会話を表示",
+    "stay": "受信トレイにとどまる",
+    "title": "受信トレイ",
+    "unavailable": "この会話は表示できなくなりました。",
+    "unreadCount_other": "未読 {{count}}件",
+    "unreadMention": "未読のメンション"
+  },
+  "invite": {
+    "actions": {
+      "roomInvite": "ルームに招待",
+      "spaceInvite": "ユーザーを招待",
+      "spaceInviteContext": "スペースに招待"
+    },
+    "dialog": {
+      "description": "@user:server.com の形式で Matrix ユーザー ID を入力してください。",
+      "roomTitle": "{{name}} に招待",
+      "spaceTitle": "{{name}} に招待",
+      "submit": "招待を送信",
+      "userIdLabel": "Matrix ユーザー ID"
+    }
+  },
+  "nativeShutdown": {
+    "acknowledge": "わかりました",
+    "forceStop": "クリーンアップを完了せずに終了",
+    "keepWaiting": "待機を続ける",
+    "localDetail": "一部のローカル一時データをこのデバイスから削除できませんでした。次回起動時に Tungstn がローカルクリーンアップを再試行します。",
+    "remoteDetail": "一時ログインセッションをアカウントから削除できませんでした。ログイン済みの別のデバイスから不要なセッションを確認・削除してください。",
+    "reviewMessage": "続行する前にこの結果を確認してください。",
+    "reviewTitle": "ログインのクリーンアップに確認が必要です",
+    "unknownDetail": "ログインのクリーンアップが完了したか Tungstn で確認できませんでした。アカウント上に一時セッションが残っているか、ローカルクリーンアップが未完了の可能性があります。ログイン済みの別のデバイスから不要なセッションを確認・削除してください。",
+    "waitDetail": "完了まで数分かかる場合があります。待機すると Tungstn が一時ログインセッションを削除します。今すぐ終了すると、アカウントにセッションが残ったり、このデバイスに一時データが残ったりする場合があります。",
+    "waitQuit": "終了前にクリーンアップを行っています。",
+    "waitRestart": "再起動前にクリーンアップを行っています。",
+    "waitTitle": "ログインのクリーンアップを実行中"
+  },
+  "navigation": {
+    "event": {
+      "account": "{{account}} で開く",
+      "accountUnavailable": "このアカウントではこのメッセージを表示できません。",
+      "keys": "このメッセージの暗号鍵がまだ利用できません。鍵を復元または受信してから再試行してください。",
+      "loading": "メッセージを開いています…",
+      "unavailable": "このアカウントではこのメッセージを表示できません。再試行するか、別のアカウントを選択してください。"
+    }
+  },
+  "roomEmoticons": {
+    "actions": {
+      "addEmoji": "絵文字を追加",
+      "clearing": "クリア中…",
+      "createPack": "パックを作成",
+      "editPack": "パックを編集",
+      "favorite": "お気に入り",
+      "favorited": "お気に入り登録済み",
+      "newPack": "新規パック",
+      "relink": "絵文字を紐付け",
+      "relinking": "紐付け中…",
+      "requesting": "リクエスト中…",
+      "requestRepair": "修復をリクエスト",
+      "savePack": "パックを保存",
+      "synthesizeMetadata": "修復情報を作成",
+      "synthesizing": "修復情報を作成中…"
+    },
+    "empty": {
+      "editable": "ルームの絵文字パックはまだありません。",
+      "readonly": "このルームには公開されているカスタム絵文字パックがありません。"
+    },
+    "health": {
+      "atRisk": {
+        "description": "この絵文字には修復情報がありますが、検証済みのローカルコピーも修復用の参照先もありません。",
+        "label": "要注意",
+        "lastVerified": "この絵文字には修復情報がありますが、検証済みのローカルコピーも修復用の参照先もありません。最後に検証された画像: {{url}}"
+      },
+      "cached": {
+        "description": "このデバイスに、この絵文字の検証済みコピーが保存されています。",
+        "label": "このデバイスに保存済み"
+      },
+      "healthy": {
+        "description": "この絵文字には修復情報と、Tungstn が利用できる画像の参照先があります。",
+        "label": "正常"
+      },
+      "missingMetadata": {
+        "description": "この絵文字にはまだ修復情報がありません。",
+        "label": "修復情報なし"
+      },
+      "orphaned": {
+        "description": "この修復情報は、このルームのパック内のどの絵文字とも一致していません。",
+        "label": "未紐付けの修復情報"
+      },
+      "repairRequested": {
+        "description": "この絵文字には修復リクエストが出されています。",
+        "label": "修復リクエスト中"
+      },
+      "stale": {
+        "description": "最近、このデバイスでこの絵文字をダウンロードまたは検証できませんでした。",
+        "label": "検証不可"
+      },
+      "summaryIssues": "{{total}}個中 {{issues}}個に確認が必要",
+      "summaryOk": "{{total}}個の絵文字を管理中",
+      "title": "絵文字の状態"
+    },
+    "packs": {
+      "title": "ルームパック"
+    },
+    "placeholders": {
+      "newImageKey": "絵文字のショートコード",
+      "packName": "パック名"
+    },
+    "relink": {
+      "shortcodeLabel": "修復情報 {{recordId}} の絵文字ショートコード"
+    },
+    "repairAuthority": "このルームの修復権限を持っています。完全な編集権限がなくても、検証済みの絵文字の参照先を公開できます。",
+    "repairRequest": {
+      "claimedBy": "{{userId}} が {{time}} まで担当中",
+      "compactRequestedBy": "{{userId}} · 試行 {{attempts}}",
+      "requestedBy": "{{userId}} によるリクエスト · 試行 {{attempts}}",
+      "title": "修復リクエスト中"
+    },
+    "status": {
+      "loading": "ルーム絵文字を読み込み中…"
+    },
+    "warnings": {
+      "activeRepair": {
+        "description": "1 つの絵文字につき送信できるリクエストは 1 件のみです。新しい修復用の参照先が公開されると、リクエストは自動的にクリアされます。",
+        "title_other": "{{count}}件の絵文字修復リクエストが進行中です。"
+      },
+      "missingMetadata": {
+        "description": "ルームの現在のパックをもとに、これらの絵文字それぞれの修復情報を作成できます。",
+        "title_other": "{{count}}個のルーム絵文字に修復情報が必要です。"
+      },
+      "orphanedMetadata": {
+        "description": "画像を再び見つけられるよう、各修復情報を対応する絵文字に紐付けてください。",
+        "title_other": "{{count}}件の修復情報がこのルームの絵文字と一致していません。"
+      }
+    }
+  },
+  "roomList": {
+    "actions": {
+      "addToSpace": "スペースに追加",
+      "cancelRequest": "リクエストをキャンセル",
+      "checkAccess": "アクセスを確認",
+      "join": "参加",
+      "requestAccess": "参加をリクエスト"
+    },
+    "addRoom": {
+      "access": {
+        "title": "プライバシーとアクセス"
+      },
+      "dialog": {
+        "addToSpaceDescription": "新しいルームを作成するか、既存のルームをリンクするか、アドレス指定でルームに参加してこのスペースに追加します。",
+        "addToSpaceTitle": "{{spaceName}} に追加",
+        "description": "既存のルームに参加するか、新しいルームを作成します。",
+        "title": "参加または作成"
+      },
+      "encryption": {
+        "description": "非公開ルームにおすすめです。一度有効にすると後から無効にできません。",
+        "publicDisabled": "公開ルームではエンドツーエンド暗号化を使用できません。",
+        "title": "暗号化を有効にする"
+      },
+      "errors": {
+        "emptyAddress": "このルームの公開アドレスを入力してください。",
+        "emptyName": "ルーム名を入力してください。",
+        "emptySpaceAddress": "このスペースの公開アドレスを入力してください。",
+        "emptySpaceName": "スペース名を入力してください。",
+        "noActiveClient": "アクティブなクライアントがありません。"
+      },
+      "existing": {
+        "description": "既存のルームまたはサブスペースを {{spaceName}} に追加します。",
+        "empty": "追加できるルームやスペースが見つかりませんでした。",
+        "listLabel": "追加可能なルームとスペース",
+        "searchLabel": "ルームとスペースを絞り込み",
+        "searchPlaceholder": "ルームやスペースを検索"
+      },
+      "fields": {
+        "channelName": "ルーム名",
+        "channelType": "種類",
+        "optional": "任意",
+        "roomAddress": "ルームアドレス",
+        "roomAddressDescription": "このルームの公開ディレクトリアドレス。",
+        "spaceAddress": "スペースアドレス",
+        "spaceAddressDescription": "このスペースの公開ディレクトリアドレス。",
+        "spaceName": "スペース名",
+        "topic": "トピック"
+      },
+      "join": {
+        "blocked": "このルームには直接参加できません。ルームのモデレーターに招待を依頼してください。",
+        "description": "エイリアスまたはルーム ID でルームやスペースに参加します。",
+        "knockReason": "モデレーターへのメッセージ",
+        "knockReasonPlaceholder": "参加をリクエストする理由（任意）",
+        "memberCount_other": "{{count}}人のメンバー",
+        "spaceContextDescription": "スペース内から参加すると、参加したルームはそのスペースにもリンクされます。",
+        "status": {
+          "detailsUnavailable": "詳細を取得できません",
+          "inviteOnly": "招待が必要",
+          "joinable": "参加可能",
+          "pending": "リクエスト保留中",
+          "requestAccess": "承認が必要"
+        }
+      },
+      "options": {
+        "type": {
+          "space": {
+            "description": "関連するテキストルームとボイスルームをまとめます。",
+            "label": "スペース"
+          },
+          "textChat": {
+            "description": "メッセージやファイルをやり取りし、履歴が残るルーム。",
+            "label": "テキストチャット"
+          },
+          "voiceChat": {
+            "description": "音声通話専用のルーム。",
+            "label": "ボイスチャット"
+          }
+        },
+        "visibility": {
+          "private": {
+            "description": "招待制で、公開ディレクトリには表示されません。",
+            "label": "非公開"
+          },
+          "public": {
+            "description": "公開ディレクトリに掲載されます。",
+            "label": "公開"
+          },
+          "restricted": {
+            "description": "この親スペースのメンバーが参加できます。",
+            "label": "制限付き"
+          }
+        }
+      },
+      "placeholders": {
+        "channelName": "一般",
+        "roomAddress": "my-room",
+        "spaceAddress": "my-space",
+        "spaceName": "コミュニティ",
+        "spaceTopic": "スペースの概要（任意）",
+        "topic": "トピック（任意）",
+        "voiceTopic": "このボイスルームの用途は？"
+      },
+      "toolbar": {
+        "create": "作成",
+        "existingRoom": "既存のルーム",
+        "joinByAddress": "アドレスで参加",
+        "label": "ダイアログモード"
+      }
+    },
+    "empty": {
+      "directMessages": "ダイレクトメッセージはまだありません。",
+      "rooms": "ここにはまだルームがありません。"
+    },
+    "fields": {
+      "roomOrSpaceAddress": "ルームまたはスペースのアドレス"
+    },
+    "joinDialog": {
+      "description": "#general:matrix.org のようなルームエイリアス、またはルーム ID を入力してください。",
+      "title": "ルームまたはスペースに参加"
+    },
+    "kinds": {
+      "room": "ルーム",
+      "space": "スペース"
+    },
+    "newChat": "新しいチャット",
+    "otherRooms": {
+      "empty": {
+        "description": "どのスペースにも属していないルームがここに表示されます。",
+        "title": "その他のルーム"
+      }
+    },
+    "placeholders": {
+      "roomOrSpaceAddress": "#room:matrix.org または !roomId:server"
+    },
+    "resize": "ルーム一覧の幅を変更または折りたたむ",
+    "room": {
+      "actions": {
+        "copyAddress": "ルームアドレスをコピー",
+        "editRoom": "ルームを編集",
+        "leaveRoom": "ルームを退出",
+        "muteRoom": "ルームをミュート",
+        "useDefaultNotifications": "デフォルトの通知を使用"
+      },
+      "invitedBadge": "招待",
+      "leaveDialog": {
+        "action": "ルームを退出",
+        "description": "このルームはルーム一覧から削除されます。再度参加するには招待が必要になる場合があります。",
+        "leaving": "退出中…",
+        "title": "{{roomName}} を退出しますか？"
+      }
+    },
+    "search": {
+      "clear": "ルーム検索をクリア",
+      "directMessages": "ダイレクトメッセージを検索",
+      "noResults": "一致するルームがありません。",
+      "otherRooms": "その他のルームを検索"
+    },
+    "sections": {
+      "messages": "メッセージ",
+      "rooms": "ルーム",
+      "voice": "ボイスルーム"
+    },
+    "sidebar": {
+      "home": "メッセージ",
+      "homeUnread": "{{label}}（未読 {{displayCount}}件）",
+      "joinOrCreate": "参加または作成",
+      "otherRooms": "その他のルーム"
+    },
+    "spaceFallback": "スペース",
+    "spaceHeader": {
+      "open": "{{name}} を開く"
+    },
+    "spaces": {
+      "reorder": "{{name}} の並び替え"
+    },
+    "status": {
+      "joining": "参加中…"
+    },
+    "sync": {
+      "loading": "ルームを読み込み中…",
+      "offline": "Matrix への接続を待っています。",
+      "recovering": "Matrix に再接続中…",
+      "unavailable": "ルームの同期を利用できません。"
+    },
+    "userMenu": {
+      "copyUserId": "ユーザー ID をコピー",
+      "open": "ユーザーメニューを開く",
+      "switchAccount": "アカウントを切り替え"
+    }
+  },
+  "roomPeople": {
+    "advanced": "高度な権限",
+    "applyRole": "ロールを適用",
+    "audience": {
+      "admins": "管理者以上",
+      "custom": "レベル {{level}} 以上のユーザー",
+      "default": "デフォルトロール以上（レベル {{level}}）",
+      "members": "メンバー以上",
+      "moderators": "モデレーター以上",
+      "named": "{{role}} 以上"
+    },
+    "ban": "{{person}} をBAN",
+    "banReason": "{{person}} を {{name}} からBANしますか？理由を入力できます。",
+    "changed": "編集している間にこの設定が変更されました。一度閉じて開き直し、現在の値を確認してください。",
+    "changePerson": "{{person}} のロールを変更",
+    "changeRole": "ロールを変更",
+    "current": "現在: {{value}}",
+    "customRole": "{{role}}（レベル {{level}}）",
+    "find": "メンバーを検索",
+    "membersReadOnly": "現在のロールではメンバー一覧を閲覧できます。他のメンバーのロールを変更するには、ロールの管理権限が必要です。",
+    "mute": "{{person}} をミュート",
+    "noMatches": "メンバーが見つかりません。",
+    "promoteEqualTitle": "{{person}} を自分と同じレベルに昇格しますか？",
+    "promoteEqualWarning": "{{person}} に {{role}} ロールを付与すると、ご自身の権限レベルと同じになります。以降、このメンバーのロールを下げたり除外したりできなくなります。",
+    "refresh": "メンバーと権限を更新",
+    "refreshAfterSave": "変更を保存しました。最新の設定を表示するには更新してください。{{reason}}",
+    "roleScope": "{{name}} 内での {{id}} のロールのみを変更します。",
+    "rules": {
+      "allowed": "この権限を持っています。",
+      "apply": "権限を適用",
+      "change": "権限を変更",
+      "children": "ルームやサブスペースを追加・削除できるユーザー",
+      "editQuestion": "権限を変更。{{question}}",
+      "invite": "メンバーを招待できるユーザー",
+      "joinVoice": "音声通話に参加できるユーザー",
+      "pins": "メッセージをピン留めできるユーザー",
+      "readOnly": "これらの権限を閲覧できます。変更できるユーザー: {{audience}}。",
+      "restricted": "現在のロールにはこの権限がありません。",
+      "roomScope": "{{name}} の全員に適用する、最低限必要なロールを選択してください。",
+      "spaceScope": "{{name}} の全員に適用する、最低限必要なロールを選択してください。このスペース内のルームには独自の権限が設定されます。",
+      "topic": "トピックを編集できるユーザー"
+    },
+    "search": "名前または Matrix ID で検索",
+    "unban": "{{id}} の再参加を許可しますか？",
+    "unmute": "{{person}} のミュートを解除",
+    "waitForUpdate": "現在の更新が完了するまでお待ちください。",
+    "yourRole": "現在のロールは {{role}} です。"
+  },
+  "roomProfile": {
+    "avatar": "アバター",
+    "name": "名前",
+    "topic": "トピック"
+  },
+  "roomSettings": {
+    "access": {
+      "directoryVisibilityDescription": "公開ルームディレクトリでこのルームを検索できるようにします。",
+      "fields": {
+        "directoryVisibility": "ルームディレクトリに掲載",
+        "guestAccess": "ゲストのアクセスを許可",
+        "historyVisibility": "履歴の公開範囲",
+        "joinRule": "参加ルール"
+      },
+      "guestAccessDescription": "ホームサーバーがゲストに対応している場合、ゲストユーザーの参加を許可します。",
+      "loading": "アクセス設定を読み込み中…",
+      "protocolValue": "現在のプロトコル値: {{value}}",
+      "warnings": {
+        "encryptedPublic": "すべてのメンバーが公開を前提としている場合を除き、暗号化ルームは通常、非公開のままにすることをおすすめします。",
+        "publicWithoutAlias": "正規エイリアスを設定すると、公開ルームを共有・発見しやすくなります。",
+        "publicWorldReadable": "このルームを見つけた人は誰でも履歴を閲覧できるようになります。"
+      }
+    },
+    "advanced": {
+      "history": {
+        "openPredecessor": "開く",
+        "openSuccessor": "開く",
+        "predecessor": "{{roomId}} を置き換え",
+        "successor": "置き換え先: {{roomId}}",
+        "title": "アップグレード履歴"
+      },
+      "upgrade": {
+        "action": "ルームをアップグレード",
+        "disabled": {
+          "already-default": "このルームはすでにホームサーバーのデフォルトバージョンです。",
+          "already-replaced": "このルームにはすでに置き換え先のルームがあります。",
+          "capability-loading": "ルームバージョン情報を読み込み中です。",
+          "permission-denied": "このルームをアップグレードする権限がありません。",
+          "permissions-loading": "権限を読み込み中です。"
+        },
+        "noTarget": "現在推奨されているアップグレード先はありません。",
+        "replacementCreated": "置き換え先のルームを作成しました: {{roomId}}",
+        "target": "対象: ルームバージョン {{version}}",
+        "title": "アップグレード",
+        "upgrading": "アップグレード中…"
+      },
+      "version": {
+        "available": "利用可能なバージョン",
+        "current": "現在: {{version}}",
+        "default": "ホームサーバーのデフォルト",
+        "title": "ルームバージョン"
+      }
+    },
+    "aliases": {
+      "addAlias": "エイリアスを追加",
+      "adding": "追加中…",
+      "badgeLocal": "ローカル",
+      "badgePrimary": "メイン",
+      "canonicalAlias": "正規エイリアス",
+      "canonicalDescription": "メインのルームアドレスに設定するには、その正規エイリアスがすでに存在している必要があります。",
+      "clearPrimaryTooltip": "メインアドレスを解除",
+      "copyAlias": "{{alias}} をコピー",
+      "copyLink": "リンクをコピー",
+      "customAliasLabel": "カスタム正規エイリアス",
+      "customOption": "カスタムアドレス…",
+      "deleteDialog": {
+        "description": "ルームディレクトリからこのアドレスの公開を取り消します。",
+        "descriptionPrimary": "ルームディレクトリからこのアドレスの公開を取り消し、メインアドレスの設定も解除します。",
+        "title": "「{{alias}}」を削除しますか？"
+      },
+      "description": "共有や検索に使われるルームアドレスを管理します。",
+      "empty": "公開されているローカルエイリアスはありません。",
+      "filterLabel": "アドレスを絞り込み",
+      "filterPlaceholder": "アドレスを絞り込み…",
+      "formatHint": "形式: #name:server.org",
+      "noMatches": "条件に一致するアドレスはありません。",
+      "permalinkDescription": "このルームの共有用 matrix.to リンク。",
+      "permalinkLabel": "パーマリンク",
+      "removeNamed": "{{alias}} を削除",
+      "roomAliasLabel": "ルームエイリアス",
+      "setAsPrimaryDescription": "追加後、このアドレスをルームのメインアドレスとして表示します。",
+      "setAsPrimaryLabel": "メインアドレスとして設定",
+      "setPrimary": "メインに設定",
+      "setPrimaryTooltip": "{{alias}} をメインアドレスに設定",
+      "title": "エイリアス",
+      "validation": {
+        "duplicate": "そのエイリアスはこのルームですでに公開されています。",
+        "invalid": "#name:server.org の形式で有効なエイリアスを入力してください。"
+      }
+    },
+    "bridges": {
+      "creator": "作成者",
+      "empty": "このルームにはブリッジの状態イベントがありません。",
+      "eventType": "状態イベント",
+      "loading": "ブリッジを読み込み中…",
+      "manager": "管理者",
+      "network": "ネットワーク",
+      "open": "開く",
+      "unknownChannel": "不明なチャンネル",
+      "unknownProtocol": "不明なプロトコル"
+    },
+    "cards": {
+      "access": {
+        "description": "参加できる人、履歴の閲覧範囲、ルームの公開設定を選びます。",
+        "title": "参加と公開範囲"
+      },
+      "advanced": {
+        "description": "互換性の確認やルームのアップグレードを行います。",
+        "title": "互換性とアップグレード"
+      },
+      "bridges": {
+        "description": "ブリッジ接続とその Matrix 状態を確認します。",
+        "title": "接続中のネットワーク"
+      },
+      "emoticons": {
+        "description": "このルームに保存されている絵文字パックを作成・管理します。",
+        "title": "ルーム絵文字"
+      },
+      "general": {
+        "description": "ルーム名、トピック、アバターを変更します。",
+        "title": "ルームプロフィール"
+      },
+      "members": {
+        "description": "メンバーを検索し、このルームでのロールを管理します。",
+        "title": "ルームメンバー"
+      },
+      "notifications": {
+        "description": "このルームの通知モードと通知音を選びます。",
+        "title": "ルーム通知"
+      },
+      "people": {
+        "description": "このルームへの参加待ちリクエストを確認します。",
+        "title": "保留中のリクエスト"
+      },
+      "pollHistory": {
+        "description": "このルームのタイムラインで見つかった投票を確認します。",
+        "title": "投票アーカイブ"
+      },
+      "roles": {
+        "description": "これらの権限はこのルームの全員に適用されます。特定のメンバーのロールを変更するには「メンバー」を開いてください。",
+        "title": "ルーム権限"
+      },
+      "security": {
+        "description": "暗号化、識別子、ルームバージョンのメタデータを確認します。",
+        "title": "ルームのセキュリティ"
+      },
+      "soundboard": {
+        "description": "ルームのサウンドボードパックと音声通話のモデレーションルールを管理します。",
+        "title": "ルームサウンドボード"
+      }
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "切り抜きを適用",
+        "change": "アバターを変更",
+        "cropDescription": "ルームのアバターとして使用する画像の範囲を選択してください。",
+        "cropTitle": "アバターの位置を調整",
+        "markedForRemoval": "アバターは削除されます。",
+        "remove": "アバターを削除",
+        "selected": "選択中: {{name}}"
+      },
+      "errors": {
+        "emptyName": "ルーム名は空にできません。"
+      }
+    },
+    "leave": {
+      "action": "ルームを退出",
+      "description": "このルームを退出し、現在のチャット一覧から削除します。",
+      "leaving": "退出中…",
+      "title": "ルームを退出"
+    },
+    "members": {
+      "knockRequests": {
+        "accept": "リクエストを承認",
+        "ban": "リクエスト送信者をBAN",
+        "decline": "リクエストを拒否",
+        "title": "参加リクエスト"
+      },
+      "loading": "メンバーを読み込み中…",
+      "roles": {
+        "administrator": "管理者",
+        "creator": "作成者",
+        "level": "レベル {{level}}",
+        "member": "メンバー",
+        "moderator": "モデレーター"
+      }
+    },
+    "notifications": {
+      "counts": {
+        "highlights": "ハイライト",
+        "notifications": "通知",
+        "unread": "未読"
+      },
+      "defaultRule": "デフォルト: {{rule}}",
+      "descriptions": {
+        "all": "このルームのすべてのメッセージを通知します。",
+        "default": "このルーム種別に対するアカウントの通知ルールを使用します。",
+        "mentions": "メンションとキーワード一致のみ通知します。",
+        "mute": "このルームからの通知をオフにします。"
+      },
+      "effectiveRule": "適用中のルール: {{rule}}",
+      "encryption": {
+        "encrypted": "暗号化済み",
+        "unencrypted": "未暗号化"
+      },
+      "globalSettings": "全体設定",
+      "loading": "通知設定を読み込み中…",
+      "messageSound": {
+        "globalDescription": "ルーム専用の通知音を設定するまで、全体設定のメッセージ音を使用します。",
+        "roomDescription": "このルームでは全体設定のメッセージ音の代わりに使用されます。",
+        "title": "メッセージ音"
+      },
+      "modes": {
+        "all": "すべてのメッセージ",
+        "default": "デフォルト",
+        "mentions": "メンションとキーワード",
+        "mute": "ミュート"
+      },
+      "modeTitle": "通知モード",
+      "muted": "ミュート中",
+      "roomType": {
+        "direct": "ダイレクトチャット",
+        "room": "ルーム"
+      },
+      "soundDescription": "このアカウントとデバイスで使用する、このルームのメッセージ音を選択します。",
+      "soundReset": "全体設定を使用",
+      "soundTitle": "ルーム通知音",
+      "stateTitle": "現在の状態"
+    },
+    "people": {
+      "empty": "保留中の参加リクエストはありません。",
+      "loading": "参加リクエストを読み込み中…"
+    },
+    "pollHistory": {
+      "answers": "選択肢",
+      "created": "作成日時",
+      "empty": "このルームには投票がありません。",
+      "ended": "終了済み",
+      "event": "イベント",
+      "loading": "投票履歴を読み込み中…",
+      "responses": "回答数",
+      "unsupported": "このルームでは投票履歴を利用できません。"
+    },
+    "roleNames": {
+      "add": "ロール名を追加",
+      "addTitle": "ロール名を追加",
+      "creatorReadOnly": "無制限 · 読み取り専用",
+      "deleteConfirm": "名前を削除",
+      "deleteDescription": "レベル {{level}} のラベルのみを削除します。メンバーの現在の権限レベルと権限は変わりません。",
+      "deleteRow": "{{name}} を削除",
+      "deleteTitle": "ロール名「{{name}}」を削除しますか？",
+      "description": "権限を変えずに、権限レベルに名前・色・装飾を付けます。",
+      "dialogDescription": "ラベルは数値の権限レベルを表す表示名であり、メンバーができる操作は変わりません。",
+      "editRow": "{{name}} を編集",
+      "editTitle": "ロール名を編集",
+      "empty": "カスタムロール名はまだありません。",
+      "errors": {
+        "duplicateLevel": "レベル {{level}} にはすでにロール名が設定されています。",
+        "emptyName": "ロール名を入力してください。",
+        "iconTooLarge": "ロールアイコン画像は 8 MiB 以下にしてください。",
+        "invalidColor": "#E5484D のような 6 桁の16進数カラーを入力してください。",
+        "invalidLevel": "権限レベルは整数で入力してください。"
+      },
+      "fields": {
+        "color": "色",
+        "colorPicker": "ロールの色を選択",
+        "icon": "アイコン",
+        "level": "権限レベル",
+        "name": "ロール名",
+        "namePlaceholder": "ヘルパー"
+      },
+      "icon": {
+        "chooseEmoji": "絵文字を選択",
+        "clear": "アイコンをクリア",
+        "emoji": "絵文字",
+        "emojiInput": "ロール絵文字",
+        "hidePicker": "ピッカーを閉じる",
+        "image": "画像",
+        "none": "なし",
+        "upload": "画像をアップロード",
+        "uploading": "アップロード中…",
+        "uploadInput": "ロールアイコンをアップロード"
+      },
+      "memberCount_other": "{{count}}人のメンバー",
+      "mscSourceNotice": "m.room.power_level_tags (MSC3949) から読み込みました。保存時は Cinny 形式 (in.cinny.room.power_level_tags) で書き込まれます。",
+      "nameThisLevel": "このレベルに名前を付ける",
+      "readOnly": "ロール名を閲覧できますが、編集するには権限が必要です。",
+      "title": "ロール名",
+      "untagged": "ラベルなし"
+    },
+    "roles": {
+      "currentPower": "現在: {{level}}",
+      "currentPowerInfinite": "現在: 無制限",
+      "defaults": {
+        "description": "ルーム操作の基本となる必要権限レベルを設定します。",
+        "title": "デフォルト権限レベル"
+      },
+      "events": {
+        "current": "現在: {{level}}",
+        "description": "特定の Matrix イベント種別の必要権限レベルを上書きします。",
+        "editPower": "イベント権限レベル",
+        "empty": "イベントごとの上書き設定はありません。",
+        "power": "権限レベル",
+        "reset": "イベントの上書きをリセット",
+        "title": "イベントの上書き",
+        "type": "イベント種別"
+      },
+      "loading": "ロールを読み込み中…",
+      "moderation": {
+        "bannedTitle": "BANされたユーザー",
+        "description": "この{{target}}でミュート中・BANされたユーザーを確認します。",
+        "mutedDetails": "権限 {{level}} / メッセージしきい値 {{threshold}}",
+        "mutedTitle": "ミュート中のユーザー",
+        "title": "モデレーション",
+        "unban": "BANを解除",
+        "unmute": "ミュートを解除"
+      },
+      "target": "ルーム",
+      "users": {
+        "description": "Matrix の権限レベルが個別に設定されているユーザーを編集します。",
+        "editPower": "ユーザーの権限レベル",
+        "empty": "個別に権限レベルが設定されているユーザーはいません。",
+        "reset": "ユーザーの権限レベルをリセット",
+        "title": "個別ユーザーロール"
+      }
+    },
+    "security": {
+      "encryption": {
+        "confirmAction": "暗号化を有効にする",
+        "confirmDescription": "このルームの暗号化は後からオフにできません。今後の暗号化メッセージを読むには、メンバーにルーム鍵が必要になります。",
+        "confirmTitle": "暗号化を有効にしますか？",
+        "disabledDescription": "エンドツーエンド暗号化を有効にできますが、一度有効にすると後から無効にできません。",
+        "enable": "暗号化を有効にする",
+        "enabledDescription": "このルームではエンドツーエンド暗号化が有効です。",
+        "irreversible": "この変更は元に戻せず、今後のメッセージにはルーム鍵が必要になります。",
+        "permissionsLoading": "権限を読み込み中です。",
+        "title": "暗号化"
+      },
+      "facts": {
+        "address": "ルームアドレス",
+        "directMessage": "ダイレクトメッセージ",
+        "encryption": "暗号化",
+        "members": "メンバー",
+        "predecessor": "置き換え元",
+        "replacement": "置き換え先",
+        "roomId": "ルーム ID",
+        "roomVersion": "ルームバージョン",
+        "roomVersionStability": "バージョンの安定性"
+      },
+      "versionUpgrade": {
+        "description": "このルームは不安定なルームバージョンを使用しています。アップグレード権限があるため更新できます。",
+        "title": "アップグレードを推奨"
+      }
+    },
+    "soundboard": {
+      "entrance": {
+        "accountLoadError": "サウンドボード設定を読み込めませんでした: {{error}}",
+        "description": "このルームの通話に参加したときに再生する専用クリップを選ぶか、アカウントのデフォルト設定を使用します。",
+        "externalRestrictedHint": "このルームでは外部サウンドが無効です。このルームまたは親スペースのクリップのみ利用できます。",
+        "heading": "このルームでの入室サウンド",
+        "pickerAria": "このルームの入室サウンド",
+        "useDefault": "デフォルトを使用",
+        "useDefaultNamed": "デフォルトを使用（{{name}}）"
+      },
+      "fields": {
+        "allowExternal": "外部サウンドを許可",
+        "allowExternalHint": "ルームや親スペースのパックに加え、個人パックや購読中のサウンドボードクリップの使用を許可します。",
+        "enabled": "このルームでサウンドボードを有効にする",
+        "enabledHint": "無効にすると、通話の参加者は通話中にサウンドボード音声を再生できなくなります。",
+        "playPowerLevel": "再生に必要な最低権限レベル",
+        "playPowerLevelHint": "0 にすると、ルームの全メンバーがサウンドを再生できます。"
+      },
+      "packsDescription": "ここにアップロードされたサウンドは、このルームの通話に参加する全員が利用できます。",
+      "packsHeading": "ルームサウンドボードパック",
+      "policyEditableHint": "このルームでサウンドボードクリップを再生できるユーザーや、外部パックの使用可否を制御します。",
+      "policyHeading": "モデレーションポリシー",
+      "policyReadOnlyHint": "このルームのサウンドボードモデレーション設定を変更する権限がありません。",
+      "policySaved": "ルームのサウンドボードポリシーを保存しました。",
+      "savePolicy": "ポリシーを保存"
+    },
+    "tabs": {
+      "access": "アクセス",
+      "advanced": "詳細",
+      "bridges": "ブリッジ",
+      "general": "一般",
+      "members": "メンバー",
+      "notifications": "通知",
+      "people": "参加リクエスト",
+      "pollHistory": "投票履歴",
+      "roles": "ロール",
+      "security": "セキュリティ",
+      "soundboard": "サウンドボード"
+    },
+    "title": "ルーム設定"
+  },
+  "securitySetup": {
+    "backupConnected": "このデバイスはメッセージのバックアップに接続されています。",
+    "backupDisconnecting": "メッセージのバックアップの接続を解除しています。",
+    "backupNotConnected": "メッセージのバックアップは存在しますが、このデバイスは接続されていません。",
+    "backupNotSetUp": "メッセージのバックアップは設定されていません。",
+    "backupUnknown": "メッセージのバックアップ状態はまだ取得できません。",
+    "checkDescription": "暗号化チャットへのアクセスを確認し、復元可能な状態を保つ方法を選択します。",
+    "checkFailed": "セキュリティオプションを確認できませんでした。接続を確認して再試行してください。",
+    "checkOptions": "リカバリーオプションを確認",
+    "checkTitle": "このデバイスを確認中",
+    "closeWithoutSaving": "保存せずに閉じる",
+    "confirmationEnded": "デバイスの確認が完了しませんでした。戻ってやり直すか、リカバリーキーを使用してください。",
+    "confirmDescription": "暗号化チャットにアクセスするため、ログイン済みの別デバイスまたはリカバリーキーを使用してください。",
+    "confirmSavedKey": "確認のため保存済みのリカバリーキーを貼り付け",
+    "confirmTitle": "このデバイスを確認",
+    "connectingBackup": "メッセージのバックアップはバックグラウンドで引き続き接続中です。",
+    "continueSetup": "セットアップを続行",
+    "creationFailed": "リカバリーのセットアップを完了できませんでした。サーバー側ですでに変更が保存されている場合があるため、再試行する前に現在のリカバリーオプションを確認してください。",
+    "details": "セキュリティの詳細",
+    "detailsDescription": "デバイスアクセス、リカバリー、メッセージのバックアップはそれぞれ別々に管理されます。何も変更せずにセットアップへ戻ることができます。",
+    "deviceChecking": "このデバイスの暗号化チャットへのアクセスをまだ確認しています。",
+    "deviceNeedsConfirmation": "暗号化チャットにアクセスするには、このデバイスを確認してください。",
+    "devicePreparing": "暗号化チャット用にこのデバイスをセットアップしています。",
+    "deviceReadyDescription": "このデバイスで暗号化チャットを利用する準備が整いました。",
+    "downloadKit": "緊急リカバリーキットをダウンロード",
+    "existingRecovery": "リカバリーは設定済みです。保存済みのキーを大切に保管してください。以前作成したキーを Tungstn で再表示することはできず、置き換えると古いコピーは使用できなくなります。",
+    "exportCancelled": "ダウンロードをキャンセルしました。もう一度試すか、別の方法でキーを保存してください。",
+    "exportFailed": "緊急リカバリーキットを保存できませんでした。もう一度試すか、キーを安全な場所にコピーしてください。キーは変更されていません。",
+    "exportUnavailable": "このキット用のアカウント詳細が取得できません。代わりにパスワードマネージャーなど安全な場所にキーをコピーしてください。",
+    "identityAvailable": "このデバイスには、他のデバイスを確認するために必要なアイデンティティ鍵があります。",
+    "identityIncomplete": "暗号化アイデンティティは存在しますが、このデバイスにはすべての秘密鍵が揃っていません。復元するにはこのデバイスを確認するか、リカバリーキーを使用してください。",
+    "identityPending": "暗号化アイデンティティが見つかりません。セットアップがまだ進行中の可能性があります。",
+    "initialTitle": "このデバイスをセットアップ中",
+    "invalidRecoveryKey": "このキーでは現在のリカバリー設定をロック解除できませんでした。最新の保存済みキーを漏れなく貼り付けているか確認して、もう一度お試しください。",
+    "keepBrowsing": "閲覧を続ける",
+    "keyCreated": "リカバリーが設定されました。このキーを安全な場所に保管してください。この画面を閉じても設定は取り消されず、後から Tungstn でこのキーを再表示することはできません。",
+    "kit": {
+      "account": "Matrix ID: {{userId}}",
+      "created": "キー作成日時 (UTC): {{createdAt}}",
+      "enterKey": "2. 新しいデバイスの確認や暗号化チャットの復元を求められたら、「リカバリーキーを使用」を選択し、上記のリカバリーキーをすべて貼り付けてください。Tungstn では「設定」→「セキュリティ」からガイド付きセットアップを開くこともできます。",
+      "keepSafe": "このキットは他人に共有せず、デバイスを紛失してもアクセスできるパスワードマネージャーなどの安全な場所に保管してください。このキーを持つ人は暗号化された履歴にアクセスできる可能性があります。",
+      "password": "アカウントのパスワードでは暗号化された履歴をロック解除できません。このキットにはアカウントパスワード、アクセストークン、メッセージ内容は含まれていません。",
+      "replacement": "リカバリーキーを置き換えた場合は、新しいキットを保存してください。このキットでは置き換え後のリカバリー設定を復元できなくなります。",
+      "restore": "暗号化チャットを復元する手順:",
+      "server": "ホームサーバー: {{homeserver}}",
+      "signIn": "1. Tungstn などの Matrix クライアントをインストールし、通常のパスワードまたはログインプロバイダーを使って上記の Matrix ID にログインします。必要に応じて上記のホームサーバーを選択してください。このキット自体はログインには使用できません。",
+      "title": "Tungstn 緊急リカバリーキット",
+      "wait": "3. デバイスの確認と履歴の復元が完了するまで待ちます。復元できるのはバックアップにあるメッセージのみで、一部の古いメッセージは利用できない場合があります。"
+    },
+    "kitDownloaded": "緊急リカバリーキットをダウンロードしました。続行する前に、保存したファイルを開いてキーが記載されていることを確認してください。",
+    "later": "後で",
+    "leaveKey": "保存せずに閉じる…",
+    "leaveKeyDescription": "リカバリーはすでに設定されています。閉じると Tungstn ではこのキーを再表示できません。保存していない場合は、後で手動でキーを置き換える必要があります。",
+    "leaveKeyTitle": "このキーを保存せずに閉じますか？",
+    "lostDeviceOptions": "パスワードマネージャーや緊急リカバリーキットからリカバリーキーを探してください。他のデバイスがオフラインでも使用できます。ログイン済みの別デバイスに再びアクセスできるようになった場合は戻ってください。",
+    "lostDevices": "他のデバイスにアクセスできない",
+    "messageBackup": "メッセージのバックアップ",
+    "noRecoveryKey": "リカバリーキーを持っていない",
+    "pendingDescription": "このデバイスの暗号化チャットへのアクセスを確認してください。",
+    "preparing": "暗号化チャットへのアクセスを準備しています。このデバイスのセットアップ中も閲覧を続けられます。",
+    "previousKeyDetails": "以前作成したキーを Tungstn で再表示することはできません。置き換えると古いキーや緊急リカバリーキットは使用できなくなります。",
+    "readyTitle": "このデバイスの準備が完了しました",
+    "recoveryNeedsKey": "このデバイスで暗号化チャットへのアクセスを復元するには、リカバリーキーを使用してください。",
+    "recoveryNotSetUp": "リカバリーが設定されていません。デバイスを紛失した場合に再びアクセスできるよう、リカバリーキーを保存してください。",
+    "recoveryPurpose": "デバイスを紛失しても暗号化チャットを復元できるよう、このキーをパスワードマネージャーなどの安全な場所に保存してください。アカウントのパスワードでは暗号化された履歴をロック解除できません。",
+    "recoverySetUp": "リカバリーは設定済みです。",
+    "recoveryUnavailable": "リカバリーを完了できませんでした。接続を確認してもう一度試すか、デバイスオプションに戻ってください。サービス側のエラーは、キーが誤っていることを意味しません。",
+    "replaceKitWarning": "現在のリカバリーキーが置き換えられ、古いキーは使えなくなります。以前の緊急リカバリーキットでは新しい設定を復元できなくなるため、置き換え後に新しいキットを保存してください。",
+    "reset": {
+      "approvalUnavailable": "アカウントプロバイダーから利用可能な承認ページが提供されませんでした。キャンセルして現在のデバイスオプションを確認してください。",
+      "approve": "アイデンティティのリセットを承認",
+      "approved": "リセットを承認しました",
+      "authConsequences": "リセットが開始されました。以前のバックアップは削除され、リカバリーは無効になっています。今キャンセルするとこの認証フローは停止しますが、以前のバックアップやリカバリー設定は元に戻りません。",
+      "cancelFailed": "保留中のリセットを停止できませんでした。もう一度キャンセルを試してください。すでに適用されたリカバリーやバックアップの変更はここでは取り消せません。",
+      "commitWarning": "このリセットを開始すると、アカウントプロバイダーによる承認が求められる前に、現在のメッセージバックアップが削除されリカバリーが無効になります。認証をキャンセルしてもこれらの変更は元に戻りません。古いリカバリーキーでは置き換え後のアイデンティティを復元できません。",
+      "complete": "暗号化アイデンティティを置き換えました。リカバリーはまだ無効です。次にこのデバイスの状態を確認し、利用可能になったら新しいリカバリーキーを保存してください。以前のキットでは新しいアイデンティティを復元できません。",
+      "contacts": "連絡先の相手にはアイデンティティの変更が通知され、再度本人確認が必要になる場合があります。",
+      "continueSetup": "デバイスセットアップへ進む",
+      "description": "暗号化アイデンティティを置き換えることによる影響と、必要なアカウント承認を確認してください。",
+      "failed": "リセットを完了できませんでした。リカバリーやバックアップがすでに変更されている可能性があります。接続を確認してから現在のデバイスオプションに戻り、再試行するかどうか確認してください。",
+      "lastResort": "リセットは、ログイン済みの別デバイスも保存済みのリカバリーキーも使えない場合にのみ実行してください。まずはパスワードマネージャーと緊急リカバリーキットを確認してください。",
+      "optionsChanged": "利用可能なデバイスオプションが変更されました。戻って確認してから続行してください。",
+      "passwordHint": "暗号化アイデンティティの置き換えを承認するため、アカウントのパスワードを入力してください。",
+      "passwordRejected": "パスワードが認証されませんでした。確認してもう一度入力するか、リセットをキャンセルしてください。",
+      "review": "リセットへ進む",
+      "stopped": "リセットを停止しました。リカバリーがすでに無効になり、以前のメッセージバックアップが削除されている可能性があります。キャンセルしてもこれらの変更は復元されません。下の現在のオプションを確認してください。",
+      "unsupportedAuth": "サーバーが Tungstn ではここで完了できない認証方法を要求しています。キャンセルし、お使いのプロバイダーに対応した別のクライアントでアカウントリカバリーを完了してください。"
+    },
+    "restoringHistory": "古い暗号化メッセージはバックグラウンドで引き続き復元中です。",
+    "restoringVerification": "デバイスの確認を復元中…",
+    "saveConfirmationNotRemembered": "キーは一致しましたが、保存済みであることをこのデスクトップに記録できませんでした。保存したキーはそのまま保管してください。確認を再試行するかこの画面を閉じることができます（リマインダーが引き続き表示される場合があります）。",
+    "saveDescription": "デバイスを紛失しても暗号化チャットにアクセスできるようにします。",
+    "savedKeyCheckFailed": "現在のリカバリー設定とこのキーを照合できませんでした。保存済みのコピーを保管したままもう一度お試しください。閉じるとこのキーは再表示できません。別のデバイスで置き換え用のキーが作成された可能性があります。",
+    "saveGuidance": "このデバイスがなくてもアクセスできるパスワードマネージャーなどの安全な場所にキーを保管してください。コピーやダウンロードを行っただけでは、保存完了の確認にはなりません。",
+    "showKey": "キーを表示",
+    "thisDevice": "このデバイス",
+    "useAnotherDevice": "別のデバイスを使用",
+    "useRecovery": "リカバリーキーを使用",
+    "verificationCancelFailed": "デバイスの確認をキャンセルできませんでした。もう一度お試しください。",
+    "verificationFailed": "デバイスの確認を開始できませんでした。もう一度試すか、リカバリーキーを使用してください。",
+    "verificationRestoreFailed": "デバイスの確認を読み込めませんでした。再試行するか、戻って別の方法でこのデバイスを確認してください。",
+    "verificationUpdateFailed": "デバイスの確認を更新できませんでした。もう一度お試しください。",
+    "working": "このデバイスを更新中…"
+  },
+  "settings": {
+    "about": {
+      "hero": {
+        "description": "非公開ルーム、共有スペース、メディア、音声通話をネイティブデスクトップクライアントで。Matrix とフリーソフトウェアを基盤とし、課金制限もトラッキングもプラットフォームの囲い込みもありません。",
+        "mascotAlt": "Tungstn のマスコット",
+        "title": "ずっとあなたの手元にある、コミュニティチャット。"
+      },
+      "licenses": {
+        "categories": {
+          "audio": "オーディオ・トラッカー再生",
+          "cargo": "Rust ワークスペース依存パッケージ",
+          "fonts": "ユーザー名フォント (SIL OFL 1.1)",
+          "nativeMedia": "ネイティブメディア・動画ライブラリ",
+          "npm": "デスクトップ npm 依存パッケージ",
+          "runtime": "Electron・Chromium ランタイム",
+          "thirdParty": "サードパーティライブラリおよびライセンス表記",
+          "tungstn": "Tungstn",
+          "urlTracking": "URL トラッキングパラメーター削除"
+        },
+        "clearFilter": "フィルターをクリア",
+        "dialogDescription": "Tungstn Desktop のライセンス条件およびオフラインのオープンソース著作権表示。",
+        "dialogTitle": "ライセンスと著作権表記",
+        "hideTransitive": "直接依存のみ表示",
+        "loadingList": "同梱のライセンス表記を読み込み中…",
+        "loadingNotice": "ライセンス本文を読み込み中…",
+        "loadListError": "同梱のライセンス一覧を読み込めませんでした: {{message}}",
+        "loadNoticeError": "このライセンス表記を読み込めませんでした: {{message}}",
+        "noMatches": "「{{query}}」に一致するライセンス表記はありません。",
+        "noticeCount": "{{total}}件中 {{shown}}件を表示",
+        "noticeUnavailable": "このライセンスファイルは現在のビルドには同梱されていません。",
+        "openLicensingMd": "GitHub で LICENSING.md を表示",
+        "openReleaseSources": "リリースソースアーカイブ",
+        "openRepository": "アップストリームリポジトリを開く",
+        "searchLabel": "ライセンス表記を絞り込み",
+        "searchPlaceholder": "名前、バージョン、ライセンス、またはパスで絞り込み…",
+        "showTransitive_other": "間接依存 {{count}}件を表示",
+        "summaryBody": "Tungstn Desktop は GPL-3.0-only で配布されており、パッケージ版リリースとともに対応するソースコードが提供されます。Tungstn は今後も無料で提供し続ける方針ですが、この方針が GPL に基づく権利を制限することはありません。",
+        "summaryHeading": "デスクトップ統合ライセンス",
+        "truncatedSummary": "文字数制限付きのプレーンテキスト要約を表示しています。完全なライセンスファイルはこのデスクトップパッケージに同梱されています。",
+        "unavailableList": "同梱のオフラインライセンステキストはデスクトップアプリ内でのみ利用できます。LICENSING.md とリリースソースアーカイブを表示するには、上の GitHub リンクを使用してください。"
+      },
+      "links": {
+        "description": "リポジトリ、リリースノート、ライセンス、不具合報告。",
+        "license": {
+          "description": "Tungstn の GPLv3 ライセンスとオープンソース著作権表示を確認します。",
+          "label": "ライセンスと著作権表記"
+        },
+        "releaseNotes": {
+          "description": "パッケージ化されたデスクトップリリースを確認します。",
+          "label": "リリースノート"
+        },
+        "reportIssue": {
+          "description": "Issue トラッカーを開きます。",
+          "label": "不具合を報告"
+        },
+        "sourceCode": {
+          "description": "デスクトップクライアントのリポジトリを表示します。",
+          "label": "ソースコード"
+        },
+        "title": "プロジェクトリンク"
+      },
+      "productName": "Tungstn Desktop",
+      "release": {
+        "application": "アプリケーション",
+        "commit": "コミット",
+        "description": "このデスクトップリリースのビルド詳細。",
+        "source": "ソース",
+        "title": "リリース情報"
+      },
+      "stats": {
+        "license": "ライセンス",
+        "version": "バージョン"
+      },
+      "tagline": "Matrix で築く、オープンなコミュニティチャット。"
+    },
+    "account": {
+      "developer": {
+        "accountDebug": {
+          "description": "アクティブな Matrix セッションからミラーリングされた開発者向けアカウントメタデータ。",
+          "loading": "アカウントのデバッグ状態を読み込み中…",
+          "rawProfileJson": "プロフィール生 JSON",
+          "title": "アカウントデバッグ"
+        },
+        "emojiCache": {
+          "cachedBlobs": "キャッシュ済みデータ",
+          "description": "検証済み絵文字データ（Blob）のコンテンツアドレス指定ローカルストア。MXC URL ではなく SHA-256 ハッシュをキーとします。",
+          "localCache": "ローカル絵文字キャッシュ",
+          "noData": "データなし",
+          "title": "絵文字キャッシュ診断",
+          "totalSize": "合計サイズ"
+        },
+        "fields": {
+          "avatarUrl": "アバター URL",
+          "clientId": "クライアント ID",
+          "deviceId": "デバイス ID",
+          "displayName": "表示名",
+          "status": "ステータス",
+          "userId": "ユーザー ID"
+        },
+        "mode": {
+          "description": "アプリ全体で診断ビューと詳細なデバッグ情報を有効にします。",
+          "title": "開発者モード",
+          "toggle": {
+            "description": "アプリ全体でセッション ID、イベントの生データ、その他のデバッグ詳細を表示します。",
+            "title": "開発者モード"
+          }
+        },
+        "searchIndex": {
+          "activity": {
+            "idle": "履歴のインデックス作成は実行されていません",
+            "indexing": "履歴のインデックスを作成中",
+            "paused": "履歴のインデックス作成を一時停止中"
+          },
+          "allEncryptedRooms": "すべての暗号化ルーム",
+          "cancel": "ジョブをキャンセル",
+          "chooseRoom": "暗号化ルームを選択",
+          "currentJob": "現在のインデックス作成ジョブ",
+          "decryptionHint": "復号待ちのメッセージはまだ検索できません。Tungstn が自動的に再試行します。",
+          "fields": {
+            "currentRoom": "現在のルーム",
+            "errors": "エラー",
+            "lastError": "最新のエラー",
+            "pendingCheckpoints": "保留中のチェックポイント"
+          },
+          "historyRange": "自動インデックス作成の対象は最大 {{days}} 日間です。すでにインデックス済みの古いメッセージは引き続き検索できます。",
+          "indexOlder": "古いメッセージをインデックス化",
+          "jobCoverageHint": "ジョブの進捗は処理済みのルーム数でカウントされます。検索できるメッセージは、取得可能な履歴と復号状態によって異なります。",
+          "jobId": "最後のジョブ ID",
+          "jobProgress": "現在のジョブのルーム進捗",
+          "jobRoomsProcessed": "このジョブで {{total}}件中 {{processed}}件のルームを処理済み",
+          "jobState": {
+            "cancelled": "キャンセル済み",
+            "completed": "完了",
+            "failed": "失敗",
+            "queued": "待機中",
+            "running": "実行中"
+          },
+          "knownEncryptedRooms": "現在認識されている暗号化ルーム",
+          "lastJob": "最後のインデックス作成ジョブ",
+          "newestMessage": "最新のインデックス済みメッセージ",
+          "noData": "検索インデックスの状態が読み込まれていません",
+          "olderHistory": "古いメッセージ",
+          "olderHistoryHint": "さらに遡ってインデックス化するルームを 1 つ選択してください。ジョブはいつでもキャンセルできます。",
+          "overviewDescription": "アクティブなアカウント用にこのデバイスで検索可能な暗号化メッセージ。",
+          "pausedHint": "未確認のルーム履歴があります。下からルームを選択して履歴のインデックス作成を続行してください。",
+          "rebuild": "インデックスを再構築",
+          "rebuildHint": "再構築すると、このアカウントのローカルインデックスが自動履歴範囲で置き換えられます。それより古いメッセージは再度インデックス化が必要です。",
+          "roomTypes": {
+            "deferred": "復号待ちメッセージ",
+            "direct": "ダイレクトチャット",
+            "hint": "ダイレクトチャットは Matrix アカウントのダイレクトチャット一覧に従い、3人以上を含む場合もあります。その他のルームは参加ルールで分類されます。未暗号化ルームはサーバー検索を使用するためここには含まれません。",
+            "invite": "招待制ルーム",
+            "knock": "ノック制ルーム",
+            "knockRestricted": "ノック制限付きルーム",
+            "private": "非公開ルーム（予約）",
+            "public": "公開ルーム",
+            "restricted": "制限付きルーム",
+            "roomType": "ルーム種別",
+            "searchable": "検索可能なルーム",
+            "title": "ルーム種別ごとの暗号化検索",
+            "unknown": "不明",
+            "unknownHint": "一部のインデックス済みルームはメタデータが欠落または未認識のため、分類が不明になっています。"
+          },
+          "searchableRooms": "検索可能なメッセージがあるルーム",
+          "searchableRoomsHint": "インデックス済みメッセージが 1 件以上あるルームがカウントされます。ルーム履歴全体のインデックス作成が完了していることを示すものではありません。",
+          "searchAvailable": "このデバイスにすでにインデックス済みのメッセージを検索できます。",
+          "technicalDetails": "技術詳細",
+          "title": "検索インデックス診断",
+          "waitingForDecryption": "復号待ちのメッセージ"
+        }
+      },
+      "emoticons": {
+        "caching": {
+          "description": "元の画像が消失した場合に備え、ルーム絵文字のローカルコピーを保持します。ダウンロード対象には Tungstn が検証可能な絵文字が含まれます。",
+          "eager": {
+            "description": "お気に入りパックから検証済み絵文字をダウンロードするための、ルームごとのボタンを表示します。",
+            "title": "絵文字ダウンロードオプションを表示"
+          },
+          "manualDescription": "下からルームを選択してパックの絵文字を保存します。パックをお気に入りに登録したルームがここに表示されます。",
+          "noFavoritePacks": "ダウンロードオプションを表示するには、ルームまたはスペースのパックをお気に入りに追加してください。",
+          "savedFiles_other": "{{roomName}} から {{count}}個の新しいファイルを保存しました。",
+          "saveRoom": "{{roomName}} から絵文字を保存",
+          "saving": "保存中…",
+          "title": "このデバイスに絵文字を保存"
+        },
+        "emoji": {
+          "addEmoji": "絵文字を追加"
+        },
+        "favoritePacks": {
+          "description": "どこでも使えるようにお気に入り登録したルームやスペースのパックです。",
+          "empty": "お気に入りパックはまだありません。ルームの絵文字設定を開いてパックをお気に入りに登録すると、どこでも使えるようになります。",
+          "source": "提供元: {{source}}",
+          "title": "お気に入りパック"
+        },
+        "personalPacks": {
+          "createPack": "パックを作成",
+          "description": "個人用の絵文字パックを作成・編集します。",
+          "editPack": "パックを編集",
+          "empty": "個人用の絵文字パックはまだありません。",
+          "loading": "個人用の絵文字パックを読み込み中…",
+          "newPack": "新規パック",
+          "packNamePlaceholder": "パック名",
+          "savePack": "パックを保存",
+          "title": "個人パック"
+        },
+        "repair": {
+          "description": "このアカウントで手動チェックを実行するか、自動チェックをオンにできます。",
+          "participate": {
+            "description": "ルームで修復リクエストが発生し、権限がある場合に、このデバイスから検証済みコピーをアップロードして修復に協力できます。",
+            "title": "ルーム絵文字の修復に協力する"
+          },
+          "roomAuthorityHint": "修復権限はルームの絵文字設定で確認できます。",
+          "runWorker": "絵文字の修復を確認",
+          "summary": "公開 {{published}}件、担当 {{claimed}}件、スキップ {{skipped}}件、失敗 {{failed}}件。",
+          "title": "ルーム絵文字の修復"
+        }
+      },
+      "manage": {
+        "add": {
+          "description": "現在のセッションを終了せずに別のホームサーバーにログインします。",
+          "submit": "アカウントを追加",
+          "title": "アカウントを追加"
+        },
+        "current": {
+          "active": "アクティブ",
+          "description": "このデスクトップクライアントにログインしているすべての Matrix セッションを確認・管理します。",
+          "device": "デバイス: {{deviceId}}",
+          "loadingProfiles": "アカウントプロフィールを読み込み中…",
+          "logOut": "ログアウト",
+          "switch": "切り替え",
+          "title": "現在のアカウント"
+        }
+      },
+      "memberCardBackground": {
+        "choose": "画像またはGIFを選択",
+        "cropDescription": "メンバー一覧の行の背景に表示する画像または GIF の範囲を選択してください。",
+        "cropTitle": "カード背景の位置を調整",
+        "description": "デスクトップのメンバー一覧サイドバーで、自分の表示行の背景に静止画またはアニメーション GIF を設定します。",
+        "errors": {
+          "removeFailed": "メンバーカード背景を削除できませんでした",
+          "saveFailed": "メンバーカード背景を保存できませんでした"
+        },
+        "previewHeading": "メンバー一覧プレビュー",
+        "previewLabel": "メンバーカード背景のプレビュー",
+        "readOnly": "このホームサーバーではメンバーカード背景を編集できません。",
+        "title": "メンバーカード背景",
+        "unknown": "このホームサーバーでのメンバーカード背景の対応状況を確認できませんでした。",
+        "unsupported": "このホームサーバーはメンバーカード背景に対応していません。",
+        "updated": "メンバーカード背景を更新しました。"
+      },
+      "nameStyle": {
+        "addColor": "色を追加",
+        "angle": "角度: {{angle}}°",
+        "animation": "グラデーションをアニメーション",
+        "arcade": "アーケード",
+        "artDeco": "アールデコ",
+        "bubble": "バブル",
+        "cartoon": "カートゥーン",
+        "color": "色 {{number}}",
+        "colorHeading": "色",
+        "colorsAdjusted": "この背景で読みやすいよう色が調整されました。",
+        "comic": "コミック",
+        "customHoverColors": "カスタムホバーカラー",
+        "dark": "ダーク背景",
+        "default": "デフォルト",
+        "description": "チャットやプロフィールでの自分の名前の表示をカスタマイズします。",
+        "doodle": "らくがき",
+        "easing": "イージング",
+        "easingIn": "イーズイン · 加速",
+        "easingInOut": "イーズイン・アウト",
+        "easingLinear": "リニア · 等速",
+        "easingOut": "イーズアウト · 減速",
+        "familiar": "スタンダード",
+        "fast": "速い（4秒）",
+        "font": "フォント",
+        "futuristic": "近未来",
+        "glitch": "グリッチ",
+        "gothic": "ゴシック",
+        "gradient": "グラデーション",
+        "graffiti": "グラフィティ",
+        "handwritten": "手書き風",
+        "hexHeading": "Hex",
+        "hexHelp": "#A78BFA のような 6 桁の16進数カラーを入力してください。",
+        "horror": "ホラー",
+        "hoverAutomatic": "エフェクトの自動カラーを使用します。",
+        "hoverDiagonal": "斜めカラーワイプ",
+        "hoverDimensional": "立体ロール",
+        "hoverDuotone": "デュオトーン分割",
+        "hoverEcho": "カラーエコー",
+        "hoverEnabled": "ホバーエフェクト",
+        "hoverGlow": "ソフトグロー",
+        "hoverLift": "わずかに浮く",
+        "hoverLiquid": "リキッドフィル",
+        "hoverPrimary": "エフェクト色",
+        "hoverPrism": "プリズムスナップ",
+        "hoverRoll": "ソフトテキストロール",
+        "hoverSecondary": "エフェクト色 2",
+        "hoverShine": "シャインスイープ",
+        "hoverSpring": "スプリングポップ",
+        "hoverStyle": "ホバースタイル",
+        "hoverTilt": "わずかに傾く",
+        "invalid": "スタイルが無効か、2 KiB の上限を超えています。",
+        "light": "ライト背景",
+        "moonrocks": "ムーンロック",
+        "motionIn": "放射ループ · 内側へ",
+        "motionLeft": "右から左へループ",
+        "motionOut": "放射ループ · 外側へ",
+        "motionRight": "左から右へループ",
+        "motionShift": "往復",
+        "motionStyle": "アニメーションスタイル",
+        "moveEarlier": "色 {{number}} を前へ移動",
+        "moveLater": "色 {{number}} を後ろへ移動",
+        "neon": "ネオン",
+        "newerVersion": "このスタイルは新しいバージョンのクライアントで作成されました。リセットするか、そのまま維持できます。",
+        "normal": "標準（6秒）",
+        "paint": "名前の色",
+        "permission": "お使いのホームサーバーではこのプロフィール項目を変更できません。",
+        "pixel": "ピクセル",
+        "presets": {
+          "acidBloom": "アシッドブルーム",
+          "acidGlitch": "アシッドグリッチ",
+          "acidGreen": "アシッドグリーン",
+          "aeroChrome": "エアロクローム",
+          "aeroWave": "エアロウェーブ",
+          "afterglow": "アフターグロー",
+          "aquaMist": "アクアミスト",
+          "berrySilk": "ベリーシルク",
+          "berryStorybook": "ベリーストーリーブック",
+          "customGradient": "カスタムグラデーション",
+          "customSolid": "カスタム単色",
+          "customStyle": "カスタムスタイル",
+          "electricTwilight": "エレクトリックトワイライト",
+          "fadedSky": "フェイデッドスカイ",
+          "forestPixel": "フォレストピクセル",
+          "gildedBronze": "ギルデッドブロンズ",
+          "goldRush": "ゴールドラッシュ",
+          "holoArcade": "ホロアーケード",
+          "holoMist": "ホロミスト",
+          "hyperViolet": "ハイパーバイオレット",
+          "lagoon": "ラグーン",
+          "lagoonRetro": "ラグーンレトロ",
+          "mulberry": "マルベリー",
+          "neonForest": "ネオンフォレスト",
+          "oceanBreeze": "オーシャンブリーズ",
+          "oceanDrift": "オーシャンドリフト",
+          "pistachio": "ピスタチオ",
+          "pistachioBubble": "ピスタチオバブル",
+          "plumEmber": "プラムエンバー",
+          "roseSignal": "ローズシグナル",
+          "roseVoltage": "ローズボルテージ",
+          "solarArcade": "ソーラーアーケード",
+          "solarCitrus": "ソーラーシトラス",
+          "style": "スタイルプリセット",
+          "sunsetScript": "サンセットスクリプト",
+          "sunsetSorbet": "サンセットシャーベット",
+          "tropicalPop": "トロピカルポップ",
+          "tropicalPunch": "トロピカルパンチ",
+          "velvetDusk": "ベルベットダスク",
+          "violetPop": "バイオレットポップ"
+        },
+        "preview": "プレビュー",
+        "previewHover": "名前にカーソルを合わせるとエフェクトを試せます。",
+        "publishing": "スタイルは公開されます。対応クライアントでは反映され、非対応クライアントでは通常の名前で表示されます。",
+        "rateLimited": "ホームサーバーがリクエストを制限しています。しばらく待ってからもう一度お試しください。",
+        "readability": "チャット、プロフィール、コンパクトサイズでの表示。色は背景に合わせて調整され、閲覧側の設定により動きが変わる場合があります。",
+        "readBack": "公開済みスタイルを読み込む",
+        "readFailed": "公開済みスタイルを読み込めませんでした。下書きは保持されています。",
+        "readOnly": "この項目はホームサーバーが管理しています。名前スタイルは読み取り専用です。",
+        "removeColor": "色を削除",
+        "reset": "デフォルトにリセット",
+        "resetStaged": "保存すると公開済みスタイルが削除されます。",
+        "retro": "レトロ",
+        "save": "スタイルを保存",
+        "saved": "名前スタイルを公開しました。",
+        "slow": "遅い（10秒）",
+        "solid": "単色",
+        "speed": "アニメーション速度",
+        "storybook": "絵本風",
+        "surf": "サーフ",
+        "title": "名前スタイル",
+        "tooLarge": "プロフィールのサイズが大きすぎます。保存する前にサイズを減らしてください。",
+        "uncertain": "保存を確認できませんでした。下書きは保持されています。再試行する前に公開済みスタイルを読み込んでください。",
+        "unknown": "プロフィールの権限を確認できませんでした。保存を有効にするには再試行してください。",
+        "unsupported": "このホームサーバーは名前スタイルの公開に対応していません。",
+        "western": "ウエスタン"
+      },
+      "privacy": {
+        "description": "既読位置、既読通知、入力中インジケーターのプライバシー設定をアカウントごとに管理します。",
+        "editingFor": "プライバシー設定の編集対象:",
+        "loadingAccountDetails": "アカウント詳細を読み込み中…",
+        "markRead": {
+          "description": "メッセージを閲覧したときに既読マーカーを移動し、未読件数をクリアします。",
+          "title": "メッセージを自動で既読にする"
+        },
+        "noAccount": "現在利用可能なアカウントがありません。",
+        "readReceipts": {
+          "description": "メッセージを読んだことを他のルームメンバーに知らせます。オフにすると既読状況は非公開になります。",
+          "title": "既読通知を送信"
+        },
+        "title": "チャットのプライバシー",
+        "typingIndicator": {
+          "description": "メッセージを入力していることを他のルームメンバーに知らせます。",
+          "title": "入力中インジケーター"
+        },
+        "urlTrackingCleanup": {
+          "description": "貼り付け・送信するメッセージ、表示・コピーするリンク、リンクプレビューから、既知のトラッキング・アフィリエイト用パラメーターを削除します。オフにすると受信済みリンクは元に戻りますが、下書きや送信済みメッセージからすでに削除された部分は復元できません。",
+          "title": "URL のトラッキングパラメーターを削除"
+        }
+      },
+      "profile": {
+        "avatar": {
+          "applyCrop": "切り抜きを適用",
+          "change": "アバターを変更",
+          "cropDescription": "アバターとして使用する画像の範囲を選択してください。",
+          "cropTitle": "アバターの位置を調整",
+          "remove": "アバターを削除"
+        },
+        "banner": {
+          "change": "バナーを変更",
+          "cropDescription": "プロフィールバナーとして使用する画像の範囲を選択してください。",
+          "cropTitle": "プロフィールバナーの位置を調整",
+          "preview": "プロフィールバナーのプレビュー",
+          "readOnly": "このホームサーバーではプロフィールバナーを編集できません。",
+          "remove": "バナーを削除",
+          "unknown": "このホームサーバーでのプロフィールバナーの対応状況を確認できませんでした。",
+          "unsupported": "このホームサーバーはプロフィールバナーに対応していません。"
+        },
+        "edit": {
+          "description": "{{userId}} の表示名、バナー、アバター",
+          "loadingDescription": "プロフィールを読み込み中…",
+          "title": "プロフィールを編集"
+        },
+        "errors": {
+          "removeAvatarFailed": "アバターを削除できませんでした",
+          "removeBannerFailed": "バナーを削除できませんでした",
+          "saveFailed": "プロフィールを保存できませんでした"
+        },
+        "fields": {
+          "bio": "自己紹介",
+          "bioDescription": "複数行入力できます。空欄にすると自己紹介を削除します。",
+          "bioPlaceholder": "自己紹介を書いてみましょう",
+          "bioUnavailablePlaceholder": "このホームサーバーでは自己紹介を利用できません",
+          "displayName": "表示名",
+          "displayNamePlaceholder": "表示名を入力",
+          "status": "ステータス",
+          "statusDescription": "プロフィールを見た人に表示されるステータスを設定します。",
+          "statusPlaceholder": "他の人に表示するメッセージ",
+          "statusUnavailablePlaceholder": "このホームサーバーではステータスを利用できません",
+          "unavailableWarning": "現在このホームサーバーではステータスと自己紹介を利用できません。"
+        },
+        "success": {
+          "updated": "プロフィールを更新しました。"
+        }
+      },
+      "soundboard": {
+        "defaultPacks": {
+          "description": "すべての音声通話で利用できる内蔵サウンドボードパックです。",
+          "title": "デフォルトサウンドボードパック"
+        },
+        "entrance": {
+          "description": "音声通話に参加したときに短いクリップを自動再生します。ルーム設定でこのデフォルトを上書きでき、再接続時や参加者が 12 人を超える通話ではスキップされます。",
+          "none": "なし",
+          "pickerAria": "デフォルトの入室サウンド",
+          "title": "入室サウンド"
+        },
+        "legacyCompat": {
+          "description": "MSC4577 非対応クライアント（旧 Element Call など）がルームにいる場合、別の通話音声トラックでサウンドボードクリップを配信します。Tungstn などの MSC4577 対応クライアントは二重再生を防ぐためフォールバックトラックを無視します。この設定はこのデバイスにローカル保存されます。",
+          "title": "旧通話クライアントとの音声互換性",
+          "toggleHint": "MSC4577 サウンドボード再生に非対応の参加者が通話にいる場合のみ有効になります。",
+          "toggleLabel": "旧クライアント向けの音声フォールバックを有効にする"
+        },
+        "personalPacks": {
+          "description": "非公開の Matrix 保管庫ルームで同期される個人用サウンドボードパックを作成・整理します。",
+          "title": "個人サウンドボードパック"
+        },
+        "recreateKeepRefs": "新しい保管庫を作成",
+        "recreatePurgeRefs": "新しい保管庫を作成して無効な参照を削除",
+        "subscribedPacks": {
+          "description": "さまざまな通話で使えるように購読したルームおよびスペースのサウンドボードパックです。",
+          "empty": "購読中のルームまたはスペースのサウンドボードパックはまだありません。",
+          "encryptedRoomOnlyTooltip": "暗号化クリップはそのルーム限定のため、購読パックからプレビューできません。",
+          "title": "購読中のサウンドボードパック"
+        },
+        "vaultMissingDescription": "個人サウンドボードの保管庫ルームから退出したか、アクセスできなくなりました（別の Matrix クライアントでの操作など）。既存の参照は削除されていません。古い参照を残したまま新しい保管庫を作成するか、無効な参照を整理して新しく作成できます。",
+        "vaultMissingTitle": "個人サウンドボード保管庫を利用できません",
+        "vaultRecoveredKept": "新しい個人サウンドボード保管庫を作成しました。",
+        "vaultRecoveredPruned": "新しい個人保管庫を作成し、無効な参照を整理しました。"
+      }
+    },
+    "appearance": {
+      "roomVisuals": {
+        "description": "ルーム一覧でのルームの表示方法を選択します。",
+        "memberCardBackgrounds": {
+          "description": "メンバー一覧の各行の後ろにカスタム画像やGIFを表示します。オフにするとダウンロードも行いません。コンパクト表示では背景は表示されません。",
+          "title": "メンバーカード背景を表示"
+        },
+        "title": "ルームの表示",
+        "useRoomAvatars": {
+          "description": "利用可能な場合、ルーム一覧にルームのアバター画像を表示します。",
+          "title": "ルームアバターを使用"
+        }
+      },
+      "scaling": {
+        "appScale": {
+          "description": "UI 全体のサイズを調整します。範囲: 0.80 〜 1.50。",
+          "title": "アプリの拡大率"
+        },
+        "description": "再起動せずにインターフェースと文字のサイズを変更します。",
+        "textScale": {
+          "description": "基本フォントサイズを調整します。範囲: 0.50 〜 2.00。",
+          "title": "文字の拡大率"
+        },
+        "title": "拡大・縮小"
+      },
+      "theme": {
+        "customColors": {
+          "background": "背景色",
+          "clearBackground": "背景色をリセット",
+          "clearPrimary": "メインアクセントをリセット",
+          "clearSidebar": "サイドバー背景をリセット",
+          "description": "メインアクセント、背景、サイドバーの色を微調整します。",
+          "primary": "メインアクセント",
+          "reset": "カスタム色をリセット",
+          "sidebar": "サイドバー背景",
+          "title": "カスタムカラー設定"
+        },
+        "dark": "ダーク",
+        "description": "パレット、ライト/ダークモード、またはシステムカラーを選択します。",
+        "externalFile": {
+          "copied": "コピーしました",
+          "copyPath": "パスをコピー",
+          "createFailed": "テンプレートの theme.json ファイルを作成できませんでした。",
+          "createStarter": "テンプレートファイルを作成",
+          "description": "デスクトップシェルや dotfiles で管理されているローカルの theme.json から色を動的に読み込みます。",
+          "fallbackNotice": "有効な theme.json が利用できるようになるまで、選択中のプリセットを使用します。",
+          "reload": "再読み込み",
+          "statusActive": "有効な theme.json",
+          "statusActiveNamed": "有効: {{name}}",
+          "statusDetected": "有効な theme.json を検出しました",
+          "statusDetectedNamed": "検出: {{name}}",
+          "statusInvalid": "無効な theme.json",
+          "statusMissing": "ファイルがまだ見つかりません。",
+          "title": "外部テーマファイルを使用"
+        },
+        "followSystem": {
+          "description": "OS のライトモードまたはダークモードを自動的に使用します。",
+          "title": "システムの外観に従う"
+        },
+        "light": "ライト",
+        "presets": {
+          "amethyst": "アメジスト",
+          "default": "Tungstn",
+          "description": "すべてのプリセットにダークとライト両方のパレットが含まれます。",
+          "ember": "エンバー",
+          "glacier": "グレイシャー",
+          "moss": "フォレストモス",
+          "oled": "ピッチOLED",
+          "sakura": "ローズウッド",
+          "system": "システム",
+          "title": "テーマプリセット"
+        },
+        "systemColors": {
+          "description": "OSのアクセントカラーからアクセントとフォーカスリングを自動生成します。",
+          "detectedAccent": "検出されたOSアクセント: {{color}}",
+          "title": "システムのアクセントカラーを使用",
+          "unsupported": "お使いのOSはアクセントカラーを提供していません。"
+        },
+        "title": "テーマ",
+        "transparentMaterial": {
+          "accessibilityPaused": "システムの「透明度を下げる」または「ハイコントラスト」設定が有効な間は一時停止されます。",
+          "descriptionMacos": "上部バーとスペースレールに macOS の半透明効果（バイブランシー）を適用します。",
+          "descriptionWayland": "ぼかし対応の Wayland コンポジター（Hyprland、Niri、SwayFX、または強制ぼかし有効の KDE Plasma など）向けに上部バーとスペースレールを半透明にします。再起動が必要です。",
+          "descriptionWindows": "上部バーとスペースレールに Windows のアクリル（Acrylic）効果を適用します。",
+          "experimental": "実験的",
+          "restartBlockedTransfers": "再起動する前に、進行中のダウンロードやアップロードが完了するまでお待ちください。",
+          "restartManually": "この変更を適用するには、Tungstn を終了して再起動してください。",
+          "restartNow": "今すぐ再起動",
+          "restartToDisable": "不透明な表示に戻しました。ウィンドウの半透明効果を完全に無効にするには、Tungstn を再起動してください。",
+          "restartToEnable": "ウィンドウの半透明効果を適用するには、Tungstn を再起動してください。",
+          "title": "ウィンドウの半透明効果",
+          "unsupported": "ウィンドウの半透明効果は macOS、Windows 11 (22H2+)、および Linux の Wayland セッションで利用できます。",
+          "waylandTip": "Tungstn は外枠にピクセル単位の透過を描画し、背景のぼかしは Wayland コンポジターが制御します。ウィンドウ単位のぼかしルールを使う場合はアプリ ID {{appId}} に一致させてください。"
+        }
+      },
+      "usernameStyles": {
+        "animate": {
+          "title": "名前のグラデーションをアニメーション"
+        },
+        "animateDescription": "視覚効果を減らす設定がオフのとき、穏やかなグラデーションアニメーションを許可します。",
+        "colorByRole": {
+          "title": "ロールの色で名前を表示"
+        },
+        "colorByRoleDescription": "グラデーションスタイルを維持しつつ、ルーム内の送信者名をロールの色で表示します。",
+        "description": "公開されている名前スタイルをこのデバイスでどのように表示するか選びます。ご自身の公開スタイルは変わりません。",
+        "show": {
+          "title": "名前スタイルを表示"
+        },
+        "showDescription": "公開されているフォントと読みやすい色を名前に適用します。",
+        "title": "名前スタイル"
+      }
+    },
+    "general": {
+      "appBehavior": {
+        "alwaysOpenSpace": {
+          "description": "別の場所からルームを開いたとき、利用可能であれば親スペースも表示します。",
+          "title": "常にスペースを開く"
+        },
+        "askBeforeDeleting": {
+          "description": "メッセージを削除する前に確認ダイアログを表示します。",
+          "title": "メッセージ削除前に確認する"
+        },
+        "autofocusMessageInput": {
+          "description": "ルームを開いたときにメッセージ入力欄へ自動でフォーカスを合わせます。",
+          "title": "メッセージ入力欄に自動フォーカス"
+        },
+        "description": "ルーム間の移動、メッセージ、デスクトップアプリの更新に関する既定の動作を設定します。",
+        "rememberLastOpenRoom": {
+          "description": "メッセージ、その他のルーム、スペースを切り替えるときに最後に開いていたルームを記憶します。",
+          "title": "最後に開いたルームを記憶"
+        },
+        "title": "アプリの動作"
+      },
+      "language": {
+        "description": "Tungstn のインターフェースに使用する言語を選択します。",
+        "displayLanguage": {
+          "title": "表示言語"
+        },
+        "title": "言語"
+      },
+      "mediaPreview": {
+        "autoplayGifs": {
+          "description": "Tungstn がアクティブな間、GIF やアニメーション画像のプレビューを自動再生します。",
+          "title": "GIF を自動再生"
+        },
+        "collapseImagesByDefault": {
+          "description": "タイムラインの画像やアニメーション GIF を最初から折りたたんだ状態で表示します。",
+          "title": "画像をデフォルトで折りたたむ"
+        },
+        "description": "ルームの公開範囲に応じてメディアの自動プレビューを制御します。",
+        "privateRooms": {
+          "description": "非公開チャットで画像、動画、スタンプをプレビューします。",
+          "title": "非公開ルーム"
+        },
+        "publicRooms": {
+          "description": "公開ルームで画像、動画、スタンプをプレビューします。",
+          "title": "公開ルーム"
+        },
+        "title": "メディアプレビュー"
+      },
+      "startup": {
+        "description": "Tungstn を起動したときに開く画面を選択します。",
+        "inbox": "受信トレイを開く",
+        "label": "起動時",
+        "previous": "前回の続きから開く"
+      },
+      "thirdParty": {
+        "autoLoadRemoteGifs": {
+          "description": "リンクプレビューとメディアプレビューが有効なとき、外部ホストの単独 .gif / .webp リンクを自動で読み込みます。外部ホストへ直接接続すると、IP アドレスやメッセージの閲覧時刻が相手先に伝わります。",
+          "linkPreviewsOffHint": "外部 GIF リンクをタイムラインに表示するには、上の「リンクプレビュー」を有効にしてください。",
+          "title": "外部 GIF リンクを自動読み込み"
+        },
+        "description": "外部サービス連携およびプライバシーに関わる URL プレビューの動作。",
+        "encryptedPreview": {
+          "description": "ホームサーバーを経由せず、YouTube、Vimeo、Spotify、SoundCloud、X、TikTok から直接リンクプレビューを取得します。埋め込みプレーヤーは再生をクリックしたときにのみ読み込まれます。",
+          "title": "リンクプレビュー"
+        },
+        "gifSearch": {
+          "description": "設定された Tenor 互換エンドポイントを使って GIF 検索を有効にします。",
+          "title": "GIF 検索"
+        },
+        "gifSearchMatrixAuth": {
+          "description": "アカウント本人であることを証明するため、有効期間の短い Matrix OpenID トークンをカスタム HTTPS GIF 検索エンドポイントに送信します。Matrix のパスワードやセッショントークンが共有されることはありません。",
+          "httpsRequiredHint": "Matrix 認証には https:// の GIF 検索 URL が必要です。http:// 経由でトークンは送信されません。",
+          "title": "Matrix で GIF 検索を認証"
+        },
+        "gifSearchUrl": {
+          "description": "GIF 検索リクエストに使用する Tenor 互換のベース URL（/api/v2/search を提供している必要があります）。",
+          "title": "カスタム GIF 検索 URL"
+        },
+        "title": "サードパーティサービス",
+        "trustedGifOrigins": {
+          "alreadyTrusted": "そのホストはすでに信頼済みリストに登録されています。",
+          "clearAll": "すべてクリア",
+          "description": "「常に許可」で承認したホスト、または下に追加したホスト（*.tenor.com、*.giphy.com、*.klipy.com のようなサブドメインワイルドカードを含む）は、すべての外部 GIF リンクの自動読み込みがオフでも自動的に読み込まれます。共有ホスティングドメインへのワイルドカード指定は避けてください。",
+          "empty": "このアカウントには信頼済み GIF ホストがまだ登録されていません。",
+          "inputAria": "信頼済み GIF ホストまたはワイルドカードを追加",
+          "inputPlaceholder": "*.tenor.com または https://gifdb.com",
+          "invalidInput": "公開 HTTPS ホストまたはサブドメインワイルドカード（例: *.tenor.com や https://gifdb.com）を入力してください。",
+          "removeAria": "{{origin}} を削除",
+          "title": "信頼済み GIF 画像ホスト",
+          "unavailable": "信頼済み GIF 画像ホストを管理するにはログインしてください。"
+        }
+      }
+    },
+    "layout": {
+      "search": "設定を検索",
+      "title": "設定"
+    },
+    "navigation": {
+      "categories": {
+        "about": "このアプリについて",
+        "account": "アカウント",
+        "appSettings": "アプリ設定"
+      },
+      "sections": {
+        "about": "このアプリについて",
+        "appearance": "外観",
+        "developer": "開発者",
+        "emoticons": "絵文字",
+        "general": "動作とメディア",
+        "manageAccounts": "アカウント管理",
+        "notifications": "通知",
+        "privacy": "プライバシー",
+        "profile": "プロフィール",
+        "security": "セキュリティ",
+        "shortcuts": "ショートカット",
+        "soundboard": "サウンドボード",
+        "voice": "音声・ビデオ"
+      }
+    },
+    "nextCategory": "次のカテゴリー",
+    "notifications": {
+      "audio": {
+        "chooseSound": "通知音を選択",
+        "customSound": "カスタム: {{label}}",
+        "description": "アプリが通知音を鳴らすタイミングと使用する音を選択します。",
+        "enable": {
+          "description": "メッセージ、メンション、通話の通知音を再生します。",
+          "title": "通知音を有効にする"
+        },
+        "incomingCallSound": {
+          "description": "ダイレクト通話の着信時に鳴ります。",
+          "title": "着信音"
+        },
+        "mentionSound": {
+          "description": "メンションされたときにのみ使用されます。",
+          "title": "メンション音"
+        },
+        "messageSound": {
+          "description": "通常のメッセージやダイレクトメッセージに使用されます。",
+          "title": "メッセージ音"
+        },
+        "onlyUnfocused": {
+          "description": "アプリを使用している間は通知音を鳴らしません。",
+          "title": "アプリが非アクティブなときのみ鳴らす"
+        },
+        "outgoingCallSound": {
+          "description": "ダイレクト通話で相手が応答するまで鳴ります。",
+          "title": "発信音"
+        },
+        "selectCustom": "カスタムを選択…",
+        "selectedCustomFile": "選択済みのカスタムファイル: {{label}}",
+        "title": "通知音",
+        "volume": {
+          "description": "すべての通知音で共通の再生音量。",
+          "title": "音量"
+        }
+      },
+      "desktop": {
+        "description": "OS の通知ポップアップを表示するかどうかを制御します。",
+        "enable": {
+          "description": "新着メッセージのシステム通知を表示します。",
+          "title": "デスクトップ通知を有効にする"
+        },
+        "preview": {
+          "description": "システム通知にメッセージの本文を表示します。",
+          "title": "通知にメッセージ本文を表示"
+        },
+        "title": "デスクトップ通知"
+      },
+      "level": {
+        "all": {
+          "description": "すべてのルームの全メッセージを通知します。",
+          "title": "すべてのメッセージ"
+        },
+        "description": "デスクトップ通知を発生させるメッセージの種類を選びます。",
+        "disabledHint": "レベルを選択するにはデスクトップ通知を有効にしてください。",
+        "mentions": {
+          "description": "メンションまたはダイレクトメッセージのみ通知します。",
+          "title": "メンションと DM"
+        },
+        "mute": {
+          "description": "通知を表示しません。未読件数は引き続き確認できます。",
+          "title": "ミュート"
+        },
+        "title": "通知レベル"
+      }
+    },
+    "security": {
+      "crossSigning": {
+        "reset": {
+          "title": "クロス署名をリセット"
+        },
+        "setup": {
+          "title": "クロス署名を設定"
+        }
+      },
+      "devices": {
+        "lastSeen": "· 最終アクセス {{date}}",
+        "signOutNamed": "{{device}} をログアウト",
+        "thisDeviceBadge": "このデバイス",
+        "unknown": "検証を利用できません",
+        "unverified": "未検証",
+        "verified": "検証済み",
+        "verifyDevice": "デバイスを検証",
+        "verifyNamed": "{{device}} を検証"
+      },
+      "dialogs": {
+        "cleanStale": {
+          "title": "古いセッションを整理"
+        },
+        "removeOthers": {
+          "description_other": "他の {{count}}件のセッションからログアウトします。このセッションはログインしたままになります。確認のためパスワードを入力してください。",
+          "submit": "他のすべてのセッションからログアウト",
+          "title": "他のすべてのセッションからログアウトしますか？"
+        },
+        "removeSession": {
+          "busy": "デバイスをログアウト中…",
+          "description": "{{sessionLabel}}（{{deviceId}}）のみを削除するにはアカウントのパスワードを入力してください。他のセッションはログインしたままになります。",
+          "submit": "デバイスをログアウト",
+          "title": "セッションを削除"
+        }
+      },
+      "encryption": {
+        "crossSigning": {
+          "title": "クロス署名"
+        },
+        "identity": {
+          "title": "暗号化アイデンティティ"
+        },
+        "messageBackup": {
+          "title": "メッセージのバックアップ"
+        },
+        "recovery": {
+          "confirmDevice": "リカバリーキーを作成する前にこのデバイスを確認してください。",
+          "options": "リカバリーキーのオプションを表示",
+          "reconnectBackup": "メッセージのバックアップは存在しますが、このデバイスからはアクセスできません。そのバックアップにアクセスできるデバイスからリカバリーを設定してください。",
+          "title": "リカバリー",
+          "unavailable": "リカバリーオプションを確認できませんでした。再試行してセキュリティ状態を更新してください。"
+        },
+        "thisDevice": {
+          "title": "このデバイス"
+        },
+        "title": "暗号化チャットとリカバリー",
+        "verification": "デバイスの検証"
+      },
+      "identityReset": {
+        "oauth": {
+          "description": "アカウントプロバイダーでリセットを承認してから、ここに戻ってください。",
+          "open": "承認ページを開く"
+        },
+        "resetting": "暗号化アイデンティティをリセット中…",
+        "title": "暗号化アイデンティティをリセット",
+        "warning": {
+          "backup": "サーバー上の現在のメッセージバックアップは削除され、リカバリーは無効になります。",
+          "confirm": "暗号化アイデンティティをリセット",
+          "history": "このセッションやアクセス可能な別のバックアップに存在しないメッセージは復元できなくなる可能性があります。",
+          "identity": "現在の検証済み Matrix アイデンティティが置き換えられます。",
+          "title": "暗号化アイデンティティをリセットしますか？"
+        }
+      },
+      "password": {
+        "change": {
+          "description": "パスワード変更後、ホームサーバーによって他のセッションがログアウトされる場合があります。",
+          "submit": "パスワードを変更",
+          "success": "パスワードを変更しました。",
+          "title": "パスワードを変更"
+        },
+        "changeAccount": "アカウントのパスワードを変更",
+        "dialog": {
+          "description": "現在のパスワードを入力し、強力な新しいパスワードを設定してください。",
+          "title": "パスワードを変更"
+        },
+        "errors": {
+          "currentRequired": "現在のパスワードを入力してください。",
+          "mismatch": "新しいパスワードが一致しません。",
+          "newRequired": "新しいパスワードを入力してください。",
+          "weak": "より強力なパスワードを設定してください。"
+        },
+        "fields": {
+          "confirm": "新しいパスワード（確認）",
+          "current": "現在のパスワード",
+          "new": "新しいパスワード"
+        },
+        "strength": {
+          "empty": "パスワード未入力",
+          "excellent": "非常に強力",
+          "fair": "普通",
+          "required": "強力なパスワードが必要",
+          "strong": "強力",
+          "weak": "弱い"
+        },
+        "title": "アカウントパスワード"
+      },
+      "recovery": {
+        "change": {
+          "submit": "リカバリーキーを置き換え",
+          "title": "リカバリーキー"
+        },
+        "confirm": {
+          "mismatch": "リカバリーキーが一致しません。"
+        },
+        "enable": {
+          "submit": "リカバリーキーを作成"
+        },
+        "enter": {
+          "description": "暗号化リカバリーを設定したときに保存したリカバリーキーを使用してください。"
+        },
+        "keyLabel": "リカバリーキー",
+        "save": {
+          "confirm": "キーを保存しました"
+        }
+      },
+      "sessions": {
+        "description": "現在アカウントにログインしている Matrix セッション。",
+        "loading": "セッションを読み込み中…",
+        "noDevices": "セッションが見つかりません",
+        "removeOthers_other": "他のすべてのセッションからログアウト（{{count}}件）",
+        "title": "セッション"
+      },
+      "verification": {
+        "compareEmoji": {
+          "confirm": "一致する",
+          "description": "両方のデバイスに以下の絵文字が同じ順番で表示されていることを確認してください。",
+          "reject": "一致しない",
+          "title": "絵文字を比較"
+        },
+        "complete": {
+          "description": "デバイスの検証が完了しました。",
+          "title": "検証完了"
+        },
+        "failed": {
+          "description": "検証がキャンセルされたか失敗しました。",
+          "title": "検証に失敗しました"
+        },
+        "loading": "検証状態を復元中…",
+        "starting": "デバイスの確認をリクエスト中…",
+        "unavailable": "このデバイス確認を復元できませんでした。再試行するか、戻ってやり直してください。",
+        "waiting": {
+          "description": "もう一方のデバイスで検証リクエストを承認してください。",
+          "title": "デバイスの応答を待機中"
+        }
+      }
+    },
+    "shortcuts": {
+      "columns": {
+        "action": "アクション",
+        "keybind": "キーバインド"
+      },
+      "keyboard": {
+        "addKeybind": "キーバインドを追加",
+        "defaultPrefix": " · デフォルト ",
+        "description": "アプリがアクティブなときのショートカットをカスタマイズします。",
+        "empty": "キーボードショートカットが設定されていません。",
+        "pressKeys": "キーを押してください",
+        "removeCommandShortcut": "{{command}} のショートカットを削除",
+        "removeUnassigned": "未割り当てのショートカットを削除",
+        "resetCommandShortcut": "{{command}} のショートカットをリセット",
+        "title": "キーボードショートカット",
+        "unassignedHint": "アクションを選んでキーバインドを記録してください。"
+      },
+      "system": {
+        "addKeybind": "キーバインドを追加",
+        "applyShortcutRequest": "システムショートカット設定を適用",
+        "backend": {
+          "desktopPortal": "デスクトップポータル",
+          "desktopPortalOnDesktop": "{{backend}} · {{desktop}}",
+          "nativeShortcuts": "ネイティブショートカット"
+        },
+        "configure": "システムショートカットを設定",
+        "copyHyprlandHyprlangKeybinds": "Hyprlang キーバインドをコピー",
+        "copyHyprlandLuaKeybinds": "Hyprland Lua キーバインドをコピー",
+        "description": {
+          "native": "Tungstn が非アクティブでも動作する OS グローバルのネイティブショートカット。",
+          "portal": "Tungstn が非アクティブでも動作するショートカットのデスクトップポータル状態と割り当て。",
+          "portalHyprland": "Tungstn はデスクトップポータルのアクションを待機します。Hyprland では hyprland.lua にキーボードおよびマウスのトリガーを設定してください。",
+          "portalSystemApproval": "Tungstn で使用するキーを記録してから、{{desktop}} 経由で適用します。",
+          "portalSystemDialog": "Tungstn はデスクトップポータルにアクションを登録します。実際のキーバインド割り当ては {{desktop}} が管理します。"
+        },
+        "duplicateKeybind": "そのキーバインドはすでに割り当てられています。",
+        "empty": "システムキーバインドは設定されていません。",
+        "enableCommandKeybind": "{{command}} のシステムキーバインドを有効化",
+        "enableUnassigned": "未割り当てのシステムキーバインドを有効化",
+        "nativeSidecar": {
+          "disable": "無効にする",
+          "disabled": "現在は無効です。有効にすると利用できます。",
+          "enable": "有効にする",
+          "enabled": "システム全体のキーバインドで有効になっています。",
+          "notRunning": "実行されていません。権限の問題を解決してから再度有効にしてください。",
+          "title": "Tungstn System Helper"
+        },
+        "noActionsFound": "アクションが見つかりません。",
+        "noKeybindSet": "キーバインド未設定",
+        "openInputMonitoring": "入力監視を開く",
+        "openSystemDialog": "システムショートカットダイアログを開く",
+        "portalVersion": "ポータル v{{version}}",
+        "recordingFailed": "ショートカットの記録に失敗しました。",
+        "recordingTimedOut": "記録がタイムアウトしました。",
+        "recordingWarning": {
+          "native": "OS で予約されたショートカットは登録できない場合があります。長押しショートカットやマウスボタンには、このプラットフォームでの低レベルネイティブフックが必要です。",
+          "portal": "コンポジターが管理するショートカットは記録できない場合があります。先にコンポジター側のバインドを一時的に無効にしてください。",
+          "portalHyprland": "Hyprland でマウスのプッシュトゥトークを使うには、ボタンを押したときと離したときの両方が Tungstn に届くよう、Lua バインドを hyprland.lua にコピーしてください。",
+          "portalSystemDialog": "キーボードショートカットを割り当てるには {{desktop}} のショートカットダイアログを使用してください。マウスボタンは対応していない場合があります。",
+          "portalSystemDialogUnavailable": "先にここでショートカットを記録してください。その後、{{desktop}} で割り当ての承認と保存を行います。"
+        },
+        "recordKeybind": "キーバインドを記録",
+        "removeCommandKeybind": "{{command}} のシステムキーバインドを削除",
+        "removeUnassigned": "未割り当てのシステムキーバインドを削除",
+        "resetAssignments": "システム割り当てをリセット",
+        "rowStatus": {
+          "assigned": " · 割り当て済み",
+          "bound": " · バインド済み",
+          "disabled": " · 無効",
+          "needsSetup": " · 設定が必要",
+          "pendingApply": " · 適用待ち",
+          "unsupported": " · 非対応: {{reason}}"
+        },
+        "searchActions": "アクションを検索",
+        "status": {
+          "disabled": "無効",
+          "error": "エラー",
+          "needsSetup": "設定が必要",
+          "pendingApply": "システム適用待ち",
+          "ready": "準備完了",
+          "unavailable": "利用不可",
+          "unsupported": "非対応"
+        },
+        "title": "システムショートカット",
+        "unassigned": "未割り当て",
+        "unassignedHint": "アクションが未設定です。ドロップダウンから選択してください。"
+      }
+    },
+    "voice": {
+      "audioProcessing": {
+        "description": "音声を送信する前のマイク入力処理を調整します。",
+        "noiseGate": {
+          "description": "話していないときの小さな環境ノイズを抑えます。",
+          "title": "ノイズゲート"
+        },
+        "noiseGateThreshold": {
+          "description": "値が高いほど早くゲートが閉じます。範囲: -80 dB 〜 0 dB。",
+          "title": "ノイズゲートのしきい値"
+        },
+        "title": "音声処理"
+      },
+      "devices": {
+        "allowCameraAccess": "カメラへのアクセスを許可",
+        "allowMicrophoneAccess": "マイクへのアクセスを許可",
+        "camera": {
+          "description": "ビデオ通話やカメラオン時に使用するカメラ。",
+          "title": "カメラ"
+        },
+        "description": "通話で使用するカメラとマイク、および通話やアプリ音声の出力先を選択します。",
+        "microphone": {
+          "description": "通話に参加するときに使用するマイク。",
+          "title": "マイク"
+        },
+        "output": {
+          "description": "通話音声、通話の効果音、通知音に使用するスピーカーまたはヘッドセット。",
+          "title": "出力"
+        },
+        "selectedCameraUnavailable": "選択中のカメラを利用できません",
+        "selectedMicrophoneUnavailable": "選択中のマイクを利用できません",
+        "selectedOutputUnavailable": "選択中の出力先を利用できません",
+        "title": "デバイス"
+      },
+      "pushToTalk": {
+        "configureKeybind": "キーバインドを設定",
+        "description": "プッシュトゥトークのショートカットを押している間だけ音声を送信します。",
+        "enable": {
+          "description": "設定したショートカットを押すまでマイクをオフに保ちます。",
+          "title": "プッシュトゥトークを有効にする"
+        },
+        "noShortcutWarning": "プッシュトゥトークは有効ですが、ショートカットが設定されていません。",
+        "title": "プッシュトゥトーク"
+      },
+      "units": {
+        "decibels": "{{value}} dB",
+        "framesPerSecond": "fps"
+      },
+      "videoQuality": {
+        "description": "コーデックや画質の変更は、次に画面共有を開始したときから適用されます。",
+        "diagnostics": "画面共有の診断",
+        "maxBitrate": {
+          "description": "値が高いほど映像が鮮明になりますが、アップロード帯域を多く消費します。",
+          "title": "最大ビデオビットレート"
+        },
+        "maxFramerate": {
+          "description": "値が高いほど映像が滑らかになりますが、CPU と帯域を多く消費します。高リフレッシュレート画面をキャプチャしても出力上限は 60 fps です。",
+          "title": "最大ビデオフレームレート"
+        },
+        "maxResolution": {
+          "description": "共有する映像サイズの上限を設定します。「元の解像度」はキャプチャ元の解像度をそのまま使用します。",
+          "title": "最大ビデオ解像度"
+        },
+        "nativeRuntime": {
+          "active": "使用中のネイティブ画面共有パス",
+          "inactive": "画面共有を開始すると、使用中のキャプチャおよびエンコーダーのパスが表示されます。",
+          "title": "ネイティブ画面共有パス"
+        },
+        "pauseLocalPreviewWhenUnfocused": {
+          "description": "Tungstn が非アクティブな間、自分の画面共有プレビューを一時停止します。配信自体は継続されます。",
+          "title": "非アクティブ時にローカル映像プレビューを一時停止"
+        },
+        "preferredCodec": {
+          "checkFailed": "利用可能なエンコーダーを確認できませんでした。「自動」は引き続き利用できます。",
+          "checking": "利用可能なエンコーダーを確認中…",
+          "description": "「自動」は対応エンコーダーを自動選択します。利用可能なコーデックはデバイスによって異なります。",
+          "title": "優先ビデオコーデック",
+          "unavailable": "保存済みのコーデックはこのデバイスで利用できません。共有する前に「自動」または利用可能なコーデックを選択してください。"
+        },
+        "title": "画面共有"
+      }
+    }
+  },
+  "shell": {
+    "offlineBanner": "インターネットに接続されていません。再接続するまでメッセージの読み込みや送信はできません。"
+  },
+  "shortcuts": {
+    "autocomplete": {
+      "accept": "選択中の候補を確定",
+      "dismiss": "候補を閉じる",
+      "next": "次の候補",
+      "previous": "前の候補"
+    },
+    "commands": {
+      "commandPaletteToggle": "コマンドパレットを切り替え",
+      "composerFocus": "入力欄にフォーカス",
+      "dialogClose": "ダイアログを閉じる",
+      "inboxOpen": "受信トレイを開く",
+      "roomOpenNextUnread": "次の未読ルームを開く",
+      "roomSearchMessages": "メッセージを検索",
+      "settingsClose": "設定を閉じる",
+      "settingsOpen": "設定を開く",
+      "showKeyboardShortcuts": "キーボードショートカットを表示",
+      "soundboardFavorite1": "お気に入りサウンド 1 を再生",
+      "soundboardFavorite2": "お気に入りサウンド 2 を再生",
+      "soundboardFavorite3": "お気に入りサウンド 3 を再生",
+      "soundboardFavorite4": "お気に入りサウンド 4 を再生",
+      "soundboardFavorite5": "お気に入りサウンド 5 を再生",
+      "soundboardFavorite6": "お気に入りサウンド 6 を再生",
+      "soundboardFavorite7": "お気に入りサウンド 7 を再生",
+      "soundboardFavorite8": "お気に入りサウンド 8 を再生",
+      "soundboardStopAll": "サウンドボード音声をすべて停止",
+      "voiceLeaveCall": "通話から退出",
+      "voicePushToTalk": "プッシュトゥトーク",
+      "voiceToggleDeafen": "スピーカーミュートを切り替え",
+      "voiceToggleMute": "ミュートを切り替え"
+    },
+    "composer": {
+      "editPrevious": "空の入力欄から直前のメッセージを編集",
+      "lineBreak": "改行する",
+      "send": "メッセージを送信"
+    },
+    "context": {
+      "autocomplete": "入力候補",
+      "composer": "メッセージ入力欄",
+      "desktop": "デスクトップウィンドウ",
+      "edit": "メッセージ編集中",
+      "emoji": "絵文字ピッカー",
+      "gif": "GIF ピッカー",
+      "global": "アクティブウィンドウ",
+      "modal": "ダイアログ",
+      "palette": "コマンドパレット",
+      "panel": "パネルのサイズ変更ハンドル",
+      "reaction": "メッセージのリアクション",
+      "room": "ルーム内",
+      "roomPanels": "ルームパネル",
+      "settings": "設定内",
+      "slash": "スラッシュコマンド",
+      "system": "システム全体",
+      "tree": "スペースの内容",
+      "voice": "通話中"
+    },
+    "edit": {
+      "cancel": "編集をキャンセル",
+      "save": "編集を保存"
+    },
+    "emoji": {
+      "choose": "選択中の絵文字を入力",
+      "dismiss": "ピッカーを閉じる",
+      "move": "絵文字の選択を移動"
+    },
+    "gif": {
+      "choose": "コンパクトピッカーで選択中の GIF を送信",
+      "dismiss": "ピッカーを閉じる"
+    },
+    "overview": {
+      "hold": "長押し",
+      "list": "コンテキスト別のショートカット",
+      "or": "または",
+      "title": "キーボードショートカット"
+    },
+    "palette": {
+      "first": "最初の結果",
+      "last": "最後の結果",
+      "next": "次の結果",
+      "open": "選択中の結果を開く",
+      "pageDown": "1ページ下へ移動",
+      "pageUp": "1ページ上へ移動",
+      "previous": "前の結果"
+    },
+    "panel": {
+      "max": "パネルを最大サイズにする",
+      "min": "パネルを最小サイズにする",
+      "resize": "パネルのサイズを拡大・縮小"
+    },
+    "reaction": {
+      "closePreview": "リアクションのプレビューやピッカーを閉じる",
+      "details": "リアクションの詳細を開く",
+      "focusPreview": "リアクションプレビュー内のアクションにフォーカス"
+    },
+    "roomPanels": {
+      "close": "ピン留め、スレッド一覧、またはスレッド表示を閉じる"
+    },
+    "slash": {
+      "advance": "次の項目へ進むかコマンドを実行",
+      "cancel": "項目をクリアするかコマンドをキャンセル",
+      "remove": "最後の項目が空のときにキャンセル",
+      "submit": "コマンドを実行"
+    },
+    "tree": {
+      "collapse": "スペースを折りたたむ、または親スペースへ移動",
+      "expand": "スペースを展開する、または最初の項目へ移動",
+      "next": "次の行",
+      "open": "選択中のルーム、スペース、またはプレビューを開く",
+      "previous": "前の行"
+    }
+  },
+  "soundboard": {
+    "entrance": {
+      "clearAria": "入室サウンドをクリア",
+      "noMatchingSounds": "対象となるサウンドが見つかりません。",
+      "preview": "プレビュー",
+      "previewAria": "選択中の入室サウンドをプレビュー",
+      "previewDisabledTooltip": "プレビューするサウンドを選択してください",
+      "previewTooltip": "入室サウンドをプレビュー",
+      "searchPlaceholder": "サウンドを検索…",
+      "unavailableSelection": "{{shortcode}}（利用不可）"
+    },
+    "packs": {
+      "addSound": "サウンドを追加",
+      "attributionPlaceholder": "クレジット表記（任意）",
+      "builtinBadge": "内蔵",
+      "defaultName": "サウンドボードパック",
+      "deletedToast": "パック「{{name}}」を削除しました",
+      "deletePackAria": "パック「{{name}}」を削除",
+      "deleteSoundAria": "{{name}} を削除",
+      "editPackAria": "パック「{{name}}」を編集",
+      "editSoundAria": "{{name}} を編集",
+      "empty": "サウンドボードパックはまだありません。",
+      "emptySounds": "このパックにはまだサウンドがありません。",
+      "encryptedBadge": "暗号化",
+      "encryptedItemTooltip": "暗号化（ルーム限定）",
+      "encryptedSubscribeDisabled": "暗号化されたルームパックはこのルーム限定のため、他のルームで使えるように購読することはできません。",
+      "inheritedSpaceHeading": "親スペースから継承",
+      "loading": "サウンドボードパックを読み込み中…",
+      "namePlaceholder": "パック名",
+      "newPack": "新規サウンドボードパック",
+      "previewSoundAria": "{{name}} をプレビュー",
+      "share": "共有",
+      "sharedAction": "共有",
+      "shareEmptyTooltip": "このパックを共有するには、サウンドを 1 つ以上追加してください。",
+      "soundCount_other": "{{count}}個のサウンド",
+      "stateBudgetLabel": "パックのデータサイズ",
+      "subscribe": "購読",
+      "subscribed": "購読中",
+      "unsubscribe": "購読解除",
+      "volumeLabel": "音量 {{percent}}%"
+    },
+    "popover": {
+      "addSound": "サウンドを追加",
+      "auditionAria": "{{name}} をプレビュー",
+      "auditionTooltip": "ローカルで試聴",
+      "compatFallbackBadge": "旧音声互換",
+      "compatFallbackTooltip": "この通話に MSC4577 サウンドボード再生非対応の参加者がいるため、旧音声互換モードが有効です。",
+      "disabled": {
+        "externalDisallowed": "このルームでは外部サウンドが無効です",
+        "noPublishData": "この通話での権限ではサウンドボード音声を再生できません",
+        "roomDisabled": "このルームではサウンドボードが無効です"
+      },
+      "emptyCatalog": "利用可能なサウンドがまだありません。",
+      "favoriteAria": "{{name}} をお気に入りに追加",
+      "favoriteSlotBoundTooltip": "お気に入りスロット #{{slot}}（{{shortcut}}）",
+      "favoriteSlotUnboundTooltip": "お気に入りスロット #{{slot}}（キーボードショートカット設定でグローバルホットキーを割り当て可能）",
+      "listAria": "サウンドボードクリップ",
+      "loading": "サウンドを読み込み中…",
+      "masterVolumeAria": "サウンドボード音量",
+      "muteMaster": "サウンドボードをミュート",
+      "noSearchResults": "検索に一致するサウンドがありません。",
+      "personalPackDefaultName": "個人サウンド",
+      "playSoundAria": "{{name}} を再生",
+      "railAria": "サウンドボードセクション",
+      "roomPackDefaultName": "ルームサウンドボード",
+      "searchAria": "サウンドボードクリップを検索",
+      "searchPlaceholder": "サウンドを検索…",
+      "sections": {
+        "favorites": "お気に入り",
+        "personal": "個人"
+      },
+      "stopAll": "すべて停止",
+      "title": "サウンドボード",
+      "unfavoriteAria": "{{name}} をお気に入りから削除",
+      "unmuteMaster": "サウンドボードのミュートを解除"
+    },
+    "share": {
+      "copied": "コピーしました",
+      "copyFailed": "リンクをクリップボードにコピーできませんでした。",
+      "copyLink": "リンクをコピー",
+      "createAndShareAction": "パックを共有",
+      "createdToast": "{{name}} 用の共有ルームを作成しました。",
+      "existingDescription": "更新内容はこのパック専用の共有ルームに同期されます。非公開の個人保管庫ルームが共有されることはありません。",
+      "failedInvitesHeading": "送信できなかった招待があります:",
+      "invitedUsers": "招待済み: {{users}}",
+      "invitesHint": "複数のユーザー ID はカンマ、スペース、または改行で区切ってください。空欄にすると、共有ルームの作成・同期とリンクのコピーのみ行います。",
+      "invitesLabel": "Matrix ID でフレンドを招待（任意）",
+      "invitesPlaceholder": "@alice:example.org, @bob:example.org",
+      "linkCopied": "サウンドボードパックのリンクをクリップボードにコピーしました。",
+      "newDescription": "このパックのコピーを含む専用の非公開・読み取り専用 Matrix ルームを作成します。フレンドは個人保管庫にアクセスせずに参加・購読できます。",
+      "resultCreated": "共有ルームを作成し、パックを公開しました。",
+      "resultSynced": "最新のパックサウンドを共有ルームに同期しました。",
+      "shareableLinkLabel": "共有ルームリンク",
+      "syncAndShareAction": "同期して共有",
+      "syncedToast": "{{name}} の共有ルームに更新を同期しました。",
+      "title": "{{name}} を共有"
+    },
+    "upload": {
+      "addedToast": "{{name}} をサウンドボードに追加しました",
+      "changeFile": "ファイルを変更",
+      "chooseEmoji": "絵文字を選択",
+      "chooseFile": "ファイルを選択",
+      "clearEmoji": "絵文字をクリア",
+      "createTitle": "サウンドを追加",
+      "customEmoji": "カスタム絵文字",
+      "defaultDescription": "音声クリップをアップロードします（最大 5.2秒、512 KiB）。",
+      "directUploadHint": "直接アップロード",
+      "dropAudioPrompt": "音声ファイルをここにドロップ（OGG、WebM、MP3、WAV）",
+      "editTitle": "サウンドを編集",
+      "encryptAudioEditRequiresFile": "暗号化モードを変更するには、置き換え用の音声ファイルを選択してください。",
+      "encryptAudioHint": "音声データをこのルームのメンバー専用に暗号化します。暗号化クリップは他のルームで購読・再生できません。",
+      "encryptAudioLabel": "音声を暗号化（ルーム限定）",
+      "errors": {
+        "audioContextUnavailable": "この環境では Web Audio デコードを利用できません。",
+        "audioRequired": "アップロードする音声ファイルを選択してください。",
+        "decodeFailed": "この音声ファイルをデコードできませんでした。",
+        "duplicateShortcode": "このショートコードのサウンドはこのパックにすでに存在します。",
+        "emptyAudio": "選択された音声ファイルには再生可能な音声が含まれていません。",
+        "inputTooLarge": "音声ファイルが入力上限の 16 MiB を超えています。",
+        "invalidName": "表示名は 2〜32 文字で入力してください。",
+        "invalidShortcode": "ショートコードには英数字、アンダースコア、ハイフンのみ使用できます（1〜64 文字）。",
+        "noTargetPack": "サウンドボードパックが見つからないか作成できませんでした。",
+        "tooLarge": "音声クリップが 512 KiB の上限を超えています。より短い範囲にトリミングしてみてください。"
+      },
+      "fields": {
+        "clipVolume": "クリップ音量",
+        "displayName": "表示名",
+        "emoji": "絵文字（任意）",
+        "shortcode": "ショートコード"
+      },
+      "fileInputLabel": "音声ファイルを選択",
+      "hideEmojiPicker": "ピッカーを閉じる",
+      "limitsHint": "5.2秒を超えるクリップは、自動的に 5.0秒の波形トリマーが開きます。",
+      "loadedAudioMeta": "合計 {{duration}} · 元サイズ {{size}}",
+      "normalizeLoudness": "ラウドネスを正規化（-14 LUFS / -1 dBFS）",
+      "packTargetDescription": "パック: {{packName}}（最大 5.2秒、512 KiB）",
+      "placeholders": {
+        "displayName": "エアホーン",
+        "shortcode": "airhorn"
+      },
+      "previewClip": "プレビュー",
+      "privacyDisclosure": "サウンドボードクリップは複数の通話で利用できるよう、認証付き Matrix メディア（カスタム絵文字と同様）として保存されます。通話中の再生トリガーはエンドツーエンド暗号化されます。プライベートな録音はアップロードしないでください。",
+      "privacyDisclosureEncrypted": "暗号化された音声クリップはこのルーム専用の Matrix 添付ファイル鍵で暗号化され、再生時にメモリ上で復号されます。他のルームでの購読や再生はできません。",
+      "reencodeHint": "512 KiB 以内に自動調整されます",
+      "replaceAudioPrompt": "現在の音声を維持するか、差し替え用クリップをドロップ",
+      "stopPreview": "停止",
+      "submitCreate": "サウンドを追加",
+      "trimClip": "トリミング",
+      "trimRangeAria": "音声のトリミング範囲",
+      "trimWindowLabel": "トリミング範囲（最大 5.0秒）"
+    }
+  },
+  "spaces": {
+    "actions": {
+      "addToSpace": "スペースに追加"
+    },
+    "contents": {
+      "add": "ルームまたはスペースを追加",
+      "addFirst": "最初のルームまたはスペースを追加",
+      "alreadyInPath": "すでにこの階層に含まれています",
+      "branch": {
+        "error": "この階層を読み込めませんでした。",
+        "loading": "このスペースを読み込み中…",
+        "loadingMore": "さらに読み込み中…",
+        "loadMore": "さらに読み込む"
+      },
+      "breadcrumbs": "スペースの階層パス",
+      "collapse": "{{name}} を折りたたむ",
+      "depthLimit": "開いて続行",
+      "description": "このページを離れずにルームを閲覧し、参加済みのサブスペースを展開できます。",
+      "empty": "このスペースにはまだルームやサブスペースがありません。",
+      "expand": "{{name}} を展開",
+      "filters": {
+        "all": "すべて",
+        "label": "内容を絞り込み",
+        "rooms": "ルーム",
+        "spaces": "スペース"
+      },
+      "noMatches": "読み込み済みの項目の中に、条件に一致するものはありません。",
+      "partialResults": "検索対象は読み込み済みの階層のみです。さらに検索するには階層を展開または読み込んでください。",
+      "preview": {
+        "acceptInvite": "招待を承諾",
+        "access": "アクセス",
+        "children_other": "{{count}}件の項目",
+        "conversation": "会話",
+        "join": "参加",
+        "members": "メンバー",
+        "request": "参加をリクエスト",
+        "room": "ルーム",
+        "space": "スペース",
+        "unavailable": "利用不可",
+        "working": "処理中…"
+      },
+      "search": {
+        "label": "読み込み済みの内容を検索",
+        "placeholder": "読み込み済みのルームやスペースを検索"
+      },
+      "suggested": "おすすめ",
+      "title": "内容",
+      "treeLabel": "スペースの内容"
+    },
+    "counts": {
+      "room": {
+        "one_other": "{{count}}個のルーム",
+        "other_other": "{{count}}個のルーム"
+      },
+      "space": {
+        "one_other": "{{count}}個のスペース",
+        "other_other": "{{count}}個のスペース"
+      },
+      "unread_other": "未読 {{count}}件"
+    },
+    "descriptionFallback": "このスペースでは関連するルームやサブスペースを整理できます。前回の続きから開くか、新しいルームを追加してください。",
+    "invite": {
+      "accept": "承諾",
+      "accepting": "承諾中…",
+      "decline": "辞退",
+      "declining": "辞退中…",
+      "description": "このスペース内のルームを閲覧・参加するには、まず招待を承諾してください。",
+      "label": "招待",
+      "title": "{{spaceName}} に招待されています"
+    },
+    "labels": {
+      "space": "スペース"
+    },
+    "management": {
+      "add": {
+        "createOrJoin": "作成またはアドレスで参加",
+        "description": "参加済みのルームとスペースを選択してください。各関連付けは個別に保存されます。",
+        "deselect": "{{name}} の選択を解除",
+        "empty": "条件に一致する参加済みのルームやスペースはありません。",
+        "selected": "選択中のルームとスペース",
+        "submit_other": "{{count}}件を追加",
+        "title": "{{name}} に追加"
+      }
+    },
+    "upgrade": {
+      "newSpace": {
+        "openHistory": "以前の履歴を開く",
+        "title": "このスペースは以前のスペースを引き継いでいます。"
+      },
+      "oldSpace": {
+        "openReplacement": "新しいスペースを開く",
+        "replacementUnavailable": "置き換え先をローカルで利用できません",
+        "title": "このスペースはアップグレードされました"
+      }
+    }
+  },
+  "spaceSettings": {
+    "actions": {
+      "copyAddress": "スペースアドレスをコピー",
+      "open": "スペース設定を開く",
+      "openShort": "スペース設定"
+    },
+    "advanced": {
+      "address": "完全なアドレス",
+      "altAliases": "代替エイリアス",
+      "history": {
+        "openPredecessor": "開く",
+        "openSuccessor": "開く",
+        "predecessor": "{{spaceId}} を置き換え",
+        "successor": "置き換え先: {{spaceId}}",
+        "title": "アップグレード履歴"
+      },
+      "permissions": "自分の権限",
+      "predecessor": "置き換え元",
+      "replacement": "置き換え先",
+      "roomType": "ルーム種別",
+      "roomVersion": "ルームバージョン",
+      "roomVersionStability": "バージョンの安定性",
+      "upgrade": {
+        "action": "スペースをアップグレード",
+        "disabled": {
+          "already-default": "このスペースはすでにホームサーバーのデフォルトルームバージョンです。",
+          "already-replaced": "このスペースにはすでに置き換え先のスペースがあります。",
+          "capability-loading": "ルームバージョン情報を読み込み中です。",
+          "permission-denied": "このスペースをアップグレードする権限がありません。",
+          "settings-loading": "スペース設定を読み込み中です。"
+        },
+        "noTarget": "現在推奨されているアップグレード先はありません。",
+        "replacementCreated": "置き換え先のスペースを作成しました: {{spaceId}}",
+        "target": "対象: ルームバージョン {{version}}",
+        "title": "アップグレード",
+        "upgrading": "アップグレード中…"
+      },
+      "versionUpgrade": {
+        "description": "このスペースは不安定なルームバージョンを使用しています。アップグレード権限があるため更新できます。",
+        "title": "アップグレードを推奨"
+      }
+    },
+    "aliases": {
+      "aliasLabel": "スペースエイリアス",
+      "canonicalDescription": "メインのスペースアドレスに設定するには、その正規エイリアスがすでに存在している必要があります。",
+      "description": "共有や検索に使われるスペースアドレスを管理します。",
+      "permalinkDescription": "このスペースの共有用 matrix.to リンク。",
+      "setAsPrimaryDescription": "追加後、このアドレスをスペースのメインアドレスとして表示します。",
+      "validation": {
+        "duplicate": "そのエイリアスはこのスペースですでに公開されています。"
+      }
+    },
+    "cards": {
+      "advanced": {
+        "description": "プロトコル識別子や互換性を確認し、このスペースをアップグレードします。",
+        "title": "スペースのバージョンと状態"
+      },
+      "contents": {
+        "description": "このスペースで公開されているルームを確認・整理します。",
+        "title": "ルームとサブスペース"
+      },
+      "general": {
+        "description": "スペース名、トピック、アバター、バナーを変更します。",
+        "title": "スペースプロフィール"
+      },
+      "members": {
+        "description": "メンバーを検索し、このスペースでのロールを管理します。",
+        "title": "スペースメンバー"
+      },
+      "roles": {
+        "description": "これらの権限はこのスペース自体に適用されます。スペース内の各ルームには独自の権限があります。",
+        "title": "スペース権限"
+      },
+      "soundboard": {
+        "description": "子ルームに継承されるスペース全体のサウンドボードパックを管理します。",
+        "title": "スペースサウンドボード"
+      },
+      "visibility": {
+        "description": "参加できる人、履歴の閲覧範囲、スペースの公開設定を選びます。",
+        "title": "参加と公開範囲"
+      }
+    },
+    "contents": {
+      "childType": {
+        "room": "ルーム",
+        "space": "サブスペース"
+      },
+      "empty": "このスペースにはまだ公開されているルームがありません。",
+      "removeChild": "スペースから削除",
+      "removeDialog": {
+        "description": "{{parent}} から {{child}} を削除しますか？関連付けのみが解除され、ルームやスペース自体は削除されません。",
+        "submit": "削除",
+        "title": "スペースから削除"
+      },
+      "rooms": "ルーム",
+      "spaceId": "スペース ID",
+      "subspaces": "サブスペース"
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "切り抜きを適用",
+        "change": "変更",
+        "cropDescription": "スペースのアバターとして使用する画像の範囲を選択してください。",
+        "cropTitle": "アバターの位置を調整",
+        "markedForRemoval": "アバターは削除されます。",
+        "remove": "削除",
+        "selected": "選択中: {{name}}",
+        "upload": "アバターをアップロード"
+      },
+      "banner": {
+        "clickToChange": "バナーを変更",
+        "markedForRemoval": "バナーは削除されます。",
+        "remove": "削除",
+        "selected": "選択中: {{name}}"
+      },
+      "errors": {
+        "emptyName": "スペース名は空にできません。"
+      },
+      "fields": {
+        "banner": "バナー"
+      }
+    },
+    "leave": {
+      "action": "スペースを退出",
+      "description": "このスペースを退出し、現在のスペース一覧から削除します。",
+      "leaving": "退出中…",
+      "title": "スペースを退出"
+    },
+    "leaveDialog": {
+      "description": "このスペースはスペース一覧から削除されます。再度参加するには招待が必要になる場合があります。",
+      "title": "{{spaceName}} を退出しますか？"
+    },
+    "loading": "スペース設定を読み込み中…",
+    "permissions": {
+      "changeVisibility": "アクセスを変更",
+      "editAvatar": "メディアを編集",
+      "editChildren": "内容を編集",
+      "editName": "名前を編集",
+      "editTopic": "トピックを編集",
+      "invite": "メンバーを招待",
+      "upgrade": "ルームをアップグレード"
+    },
+    "roles": {
+      "target": "スペース"
+    },
+    "soundboard": {
+      "description": "このスペースに保存されたサウンドボードパックは、配下のすべてのボイスルームに自動的に継承されます。"
+    },
+    "tabs": {
+      "advanced": "詳細",
+      "contents": "内容",
+      "general": "一般",
+      "members": "メンバー",
+      "roles": "ロール",
+      "soundboard": "サウンドボード",
+      "visibility": "アクセス"
+    },
+    "title": "スペース設定",
+    "visibility": {
+      "directoryVisibilityDescription": "この公開スペースを公開スペースディレクトリで検索できるようにします。",
+      "directoryVisibilityRaw": "現在のプロトコル値: {{value}}",
+      "fields": {
+        "canonicalAlias": "正規エイリアス",
+        "directoryVisibility": "スペースディレクトリに掲載",
+        "guestAccess": "ゲストのアクセスを許可",
+        "historyVisibility": "履歴の公開範囲",
+        "joinRule": "参加ルール"
+      },
+      "guestAccessDescription": "ホームサーバーがゲストに対応している場合、ゲストユーザーの参加を許可します。",
+      "joinRuleRaw": "現在のプロトコル値: {{value}}"
+    }
+  },
+  "timeline": {
+    "chat": {
+      "members": "メンバー",
+      "roomNotFound": "ルームが見つかりません"
+    },
+    "codeBlock": {
+      "actions": {
+        "collapse": "コードブロックを折りたたむ",
+        "copy": "コードをコピー",
+        "expand": "さらに表示",
+        "restore": "コードブロックを表示",
+        "showLess": "折りたたむ"
+      },
+      "label": "コードブロック"
+    },
+    "composer": {
+      "actions": {
+        "cancelReply": "返信をキャンセル",
+        "emojiPicker": "絵文字ピッカー",
+        "gifPicker": "GIF ピッカー",
+        "send": "送信",
+        "sending": "送信中",
+        "uploadAttachment": "ファイルまたは画像をアップロード"
+      },
+      "attachments": {
+        "cancelUpload": "アップロードをキャンセル",
+        "dropOverlayDescription": "送信前に確認できるよう入力欄に追加されます。",
+        "dropOverlayTitle": "ここにファイルをドロップしてアップロード",
+        "errors": {
+          "multipleFailed_other": "{{count}}件の添付ファイルをアップロードできませんでした。下の失敗したファイルを確認してください。",
+          "sendFailed": "添付ファイルを送信できませんでした。",
+          "tooLarge": "{{name}} は大きすぎます。最大アップロードサイズは {{max}} ですが、このファイルは {{current}} です。",
+          "tooLargeLabel": "サイズ超過",
+          "uploadFailed": "添付ファイルをアップロードできませんでした。",
+          "uploadFailedLabel": "アップロード失敗"
+        },
+        "failed": "アップロード失敗",
+        "itemEncrypting": "暗号化中…",
+        "itemEncryptingPercent": "暗号化中… {{percent}}%",
+        "itemFailed": "失敗",
+        "itemPreparing": "準備中…",
+        "itemReady": "準備完了",
+        "itemStaged": "送信可能",
+        "itemStaging": "アップロード準備中…",
+        "itemStagingPercent": "アップロード準備中… {{percent}}%",
+        "itemUploading": "アップロード中…",
+        "itemUploadingPercent": "アップロード中… {{percent}}%",
+        "metadataEmpty": "削除可能なメタデータは見つかりませんでした。",
+        "metadataGifDetails": "GIFのメタデータ削除には対応していません。変更せずにアップロードされます。",
+        "metadataNotRemoved": "メタデータ未削除",
+        "metadataRemoved_other": "削除済み（{{count}}）",
+        "metadataRetained_other": "保持（{{count}}）",
+        "metadataRetainedEmpty": "追加のメタデータは保持されていません。",
+        "metadataRetainedReason": "画像の見た目を保つため、表示用のメタデータは保持されます。",
+        "metadataReview": "メタデータを確認",
+        "metadataSkippedDetails": "画像のメタデータを削除せずにアップロードされました。",
+        "metadataTruncated": "このプレビューでは、一部の長いメタデータ値が省略されています。",
+        "metadataUnchanged": "何も削除されていません。",
+        "one": "添付ファイル 1件",
+        "readyMany_other": "添付ファイル {{count}}件",
+        "readyToSend": "送信可能",
+        "remove": "添付ファイルを削除",
+        "removeNamed": "{{name}} を削除",
+        "retry": "アップロードを再試行",
+        "retryNamed": "{{name}} を再試行",
+        "review": "送信前に確認",
+        "sendAnywayNamed": "メタデータを削除せずに {{name}} をそのまま送信",
+        "uploading": "アップロード中…",
+        "uploadingCountPercent_other": "{{count}}件をアップロード中 · {{percent}}%",
+        "uploadingPercent": "アップロード中 {{percent}}%",
+        "uploadProgressNamed": "{{name}} のアップロード進捗"
+      },
+      "checkingPermissions": "投稿権限を確認中…",
+      "draftSaveFailed": "下書きを安全に保存できませんでした。このウィンドウを開いたまま再試行してください。",
+      "permissionsUnavailable": "投稿権限を確認できませんでした。",
+      "postingRestricted": "このルームに投稿する権限がありません。",
+      "recoverDraft": "新しい下書きを作成",
+      "replyingTo": "返信先",
+      "roomUpgraded": "この会話は新しいルームに引き継がれました。"
+    },
+    "gifPicker": {
+      "actions": {
+        "clearSearch": "GIF 検索をクリア",
+        "sendGifUrl": "GIF の URL を送信",
+        "sendGifUrlFromHost": "GIF の URL を送信 · {{host}}"
+      },
+      "categories": {
+        "browseAria": "{{category}} の GIF を表示"
+      },
+      "disabledPlaceholder": "設定で GIF 検索が無効になっています",
+      "empty": {
+        "disabled": "ピッカーを使うには、設定で GIF 検索を有効にしてカスタムエンドポイントを設定してください。",
+        "noCustomStickers": "このルームで利用できるカスタムスタンプはありません。",
+        "noGifsMatched": "検索に一致する GIF がありません。",
+        "noStickersMatched": "検索に一致するスタンプがありません。",
+        "searchPrompt": "GIF を検索して、その URL をルームに送信します。"
+      },
+      "tabs": {
+        "gif": "GIF",
+        "stickers": "スタンプ"
+      },
+      "untrustedOrigins": {
+        "allowCompact": "許可",
+        "allowHost": "ホストを許可",
+        "allowHostAria": "{{origin}} からの画像を常に読み込む",
+        "allowHostTooltip": "{{origin}} からの外部画像を常に読み込む",
+        "allowPrefix": "許可",
+        "banner": "外部プレビューホストがブロックされています",
+        "loadCompact": "読み込む",
+        "loadPreview": "プレビューを読み込む",
+        "tooltip": "サードパーティのホストに IP アドレスを知られないよう、検索エンドポイント以外のホストからのプレビューは許可するまでブロックされます。"
+      }
+    },
+    "invite": {
+      "decline": "辞退",
+      "declineAndBlock": "辞退してブロック",
+      "dm": {
+        "accept": "チャットを開始",
+        "title": "{{user}} からチャットに招待されました"
+      },
+      "room": {
+        "accept": "承諾",
+        "subtitle": "招待者: {{user}}",
+        "title": "{{room}} に招待されています"
+      }
+    },
+    "jumpToPresent": {
+      "action": "最新へ移動"
+    },
+    "linkPreview": {
+      "open": "{{title}} を開く",
+      "play": "{{title}} を再生"
+    },
+    "loading": "メッセージを読み込み中…",
+    "loadOlder": "古いメッセージを読み込む",
+    "location": {
+      "fallbackName": "位置情報"
+    },
+    "markers": {
+      "beginning": "タイムラインの先頭",
+      "newBadge": "新着",
+      "newMessages": "新着メッセージ",
+      "newMessagesOnDate": "新着メッセージ、{{date}}"
+    },
+    "media": {
+      "actions": {
+        "openInBrowser": "ブラウザーで開く"
+      },
+      "audio": {
+        "fallbackName": "音声",
+        "loadFailed": "音声を読み込めませんでした。",
+        "loadingAction": "読み込み中",
+        "loop": {
+          "disable": "ループを無効にする",
+          "enable": "ループを有効にする",
+          "label": "ループ"
+        },
+        "mute": "音声をミュート",
+        "ready": "再生可能",
+        "seek": "再生位置を変更",
+        "trackerFailed": "トラッカー再生に失敗しました。",
+        "trackerModule": "トラッカーモジュール",
+        "unmute": "音声のミュートを解除",
+        "volume": "音量"
+      },
+      "file": {
+        "downloadFailed": "ダウンロードに失敗しました。",
+        "fallbackName": "添付ファイル",
+        "previewTruncated": "プレビューは省略されています。全文を読むにはファイルをダウンロードしてください。"
+      },
+      "image": {
+        "actions": {
+          "collapse": "画像を折りたたむ",
+          "copy": "画像をコピー",
+          "copying": "画像をコピー中…",
+          "expand": "画像を展開",
+          "view": "画像を表示"
+        },
+        "alwaysAllow": "常に許可",
+        "alwaysAllowAria": "{{origin}} からの画像を常に読み込む",
+        "alwaysAllowTooltip": "{{origin}} からの外部画像を常に読み込む",
+        "cachedPreviewLabel": "キャッシュ済みプレビュー",
+        "downloadName": "image",
+        "errors": {
+          "tooLarge": "画像が大きすぎます",
+          "unavailable": "利用不可"
+        },
+        "loadFromOrigin": "{{origin}} から画像を読み込む",
+        "loadFullImage": "フルサイズ画像を読み込む",
+        "loading": "画像を読み込み中…",
+        "loadingFromOrigin": "{{origin}} から画像を読み込み中…",
+        "loadingFullImage": "フルサイズ画像を読み込み中…",
+        "previewTitle": "画像プレビュー"
+      },
+      "uploading": "アップロード中…",
+      "video": {
+        "fallbackName": "動画"
+      }
+    },
+    "members": {
+      "actions": {
+        "changeRole": "ロールを変更",
+        "copyUserMxid": "Matrix ID をコピー",
+        "openDm": "DM を開く"
+      },
+      "errors": {
+        "actionFailed": "参加者に対する操作に失敗しました: {{error}}"
+      },
+      "expandWidth": "メンバー一覧を展開",
+      "resizeHeight": "メンバー一覧の高さを変更",
+      "resizeWidth": "メンバー一覧の幅を変更",
+      "search": {
+        "clear": "メンバー検索をクリア",
+        "label": "メンバーを検索",
+        "noResults": "一致するメンバーがいません。"
+      },
+      "status": {
+        "openingDm": "DM を開いています…"
+      }
+    },
+    "message": {
+      "actions": {
+        "confirmDelete": "メッセージを削除",
+        "copyEventJson": "イベント JSON をコピー",
+        "copyLink": "リンクをコピー",
+        "deleteWithShortcut": "メッセージを削除（Shift+クリックで確認をスキップ）",
+        "discard": "破棄",
+        "edit": "メッセージを編集",
+        "reply": "返信",
+        "retry": "再試行"
+      },
+      "call": {
+        "declined": "通話が拒否されました",
+        "ended": "通話終了",
+        "inCall": "通話中",
+        "incomingVideo": "ビデオ通話の着信",
+        "incomingVoice": "音声通話の着信",
+        "ongoing": "進行中",
+        "outgoingVideo": "ビデオ通話の発信",
+        "outgoingVoice": "音声通話の発信",
+        "theyDeclined": "相手が通話を拒否しました",
+        "video": "ビデオ通話",
+        "voice": "音声通話",
+        "youDeclined": "通話を拒否しました"
+      },
+      "deleted": "メッセージは削除されました",
+      "deleteDialog": {
+        "description": "この操作は取り消せません。メッセージは全員の画面から削除されます。",
+        "title": "メッセージを削除しますか？"
+      },
+      "deleteFailed": "メッセージを削除できませんでした。もう一度お試しください。",
+      "edit": {
+        "enter": "Enter で",
+        "escape": "Esc で",
+        "failed": "編集を保存できませんでした。",
+        "placeholder": "メッセージを編集",
+        "saving": "保存中"
+      },
+      "edited": "（編集済み）",
+      "encrypted": {
+        "beforeJoin": "このメッセージは参加前に送信されたため、暗号鍵を利用できません。",
+        "confirmDevice": "利用可能なメッセージ履歴にアクセスするため、ログイン済みの別デバイスまたはリカバリーキーでこのデバイスを確認してください。",
+        "historyUnavailable": "このデバイスにはこの古いメッセージの鍵がなく、鍵のバックアップも利用できません。以前のデバイスではまだ閲覧できる場合があります。",
+        "identityChanged": "送信者のアイデンティティは未検証状態になりました。新しいメッセージを信頼する前に、信頼できる方法で相手の本人確認を行ってください。",
+        "missingKey": "このデバイスにはこのメッセージの鍵がありません。別のデバイスやバックアップから取得できる場合があります。",
+        "reviewDevice": "デバイスセットアップを確認",
+        "title": "暗号化メッセージを表示できません",
+        "unknown": "このメッセージはこのデバイスで復号できません。ログイン済みの別のデバイスで確認するか、送信者にメッセージの再送を依頼してください。",
+        "unknownSender": "送信元デバイスを安全に特定できませんでした。インポートされた履歴でも発生する場合があります。送信者にデバイスの確認と再送を依頼してください。",
+        "unsignedSender": "送信者がこの送信元デバイスをまだ確認していません。送信者のアプリでデバイスセットアップを完了し、新しいメッセージを送るよう依頼してください。",
+        "unsupported": "このメッセージはこのアプリで読み取れない暗号化方式を使用しています。アプリの更新を確認するか、送信者に新しいメッセージを送るよう依頼してください。",
+        "withheld": "送信者のデバイスがこのメッセージの鍵を共有しませんでした。送信者にデバイスの確認とメッセージの再送を依頼してください。",
+        "withheldUnverified": "このデバイスが送信者のセキュリティ要件を満たしていなかったため、鍵が共有されませんでした。デバイスセットアップを確認してください。ただしこの古いメッセージは復元できない場合があります。"
+      },
+      "errors": {
+        "unsupportedEvent": "未対応のイベント（{{eventType}}）"
+      },
+      "status": {
+        "discarding": "破棄中…",
+        "retrying": "再試行中…",
+        "sending": "送信中"
+      },
+      "undelivered": "未配信"
+    },
+    "noRecentMessages": "最近のメッセージはありません",
+    "pins": {
+      "close": "ピン留めされたメッセージを閉じる",
+      "empty": "ピン留めされたメッセージはありません。",
+      "failed": "ピン留めされたメッセージを読み込めませんでした。",
+      "loading": "ピン留めされたメッセージを読み込み中…",
+      "loadingMessage": "メッセージを読み込み中…",
+      "pin": "メッセージをピン留め",
+      "title": "ピン留めされたメッセージ",
+      "unavailable": "メッセージを表示できません",
+      "unpin": "ピン留めを解除",
+      "writeFailed": "ピン留めされたメッセージを更新できませんでした。権限を確認してもう一度お試しください。"
+    },
+    "reactions": {
+      "add": "リアクションを追加",
+      "empty": "リアクションはありません。",
+      "failed": "リアクションを更新できませんでした。もう一度お試しください。",
+      "loadFailed": "すべてのリアクションを読み込めませんでした。",
+      "loading": "リアクションを読み込み中…",
+      "more": "その他のリアクション",
+      "others_other": "他{{count}}人",
+      "preview": "<people/>が<emoji/>でリアクションしました",
+      "reactWith": "{{emoji}} でリアクション",
+      "senders": "{{emoji}}でリアクションした人",
+      "sendFailed": "{{emoji}} を送信できませんでした。",
+      "summary_other": "{{emoji}}、{{count}}件のリアクション",
+      "title": "リアクション",
+      "view": "リアクションを表示"
+    },
+    "roomHeader": {
+      "actions": {
+        "openSettings": "ルーム設定を開く",
+        "toggleMemberList": "メンバー一覧を切り替え"
+      },
+      "encryption": {
+        "encrypted": "エンドツーエンド暗号化ルーム",
+        "notEncrypted": "未暗号化"
+      },
+      "resizePanel": "スレッド・ピン留めパネルのサイズを変更"
+    },
+    "search": {
+      "actions": {
+        "close": "検索を閉じる",
+        "jump": "移動"
+      },
+      "emptyQuery": "2文字以上入力してください。",
+      "indexing": "暗号化履歴のインデックスを作成中です。",
+      "loading": "検索中",
+      "noResults": "結果がありません",
+      "pagination": {
+        "next": "次のページ",
+        "previous": "前のページ",
+        "range": "{{start}}-{{end}}"
+      },
+      "placeholder": "メッセージを検索",
+      "scope": {
+        "all": "すべて",
+        "room": "このルーム"
+      },
+      "title": "検索",
+      "warnings": {
+        "local": "一部の暗号化メッセージの検索結果を表示できません。",
+        "localQuery": "この検索語では一部の暗号化メッセージを検索できませんでした。",
+        "server": "ホームサーバーからの検索結果の一部を取得できませんでした。"
+      }
+    },
+    "sendFailure": {
+      "actions": {
+        "checkAgain": "もう一度確認",
+        "confirmDevice": "このデバイスを確認",
+        "confirmIgnore": "警告を無視して再試行",
+        "confirmRemove": "検証を解除して再試行",
+        "ignoreWarnings": "デバイス警告を無視…",
+        "removeVerification": "以前の検証を解除…",
+        "resetOverride": "例外設定をリセット",
+        "verifyContact": "相手をもう一度検証"
+      },
+      "crossVerificationRequired": {
+        "description": "ログイン済みの別デバイスまたはリカバリーキーを使用してください。このデバイスの準備が完了すると、待機中のメッセージが自動的に再送されます。",
+        "title": "送信するにはこのデバイスを確認してください"
+      },
+      "details": "技術詳細",
+      "generic": {
+        "description": "もう一度お試しください。それでも送信に失敗する場合は、接続状況と下のメッセージ詳細を確認してください。",
+        "title": "メッセージを送信できませんでした"
+      },
+      "identityViolations": {
+        "description": "以前に検証した相手の暗号化アイデンティティが変更されました。本人に確認してから再度検証すると、このメッセージの送信を再開できます。",
+        "title": "検証済みアイデンティティが変更されました"
+      },
+      "insecureDevices": {
+        "description": "以下の相手に自身のアプリでこれらのデバイスを確認するよう依頼してから、「もう一度確認」を選択してください。相手のデバイスを代わりに確認することはできません。",
+        "title": "相手によるデバイスの確認が必要です"
+      },
+      "invalidMimeType": {
+        "description": "このメッセージを破棄し、有効なファイル形式で再度添付してください。",
+        "title": "添付ファイルの形式が無効です"
+      },
+      "missingMedia": {
+        "description": "このメッセージを破棄し、ファイルをもう一度添付してください。",
+        "title": "添付ファイルのデータが利用できなくなりました"
+      },
+      "otherOptions": "その他のオプション",
+      "override": {
+        "devices": "このアカウントで、これらのデバイスに対する信頼警告を継続的に無視します。デバイス設定で例外設定をリセットするまで、今後の暗号化メッセージがこれらのデバイスに共有される場合があります。",
+        "identities": "これらの相手に対する以前の検証を解除してメッセージを再送します。再度検証するまで、今後のメッセージでは未検証として扱われます。",
+        "matching_other": "同じ問題の影響を受けている {{count}}件のメッセージも再試行する",
+        "ordering": "新しいメッセージの後に届く場合があり、元の送信順序は復元できません。",
+        "title": "今後のメッセージに対する信頼設定を変更しますか？"
+      },
+      "partial": "{{resolved}}件の送信を再開しました（{{stale}}件は状態が変化、{{failed}}件は再開できませんでした）。残りのメッセージを確認してください。",
+      "settingUpDevice": "セットアップウィンドウでこのデバイスを確認してください。準備が完了すると、待機中のメッセージが自動的に再送されます。",
+      "setupAlreadyOpen": "デバイスセットアップはすでに開いています。完了するか閉じてから、このメッセージをもう一度お試しください。",
+      "stale": "このメッセージの問題の状態が変わりました。再試行する前に現在の状態を確認してください。",
+      "transient": {
+        "description": "接続を確認してもう一度お試しください。メッセージは待機中のため、書き直す必要はありません。",
+        "title": "送信が中断されました"
+      },
+      "unknown": {
+        "description": "問題を特定できませんでした。再試行または破棄できます。セキュリティ設定は変更されません。",
+        "title": "メッセージの確認が必要です"
+      },
+      "verification": {
+        "completing": "双方の検証完了を待っています…",
+        "starting": "検証を開始中…",
+        "waiting": "{{userId}} が検証リクエストを承諾するのを待っています…"
+      },
+      "waitingForSdk": "メッセージ状態の更新を待っています…"
+    },
+    "thread": {
+      "archiveFailed": "この送信内容をアーカイブできませんでした。元の下書きは保存されたままです。安全なストレージが利用可能になったら再試行してください。",
+      "archiveUnreadable": "この保存済み送信内容を読み取れませんでした。暗号化されたコピーは保持されています。",
+      "attachFile": "スレッドにファイルを添付",
+      "checkDelivery": "配信を確認",
+      "close": "スレッドを閉じる",
+      "deliveryUnconfirmed": "配信未確認",
+      "empty": "このスレッドにはまだ返信がありません。",
+      "failed": "スレッドのメッセージを読み込めませんでした。",
+      "fileNotSent": "ファイル未送信",
+      "fileSendFailed": "このファイルを元のスレッドに送信できませんでした。ここから再送するか削除してください。",
+      "fileUnavailable": "元のスレッドを利用できません。ファイルはここに残っています。",
+      "fileUnconfirmed": "ファイルの配信を確認できていません。再接続後にもう一度確認してください。",
+      "latest": "最新の返信を表示",
+      "loading": "スレッドを読み込み中…",
+      "messageCount_other": "{{count}}件のメッセージ",
+      "oneFile": "このスレッドでは 1 回につき 1 つのファイルを選択してください。",
+      "open": "スレッドを表示",
+      "positionUnavailable": "保存されていた位置を表示できません。",
+      "previewUnavailable": "最新の返信を表示できません",
+      "recoveryFailed": "待機中のスレッドメッセージを更新できませんでした。",
+      "reply": "スレッドで返信",
+      "retryFile": "ファイルの送信を再試行",
+      "rootRedacted": "元のメッセージは削除されました。",
+      "savedReplyTarget": "{{name}} への返信 · {{event}}",
+      "savedSubmissions": "保存済みの送信内容（{{total}}件）",
+      "savedText": "保存済みのメッセージ本文",
+      "sendFailed": "このスレッドに送信できませんでした。入力内容は下書きに残っています。",
+      "sendFile": "ファイルを送信",
+      "start": "スレッドを開始",
+      "startBlankDraft": "新しい下書きを作成",
+      "submissionAccepted": "送信キューに追加されました",
+      "submissionUnsent": "送信されませんでした",
+      "title": "スレッド",
+      "unavailable": "元のメッセージまたは履歴を利用できません。",
+      "unconfirmed": "配信を確認できていません。再接続後にもう一度確認するか、新しい下書きを作成して別のメッセージを入力してください。この送信内容は保存されたままになります。",
+      "write": "スレッドに書き込む"
+    },
+    "threads": {
+      "close": "スレッド一覧を閉じる",
+      "dismissUnreadPill": "未読スレッド通知を閉じる",
+      "empty": "スレッドが見つかりません。",
+      "emptyLoaded": "読み込み済みの履歴にスレッドは見つかりませんでした。",
+      "failed": "スレッドを読み込めませんでした。",
+      "loadedTitle": "読み込み済み履歴のスレッド",
+      "loading": "スレッドを読み込み中…",
+      "more": "さらにスレッドを読み込む",
+      "partial": "最近読み込まれた最大 200 件のルームイベント内で見つかったスレッドを表示しています。古いスレッドは含まれない場合があります。",
+      "title": "スレッド",
+      "titleUnread_other": "スレッド（未読 {{count}}件）",
+      "titleUnreadMention_other": "スレッド（未読 {{count}}件、メンションあり）",
+      "unavailableRoot": "スレッド {{id}}",
+      "unreadMentionStatus": "メンションのある未読スレッド",
+      "unreadPill_other": "未読スレッド {{count}}件",
+      "unreadStatus": "未読スレッド"
+    },
+    "upgrade": {
+      "newRoom": {
+        "historyUnavailable": "このアカウントでは以前のルームを利用できません。",
+        "title": "このルームは以前のルームを引き継いでいます",
+        "viewPreviousRoom": "以前のルームを表示"
+      },
+      "oldRoom": {
+        "cancelRequest": "リクエストをキャンセル",
+        "cancelRequestFailed": "参加リクエストをキャンセルできませんでした。",
+        "joinFailed": "新しいルームに参加できませんでした。",
+        "joinReplacement": "新しいルームに参加",
+        "openReplacement": "新しいルームを開く",
+        "requestAccess": "参加をリクエスト",
+        "requestFailed": "新しいルームへの参加リクエストを送信できませんでした。",
+        "requestPending": "リクエスト保留中",
+        "title": "このルームは置き換えられました"
+      }
+    }
+  },
+  "updater": {
+    "admin": "このアプリを更新するには管理者に依頼してください。",
+    "autoUpdate": "自動更新",
+    "autoUpdateHint": "バックグラウンドで更新をダウンロードします。終了時のインストールに対応している環境では、Tungstn を終了すると更新が適用されます。",
+    "call": "通話が終了します。",
+    "check": "更新を確認",
+    "checking": "更新を確認中…",
+    "confirm": "再起動して Tungstn を更新しますか？",
+    "current": "Tungstn は最新です。",
+    "dev": "開発ビルドでは自動更新が無効になっています。",
+    "downloading": "{{version}} をダウンロード中 · {{percent}}%",
+    "downloadOnly": "ダウンロードのみ",
+    "downloadOnlyHint": "バックグラウンドで更新をダウンロードします。インストールしたいときに Tungstn を再起動してください。",
+    "failedDownload": "更新の取得と検証ができませんでした。接続を確認して再試行してください。",
+    "failedInstall": "更新を完了できませんでした。再試行するか、リリースノートからインストーラーをダウンロードしてください。",
+    "installer": "自動更新を受け取るには、リリースノートからデスクトップパッケージをインストールしてください。",
+    "installing": "{{version}} をインストール中…",
+    "managed": "Tungstn を更新するにはパッケージマネージャーを使用してください。",
+    "manual": "自動更新を無効にする",
+    "manualHint": "手動で更新を確認し、インストールするタイミングを選びます。",
+    "modeLabel": "自動更新の動作",
+    "modeSaveFailed": "更新設定を保存できませんでした。もう一度お試しください。",
+    "move": "Tungstn を「アプリケーション」フォルダーまたは個人用の「Applications」フォルダーにコピーしてから、コピー先から開いてください。",
+    "paused": "このバージョンの自動更新は一時停止されています。再試行するか、リリースノートからインストーラーをダウンロードしてください。",
+    "progress": "更新のダウンロード",
+    "ready": "バージョン {{version}} の準備が整いました。インストールするにはタイトルバーから再起動してください。",
+    "restart": "再起動して更新",
+    "retry": "再試行",
+    "share": "画面共有が停止します。",
+    "stay": "作業を続ける",
+    "transfer": "進行中のファイル転送が中断されます。"
+  },
+  "uploads": {
+    "emoticons": {
+      "tooLarge": "絵文字およびスタンプ画像は 8 MiB 以下にしてください。"
+    },
+    "images": {
+      "busy": "準備中の画像が多すぎます。しばらく待ってからもう一度お試しください。",
+      "cancelled": "画像の準備がキャンセルされました。",
+      "failed": "画像のメタデータを削除できませんでした。もう一度試すか、別の画像を選択してください。",
+      "invalid": "この画像は破損しているか、矛盾するメタデータが含まれています。別の画像を選択してください。",
+      "preparationFailedLabel": "画像はアップロードされませんでした",
+      "sendAnyway": "そのまま送信",
+      "timeout": "画像の準備がタイムアウトしました。より小さい画像をお試しください。",
+      "tooLarge": "この画像は大きすぎるため準備できません。64 MiB 未満の画像を選択してください。",
+      "unavailable": "画像準備ツールを利用できません。Tungstn を再起動または再インストールして、もう一度お試しください。",
+      "unsupported": "この画像形式ではメタデータの削除にまだ対応していません。JPEG、PNG、WebP、TIFF、BMP の画像、または GIF（そのままアップロードされます）を選択してください。"
+    }
+  },
+  "userInfo": {
+    "localTrustOverrides": {
+      "description": "これらの Matrix セッションは、未署名セッション警告があっても暗号化メッセージを受信できます。",
+      "resetting": "リセット中…",
+      "title": "ローカルの信頼例外設定"
+    },
+    "verification": {
+      "start": "本人を検証",
+      "starting": "検証を開始中…",
+      "status": {
+        "unavailable": {
+          "description": "このユーザーは現在、検証可能なクロス署名アイデンティティを公開していません。",
+          "title": "検証を利用できません"
+        },
+        "unverified": {
+          "description": "このユーザーの本人確認がまだ完了していません。絵文字を比較して正しい相手と話しているか確認してください。",
+          "title": "未検証"
+        },
+        "verified": {
+          "description": "このユーザーの本人確認が完了しています。現在のクロス署名アイデンティティは信頼されています。",
+          "title": "検証済み"
+        },
+        "violation": {
+          "description": "以前に検証したこのユーザーのアイデンティティが変更されました。信頼する前に再度検証してください。",
+          "title": "アイデンティティが変更されました"
+        }
+      }
+    }
+  },
+  "verification": {
+    "action": {
+      "busy": "別のデバイス確認操作が完了するのを待っています。少し待ってからもう一度お試しください。",
+      "pending": "検証を更新中…"
+    },
+    "complete": "検証が正常に完了しました。",
+    "dialog": {
+      "description": "{{userId}} との検証を完了します。",
+      "title": "本人を検証"
+    },
+    "expired": "検証リクエストの有効期限が切れました。",
+    "incoming": {
+      "actions": {
+        "accept": "承諾",
+        "decline": "拒否"
+      },
+      "description": "検証をリクエストしています",
+      "sasUnsupported": "相手のクライアントは SAS 検証に対応していません。"
+    },
+    "sdkState": {
+      "enableRecovery": {
+        "description": "ログアウトする前にリカバリーキーを作成し、安全な場所に保管してください。"
+      },
+      "recover": {
+        "description": "このセッションでは暗号化アイデンティティとメッセージのバックアップがロック解除されていません。"
+      },
+      "unverified": {
+        "title": "このセッションは未検証です"
+      }
+    }
+  },
+  "voice": {
+    "actions": {
+      "joinVoice": "通話に参加"
+    },
+    "controls": {
+      "cameraOptions": "カメラオプション",
+      "changeCameraSettings": "カメラ設定を変更",
+      "changeScreenShare": "配信設定を変更",
+      "deafen": "スピーカーミュート",
+      "deafened": "スピーカーミュート中",
+      "disconnect": "切断",
+      "leaveCall": "通話から退出",
+      "mute": "ミュート",
+      "muted": "ミュート中",
+      "screenShareOptions": "画面共有オプション",
+      "shareScreen": "画面共有",
+      "soundboard": "サウンドボード",
+      "startCall": "音声通話を開始",
+      "startCamera": "カメラをオン",
+      "stopCamera": "カメラをオフ",
+      "stopScreenShare": "画面共有を停止",
+      "stopWatching": "視聴を停止",
+      "undeafen": "スピーカーミュートを解除",
+      "unmute": "ミュートを解除"
+    },
+    "details": {
+      "aria": "通話の接続詳細、レイテンシー {{latency}}",
+      "encryption": "暗号化",
+      "mic": "マイク",
+      "packetLoss": "パケットロス",
+      "participants": "参加者",
+      "rtt": "RTT",
+      "server": "サーバー",
+      "space": "スペース",
+      "title": "通話の接続情報"
+    },
+    "devices": {
+      "allowAccess": "利用可能なデバイスを表示",
+      "input": "入力デバイス",
+      "openInputMenu": "入力デバイスを選択",
+      "openOutputMenu": "出力デバイスを選択",
+      "output": "出力デバイス",
+      "settings": "音声・ビデオ設定"
+    },
+    "empty": {
+      "noOneInVoice": "通話には誰もいません"
+    },
+    "externalFocus": {
+      "alwaysTrust": "常に信頼して参加",
+      "alwaysTrustConnect": "常に信頼して接続",
+      "connectOnce": "今回のみ接続",
+      "joinOnce": "今回のみ参加",
+      "openIdWarning": "Matrix アカウントを確認するため、Tungstn は有効期間の短い OpenID 認証トークンをこの通話サーバーに送信します。このサーバーを信頼する場合のみ続行してください。",
+      "serverOriginLabel": "通話サーバーの接続先",
+      "sourceActiveCall": "{{room}} に参加すると、外部の通話サーバー上でホストされている進行中の通話に接続します。",
+      "sourceActiveMember": "{{room}} に参加すると、外部の通話サーバー上でホストされている進行中の通話（{{userId}} が使用中）に接続します。",
+      "sourceGeneric": "{{room}} に参加すると、お使いのホームサーバー以外の外部通話サーバーに接続します。",
+      "sourceSubscriberCall": "別の参加者が外部の通話サーバーから {{room}} に参加しました。音声や映像を受信するには接続してください。",
+      "sourceSubscriberMember": "{{userId}} が外部の通話サーバーから {{room}} に参加しました。音声や映像を受信するには接続してください。",
+      "title": "外部の通話サーバーに接続しますか？"
+    },
+    "incoming": {
+      "actions": {
+        "accept": "応答",
+        "decline": "拒否"
+      },
+      "videoCall": "ビデオ通話",
+      "voiceCall": "音声通話"
+    },
+    "outgoing": {
+      "actions": {
+        "cancel": "キャンセル"
+      },
+      "calling": "{{name}} に発信中"
+    },
+    "participants": {
+      "actions": {
+        "adjustStreamVolume": "配信音量を調整",
+        "deafen": "スピーカーミュート",
+        "mute": "ミュート",
+        "muteSoundboard": "サウンドボードをミュート",
+        "muteStream": "配信をミュート",
+        "unmuteStream": "配信のミュートを解除"
+      },
+      "liveBadge": "LIVE",
+      "profile": "{{name}} のプロフィールを表示",
+      "status": {
+        "camera": "カメラオン",
+        "deafened": "スピーカーミュート中",
+        "locallyMuted": "ローカルミュート中",
+        "muted": "ミュート中",
+        "screenShare": "画面共有中",
+        "video": "ビデオ共有中"
+      },
+      "streamVolume": "配信音量",
+      "streamVolumeAdjust": "配信音量、{{value}}%、Enter キーで調整",
+      "volume": "音量",
+      "volumeAdjust": "音量、{{value}}%、Enter キーで調整"
+    },
+    "preJoin": {
+      "manyParticipants_other": "{{count}}人が通話に参加中",
+      "moreParticipants_other": "他 {{count}}人",
+      "noPermission": "現在のロールにはこのルームの通話に参加する権限がありません。",
+      "oneParticipant": "{{name}} が通話に参加中",
+      "twoParticipants": "{{first}} と {{second}} が通話に参加中"
+    },
+    "room": {
+      "chatTitle": "チャット",
+      "expandChatPanel": "ボイスルームのチャットパネルを展開",
+      "hideChat": "チャットを非表示",
+      "resizeChatPanel": "ボイスルームのチャットパネルのサイズを変更"
+    },
+    "roomFallback": "ボイスルーム",
+    "screenShare": {
+      "audio": {
+        "applicationStream": {
+          "empty": "アプリケーションの音声ストリームが見つかりません。",
+          "placeholder": "音声ストリームを選択",
+          "refresh": "アプリケーション音声ストリームを更新",
+          "title": "アプリケーションストリーム"
+        },
+        "input": {
+          "title": "音声入力"
+        },
+        "modes": {
+          "application": {
+            "description": "選択したアプリケーションストリームの音声を送信します。",
+            "title": "アプリケーション音声"
+          },
+          "input": {
+            "description": "マイク、キャプチャカード、または仮想オーディオデバイスの音声を送信します。",
+            "title": "入力デバイス"
+          },
+          "none": {
+            "description": "この画面共有では音声を送信しません。",
+            "title": "映像のみ"
+          },
+          "system": {
+            "description": "対応している場合、選択したウィンドウまたは画面の音声をキャプチャします。",
+            "title": "ソース音声"
+          }
+        },
+        "permission": {
+          "allow": "許可",
+          "description": "マイクへのアクセスを許可するまでデバイス名は非表示になります。",
+          "requesting": "リクエスト中…"
+        },
+        "systemDescription": "ソース音声の利用可否は、選択したソースとプラットフォームの対応状況に依存します。",
+        "title": "音声"
+      },
+      "nativePickerHint": "必要に応じてシステム音声またはアプリケーション音声を選択した後、デスクトップの画面選択ダイアログが開きます。",
+      "nativeVideoOnlyHint": "映像のみ。このネイティブキャプチャバックエンドではソース音声にまだ対応していません。マイクには影響しません。",
+      "picker": {
+        "audioGroupApps": "アプリケーション",
+        "audioUnavailable": "システム音声およびアプリ音声には Windows 11 または Windows 10 ビルド 20348 以降が必要です。",
+        "emptySearch": "条件に一致するウィンドウはありません。",
+        "includeSystemAudio": "システム音声を含める",
+        "liveBadge": "ライブ",
+        "matchedBadge": "一致",
+        "missingWindow": "ウィンドウが見つかりませんか？",
+        "missingWindowHelp": "最小化されたウィンドウや排他フルスクリーンのゲームは Windows でキャプチャできません。ウィンドウを元に戻すか、ゲームをボーダーレスウィンドウモードに切り替えてから更新してください。",
+        "muteAudio": "共有音声をミュート (M)",
+        "newWindowMany": "{{count}}件の新しいウィンドウが見つかりました ↓",
+        "newWindowSingle": "1件の新しいウィンドウが見つかりました ↓",
+        "noSoundDetected": "音声未検出 · システム音声を使用",
+        "primaryBadge": "メイン",
+        "searchPlaceholder": "ウィンドウを絞り込み…",
+        "sectionScreens": "画面",
+        "sectionWindows": "ウィンドウ",
+        "soundDetectedInclude": "音声を検出 · 含める",
+        "starting": "開始中…",
+        "switchAction": "配信を切り替え",
+        "systemAudio": "システム音声",
+        "systemAudioDetail": "通話を除外",
+        "tabAll": "すべて",
+        "tabScreens": "画面",
+        "tabWindows": "ウィンドウ",
+        "titleSwitch": "画面共有を切り替え",
+        "unmuteAudio": "共有音声を含める (M)",
+        "viewScreens": "画面を表示"
+      },
+      "previewPaused": "配信は継続中です！リソースを節約するため、プレビューを一時停止しています。",
+      "source": {
+        "empty": "共有可能な画面やウィンドウがありません。",
+        "refresh": "ソースを更新",
+        "title": "ソース"
+      },
+      "status": {
+        "starting": "画面共有を開始中…"
+      },
+      "title": "画面共有"
+    },
+    "status": {
+      "connected": "通話に接続済み",
+      "connectedToVoice": "通話に接続済み",
+      "connecting": "通話に接続中",
+      "connectingShort": "接続中",
+      "connectionFailed": "通話の接続に失敗しました",
+      "encryption": {
+        "endToEnd": "エンドツーエンド",
+        "error": "エラー",
+        "notEndToEnd": "非エンドツーエンド",
+        "settingUp": "セットアップ中",
+        "verificationNeeded": "検証が必要"
+      },
+      "endToEndEncrypted": "エンドツーエンド暗号化",
+      "endToEndEncryptedTitle": "エンドツーエンド暗号化",
+      "measuring": "計測中…",
+      "mic": {
+        "muted": "ミュート中",
+        "open": "オン",
+        "pushToTalk": "プッシュトゥトーク",
+        "starting": "開始中…",
+        "transmitting": "送信中",
+        "unavailable": "利用不可"
+      },
+      "pushToTalkBlocked": "プッシュトゥトークがブロックされています",
+      "pushToTalkBlockedDescription": "プッシュトゥトークで話すには、ミュートまたはスピーカーミュートを解除してください。",
+      "pushToTalkIdle": "プッシュトゥトーク待機中",
+      "transmittingAudio": "音声を送信中"
+    },
+    "video": {
+      "actions": {
+        "watchStream": "配信を視聴",
+        "watchStreamTitle": "配信を視聴"
+      },
+      "receive": {
+        "decode": "映像デコードを利用できません。再試行中…",
+        "import": "映像の読み込みに失敗しました。互換モードで再生を試行中…",
+        "preparation": "映像フレームの準備を利用できません。再試行中…",
+        "presentation": "映像再生を利用できません。再試行中…",
+        "waiting_for_keyframe": "映像のキーフレームを待機中…"
+      },
+      "stats": {
+        "title": "詳細統計情報"
+      }
+    }
+  }
+}

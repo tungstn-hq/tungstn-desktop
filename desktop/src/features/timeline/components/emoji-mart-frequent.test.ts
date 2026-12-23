@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  EMOJI_MART_FREQUENT_CHANGED_EVENT,
+  getEmojiMartFrequentReactionKeys,
+  reactionShortcode,
+  recordEmojiMartFrequentReaction,
+} from "./emoji-mart-frequent";
+
+describe("emoji-mart frequent reactions", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("uses Emoji Mart's default frequent emoji order before usage is stored", () => {
+    expect(getEmojiMartFrequentReactionKeys({
+      roomEmoticonMap: new Map(),
+    })).toEqual(["👍", "😀", "😘"]);
+  });
+
+  it("resolves Matrix emoji presentation variants to readable shortcodes", () => {
+    expect(reactionShortcode("👍")).toBe(":thumbsup:");
+    expect(reactionShortcode("👍\uFE0F")).toBe(":thumbsup:");
+    expect(reactionShortcode("👍🏽")).toBe(":thumbsup:");
+    expect(reactionShortcode("❤")).toBe(":heart:");
+    expect(reactionShortcode("❤️")).toBe(":heart:");
+    expect(reactionShortcode("👩‍💻")).toBe(":female-technologist:");
+    expect(reactionShortcode(":blobcat:")).toBe(":blobcat:");
+    expect(reactionShortcode("party!")).toBe("party!");
+  });
+
+  it("sorts stored native emoji by Emoji Mart frequency scores", () => {
+    window.localStorage.setItem("emoji-mart.frequently", JSON.stringify({
+      heart: 2,
+      joy: 8,
+      grinning: 8,
+    }));
+
+    expect(getEmojiMartFrequentReactionKeys({
+      roomEmoticonMap: new Map(),
+    })).toEqual(["😀", "😂", "❤️"]);
+  });
+
+  it("does not rank Emoji Mart's default seed scores as real usage", () => {
+    window.localStorage.setItem("emoji-mart.last", JSON.stringify("dotted_line_face"));
+    window.localStorage.setItem("emoji-mart.frequently", JSON.stringify({
+      "+1": 8,
+      grinning: 7,
+      kissing_heart: 6,
+      heart_eyes: 5,
+      laughing: 4,
+      stuck_out_tongue_winking_eye: 3,
+      sweat_smile: 2,
+      joy: 1,
+      dotted_line_face: 4,
+    }));
+
+    expect(getEmojiMartFrequentReactionKeys({
+      roomEmoticonMap: new Map(),
+    })).toEqual(["🫥", "👍", "😀"]);
+  });
+
+  it("resolves available custom emoji from Emoji Mart's frequent list", () => {
+    window.localStorage.setItem("emoji-mart.frequently", JSON.stringify({
+      "room-blobcat": 9,
+      joy: 4,
+    }));
+
+    expect(getEmojiMartFrequentReactionKeys({
+      roomEmoticonMap: new Map([["blobcat", {}]]),
+    })).toEqual([":blobcat:", "😂", "👍"]);
+  });
+
+  it("skips custom emoji that are not available in the current room", () => {
+    window.localStorage.setItem("emoji-mart.frequently", JSON.stringify({
+      "room-blobcat": 9,
+      joy: 4,
+    }));
+
+    expect(getEmojiMartFrequentReactionKeys({
+      roomEmoticonMap: new Map(),
+    })).toEqual(["😂", "👍", "😀"]);
+  });
+
+  it("records quick reaction usage in Emoji Mart's storage format", () => {
+    const listener = vi.fn();
+    window.addEventListener(EMOJI_MART_FREQUENT_CHANGED_EVENT, listener);
+
+    recordEmojiMartFrequentReaction("😀");
+    recordEmojiMartFrequentReaction(":blobcat:");
+
+    expect(JSON.parse(window.localStorage.getItem("emoji-mart.frequently") ?? "{}")).toMatchObject({
+      grinning: 1,
+      "room-blobcat": 1,
+    });
+    expect(JSON.parse(window.localStorage.getItem("emoji-mart.last") ?? "null")).toBe("room-blobcat");
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    window.removeEventListener(EMOJI_MART_FREQUENT_CHANGED_EVENT, listener);
+  });
+});

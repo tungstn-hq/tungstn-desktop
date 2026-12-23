@@ -1,0 +1,3832 @@
+{
+  "app": {
+    "name": "Tungstn"
+  },
+  "auth": {
+    "accountCreationFallback": {
+      "description": "Este proveedor no ofrece un registro que vuelva automáticamente a Tungstn. Abre su sitio web para ver cómo crear una cuenta; luego vuelve aquí y elige Iniciar sesión.",
+      "title": "Consulta cómo crear una cuenta con tu proveedor",
+      "unsupportedSignIn": "Este proveedor aún no ofrece un método de inicio de sesión compatible con Tungstn. Puedes consultar las opciones de cuenta en su sitio web o usar otro servidor para iniciar sesión con Tungstn."
+    },
+    "accountProvider": "Proveedor de cuenta",
+    "actions": {
+      "backToSignIn": "Volver al inicio de sesión",
+      "connecting": "Conectando…",
+      "continueWith": "Continuar con {{provider}}",
+      "createAccount": "Crear cuenta",
+      "forgotPassword": "¿Olvidaste tu contraseña?",
+      "logOut": "Cerrar sesión",
+      "openHomeserver": "Abrir servidor",
+      "requestAnotherResetEmail": "Solicitar otro correo",
+      "requestingResetEmail": "Solicitando correo…",
+      "requestResetEmail": "Solicitar correo de restablecimiento",
+      "resetPassword": "Restablecer contraseña",
+      "resettingPassword": "Restableciendo contraseña…",
+      "signIn": "Iniciar sesión",
+      "signingIn": "Iniciando sesión…",
+      "signInWithBrowser": "Iniciar sesión con el navegador",
+      "useAnotherServer": "Usar otro servidor"
+    },
+    "browserSignIn": {
+      "alternative": "Usar otro método de inicio de sesión en el navegador",
+      "alternativesDescription": "Si el inicio de sesión en el navegador no funciona con tu cuenta, prueba una de estas opciones.",
+      "failed": "No se pudo completar el inicio de sesión en el navegador. Inténtalo de nuevo o usa otro método de inicio de sesión.",
+      "otherOptions": "Otras opciones de inicio de sesión",
+      "waiting": "Termina de iniciar sesión con este proveedor en tu navegador. Tungstn te ayudará a configurar este dispositivo cuando regreses."
+    },
+    "checkingProvider": "Comprobando tu proveedor de cuenta…",
+    "createAccountInBrowser": {
+      "returnDescription": "Crea tu cuenta con este proveedor en tu navegador. Al finalizar, Tungstn iniciará tu sesión y te ayudará a configurar este dispositivo. El proveedor decide si se permiten nuevas cuentas.",
+      "title": "Crear cuenta en el navegador",
+      "waiting": "Termina de crear tu cuenta en el navegador. Esperando a que este proveedor te devuelva a Tungstn…"
+    },
+    "fields": {
+      "accountOrServer": "ID de Matrix o servidor",
+      "accountServer": "Nombre o URL del servidor",
+      "confirmNewPassword": "Confirmar nueva contraseña",
+      "email": "Correo electrónico",
+      "emailToken": "Código del correo",
+      "newPassword": "Nueva contraseña",
+      "password": "Contraseña",
+      "username": "Nombre de usuario"
+    },
+    "logout": {
+      "browser": "Si iniciaste sesión a través de un navegador, cerrar sesión aquí no cierra la sesión en el navegador ni en tu proveedor de inicio de sesión.",
+      "checking": "Comprobando recuperación…",
+      "cleanupAccount": "Se ha detenido la sesión de escritorio de {{account}}.",
+      "cleanupTitle": "Sesión cerrada; la limpieza requiere atención",
+      "continue": "Continuar y cerrar sesión",
+      "description": "Esto elimina esta sesión de escritorio y sus claves de cifrado locales. Tus otros dispositivos y la recuperación de la cuenta permanecerán intactos. Al iniciar sesión de nuevo tendrás que confirmar el nuevo dispositivo.",
+      "draftsIncomplete": "No se pudieron eliminar los borradores cifrados locales. Comprueba el espacio en disco y los permisos de archivo antes de volver a usar este perfil de escritorio.",
+      "failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo. Esta cuenta no se ha eliminado de la aplicación.",
+      "localIncomplete": "No se pudo confirmar la eliminación de algunas credenciales locales o archivos de cifrado. El inicio de sesión automático está bloqueado para esta cuenta. Comprueba el espacio en disco y los permisos de archivo y vuelve a iniciar sesión para reintentar la limpieza local. Hasta que la limpieza termine correctamente, evita compartir este perfil de escritorio.",
+      "localUnknown": "No se pudo confirmar la limpieza local. Reinicia con la versión actual de la aplicación y comprueba si esta cuenta sigue apareciendo antes de compartir este perfil de escritorio.",
+      "recoveryEnabled": "La recuperación está configurada, pero esto no confirma que hayas guardado la clave. Asegúrate de saber dónde está antes de cerrar sesión.",
+      "recoveryMissing": "La recuperación no está lista en este dispositivo. Sin una clave de recuperación guardada u otro dispositivo de confianza, podrías perder el acceso a tu historial cifrado.",
+      "recoverySaved": "Confirmaste que guardaste la clave de recuperación actual en este equipo. Asegúrate de que sigues teniéndola a mano antes de cerrar sesión.",
+      "recoveryUnknown": "No se pudo comprobar la recuperación. Asegúrate de tener una clave de recuperación guardada u otro dispositivo de confianza antes de cerrar sesión.",
+      "reviewRecovery": "Revisar opciones de recuperación",
+      "saveRecovery": "Guardar clave de recuperación",
+      "serverUnconfirmed": "El servidor no confirmó el cierre de sesión. Desde otra aplicación donde hayas iniciado sesión, abre los ajustes de sesiones de esta cuenta y elimina el dispositivo {{device}}. No se conservan credenciales en este equipo para reintentar el cierre de sesión en el servidor.",
+      "title": "¿Cerrar sesión en {{name}}?"
+    },
+    "noSupportedSignIn": "Este proveedor aún no ofrece un método de inicio de sesión compatible con Tungstn. Usa otro servidor o inténtalo más tarde.",
+    "qrFlow": {
+      "approve": "Termina de aprobar este inicio de sesión en tu otro dispositivo. Comprueba este código de aprobación si esa aplicación te lo pide.",
+      "back": "Volver al inicio de sesión",
+      "cancelHint": "Cancelar detiene este inicio de sesión. Eliminar una sesión no utilizada puede tardar más; revisa el resultado de su limpieza cuando esté disponible.",
+      "checkFailed": "No se pudo comprobar el progreso, por lo que se ocultaron el código QR y el código de aprobación. Vuelve a comprobarlo o cancela este inicio de sesión.",
+      "closed": "Esta pantalla de QR ya no está activa. Se ha solicitado la cancelación de cualquier inicio de sesión sin terminar; el resultado de su limpieza sigue disponible para revisión.",
+      "codeHint": "Introduce el código que aparece en tu otro dispositivo. Un código incorrecto finaliza este inicio de sesión; cancélalo si no escaneaste el código QR tú mismo.",
+      "codeInvalid": "Introduce exactamente dos dígitos, incluido cualquier cero inicial.",
+      "codeLabel": "Código de comprobación de dos dígitos",
+      "codeUnconfirmed": "No se pudo confirmar el envío del código de comprobación. No se volverá a enviar. Espera a que avance o cancela y vuelve a iniciar sesión.",
+      "continued": "La cuenta está abierta. La seguridad del dispositivo se comprueba por separado; el resultado del inicio de sesión sigue disponible para revisión.",
+      "continueFailed": "El inicio de sesión finalizó, pero Tungstn no pudo comprobar si esa cuenta sigue disponible. Vuelve a intentar abrirla o regresa al inicio de sesión para revisar el resultado.",
+      "continuing": "Comprobando la cuenta con sesión iniciada antes de abrirla…",
+      "ended": "Este intento ha finalizado. Abre Revisar resultado para comprobar qué ocurrió y si queda alguna limpieza pendiente.",
+      "image": "Código QR para iniciar sesión desde tu otro dispositivo",
+      "peer": "Usa una aplicación compatible en la que ya hayas iniciado sesión. Ese dispositivo elige la cuenta y su servidor. El servidor de conexión solo ayuda a que ambos dispositivos se encuentren.",
+      "preview": "Vista previa de desarrollo: aún se está validando una aplicación de escaneo compatible. Tras iniciar sesión, Tungstn comprueba que la cuenta siga disponible y abre la configuración de seguridad del dispositivo si es necesario.",
+      "previewAction": "Probar inicio de sesión con QR (desarrollo)",
+      "receiving": "Tus dispositivos están transfiriendo las claves para los chats cifrados. Esperando a que finalice el inicio de sesión…",
+      "retryCheck": "Reintentar comprobación",
+      "retryContinue": "Reintentar abrir la cuenta",
+      "scan": "Escanea este código desde una aplicación en la que ya hayas iniciado sesión. Escanéalo solo para tu propia cuenta.",
+      "server": "Servidor de conexión: {{server}}",
+      "show": "Mostrar código QR",
+      "startFailed": "No se pudo comenzar el inicio de sesión con QR. Inténtalo de nuevo o vuelve al inicio de sesión con contraseña o navegador. Cualquier intento sin terminar seguirá disponible para revisar la limpieza pendiente.",
+      "starting": "Preparando un código QR…",
+      "submit": "Confirmar código de comprobación",
+      "submitted": "Esperando a tu otro dispositivo…",
+      "title": "Iniciar sesión con otro dispositivo",
+      "unavailable": "Ese inicio de sesión ya no puede abrir una cuenta. Puede haberse cerrado o reemplazado. Vuelve al inicio de sesión para elegir una cuenta disponible o iniciar sesión de nuevo; el resultado anterior sigue disponible para revisión.",
+      "unsupportedProgress": "Este inicio de sesión devolvió un estado que Tungstn no pudo mostrar. Se ha solicitado la cancelación. Revisa el resultado de limpieza cuando esté disponible o usa el inicio de sesión con contraseña o navegador."
+    },
+    "qrReview": {
+      "acknowledge": "He revisado este resultado",
+      "acknowledgement": "Revisa el resultado y cualquier paso de limpieza anterior. Al confirmar este resultado se descarta su aviso.",
+      "available": "Un inicio de sesión con QR anterior tiene un resultado pendiente de revisión.",
+      "cancelled": "Este inicio de sesión con QR fue cancelado.",
+      "cancelling": "Se está cancelando un inicio de sesión con QR interrumpido. La limpieza sigue en curso; puedes seguir usando Tungstn mientras termina.",
+      "checkFailed": "No se pudieron comprobar los inicios de sesión con QR sin terminar. Inténtalo de nuevo para ver los resultados de limpieza.",
+      "description": "Comprueba qué ocurrió y si queda alguna limpieza pendiente que requiera tu atención.",
+      "failed": "Este inicio de sesión con QR no se completó. Puedes iniciar sesión con contraseña o con el navegador.",
+      "localCleanup": "La eliminación de archivos locales de inicio de sesión sin usar está pendiente o no se pudo confirmar. Comprueba el espacio en disco y los permisos de archivo, y luego reinicia Tungstn para reintentar la limpieza antes de compartir este perfil de escritorio.",
+      "reauthentication": "Una cuenta ya guardada en este equipo requiere que vuelvas a iniciar sesión. Se conservaron sus archivos de cifrado existentes. Usa el inicio de sesión con contraseña o navegador para esa cuenta.",
+      "releaseFailed": "No se pudo descartar el resultado revisado. Sigue disponible; intenta confirmarlo de nuevo.",
+      "remoteCleanup": "No se pudo eliminar del servidor una sesión no utilizada de {{userId}}. Desde otra aplicación donde hayas iniciado sesión, abre los ajustes de sesiones de esa cuenta y elimina la sesión {{deviceId}}. Este equipo no tiene credenciales guardadas para reintentar su eliminación.",
+      "review": "Revisar resultado",
+      "signedIn": "Se completó un inicio de sesión con QR anterior. Usa el selector de cuentas para comprobar las cuentas con sesión iniciada. Si falta la cuenta, reinicia Tungstn para recargar las cuentas guardadas. La seguridad del dispositivo y la disponibilidad de chats se muestran para la cuenta que abras.",
+      "title": "Revisar inicio de sesión con QR anterior",
+      "unknown": "No se pudo confirmar el resultado de este inicio de sesión con QR. Comprueba las sesiones de tu cuenta desde otra aplicación donde hayas iniciado sesión y elimina cualquier sesión no utilizada."
+    },
+    "resetPassword": {
+      "doneDescription": "Inicia sesión con tu nueva contraseña.",
+      "doneTitle": "Contraseña restablecida",
+      "emailSentDescription": "Confirma el enlace y luego introduce aquí una nueva contraseña.",
+      "emailSentTitle": "Revisa tu correo electrónico",
+      "errors": {
+        "emailNotSent": "Solicita un correo de restablecimiento antes de establecer una nueva contraseña.",
+        "emailRequired": "Introduce la dirección de correo electrónico de la cuenta.",
+        "passwordMismatch": "Las contraseñas no coinciden.",
+        "passwordRequired": "Introduce una nueva contraseña.",
+        "tokenRequired": "Introduce el código recibido en el correo.",
+        "weakPassword": "Elige una contraseña más segura."
+      },
+      "requestDescription": "Tu servidor enviará un enlace de confirmación antes de que se pueda cambiar la contraseña.",
+      "requestTitle": "Restablecer contraseña",
+      "tokenDescription": "Este servidor necesita el código del correo electrónico antes de poder cambiar la contraseña.",
+      "tokenTitle": "Introducir código del correo"
+    },
+    "restore": {
+      "unavailable": "Tungstn no pudo restaurar todas las cuentas guardadas. Comprueba que puedes acceder a la carpeta de tu perfil y vuelve a intentarlo."
+    },
+    "serverEntryHint": "Introduce un servidor como example.org o tu ID de Matrix completo, como @tu:example.org. Una dirección de correo electrónico no puede identificar tu servidor. Usa una URL HTTPS completa para conectarte directamente a un servidor específico.",
+    "serverUnavailable": "No se pudo conectar con este proveedor. Comprueba la dirección y tu conexión e inténtalo de nuevo.",
+    "sso": {
+      "cleanupFailed": "No se pudo eliminar del servidor una sesión no utilizada de {{userId}}. Abre los ajustes de seguridad de esa cuenta, o de otra aplicación donde hayas iniciado sesión, y elimina la sesión {{deviceId}}. Esta aplicación no guardó sus credenciales de acceso."
+    },
+    "status": {
+      "loggingOut": "Cerrando sesión…"
+    },
+    "subtitle": {
+      "chooseProvider": "Inicia sesión o crea una cuenta con tu proveedor",
+      "createAccount": "Crea una cuenta",
+      "resetPassword": "Restablece tu contraseña",
+      "signIn": "Inicia sesión para continuar"
+    },
+    "tokenRegistration": {
+      "checking": "Comprobando opciones de registro…",
+      "confirmPassword": "Confirmar contraseña",
+      "create": "Crear cuenta con token",
+      "created": "Cuenta creada como {{userId}}.",
+      "creating": "Creando cuenta…",
+      "failed": "No se pudo confirmar la creación de la cuenta. Reinténtalo o prueba a iniciar sesión si la cuenta ya se creó.",
+      "invalidUsername": "Elige un nombre de usuario válido para este servidor.",
+      "probeFailed": "No se pudo comprobar si este servidor acepta tokens de registro.",
+      "rateLimited": "El servidor recibió demasiados intentos. Espera un poco antes de volver a intentarlo.",
+      "token": "Token de registro",
+      "tokenRejected": "El servidor rechazó este token de registro. Comprueba el token o pide uno nuevo a tu administrador.",
+      "unsupported": "Los requisitos de registro del servidor han cambiado. Vuelve a comprobar las opciones de registro disponibles.",
+      "usernameTaken": "Este nombre de usuario ya está en uso. Elige otro nombre de usuario.",
+      "weakPassword": "Elige una contraseña que cumpla los requisitos de tu servidor."
+    }
+  },
+  "avatarCrop": {
+    "errors": {
+      "loadFailed": "No se pudo cargar esta imagen."
+    },
+    "zoom": "Zoom"
+  },
+  "common": {
+    "actions": {
+      "add": "Añadir",
+      "apply": "Aplicar",
+      "back": "Atrás",
+      "cancel": "Cancelar",
+      "clear": "Limpiar",
+      "close": "Cerrar",
+      "continue": "Continuar",
+      "copy": "Copiar",
+      "create": "Crear",
+      "delete": "Eliminar",
+      "dismiss": "Descartar",
+      "done": "Listo",
+      "download": "Descargar",
+      "forward": "Adelante",
+      "later": "Más tarde",
+      "maximize": "Maximizar",
+      "minimize": "Minimizar",
+      "open": "Abrir",
+      "pause": "Pausar",
+      "play": "Reproducir",
+      "preview": "Vista previa",
+      "refresh": "Actualizar",
+      "remove": "Eliminar",
+      "reset": "Restablecer",
+      "retry": "Reintentar",
+      "save": "Guardar",
+      "saveChanges": "Guardar cambios",
+      "saving": "Guardando…",
+      "stop": "Detener",
+      "toggleSidebar": "Mostrar u ocultar barra lateral",
+      "tryAgain": "Intentar de nuevo"
+    },
+    "cancel": "Cancelar",
+    "conjunction": {
+      "or": "o"
+    },
+    "errors": {
+      "copyFailed": "No se pudo copiar al portapapeles. Inténtalo de nuevo."
+    },
+    "refresh": "Actualizar",
+    "retry": "Reintentar",
+    "status": {
+      "copied": "Copiado",
+      "copiedToClipboard": "Copiado al portapapeles",
+      "creating": "Creando…",
+      "deleting": "Eliminando…",
+      "disabled": "Desactivado",
+      "enabled": "Activado",
+      "loading": "Cargando…",
+      "none": "Ninguno",
+      "notSet": "Sin configurar",
+      "removing": "Eliminando…",
+      "running": "En curso…",
+      "saving": "Guardando…",
+      "savingEllipsis": "Guardando…",
+      "signingOut": "Cerrando sesión…",
+      "unknown": "Desconocido"
+    },
+    "unknown": "desconocido",
+    "values": {
+      "no": "No",
+      "yes": "Sí"
+    }
+  },
+  "directMessages": {
+    "newChat": {
+      "actions": {
+        "start": "Iniciar",
+        "startChat": "Iniciar chat",
+        "startChatButton": "Iniciar chat"
+      },
+      "description": "Busca mensajes directos existentes o introduce un ID de Matrix para iniciar un nuevo chat.",
+      "errors": {
+        "noActiveSession": "No hay ninguna sesión de cliente activa."
+      },
+      "fields": {
+        "recipient": "Destinatario"
+      },
+      "placeholders": {
+        "recipient": "Busca o introduce @usuario:servidor.com"
+      },
+      "status": {
+        "lookingUp": "Buscando…",
+        "starting": "Iniciando…"
+      },
+      "title": "Nuevo chat"
+    }
+  },
+  "downloads": {
+    "actions": {
+      "downloading": "Descargando",
+      "showInFolder": "Mostrar en la carpeta"
+    },
+    "confirmOpen": "¿Abrir esta descarga en otra aplicación?",
+    "errors": {
+      "missing": "Ese archivo ya no está disponible en la ubicación donde se descargó."
+    },
+    "status": {
+      "downloaded": "Descargado",
+      "downloading": "Descargando…",
+      "ready": "Listo para descargar"
+    },
+    "toast": {
+      "ready": "Descarga lista"
+    }
+  },
+  "emoticons": {
+    "actions": {
+      "copyShortcode": "Copiar {{token}}",
+      "deleteEmojiNamed": "Eliminar :{{shortcode}}:",
+      "editEmojiNamed": "Editar :{{shortcode}}:"
+    },
+    "batch": {
+      "addMany_one": "Añadir {{count}} emoji",
+      "addMany_many": "Añadir {{count}} emojis",
+      "addMany_other": "Añadir {{count}} emojis",
+      "addOne": "Añadir emoji",
+      "chooseImages": "Elegir imágenes",
+      "dropDescription": "Selecciona uno o varios archivos PNG, GIF, WebP o JPEG de hasta 8 MiB. Los códigos cortos se rellenan a partir de los nombres de archivo y usan {{usage}}.",
+      "dropTitle": "Suelta imágenes aquí para añadirlas a este paquete",
+      "partialFailure": "Se añadieron {{succeeded}} emojis, pero no se pudieron subir {{failed}}.",
+      "removeStaged": "Quitar {{name}}",
+      "uploadingProgress": "Añadiendo {{done}} de {{total}}…"
+    },
+    "dialogs": {
+      "deleteEmoji": {
+        "description": "Esto elimina :{{shortcode}}: de «{{pack}}».",
+        "title": "¿Eliminar :{{shortcode}}:?"
+      },
+      "deletePack": {
+        "confirm": "Eliminar paquete",
+        "description_one": "Esto eliminará permanentemente este paquete y {{count}} emoji.",
+        "description_many": "Esto eliminará permanentemente este paquete y sus {{count}} emojis.",
+        "description_other": "Esto eliminará permanentemente este paquete y sus {{count}} emojis.",
+        "title": "¿Eliminar «{{name}}»?"
+      }
+    },
+    "fields": {
+      "packName": "Nombre del paquete",
+      "shortcode": "Código corto",
+      "usage": "Usar elementos como"
+    },
+    "pack": {
+      "empty": "Aún no hay emojis en este paquete.",
+      "filterLabel": "Filtrar códigos cortos",
+      "filterPlaceholder": "Filtrar códigos cortos…",
+      "itemCount_one": "{{count}} emoji",
+      "itemCount_many": "{{count}} emojis",
+      "itemCount_other": "{{count}} emojis",
+      "noMatches": "Ningún emoji coincide con ese filtro."
+    },
+    "placeholders": {
+      "shortcode": "gato_fiesta"
+    },
+    "upload": {
+      "change": "Cambiar",
+      "choose": "Elegir",
+      "clearSelected": "Quitar imagen seleccionada",
+      "formatHint": "PNG, GIF, WebP o JPEG de hasta 8 MiB. Arrastra y suelta o examina.",
+      "packIconOptional": "Icono del paquete (opcional)",
+      "replaceImage": "Reemplazar imagen (opcional)",
+      "replacePackIcon": "Icono del paquete"
+    },
+    "validation": {
+      "fileTooLarge": "Las imágenes de emojis y stickers no pueden superar los 8 MiB.",
+      "shortcodeDuplicate": "Ese código corto ya existe en este paquete.",
+      "shortcodeInvalid": "Usa letras, números, guiones bajos, guiones o signos más (sin espacios)."
+    }
+  },
+  "ignoredUsers": {
+    "actions": {
+      "ignoreUser": "Ignorar usuario",
+      "unignoreUser": "Dejar de ignorar usuario"
+    },
+    "dialog": {
+      "confirm": "Ignorar",
+      "description": "Se ignorarán los futuros mensajes e invitaciones de este usuario.",
+      "title": "¿Ignorar a {{name}}?"
+    },
+    "settings": {
+      "addButton": "Ignorar",
+      "addLabel": "ID de usuario de Matrix para ignorar",
+      "addPlaceholder": "@usuario:example.org",
+      "description": "Gestiona las personas cuyos futuros mensajes e invitaciones se ignorarán en esta cuenta.",
+      "empty": "No hay usuarios ignorados.",
+      "loading": "Cargando usuarios ignorados",
+      "noMatches": "Ningún usuario ignorado coincide con este filtro.",
+      "searchPlaceholder": "Filtrar usuarios ignorados",
+      "title": "Usuarios ignorados"
+    },
+    "status": {
+      "ignored": "Has ignorado a {{userId}}",
+      "unignored": "Has dejado de ignorar a {{userId}}"
+    }
+  },
+  "inbox": {
+    "caughtUp": "Estás al día.",
+    "connection": "No se pudo actualizar. Mostrando las conversaciones disponibles.",
+    "draft": "Borrador",
+    "earlierMentions_one": "Anteriores ({{count}})",
+    "earlierMentions_many": "Anteriores ({{count}})",
+    "earlierMentions_other": "Anteriores ({{count}})",
+    "filters": {
+      "direct": "Mensajes directos",
+      "drafts": "Borradores",
+      "invitations_one": "Invitaciones ({{count}})",
+      "invitations_many": "Invitaciones ({{count}})",
+      "invitations_other": "Invitaciones ({{count}})",
+      "label": "Filtros de la bandeja de entrada",
+      "mentions": "Menciones",
+      "unread": "Sin leer"
+    },
+    "find": "Buscar una conversación",
+    "includeMuted": "Incluir silenciadas",
+    "loading": "Esperando conversaciones…",
+    "mentionCount_one": "{{count}} mención sin leer",
+    "mentionCount_many": "{{count}} menciones sin leer",
+    "mentionCount_other": "{{count}} menciones sin leer",
+    "mentionedYou": "Te han mencionado",
+    "missingEvent": "Ese mensaje no está disponible. No se pudo restaurar tu posición de lectura.",
+    "noConversations": "Aún no hay conversaciones. Revisa tus invitaciones, envía un nuevo mensaje o únete a una sala.",
+    "noMatches": "Ninguna conversación coincide con este filtro.",
+    "noPreview": "No hay vista previa disponible",
+    "notificationAccount": "Inicia sesión en la cuenta de la notificación para abrir esta conversación.",
+    "noUnreadMentions": "No hay menciones sin leer.",
+    "open": "Abrir bandeja de entrada",
+    "openLatest": "Abrir últimos mensajes",
+    "restoreFailed": "No se pudo cargar tu posición de lectura. Comprueba tu conexión e inténtalo de nuevo.",
+    "restorePending": "Esperando tu conversación anterior. Puedes navegar mientras se reconecta.",
+    "showMore": "Mostrar más conversaciones",
+    "stay": "Quedarse en la bandeja de entrada",
+    "title": "Bandeja de entrada",
+    "unavailable": "Esa conversación ya no está disponible.",
+    "unreadCount_one": "{{count}} sin leer",
+    "unreadCount_many": "{{count}} sin leer",
+    "unreadCount_other": "{{count}} sin leer",
+    "unreadMention": "Mención sin leer"
+  },
+  "invite": {
+    "actions": {
+      "roomInvite": "Invitar a la sala",
+      "spaceInvite": "Invitar personas",
+      "spaceInviteContext": "Invitar al espacio"
+    },
+    "dialog": {
+      "description": "Introduce un ID de usuario de Matrix como @usuario:servidor.com.",
+      "roomTitle": "Invitar personas a {{name}}",
+      "spaceTitle": "Invitar personas a {{name}}",
+      "submit": "Enviar invitación",
+      "userIdLabel": "ID de usuario de Matrix"
+    }
+  },
+  "nativeShutdown": {
+    "acknowledge": "Entendido",
+    "forceStop": "Detener sin terminar la limpieza",
+    "keepWaiting": "Seguir esperando",
+    "localDetail": "No se pudieron eliminar algunos datos temporales de este dispositivo. Tungstn volverá a intentar la limpieza local la próxima vez que se inicie.",
+    "remoteDetail": "No se pudo eliminar una sesión temporal de inicio de sesión de tu cuenta. Usa otro dispositivo donde hayas iniciado sesión para revisar y eliminar las sesiones no deseadas.",
+    "reviewMessage": "Revisa este resultado antes de continuar.",
+    "reviewTitle": "La limpieza del inicio de sesión requiere atención",
+    "unknownDetail": "Tungstn no pudo confirmar que la limpieza del inicio de sesión haya terminado. Es posible que una sesión temporal siga activa en tu cuenta y que la limpieza local esté incompleta. Usa otro dispositivo donde hayas iniciado sesión para revisar y eliminar las sesiones no deseadas.",
+    "waitDetail": "Esto puede tardar varios minutos. Esperar permite que Tungstn elimine las sesiones temporales de inicio de sesión. Detener ahora puede dejar una sesión activa en tu cuenta o datos temporales en este dispositivo.",
+    "waitQuit": "Tungstn está terminando la limpieza antes de salir.",
+    "waitRestart": "Tungstn está terminando la limpieza antes de reiniciar.",
+    "waitTitle": "Finalizando limpieza de inicio de sesión"
+  },
+  "navigation": {
+    "event": {
+      "account": "Abrir con {{account}}",
+      "accountUnavailable": "Este mensaje no está disponible para esta cuenta.",
+      "keys": "Las claves de cifrado de este mensaje aún no están disponibles. Vuelve a intentarlo después de recuperar o recibir las claves.",
+      "loading": "Abriendo mensaje…",
+      "unavailable": "Este mensaje no está disponible para esta cuenta. Reinténtalo o elige otra cuenta."
+    }
+  },
+  "roomEmoticons": {
+    "actions": {
+      "addEmoji": "Añadir emoji",
+      "clearing": "Limpiando…",
+      "createPack": "Crear paquete",
+      "editPack": "Editar paquete",
+      "favorite": "Añadir a favoritos",
+      "favorited": "En favoritos",
+      "newPack": "Nuevo paquete",
+      "relink": "Asociar emoji",
+      "relinking": "Asociando…",
+      "requesting": "Solicitando…",
+      "requestRepair": "Solicitar reparación",
+      "savePack": "Guardar paquete",
+      "synthesizeMetadata": "Crear información de reparación",
+      "synthesizing": "Creando información de reparación…"
+    },
+    "empty": {
+      "editable": "Aún no hay paquetes de emojis en esta sala.",
+      "readonly": "Esta sala no tiene paquetes de emojis personalizados."
+    },
+    "health": {
+      "atRisk": {
+        "description": "Este emoji tiene un registro de reparación, pero no hay ninguna copia local verificada ni ubicación de reparación.",
+        "label": "En riesgo",
+        "lastVerified": "Este emoji tiene un registro de reparación, pero no hay ninguna copia local verificada ni ubicación de reparación. Última imagen verificada: {{url}}"
+      },
+      "cached": {
+        "description": "Este dispositivo tiene una copia verificada de este emoji.",
+        "label": "Guardado en este dispositivo"
+      },
+      "healthy": {
+        "description": "Este emoji tiene información de reparación y una ubicación de imagen que Tungstn puede usar.",
+        "label": "Correcto"
+      },
+      "missingMetadata": {
+        "description": "Este emoji aún no tiene registro de reparación.",
+        "label": "Falta información de reparación"
+      },
+      "orphaned": {
+        "description": "El registro de reparación ya no coincide con ningún emoji del paquete de esta sala.",
+        "label": "Registro sin asociar"
+      },
+      "repairRequested": {
+        "description": "Hay una solicitud de reparación abierta para este emoji.",
+        "label": "Reparación solicitada"
+      },
+      "stale": {
+        "description": "Este dispositivo no pudo descargar ni verificar este emoji recientemente.",
+        "label": "No se pudo verificar"
+      },
+      "summaryIssues": "{{issues}} de {{total}} requieren atención",
+      "summaryOk": "{{total}} emojis registrados",
+      "title": "Estado de los emojis"
+    },
+    "packs": {
+      "title": "Paquetes de la sala"
+    },
+    "placeholders": {
+      "newImageKey": "Código corto del emoji",
+      "packName": "Nombre del paquete"
+    },
+    "relink": {
+      "shortcodeLabel": "Código corto del emoji para el registro de reparación {{recordId}}"
+    },
+    "repairAuthority": "Tienes permisos de reparación en esta sala: puedes publicar ubicaciones verificadas de emojis sin acceso completo de edición.",
+    "repairRequest": {
+      "claimedBy": "Reclamada por {{userId}} hasta {{time}}",
+      "compactRequestedBy": "{{userId}} · intento {{attempts}}",
+      "requestedBy": "Solicitada por {{userId}} · intento {{attempts}}",
+      "title": "Reparación solicitada"
+    },
+    "status": {
+      "loading": "Cargando emoticonos de la sala…"
+    },
+    "warnings": {
+      "activeRepair": {
+        "description": "Solo puede haber una solicitud abierta por cada emoji. Las solicitudes se cierran automáticamente al publicar una nueva ubicación de reparación.",
+        "title_one": "{{count}} solicitud activa de reparación de emoji.",
+        "title_many": "{{count}} solicitudes activas de reparación de emojis.",
+        "title_other": "{{count}} solicitudes activas de reparación de emojis."
+      },
+      "missingMetadata": {
+        "description": "Tungstn puede crear un registro de reparación para cada uno de estos emojis usando los paquetes actuales de la sala.",
+        "title_one": "{{count}} emoji de la sala necesita información de reparación.",
+        "title_many": "{{count}} emojis de la sala necesitan información de reparación.",
+        "title_other": "{{count}} emojis de la sala necesitan información de reparación."
+      },
+      "orphanedMetadata": {
+        "description": "Asocia cada registro de reparación con su emoji para que Tungstn pueda volver a encontrar la imagen.",
+        "title_one": "{{count}} registro de reparación ya no coincide con ningún emoji de esta sala.",
+        "title_many": "{{count}} registros de reparación ya no coinciden con ningún emoji de esta sala.",
+        "title_other": "{{count}} registros de reparación ya no coinciden con ningún emoji de esta sala."
+      }
+    }
+  },
+  "roomList": {
+    "actions": {
+      "addToSpace": "Añadir al espacio",
+      "cancelRequest": "Cancelar solicitud",
+      "checkAccess": "Comprobar acceso",
+      "join": "Unirse",
+      "requestAccess": "Solicitar acceso"
+    },
+    "addRoom": {
+      "access": {
+        "title": "Privacidad y acceso"
+      },
+      "dialog": {
+        "addToSpaceDescription": "Crea una nueva sala, vincula una sala existente o únete a una directamente en este espacio.",
+        "addToSpaceTitle": "Añadir a {{spaceName}}",
+        "description": "Únete a una sala existente o crea una nueva.",
+        "title": "Unirse o crear"
+      },
+      "encryption": {
+        "description": "Recomendado para salas privadas. No se puede desactivar después.",
+        "publicDisabled": "Las salas públicas no tienen cifrado de extremo a extremo.",
+        "title": "Activar cifrado"
+      },
+      "errors": {
+        "emptyAddress": "Introduce una dirección pública para esta sala.",
+        "emptyName": "Introduce un nombre para la sala.",
+        "emptySpaceAddress": "Introduce una dirección pública para este espacio.",
+        "emptySpaceName": "Introduce un nombre para el espacio.",
+        "noActiveClient": "No hay ningún cliente activo disponible."
+      },
+      "existing": {
+        "description": "Añade una sala o un subespacio existente a {{spaceName}}.",
+        "empty": "No se encontraron salas ni espacios aptos para este cliente.",
+        "listLabel": "Salas y espacios aptos",
+        "searchLabel": "Filtrar salas y espacios",
+        "searchPlaceholder": "Buscar salas y espacios"
+      },
+      "fields": {
+        "channelName": "Nombre de la sala",
+        "channelType": "Tipo",
+        "optional": "Opcional",
+        "roomAddress": "Dirección de la sala",
+        "roomAddressDescription": "Dirección en el directorio público para esta sala.",
+        "spaceAddress": "Dirección del espacio",
+        "spaceAddressDescription": "Dirección en el directorio público para este espacio.",
+        "spaceName": "Nombre del espacio",
+        "topic": "Tema"
+      },
+      "join": {
+        "blocked": "No puedes unirte directamente a esta sala. Pide una invitación a un moderador de la sala.",
+        "description": "Únete a una sala o espacio mediante su alias o ID de sala.",
+        "knockReason": "Mensaje para los moderadores",
+        "knockReasonPlaceholder": "Motivo opcional para solicitar acceso",
+        "memberCount_one": "{{count}} miembro",
+        "memberCount_many": "{{count}} miembros",
+        "memberCount_other": "{{count}} miembros",
+        "spaceContextDescription": "Desde un espacio, la sala a la que te unas también se vinculará a ese espacio.",
+        "status": {
+          "detailsUnavailable": "Detalles no disponibles",
+          "inviteOnly": "Requiere invitación",
+          "joinable": "Acceso abierto",
+          "pending": "Solicitud pendiente",
+          "requestAccess": "Requiere aprobación"
+        }
+      },
+      "options": {
+        "type": {
+          "space": {
+            "description": "Agrupa salas de texto y de voz relacionadas.",
+            "label": "Espacio"
+          },
+          "textChat": {
+            "description": "Mensajes, archivos e historial persistente.",
+            "label": "Chat de texto"
+          },
+          "voiceChat": {
+            "description": "Sala dedicada a llamadas de voz.",
+            "label": "Chat de voz"
+          }
+        },
+        "visibility": {
+          "private": {
+            "description": "Solo por invitación y oculta del directorio público.",
+            "label": "Privada"
+          },
+          "public": {
+            "description": "Visible en el directorio público.",
+            "label": "Pública"
+          },
+          "restricted": {
+            "description": "Los miembros de este espacio superior pueden unirse.",
+            "label": "Restringida"
+          }
+        }
+      },
+      "placeholders": {
+        "channelName": "General",
+        "roomAddress": "mi-sala",
+        "spaceAddress": "mi-espacio",
+        "spaceName": "Comunidad",
+        "spaceTopic": "Resumen opcional del espacio",
+        "topic": "Tema opcional",
+        "voiceTopic": "¿Para qué es esta sala de voz?"
+      },
+      "toolbar": {
+        "create": "Crear",
+        "existingRoom": "Sala existente",
+        "joinByAddress": "Unirse por dirección",
+        "label": "Modo del cuadro de diálogo"
+      }
+    },
+    "empty": {
+      "directMessages": "Aún no hay mensajes directos.",
+      "rooms": "Aún no hay salas aquí."
+    },
+    "fields": {
+      "roomOrSpaceAddress": "Dirección de la sala o espacio"
+    },
+    "joinDialog": {
+      "description": "Introduce un alias de sala como #general:matrix.org o un ID de sala",
+      "title": "Unirse a una sala o espacio"
+    },
+    "kinds": {
+      "room": "Sala",
+      "space": "Espacio"
+    },
+    "newChat": "Nuevo chat",
+    "otherRooms": {
+      "empty": {
+        "description": "Aquí aparecen las salas que no forman parte de ningún espacio.",
+        "title": "Otras salas"
+      }
+    },
+    "placeholders": {
+      "roomOrSpaceAddress": "#sala:matrix.org o !idSala:servidor"
+    },
+    "resize": "Cambiar el tamaño o contraer la lista de salas",
+    "room": {
+      "actions": {
+        "copyAddress": "Copiar dirección de la sala",
+        "editRoom": "Editar sala",
+        "leaveRoom": "Salir de la sala",
+        "muteRoom": "Silenciar sala",
+        "useDefaultNotifications": "Usar notificaciones predeterminadas"
+      },
+      "invitedBadge": "Invitado",
+      "leaveDialog": {
+        "action": "Salir de la sala",
+        "description": "Esta sala se quitará de tu lista de salas. Es posible que necesites una invitación para volver a unirte.",
+        "leaving": "Saliendo…",
+        "title": "¿Salir de {{roomName}}?"
+      }
+    },
+    "search": {
+      "clear": "Limpiar búsqueda de salas",
+      "directMessages": "Buscar mensajes directos",
+      "noResults": "No hay salas coincidentes.",
+      "otherRooms": "Buscar en otras salas"
+    },
+    "sections": {
+      "messages": "Mensajes",
+      "rooms": "Salas",
+      "voice": "Salas de voz"
+    },
+    "sidebar": {
+      "home": "Mensajes",
+      "homeUnread": "{{label}} ({{displayCount}} sin leer)",
+      "joinOrCreate": "Unirse o crear",
+      "otherRooms": "Otras salas"
+    },
+    "spaceFallback": "Espacio",
+    "spaceHeader": {
+      "open": "Abrir {{name}}"
+    },
+    "spaces": {
+      "reorder": "Reordenar {{name}}"
+    },
+    "status": {
+      "joining": "Uniéndose…"
+    },
+    "sync": {
+      "loading": "Cargando salas…",
+      "offline": "Esperando conexión con Matrix.",
+      "recovering": "Reconectando con Matrix…",
+      "unavailable": "La sincronización de salas no está disponible."
+    },
+    "userMenu": {
+      "copyUserId": "Copiar ID de usuario",
+      "open": "Abrir menú de usuario",
+      "switchAccount": "Cambiar de cuenta"
+    }
+  },
+  "roomPeople": {
+    "advanced": "Permisos avanzados",
+    "applyRole": "Aplicar rol",
+    "audience": {
+      "admins": "Administradores y superiores",
+      "custom": "Personas con nivel {{level}} o superior",
+      "default": "Rol predeterminado y superiores (nivel {{level}})",
+      "members": "Miembros y superiores",
+      "moderators": "Moderadores y superiores",
+      "named": "{{role}} y superiores"
+    },
+    "ban": "Vetar a {{person}}",
+    "banReason": "¿Vetar a {{person}} de {{name}}? Puedes indicar un motivo.",
+    "changed": "Este ajuste cambió mientras lo editabas. Ciérralo y vuelve a abrirlo para revisar el valor actual.",
+    "changePerson": "Cambiar rol de {{person}}",
+    "changeRole": "Cambiar rol",
+    "current": "Actualmente {{value}}",
+    "customRole": "{{role}} (nivel {{level}})",
+    "find": "Buscar un miembro",
+    "membersReadOnly": "Tu rol te permite ver a los miembros. Necesitas permiso para gestionar roles antes de poder cambiar el rol de alguien.",
+    "mute": "Silenciar a {{person}}",
+    "noMatches": "No se encontraron miembros.",
+    "promoteEqualTitle": "¿Ascender a {{person}} a tu nivel?",
+    "promoteEqualWarning": "Asignar a {{person}} el rol {{role}} iguala tu propio nivel de poder. Después no podrás rebajar su rol ni expulsarlo.",
+    "refresh": "Actualizar miembros y permisos",
+    "refreshAfterSave": "Cambio guardado. Actualiza para ver los ajustes más recientes. {{reason}}",
+    "roleScope": "Esto cambia el rol de {{id}} solo en {{name}}.",
+    "rules": {
+      "allowed": "Tienes este permiso.",
+      "apply": "Aplicar permiso",
+      "change": "Cambiar permiso",
+      "children": "¿Quién puede añadir o quitar salas y subespacios?",
+      "editQuestion": "Cambiar permiso. {{question}}",
+      "invite": "¿Quién puede invitar personas?",
+      "joinVoice": "¿Quién puede unirse a llamadas de voz?",
+      "pins": "¿Quién puede fijar mensajes?",
+      "readOnly": "Puedes ver estos permisos. ¿Quién puede cambiarlos? {{audience}}.",
+      "restricted": "Tu rol no tiene este permiso.",
+      "roomScope": "Elige el rol mínimo para todos en {{name}}.",
+      "spaceScope": "Elige el rol mínimo para todos en {{name}}. Las salas de este espacio tienen sus propios permisos.",
+      "topic": "¿Quién puede editar el tema?"
+    },
+    "search": "Buscar por nombre o ID de Matrix",
+    "unban": "¿Permitir que {{id}} vuelva a unirse?",
+    "unmute": "Quitar silencio a {{person}}",
+    "waitForUpdate": "Espera a que termine la actualización actual.",
+    "yourRole": "Tu rol es {{role}}."
+  },
+  "roomProfile": {
+    "avatar": "Avatar",
+    "name": "Nombre",
+    "topic": "Tema"
+  },
+  "roomSettings": {
+    "access": {
+      "directoryVisibilityDescription": "Hace que esta sala aparezca en el directorio público de salas.",
+      "fields": {
+        "directoryVisibility": "Mostrar en el directorio de salas",
+        "guestAccess": "Permitir acceso de invitados",
+        "historyVisibility": "Visibilidad del historial",
+        "joinRule": "Regla de acceso"
+      },
+      "guestAccessDescription": "Permite que se unan usuarios invitados cuando el servidor los admite.",
+      "loading": "Cargando ajustes de acceso…",
+      "protocolValue": "Valor actual del protocolo: {{value}}",
+      "warnings": {
+        "encryptedPublic": "Por lo general, las salas cifradas deberían mantenerse privadas salvo que todos los miembros esperen que sean públicas.",
+        "publicWithoutAlias": "Las salas públicas son más fáciles de compartir y encontrar cuando tienen un alias canónico.",
+        "publicWorldReadable": "Cualquier persona que encuentre esta sala podrá leer su historial."
+      }
+    },
+    "advanced": {
+      "history": {
+        "openPredecessor": "Abrir",
+        "openSuccessor": "Abrir",
+        "predecessor": "Reemplaza a {{roomId}}",
+        "successor": "Reemplazo: {{roomId}}",
+        "title": "Historial de actualizaciones"
+      },
+      "upgrade": {
+        "action": "Actualizar sala",
+        "disabled": {
+          "already-default": "Esta sala ya usa la versión predeterminada del servidor.",
+          "already-replaced": "Esta sala ya tiene un reemplazo.",
+          "capability-loading": "Todavía se están cargando las versiones de sala compatibles.",
+          "permission-denied": "No tienes permiso para actualizar esta sala.",
+          "permissions-loading": "Todavía se están cargando los permisos."
+        },
+        "noTarget": "Actualmente no se recomienda ninguna versión de destino.",
+        "replacementCreated": "Sala de reemplazo creada: {{roomId}}",
+        "target": "Destino: versión de sala {{version}}",
+        "title": "Actualización",
+        "upgrading": "Actualizando…"
+      },
+      "version": {
+        "available": "Versiones disponibles",
+        "current": "Actual: {{version}}",
+        "default": "Predeterminada del servidor",
+        "title": "Versión de la sala"
+      }
+    },
+    "aliases": {
+      "addAlias": "Añadir alias",
+      "adding": "Añadiendo…",
+      "badgeLocal": "Local",
+      "badgePrimary": "Principal",
+      "canonicalAlias": "Alias canónico",
+      "canonicalDescription": "El alias canónico ya debe existir antes de poder convertirse en la dirección principal de la sala.",
+      "clearPrimaryTooltip": "Quitar dirección principal",
+      "copyAlias": "Copiar {{alias}}",
+      "copyLink": "Copiar enlace",
+      "customAliasLabel": "Alias canónico personalizado",
+      "customOption": "Dirección personalizada…",
+      "deleteDialog": {
+        "description": "Esto retira la dirección del directorio de salas.",
+        "descriptionPrimary": "Esto retira la dirección del directorio de salas y deja de usarla como dirección principal.",
+        "title": "¿Eliminar «{{alias}}»?"
+      },
+      "description": "Gestiona las direcciones de la sala usadas para compartirla y encontrarla.",
+      "empty": "No hay alias locales publicados.",
+      "filterLabel": "Filtrar direcciones",
+      "filterPlaceholder": "Filtrar direcciones…",
+      "formatHint": "Formato: #nombre:servidor.org",
+      "noMatches": "Ninguna dirección coincide con ese filtro.",
+      "permalinkDescription": "Enlace de matrix.to para compartir esta sala.",
+      "permalinkLabel": "Enlace permanente",
+      "removeNamed": "Eliminar {{alias}}",
+      "roomAliasLabel": "Alias de la sala",
+      "setAsPrimaryDescription": "Establece esta dirección como la dirección principal de la sala al añadirla.",
+      "setAsPrimaryLabel": "Establecer como dirección principal",
+      "setPrimary": "Establecer como principal",
+      "setPrimaryTooltip": "Establecer {{alias}} como dirección principal",
+      "title": "Alias",
+      "validation": {
+        "duplicate": "Ese alias ya está publicado para esta sala.",
+        "invalid": "Introduce un alias válido como #nombre:servidor.org."
+      }
+    },
+    "bridges": {
+      "creator": "Creador",
+      "empty": "Esta sala no tiene eventos de estado de puentes.",
+      "eventType": "Evento de estado",
+      "loading": "Cargando puentes…",
+      "manager": "Gestor",
+      "network": "Red",
+      "open": "Abrir",
+      "unknownChannel": "Canal desconocido",
+      "unknownProtocol": "Protocolo desconocido"
+    },
+    "cards": {
+      "access": {
+        "description": "Elige quién puede unirse, leer el historial y encontrar esta sala.",
+        "title": "Acceso y visibilidad"
+      },
+      "advanced": {
+        "description": "Revisa la compatibilidad y actualiza esta sala.",
+        "title": "Compatibilidad y actualizaciones"
+      },
+      "bridges": {
+        "description": "Consulta las conexiones de puentes y su estado en Matrix.",
+        "title": "Redes conectadas"
+      },
+      "emoticons": {
+        "description": "Crea y gestiona paquetes de emojis guardados en esta sala.",
+        "title": "Emojis de la sala"
+      },
+      "general": {
+        "description": "Cambia el nombre, el tema y el avatar de la sala.",
+        "title": "Perfil de la sala"
+      },
+      "members": {
+        "description": "Busca a una persona y gestiona su rol en esta sala.",
+        "title": "Miembros de la sala"
+      },
+      "notifications": {
+        "description": "Elige el modo de notificación y el sonido de esta sala.",
+        "title": "Notificaciones de la sala"
+      },
+      "people": {
+        "description": "Revisa a las personas que esperan para unirse a esta sala.",
+        "title": "Solicitudes pendientes"
+      },
+      "pollHistory": {
+        "description": "Revisa las encuestas encontradas en el historial de esta sala.",
+        "title": "Archivo de encuestas"
+      },
+      "roles": {
+        "description": "Estos permisos se aplican a todos en esta sala. Para cambiar el rol de una persona, abre Miembros.",
+        "title": "Permisos de la sala"
+      },
+      "security": {
+        "description": "Revisa el cifrado, los identificadores y los metadatos de versión de la sala.",
+        "title": "Seguridad de la sala"
+      },
+      "soundboard": {
+        "description": "Gestiona los paquetes del panel de sonidos de la sala y las reglas de moderación en llamadas de voz.",
+        "title": "Panel de sonidos de la sala"
+      }
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "Aplicar recorte",
+        "change": "Cambiar avatar",
+        "cropDescription": "Elige la parte de la imagen que se usará como avatar de la sala.",
+        "cropTitle": "Ajustar avatar",
+        "markedForRemoval": "Se eliminará el avatar.",
+        "remove": "Eliminar avatar",
+        "selected": "Seleccionado: {{name}}"
+      },
+      "errors": {
+        "emptyName": "El nombre de la sala no puede estar vacío."
+      }
+    },
+    "leave": {
+      "action": "Salir de la sala",
+      "description": "Sal de esta sala y quítala de tu lista actual de chats.",
+      "leaving": "Saliendo…",
+      "title": "Salir de la sala"
+    },
+    "members": {
+      "knockRequests": {
+        "accept": "Aceptar solicitud",
+        "ban": "Vetar solicitante",
+        "decline": "Rechazar solicitud",
+        "title": "Solicitudes de acceso"
+      },
+      "loading": "Cargando miembros…",
+      "roles": {
+        "administrator": "Administrador",
+        "creator": "Creador",
+        "level": "Nivel {{level}}",
+        "member": "Miembro",
+        "moderator": "Moderador"
+      }
+    },
+    "notifications": {
+      "counts": {
+        "highlights": "Menciones destacadas",
+        "notifications": "Notificaciones",
+        "unread": "Sin leer"
+      },
+      "defaultRule": "Predeterminada: {{rule}}",
+      "descriptions": {
+        "all": "Notifica todos los mensajes de esta sala.",
+        "default": "Usa la regla de notificaciones de tu cuenta para este tipo de sala.",
+        "mentions": "Notifica solo menciones y coincidencias de palabras clave.",
+        "mute": "Silencia las notificaciones de esta sala."
+      },
+      "effectiveRule": "Regla vigente: {{rule}}",
+      "encryption": {
+        "encrypted": "Cifrada",
+        "unencrypted": "Sin cifrar"
+      },
+      "globalSettings": "Ajustes globales",
+      "loading": "Cargando notificaciones…",
+      "messageSound": {
+        "globalDescription": "Se usa el sonido global de mensajes hasta que elijas uno para esta sala.",
+        "roomDescription": "Sustituye el sonido global de mensajes para esta sala.",
+        "title": "Sonido de mensajes"
+      },
+      "modes": {
+        "all": "Todos los mensajes",
+        "default": "Predeterminado",
+        "mentions": "Menciones y palabras clave",
+        "mute": "Silenciar"
+      },
+      "modeTitle": "Modo de notificación",
+      "muted": "Silenciada",
+      "roomType": {
+        "direct": "Sala directa",
+        "room": "Sala"
+      },
+      "soundDescription": "Elige un sonido de mensajes para esta sala en esta cuenta y dispositivo.",
+      "soundReset": "Usar global",
+      "soundTitle": "Sonido de la sala",
+      "stateTitle": "Estado actual"
+    },
+    "people": {
+      "empty": "No hay solicitudes de acceso pendientes.",
+      "loading": "Cargando solicitudes de acceso…"
+    },
+    "pollHistory": {
+      "answers": "Respuestas",
+      "created": "Creada",
+      "empty": "No se encontraron encuestas en esta sala.",
+      "ended": "Finalizada",
+      "event": "Evento",
+      "loading": "Cargando historial de encuestas…",
+      "responses": "Votos",
+      "unsupported": "El historial de encuestas no está disponible para esta sala."
+    },
+    "roleNames": {
+      "add": "Añadir nombre de rol",
+      "addTitle": "Añadir nombre de rol",
+      "creatorReadOnly": "Ilimitado · Solo lectura",
+      "deleteConfirm": "Eliminar nombre",
+      "deleteDescription": "Esto solo elimina la etiqueta del nivel {{level}}. Los miembros mantienen su nivel de poder y permisos actuales.",
+      "deleteRow": "Eliminar {{name}}",
+      "deleteTitle": "¿Eliminar el nombre de rol «{{name}}»?",
+      "description": "Nombra, colorea y decora niveles de poder sin cambiar los permisos.",
+      "dialogDescription": "Las etiquetas describen un nivel de poder numérico sin cambiar lo que pueden hacer los miembros.",
+      "editRow": "Editar {{name}}",
+      "editTitle": "Editar nombre de rol",
+      "empty": "Aún no hay nombres de rol personalizados.",
+      "errors": {
+        "duplicateLevel": "El nivel {{level}} ya tiene un nombre de rol.",
+        "emptyName": "Introduce un nombre de rol.",
+        "iconTooLarge": "Las imágenes de icono de rol no pueden superar los 8 MiB.",
+        "invalidColor": "Introduce un color hexadecimal de seis dígitos, como #E5484D.",
+        "invalidLevel": "Introduce un número entero para el nivel de poder."
+      },
+      "fields": {
+        "color": "Color",
+        "colorPicker": "Elegir color del rol",
+        "icon": "Icono",
+        "level": "Nivel de poder",
+        "name": "Nombre del rol",
+        "namePlaceholder": "Colaborador"
+      },
+      "icon": {
+        "chooseEmoji": "Elegir emoji",
+        "clear": "Quitar icono",
+        "emoji": "Emoji",
+        "emojiInput": "Emoji del rol",
+        "hidePicker": "Ocultar selector",
+        "image": "Imagen",
+        "none": "Ninguno",
+        "upload": "Subir imagen",
+        "uploading": "Subiendo…",
+        "uploadInput": "Subir icono de rol"
+      },
+      "memberCount_one": "{{count}} miembro",
+      "memberCount_many": "{{count}} miembros",
+      "memberCount_other": "{{count}} miembros",
+      "mscSourceNotice": "Cargado desde m.room.power_level_tags (MSC3949). Al guardar se escribe en el formato de Cinny (in.cinny.room.power_level_tags).",
+      "nameThisLevel": "Nombrar este nivel",
+      "readOnly": "Puedes ver los nombres de rol, pero necesitas permiso para editarlos.",
+      "title": "Nombres de rol",
+      "untagged": "Sin etiqueta"
+    },
+    "roles": {
+      "currentPower": "Actual: {{level}}",
+      "currentPowerInfinite": "Actual: infinito",
+      "defaults": {
+        "description": "Define los umbrales base para las acciones de la sala.",
+        "title": "Niveles de poder predeterminados"
+      },
+      "events": {
+        "current": "Actual: {{level}}",
+        "description": "Anula los umbrales para tipos específicos de eventos de Matrix.",
+        "editPower": "Nivel de poder del evento",
+        "empty": "Actualmente no hay anulaciones de eventos configuradas.",
+        "power": "Nivel de poder",
+        "reset": "Restablecer anulación de evento",
+        "title": "Anulaciones de eventos",
+        "type": "Tipo de evento"
+      },
+      "loading": "Cargando roles…",
+      "moderation": {
+        "bannedTitle": "Usuarios vetados",
+        "description": "Revisa los usuarios silenciados y vetados de tu {{target}}.",
+        "mutedDetails": "Poder {{level}}; umbral de mensajes {{threshold}}",
+        "mutedTitle": "Usuarios silenciados",
+        "title": "Moderación",
+        "unban": "Quitar veto",
+        "unmute": "Quitar silencio"
+      },
+      "target": "sala",
+      "users": {
+        "description": "Edita usuarios con niveles de poder explícitos de Matrix.",
+        "editPower": "Nivel de poder del usuario",
+        "empty": "Ningún usuario tiene niveles de poder explícitos.",
+        "reset": "Restablecer nivel de poder del usuario",
+        "title": "Roles explícitos de usuario"
+      }
+    },
+    "security": {
+      "encryption": {
+        "confirmAction": "Activar cifrado",
+        "confirmDescription": "El cifrado no se puede desactivar para esta sala. Los miembros necesitarán claves de la sala para leer los futuros mensajes cifrados.",
+        "confirmTitle": "¿Activar cifrado?",
+        "disabledDescription": "Se puede activar el cifrado de extremo a extremo, pero después no se podrá desactivar.",
+        "enable": "Activar cifrado",
+        "enabledDescription": "El cifrado de extremo a extremo está activado en esta sala.",
+        "irreversible": "Este cambio es irreversible y los mensajes futuros necesitarán claves de la sala.",
+        "permissionsLoading": "Todavía se están cargando los permisos.",
+        "title": "Cifrado"
+      },
+      "facts": {
+        "address": "Dirección de la sala",
+        "directMessage": "Mensaje directo",
+        "encryption": "Cifrado",
+        "members": "Miembros",
+        "predecessor": "Predecesora",
+        "replacement": "Reemplazo",
+        "roomId": "ID de la sala",
+        "roomVersion": "Versión de la sala",
+        "roomVersionStability": "Estabilidad de la versión"
+      },
+      "versionUpgrade": {
+        "description": "Esta sala usa una versión inestable y tienes permiso para actualizarla.",
+        "title": "Actualización recomendada"
+      }
+    },
+    "soundboard": {
+      "entrance": {
+        "accountLoadError": "No se pudieron cargar tus preferencias del panel de sonidos: {{error}}",
+        "description": "Elige un clip específico de esta sala para reproducir al unirte a esta llamada, o sigue el valor predeterminado de tu cuenta.",
+        "externalRestrictedHint": "Los sonidos externos están desactivados en esta sala. Solo están disponibles los clips de esta sala o de su espacio superior.",
+        "heading": "Tu sonido de entrada para esta sala",
+        "pickerAria": "Sonido de entrada para esta sala",
+        "useDefault": "Usar predeterminado",
+        "useDefaultNamed": "Usar predeterminado ({{name}})"
+      },
+      "fields": {
+        "allowExternal": "Permitir sonidos externos",
+        "allowExternalHint": "Permite clips personales y de paquetes suscritos, además de los paquetes de la sala y del espacio superior.",
+        "enabled": "Activar panel de sonidos en esta sala",
+        "enabledHint": "Cuando está desactivado, los participantes no pueden reproducir audio del panel de sonidos en las llamadas.",
+        "playPowerLevel": "Nivel mínimo de poder para reproducir",
+        "playPowerLevelHint": "0 permite que todos los miembros de la sala reproduzcan sonidos."
+      },
+      "packsDescription": "Los sonidos subidos aquí están disponibles para todos en las llamadas de esta sala.",
+      "packsHeading": "Paquetes del panel de sonidos de la sala",
+      "policyEditableHint": "Controla quién puede reproducir clips del panel de sonidos y si se permiten paquetes externos en esta sala.",
+      "policyHeading": "Política de moderación",
+      "policyReadOnlyHint": "No tienes permiso para cambiar los ajustes de moderación del panel de sonidos en esta sala.",
+      "policySaved": "Política del panel de sonidos de la sala guardada.",
+      "savePolicy": "Guardar política"
+    },
+    "tabs": {
+      "access": "Acceso",
+      "advanced": "Avanzado",
+      "bridges": "Puentes",
+      "general": "General",
+      "members": "Miembros",
+      "notifications": "Notificaciones",
+      "people": "Personas",
+      "pollHistory": "Historial de encuestas",
+      "roles": "Roles",
+      "security": "Seguridad",
+      "soundboard": "Panel de sonidos"
+    },
+    "title": "Ajustes de la sala"
+  },
+  "securitySetup": {
+    "backupConnected": "Este dispositivo está conectado a la copia de seguridad de mensajes.",
+    "backupDisconnecting": "Se está desconectando la copia de seguridad de mensajes.",
+    "backupNotConnected": "Existe una copia de seguridad de mensajes, pero este dispositivo no está conectado a ella.",
+    "backupNotSetUp": "La copia de seguridad de mensajes no está configurada.",
+    "backupUnknown": "El estado de la copia de seguridad de mensajes aún no está disponible.",
+    "checkDescription": "Comprueba el acceso a tus chats cifrados y elige cómo poder recuperarlos.",
+    "checkFailed": "No se pudieron comprobar las opciones de seguridad. Revisa tu conexión y reinténtalo.",
+    "checkOptions": "Comprobar opciones de recuperación",
+    "checkTitle": "Comprobando este dispositivo",
+    "closeWithoutSaving": "Cerrar sin guardar",
+    "confirmationEnded": "No se completó la confirmación del dispositivo. Vuelve atrás para intentarlo de nuevo o usa tu clave de recuperación.",
+    "confirmDescription": "Usa otro dispositivo con sesión iniciada o tu clave de recuperación para acceder a tus chats cifrados.",
+    "confirmSavedKey": "Pega tu clave de recuperación guardada para confirmar",
+    "confirmTitle": "Confirmar este dispositivo",
+    "connectingBackup": "La copia de seguridad de mensajes sigue conectándose en segundo plano.",
+    "continueSetup": "Continuar configuración",
+    "creationFailed": "No se pudo finalizar la configuración de recuperación. Comprueba las opciones de recuperación actuales antes de intentarlo de nuevo; es posible que el servidor ya haya guardado un cambio.",
+    "details": "Detalles de seguridad",
+    "detailsDescription": "El acceso del dispositivo, la recuperación y la copia de seguridad de mensajes son independientes. Puedes volver a la configuración sin cambiar nada.",
+    "deviceChecking": "Todavía se está comprobando el acceso de este dispositivo a los chats cifrados.",
+    "deviceNeedsConfirmation": "Confirma este dispositivo para acceder a tus chats cifrados.",
+    "devicePreparing": "Se está configurando este dispositivo para los chats cifrados.",
+    "deviceReadyDescription": "Este dispositivo está listo para los chats cifrados.",
+    "downloadKit": "Descargar kit de emergencia",
+    "existingRecovery": "La recuperación ya está configurada. Conserva tu clave guardada actual. Tungstn no puede mostrar una clave creada anteriormente; reemplazarla inutiliza las copias guardadas antiguas.",
+    "exportCancelled": "Descarga cancelada. Puedes intentarlo de nuevo o elegir otra forma de guardar esta clave.",
+    "exportFailed": "No se pudo guardar el kit de emergencia. Inténtalo de nuevo o copia la clave en un lugar seguro. Tu clave no ha cambiado.",
+    "exportUnavailable": "Los detalles de la cuenta para este kit no están disponibles. Copia la clave en un gestor de contraseñas o en otro lugar seguro.",
+    "identityAvailable": "Este dispositivo tiene las claves de identidad necesarias para confirmar tus otros dispositivos.",
+    "identityIncomplete": "Tu identidad cifrada existe, pero este dispositivo no tiene todas sus claves privadas. Confirma este dispositivo o usa tu clave de recuperación para restaurarlas.",
+    "identityPending": "No se ha encontrado tu identidad cifrada. Es posible que la configuración siga en curso.",
+    "initialTitle": "Configurando este dispositivo",
+    "invalidRecoveryKey": "Esta clave no pudo desbloquear la configuración de recuperación actual. Comprueba que pegaste la clave completa de tu última copia guardada e inténtalo de nuevo.",
+    "keepBrowsing": "Seguir navegando",
+    "keyCreated": "La recuperación ya está configurada. Guarda esta clave en un lugar seguro; cerrar esta vista no deshace la configuración y Tungstn no podrá volver a mostrar esta clave más adelante.",
+    "kit": {
+      "account": "ID de Matrix: {{userId}}",
+      "created": "Clave creada (UTC): {{createdAt}}",
+      "enterKey": "2. Cuando se te pida confirmar el nuevo dispositivo o restaurar los chats cifrados, elige Usar clave de recuperación y pega la clave de recuperación completa de arriba. En Tungstn también puedes abrir Ajustes, Seguridad y la configuración guiada.",
+      "keepSafe": "Guarda este kit en privado, en un gestor de contraseñas o en otro lugar seguro al que puedas acceder si pierdes tus dispositivos. Cualquiera que tenga esta clave podría acceder a tu historial cifrado.",
+      "password": "La contraseña de tu cuenta no puede desbloquear tu historial cifrado. Este kit no contiene contraseñas de cuenta, tokens de acceso ni contenido de mensajes.",
+      "replacement": "Si reemplazas tu clave de recuperación, guarda un kit nuevo. Este kit ya no restaurará la configuración de recuperación actual.",
+      "restore": "Para restaurar tus chats cifrados:",
+      "server": "Servidor de Matrix: {{homeserver}}",
+      "signIn": "1. Instala un cliente de Matrix como Tungstn e inicia sesión con el ID de Matrix indicado arriba usando tu contraseña habitual o tu proveedor de inicio de sesión. Selecciona el servidor de Matrix indicado arriba si es necesario. Este kit no inicia sesión por ti.",
+      "title": "Kit de recuperación de emergencia de Tungstn",
+      "wait": "3. Espera a que terminen la confirmación del dispositivo y la recuperación del historial. Solo se pueden restaurar los mensajes disponibles en tu copia de seguridad; algunos mensajes antiguos pueden seguir sin estar disponibles."
+    },
+    "kitDownloaded": "Kit de emergencia descargado. Abre el archivo guardado y comprueba que puedes localizar la clave antes de confirmar.",
+    "later": "Más tarde",
+    "leaveKey": "Cerrar sin guardar…",
+    "leaveKeyDescription": "La recuperación ya está configurada. Tungstn no podrá volver a mostrar esta clave cuando cierres. Si no la has guardado, tendrás que reemplazarla explícitamente más adelante.",
+    "leaveKeyTitle": "¿Cerrar sin guardar esta clave?",
+    "lostDeviceOptions": "Busca tu clave de recuperación en tu gestor de contraseñas o en tu kit de emergencia. Puedes usarla aunque tus otros dispositivos estén sin conexión. Vuelve atrás si recuperas el acceso a otro dispositivo con sesión iniciada.",
+    "lostDevices": "No puedo acceder a mis otros dispositivos",
+    "messageBackup": "Copia de seguridad de mensajes",
+    "noRecoveryKey": "No tengo mi clave de recuperación",
+    "pendingDescription": "Comprueba el acceso de este dispositivo a tus chats cifrados.",
+    "preparing": "Preparando el acceso a los chats cifrados. Puedes seguir navegando mientras se configura este dispositivo.",
+    "previousKeyDetails": "Tungstn no puede mostrar una clave creada anteriormente. Reemplazarla inutiliza las claves y kits de emergencia anteriores.",
+    "readyTitle": "Este dispositivo está listo",
+    "recoveryNeedsKey": "Usa tu clave de recuperación para restaurar el acceso a tus chats cifrados en este dispositivo.",
+    "recoveryNotSetUp": "La recuperación no está configurada. Guarda una clave de recuperación para poder recuperar el acceso si pierdes tus dispositivos.",
+    "recoveryPurpose": "Guarda esta clave en un gestor de contraseñas o en otro lugar seguro para restaurar tus chats cifrados si pierdes tus dispositivos. La contraseña de tu cuenta no puede desbloquear tu historial cifrado.",
+    "recoverySetUp": "La recuperación está configurada.",
+    "recoveryUnavailable": "No se pudo completar la recuperación. Comprueba tu conexión e inténtalo de nuevo, o vuelve a las opciones del dispositivo. Un fallo del servicio no significa que tu clave sea incorrecta.",
+    "replaceKitWarning": "Esto reemplaza tu clave de recuperación actual. La clave anterior dejará de funcionar. Los kits de emergencia anteriores ya no restaurarán la configuración actual. Guarda un kit nuevo después del reemplazo.",
+    "reset": {
+      "approvalUnavailable": "El proveedor de la cuenta no proporcionó una página de aprobación utilizable. Cancela y revisa las opciones actuales del dispositivo.",
+      "approve": "Aprobar restablecimiento de identidad",
+      "approved": "He aprobado el restablecimiento",
+      "authConsequences": "El restablecimiento ha comenzado. Se eliminó la copia de seguridad anterior y se desactivó la recuperación. Cancelar ahora detiene este flujo de autenticación, pero no puede restaurar la copia de seguridad ni la recuperación anteriores.",
+      "cancelFailed": "No se pudo detener el restablecimiento pendiente. Intenta cancelar de nuevo. Los cambios ya realizados en la recuperación o la copia de seguridad no se pueden deshacer desde aquí.",
+      "commitWarning": "Iniciar este restablecimiento elimina la copia de seguridad activa de mensajes y desactiva la recuperación antes de que tu proveedor de cuenta pueda pedir aprobación. Cancelar la autenticación no puede deshacer esos cambios. Tu clave de recuperación anterior no restaurará la identidad de reemplazo.",
+      "complete": "Se ha reemplazado tu identidad cifrada. La recuperación sigue desactivada. Comprueba ahora el estado de este dispositivo y guarda una nueva clave de recuperación cuando esté disponible. Los kits anteriores no pueden restaurar la nueva identidad.",
+      "contacts": "Tus contactos pueden ver un cambio de identidad y tener que volver a verificarte.",
+      "continueSetup": "Continuar con la configuración del dispositivo",
+      "description": "Revisa las consecuencias y cualquier aprobación de cuenta necesaria para reemplazar tu identidad cifrada.",
+      "failed": "El restablecimiento no terminó. Es posible que la recuperación o la copia de seguridad ya hayan cambiado. Comprueba tu conexión y vuelve a las opciones actuales del dispositivo antes de decidir si reintentarlo.",
+      "lastResort": "Restablece solo si no puedes usar otro dispositivo con sesión iniciada ni tu clave de recuperación guardada. Revisa primero tu gestor de contraseñas y tu kit de emergencia.",
+      "optionsChanged": "Las opciones disponibles del dispositivo han cambiado. Vuelve atrás y revísalas antes de continuar.",
+      "passwordHint": "Introduce la contraseña de tu cuenta para aprobar el reemplazo de tu identidad cifrada.",
+      "passwordRejected": "No se aceptó tu contraseña. Compruébala e inténtalo de nuevo, o cancela el restablecimiento.",
+      "review": "Continuar al restablecimiento",
+      "stopped": "El restablecimiento se ha detenido. Es posible que la recuperación ya esté desactivada y se haya eliminado la copia de seguridad de mensajes anterior. Cancelar no deshace esos cambios. Revisa las opciones actuales a continuación.",
+      "unsupportedAuth": "Tu servidor requiere un método de autenticación que Tungstn no puede completar aquí. Cancela y usa otro cliente compatible con tu proveedor para terminar la recuperación de la cuenta."
+    },
+    "restoringHistory": "Los mensajes cifrados más antiguos siguen restaurándose en segundo plano.",
+    "restoringVerification": "Restaurando confirmación del dispositivo…",
+    "saveConfirmationNotRemembered": "Tu clave coincide, pero Tungstn no pudo recordar tu confirmación de guardado en este equipo. Conserva tu copia guardada. Puedes reintentar la confirmación o cerrar esta vista; pueden seguir apareciendo recordatorios.",
+    "saveDescription": "Mantén acceso a tus chats cifrados si pierdes tus dispositivos.",
+    "savedKeyCheckFailed": "No se pudo asociar la configuración de recuperación actual con esta clave. Conserva tu copia guardada e inténtalo de nuevo. Si cierras, esta clave no podrá mostrarse de nuevo. Puede que se haya creado una clave de reemplazo en otro dispositivo.",
+    "saveGuidance": "Guarda la clave en un gestor de contraseñas o en otro lugar seguro al que puedas acceder sin este dispositivo. Copiar o descargar no confirma que hayas guardado una copia utilizable.",
+    "showKey": "Mostrar clave",
+    "thisDevice": "Este dispositivo",
+    "useAnotherDevice": "Usar otro dispositivo",
+    "useRecovery": "Usar clave de recuperación",
+    "verificationCancelFailed": "No se pudo cancelar la confirmación del dispositivo. Inténtalo de nuevo.",
+    "verificationFailed": "No se pudo iniciar la confirmación del dispositivo. Inténtalo de nuevo o usa tu clave de recuperación.",
+    "verificationRestoreFailed": "No se pudo cargar la confirmación del dispositivo. Reinténtalo o vuelve atrás para usar otra forma de confirmar este dispositivo.",
+    "verificationUpdateFailed": "No se pudo actualizar la confirmación del dispositivo. Inténtalo de nuevo.",
+    "working": "Actualizando este dispositivo…"
+  },
+  "settings": {
+    "about": {
+      "hero": {
+        "description": "Salas privadas, espacios compartidos, multimedia y llamadas de voz en un cliente de escritorio nativo. Basado en Matrix y software libre, sin muros de pago, sin rastreo y sin ataduras a ninguna plataforma.",
+        "mascotAlt": "Mascota de Tungstn",
+        "title": "Chat comunitario, hecho para seguir siendo tuyo."
+      },
+      "licenses": {
+        "categories": {
+          "audio": "Reproducción de audio y módulos tracker",
+          "cargo": "Dependencias del espacio de trabajo de Rust",
+          "fonts": "Fuentes de nombre de usuario (SIL OFL 1.1)",
+          "nativeMedia": "Bibliotecas nativas de multimedia y vídeo",
+          "npm": "Dependencias npm de escritorio",
+          "runtime": "Entorno de ejecución Electron y Chromium",
+          "thirdParty": "Bibliotecas y avisos de terceros",
+          "tungstn": "Tungstn",
+          "urlTracking": "Limpieza de rastreo en URL"
+        },
+        "clearFilter": "Limpiar filtro",
+        "dialogDescription": "Términos de licencia de Tungstn Desktop y reconocimientos de código abierto sin conexión.",
+        "dialogTitle": "Licencia y avisos",
+        "hideTransitive": "Mostrar solo directas",
+        "loadingList": "Cargando avisos de licencia incluidos…",
+        "loadingNotice": "Cargando texto del aviso…",
+        "loadListError": "No se pudieron cargar los avisos incluidos: {{message}}",
+        "loadNoticeError": "No se pudo leer este aviso: {{message}}",
+        "noMatches": "Ningún aviso incluido coincide con «{{query}}».",
+        "noticeCount": "{{shown}} de {{total}} avisos",
+        "noticeUnavailable": "Este archivo de aviso no está incluido en la compilación actual.",
+        "openLicensingMd": "Ver LICENSING.md en GitHub",
+        "openReleaseSources": "Archivos fuente de la versión",
+        "openRepository": "Abrir repositorio original",
+        "searchLabel": "Filtrar avisos incluidos",
+        "searchPlaceholder": "Filtrar avisos incluidos por nombre, versión, licencia o ruta…",
+        "showTransitive_one": "Mostrar {{count}} transitiva",
+        "showTransitive_many": "Mostrar {{count}} transitivas",
+        "showTransitive_other": "Mostrar {{count}} transitivas",
+        "summaryBody": "Tungstn Desktop se distribuye bajo GPL-3.0-only, con el código fuente correspondiente junto a las versiones empaquetadas. Tungstn está pensado para seguir siendo gratuito; este compromiso del proyecto no restringe los derechos otorgados por la GPL.",
+        "summaryHeading": "Licencia combinada de escritorio",
+        "truncatedSummary": "Se muestra un resumen acotado en texto plano. El archivo de aviso completo se incluye con este paquete de escritorio.",
+        "unavailableList": "Los textos de licencia sin conexión incluidos solo están disponibles dentro de la aplicación de escritorio. Usa los enlaces de GitHub de arriba para ver LICENSING.md y los archivos fuente de la versión."
+      },
+      "links": {
+        "description": "Repositorio, notas de la versión, licencia y seguimiento de incidencias.",
+        "license": {
+          "description": "Ver la licencia GPLv3 de Tungstn y los reconocimientos de código abierto.",
+          "label": "Licencia y avisos"
+        },
+        "releaseNotes": {
+          "description": "Consultar las versiones empaquetadas de escritorio.",
+          "label": "Notas de la versión"
+        },
+        "reportIssue": {
+          "description": "Abrir el gestor de incidencias.",
+          "label": "Informar de un problema"
+        },
+        "sourceCode": {
+          "description": "Ver el repositorio del cliente de escritorio.",
+          "label": "Código fuente"
+        },
+        "title": "Enlaces del proyecto"
+      },
+      "productName": "Tungstn Desktop",
+      "release": {
+        "application": "Aplicación",
+        "commit": "Commit",
+        "description": "Detalles de compilación de esta versión de escritorio.",
+        "source": "Código fuente",
+        "title": "Información de la versión"
+      },
+      "stats": {
+        "license": "Licencia",
+        "version": "Versión"
+      },
+      "tagline": "Chat comunitario abierto, basado en Matrix."
+    },
+    "account": {
+      "developer": {
+        "accountDebug": {
+          "description": "Metadatos de cuenta para desarrolladores obtenidos de la sesión activa de Matrix.",
+          "loading": "Cargando estado de depuración de la cuenta…",
+          "rawProfileJson": "JSON sin procesar del perfil",
+          "title": "Depuración de cuenta"
+        },
+        "emojiCache": {
+          "cachedBlobs": "Elementos en caché",
+          "description": "Almacén local direccionado por contenido para archivos de emojis verificados. Indexado por hash SHA-256, no por URL MXC.",
+          "localCache": "Caché local de emojis",
+          "noData": "Sin datos",
+          "title": "Diagnóstico de caché de emojis",
+          "totalSize": "Tamaño total"
+        },
+        "fields": {
+          "avatarUrl": "URL del avatar",
+          "clientId": "ID de cliente",
+          "deviceId": "ID de dispositivo",
+          "displayName": "Nombre visible",
+          "status": "Estado",
+          "userId": "ID de usuario"
+        },
+        "mode": {
+          "description": "Activa vistas de diagnóstico y detalles técnicos de depuración en toda la aplicación.",
+          "title": "Modo desarrollador",
+          "toggle": {
+            "description": "Muestra ID de sesión, datos sin procesar de eventos y otros detalles de depuración en toda la aplicación.",
+            "title": "Modo desarrollador"
+          }
+        },
+        "searchIndex": {
+          "activity": {
+            "idle": "No hay indexación de historial en curso",
+            "indexing": "Indexando historial",
+            "paused": "Indexación de historial en pausa"
+          },
+          "allEncryptedRooms": "Todas las salas cifradas",
+          "cancel": "Cancelar tarea",
+          "chooseRoom": "Elige una sala cifrada",
+          "currentJob": "Tarea de indexación actual",
+          "decryptionHint": "Los mensajes pendientes de descifrado aún no se pueden buscar. Tungstn vuelve a intentarlo automáticamente.",
+          "fields": {
+            "currentRoom": "Sala actual",
+            "errors": "Errores",
+            "lastError": "Último error",
+            "pendingCheckpoints": "Puntos de control pendientes"
+          },
+          "historyRange": "La indexación automática cubre hasta {{days}} días. Los mensajes más antiguos ya indexados seguirán apareciendo en las búsquedas.",
+          "indexOlder": "Indexar mensajes anteriores",
+          "jobCoverageHint": "El progreso de la tarea cuenta salas procesadas. Los mensajes disponibles para búsqueda dependen del historial disponible y del descifrado.",
+          "jobId": "ID de la última tarea",
+          "jobProgress": "Progreso de salas de la tarea actual",
+          "jobRoomsProcessed": "{{processed}} de {{total}} salas procesadas en esta tarea",
+          "jobState": {
+            "cancelled": "Cancelada",
+            "completed": "Completada",
+            "failed": "Fallida",
+            "queued": "En cola",
+            "running": "En ejecución"
+          },
+          "knownEncryptedRooms": "Salas cifradas conocidas actualmente",
+          "lastJob": "Última tarea de indexación",
+          "newestMessage": "Mensaje indexado más reciente",
+          "noData": "No se cargó el estado del índice de búsqueda",
+          "olderHistory": "Mensajes anteriores",
+          "olderHistoryHint": "Elige una sala para indexar más atrás en el historial. Puedes cancelar la tarea en cualquier momento.",
+          "overviewDescription": "Mensajes cifrados disponibles para búsqueda en este dispositivo para la cuenta activa.",
+          "pausedHint": "Parte del historial de salas no se ha revisado. Selecciona una sala abajo para continuar indexando su historial.",
+          "rebuild": "Reconstruir índice",
+          "rebuildHint": "Reconstruir reemplaza el índice local de esta cuenta por el rango automático de historial. Los mensajes más antiguos deberán volver a indexarse.",
+          "roomTypes": {
+            "deferred": "Mensajes pendientes de descifrado",
+            "direct": "Chats directos",
+            "hint": "Los chats directos siguen la lista de chats directos de tu cuenta de Matrix y pueden incluir a más de dos personas. El resto de salas se agrupa por su regla de acceso. Las salas sin cifrar usan la búsqueda del servidor y no se incluyen aquí.",
+            "invite": "Salas solo por invitación",
+            "knock": "Salas con solicitud de acceso",
+            "knockRestricted": "Salas restringidas con solicitud de acceso",
+            "private": "Salas privadas (reservado)",
+            "public": "Salas públicas",
+            "restricted": "Salas restringidas",
+            "roomType": "Tipo de sala",
+            "searchable": "Salas con búsqueda",
+            "title": "Búsqueda cifrada por tipo de sala",
+            "unknown": "Desconocido",
+            "unknownHint": "A algunas salas indexadas les faltan metadatos o tienen metadatos no reconocidos, por lo que se desconoce su categoría."
+          },
+          "searchableRooms": "Salas con mensajes indexados",
+          "searchableRoomsHint": "Una sala cuenta en cuanto tiene al menos un mensaje indexado. No mide el historial completo de la sala.",
+          "searchAvailable": "Puedes buscar mensajes ya indexados en este dispositivo.",
+          "technicalDetails": "Detalles técnicos",
+          "title": "Diagnóstico del índice de búsqueda",
+          "waitingForDecryption": "Mensajes pendientes de descifrado"
+        }
+      },
+      "emoticons": {
+        "caching": {
+          "description": "Guarda una copia local de los emojis de sala por si desaparecen las imágenes originales. Las descargas incluyen emojis que Tungstn puede verificar.",
+          "eager": {
+            "description": "Muestra botones por sala para descargar emojis verificados de tus paquetes favoritos.",
+            "title": "Mostrar opciones de descarga de emojis"
+          },
+          "manualDescription": "Elige una sala abajo para guardar emojis de sus paquetes. Las salas aparecen aquí cuando marcas uno de sus paquetes como favorito.",
+          "noFavoritePacks": "Añade un paquete de sala o espacio a tus favoritos para ver las opciones de descarga aquí.",
+          "savedFiles_one": "Se guardó {{count}} archivo nuevo de {{roomName}}.",
+          "savedFiles_many": "Se guardaron {{count}} archivos nuevos de {{roomName}}.",
+          "savedFiles_other": "Se guardaron {{count}} archivos nuevos de {{roomName}}.",
+          "saveRoom": "Guardar emojis de {{roomName}}",
+          "saving": "Guardando…",
+          "title": "Guardar emojis en este dispositivo"
+        },
+        "emoji": {
+          "addEmoji": "Añadir emoji"
+        },
+        "favoritePacks": {
+          "description": "Son los paquetes de sala o espacio que marcaste para usarlos en todas partes.",
+          "empty": "Aún no hay paquetes favoritos. Abre los ajustes de Emoticonos de una sala y marca un paquete como favorito para usarlo en todas partes.",
+          "source": "Origen: {{source}}",
+          "title": "Paquetes favoritos"
+        },
+        "personalPacks": {
+          "createPack": "Crear paquete",
+          "description": "Crea y edita tus paquetes personales de emojis.",
+          "editPack": "Editar paquete",
+          "empty": "Aún no hay paquetes personales de emojis.",
+          "loading": "Cargando paquetes personales de emojis…",
+          "newPack": "Nuevo paquete",
+          "packNamePlaceholder": "Nombre del paquete",
+          "savePack": "Guardar paquete",
+          "title": "Paquetes personales"
+        },
+        "repair": {
+          "description": "Puedes hacer una comprobación puntual o activar las comprobaciones automáticas para esta cuenta.",
+          "participate": {
+            "description": "Cuando una sala solicita una reparación y tienes permiso, Tungstn puede subir una copia verificada desde este dispositivo.",
+            "title": "Ayudar a reparar emojis de salas"
+          },
+          "roomAuthorityHint": "Puedes ver tus permisos de reparación en los ajustes de emojis de la sala.",
+          "runWorker": "Buscar reparaciones de emojis",
+          "summary": "Publicadas: {{published}}, reclamadas: {{claimed}}, omitidas: {{skipped}}, fallidas: {{failed}}.",
+          "title": "Reparaciones de emojis de sala"
+        }
+      },
+      "manage": {
+        "add": {
+          "description": "Inicia sesión en otro servidor sin cerrar la sesión actual.",
+          "submit": "Añadir cuenta",
+          "title": "Añadir cuenta"
+        },
+        "current": {
+          "active": "Activa",
+          "description": "Consulta y gestiona todas las sesiones de Matrix iniciadas en este cliente de escritorio.",
+          "device": "Dispositivo: {{deviceId}}",
+          "loadingProfiles": "Cargando perfiles de cuenta…",
+          "logOut": "Cerrar sesión",
+          "switch": "Cambiar",
+          "title": "Cuentas actuales"
+        }
+      },
+      "memberCardBackground": {
+        "choose": "Elegir imagen o GIF",
+        "cropDescription": "Elige la zona de la imagen o GIF que se mostrará detrás de tu fila en la lista de miembros.",
+        "cropTitle": "Ajustar fondo de tarjeta",
+        "description": "Añade una imagen estática o un GIF animado detrás de tu fila en la barra lateral de miembros.",
+        "errors": {
+          "removeFailed": "No se pudo eliminar el fondo de tarjeta",
+          "saveFailed": "No se pudo guardar el fondo de tarjeta"
+        },
+        "previewHeading": "Vista previa en la lista de miembros",
+        "previewLabel": "Vista previa del fondo de tarjeta",
+        "readOnly": "Tu servidor no permite editar los fondos de tarjeta de miembros.",
+        "title": "Fondo de tarjeta de miembro",
+        "unknown": "No se pudo comprobar la compatibilidad con fondos de tarjeta en este servidor.",
+        "unsupported": "Tu servidor no admite fondos de tarjeta de miembros.",
+        "updated": "Fondo de tarjeta actualizado."
+      },
+      "nameStyle": {
+        "addColor": "Añadir color",
+        "angle": "Ángulo: {{angle}}°",
+        "animation": "Animar degradado",
+        "arcade": "Arcade",
+        "artDeco": "Art déco",
+        "bubble": "Burbuja",
+        "cartoon": "Caricatura",
+        "color": "Color {{number}}",
+        "colorHeading": "Color",
+        "colorsAdjusted": "Colores ajustados para mejorar la legibilidad sobre este fondo.",
+        "comic": "Cómic",
+        "customHoverColors": "Colores personalizados al pasar el cursor",
+        "dark": "Superficie oscura",
+        "default": "Predeterminado",
+        "description": "Personaliza cómo se muestra tu nombre en chats y perfiles.",
+        "doodle": "Garabato",
+        "easing": "Suavizado",
+        "easingIn": "Entrada suave · acelera",
+        "easingInOut": "Entrada y salida suaves",
+        "easingLinear": "Lineal · velocidad constante",
+        "easingOut": "Salida suave · desacelera",
+        "familiar": "Familiar",
+        "fast": "Rápida (4 s)",
+        "font": "Fuente",
+        "futuristic": "Futurista",
+        "glitch": "Glitch",
+        "gothic": "Gótica",
+        "gradient": "Degradado",
+        "graffiti": "Grafiti",
+        "handwritten": "Manuscrita",
+        "hexHeading": "Hex",
+        "hexHelp": "Introduce un color hexadecimal de seis dígitos, como #A78BFA.",
+        "horror": "Terror",
+        "hoverAutomatic": "Usa los colores automáticos del efecto.",
+        "hoverDiagonal": "Barrido diagonal de color",
+        "hoverDimensional": "Giro tridimensional",
+        "hoverDuotone": "División duotono",
+        "hoverEcho": "Eco de color",
+        "hoverEnabled": "Efecto al pasar el cursor",
+        "hoverGlow": "Brillo suave",
+        "hoverLift": "Elevación sutil",
+        "hoverLiquid": "Relleno líquido",
+        "hoverPrimary": "Color del efecto",
+        "hoverPrism": "Destello prismático",
+        "hoverRoll": "Desplazamiento suave de texto",
+        "hoverSecondary": "Segundo color del efecto",
+        "hoverShine": "Destello deslizante",
+        "hoverSpring": "Rebote elástico",
+        "hoverStyle": "Estilo al pasar el cursor",
+        "hoverTilt": "Microinclinación",
+        "invalid": "El estilo no es válido o supera el límite de 2 KiB.",
+        "light": "Superficie clara",
+        "moonrocks": "Rocas lunares",
+        "motionIn": "Bucle radial · hacia dentro",
+        "motionLeft": "Bucle de derecha a izquierda",
+        "motionOut": "Bucle radial · hacia fuera",
+        "motionRight": "Bucle de izquierda a derecha",
+        "motionShift": "Vaivén",
+        "motionStyle": "Estilo de animación",
+        "moveEarlier": "Mover color {{number}} antes",
+        "moveLater": "Mover color {{number}} después",
+        "neon": "Neón",
+        "newerVersion": "Este estilo fue creado con un cliente más reciente. Puedes restablecerlo explícitamente o dejarlo sin cambios.",
+        "normal": "Normal (6 s)",
+        "paint": "Color del nombre",
+        "permission": "Tu servidor no permite cambiar este campo del perfil.",
+        "pixel": "Píxel",
+        "presets": {
+          "acidBloom": "Flor ácida",
+          "acidGlitch": "Glitch ácido",
+          "acidGreen": "Verde ácido",
+          "aeroChrome": "Cromo aero",
+          "aeroWave": "Onda aero",
+          "afterglow": "Resplandor",
+          "aquaMist": "Niebla aguamarina",
+          "berrySilk": "Seda de bayas",
+          "berryStorybook": "Cuento de bayas",
+          "customGradient": "Degradado personalizado",
+          "customSolid": "Color sólido personalizado",
+          "customStyle": "Estilo personalizado",
+          "electricTwilight": "Crepúsculo eléctrico",
+          "fadedSky": "Cielo tenue",
+          "forestPixel": "Píxel de bosque",
+          "gildedBronze": "Bronce dorado",
+          "goldRush": "Fiebre del oro",
+          "holoArcade": "Arcade holográfico",
+          "holoMist": "Niebla holográfica",
+          "hyperViolet": "Hipervioleta",
+          "lagoon": "Laguna",
+          "lagoonRetro": "Laguna retro",
+          "mulberry": "Mora",
+          "neonForest": "Bosque neón",
+          "oceanBreeze": "Brisa marina",
+          "oceanDrift": "Deriva oceánica",
+          "pistachio": "Pistacho",
+          "pistachioBubble": "Burbuja pistacho",
+          "plumEmber": "Brasa ciruela",
+          "roseSignal": "Señal rosa",
+          "roseVoltage": "Voltaje rosa",
+          "solarArcade": "Arcade solar",
+          "solarCitrus": "Cítrico solar",
+          "style": "Estilo predefinido",
+          "sunsetScript": "Caligrafía atardecer",
+          "sunsetSorbet": "Sorbete atardecer",
+          "tropicalPop": "Pop tropical",
+          "tropicalPunch": "Ponche tropical",
+          "velvetDusk": "Anochecer aterciopelado",
+          "violetPop": "Pop violeta"
+        },
+        "preview": "Vista previa",
+        "previewHover": "Pasa el cursor sobre un nombre para probar el efecto.",
+        "publishing": "Tu estilo es público. Los clientes compatibles pueden mostrarlo; otros clientes pueden mostrar un nombre normal.",
+        "rateLimited": "El servidor está limitando las solicitudes. Espera antes de volver a intentarlo.",
+        "readability": "Tamaños de chat, perfil y vista compacta. Los colores se adaptan al fondo; las preferencias de cada persona pueden afectar al movimiento.",
+        "readBack": "Consultar estilo publicado",
+        "readFailed": "No se pudo consultar el estilo publicado. Se conserva tu borrador.",
+        "readOnly": "Tu servidor gestiona este campo. Los estilos de nombre son de solo lectura.",
+        "removeColor": "Quitar color",
+        "reset": "Restablecer predeterminado",
+        "resetStaged": "El estilo publicado se eliminará cuando guardes.",
+        "retro": "Retro",
+        "save": "Guardar estilo",
+        "saved": "Estilo de nombre publicado.",
+        "slow": "Lenta (10 s)",
+        "solid": "Sólido",
+        "speed": "Velocidad de animación",
+        "storybook": "Cuento",
+        "surf": "Surf",
+        "title": "Estilo de nombre",
+        "tooLarge": "Tu perfil es demasiado grande. Reduce su tamaño antes de guardar.",
+        "uncertain": "No se pudo confirmar el guardado. Se conserva tu borrador. Consulta el estilo publicado antes de reintentarlo.",
+        "unknown": "No se pudieron comprobar los permisos del perfil. Reinténtalo para poder guardar.",
+        "unsupported": "Tu servidor no admite la publicación de estilos de nombre.",
+        "western": "Wéstern"
+      },
+      "privacy": {
+        "description": "Gestiona las opciones de privacidad por cuenta para el progreso de lectura, las confirmaciones de lectura y los indicadores de escritura.",
+        "editingFor": "Editando ajustes de privacidad para",
+        "loadingAccountDetails": "Cargando detalles de la cuenta…",
+        "markRead": {
+          "description": "Mueve tu marcador de lectura y borra los contadores de no leídos al ver los mensajes.",
+          "title": "Marcar mensajes como leídos automáticamente"
+        },
+        "noAccount": "Actualmente no hay ninguna cuenta disponible.",
+        "readReceipts": {
+          "description": "Avisa a otros miembros de la sala cuando has leído sus mensajes. Si está desactivado, tu progreso de lectura permanece privado.",
+          "title": "Enviar confirmaciones de lectura"
+        },
+        "title": "Privacidad del chat",
+        "typingIndicator": {
+          "description": "Muestra a otros miembros de la sala cuando estás escribiendo un mensaje.",
+          "title": "Indicador de escritura"
+        },
+        "urlTrackingCleanup": {
+          "description": "Elimina parámetros conocidos de seguimiento y afiliación de los mensajes pegados y enviados, los enlaces mostrados y copiados y las vistas previas. Al desactivarlo se restauran los enlaces recibidos, pero no el texto eliminado de borradores o mensajes enviados.",
+          "title": "Eliminar parámetros de seguimiento de las URL"
+        }
+      },
+      "profile": {
+        "avatar": {
+          "applyCrop": "Aplicar recorte",
+          "change": "Cambiar avatar",
+          "cropDescription": "Elige la parte de la imagen que se usará como tu avatar.",
+          "cropTitle": "Ajustar avatar",
+          "remove": "Eliminar avatar"
+        },
+        "banner": {
+          "change": "Cambiar banner",
+          "cropDescription": "Elige la parte de la imagen que se usará como banner de perfil.",
+          "cropTitle": "Ajustar banner de perfil",
+          "preview": "Vista previa del banner de perfil",
+          "readOnly": "Tu servidor no permite editar banners de perfil.",
+          "remove": "Eliminar banner",
+          "unknown": "No se pudo comprobar la compatibilidad con banners de perfil en este servidor.",
+          "unsupported": "Tu servidor no admite banners de perfil."
+        },
+        "edit": {
+          "description": "Nombre visible, banner y avatar para {{userId}}",
+          "loadingDescription": "Cargando perfil…",
+          "title": "Editar perfil"
+        },
+        "errors": {
+          "removeAvatarFailed": "No se pudo eliminar el avatar",
+          "removeBannerFailed": "No se pudo eliminar el banner",
+          "saveFailed": "No se pudo guardar el perfil"
+        },
+        "fields": {
+          "bio": "Biografía",
+          "bioDescription": "Puedes usar varias líneas. Déjalo vacío para eliminar tu biografía.",
+          "bioPlaceholder": "Cuéntale a la gente un poco sobre ti",
+          "bioUnavailablePlaceholder": "Biografía no disponible en este servidor",
+          "displayName": "Nombre visible",
+          "displayNamePlaceholder": "Tu nombre visible",
+          "status": "Estado",
+          "statusDescription": "Establece un estado para quienes vean tu perfil.",
+          "statusPlaceholder": "¿Qué deberían ver los demás?",
+          "statusUnavailablePlaceholder": "Estado no disponible en este servidor",
+          "unavailableWarning": "El estado y la biografía no están disponibles en este servidor en este momento."
+        },
+        "success": {
+          "updated": "Perfil actualizado."
+        }
+      },
+      "soundboard": {
+        "defaultPacks": {
+          "description": "Paquetes integrados del panel de sonidos disponibles en todas tus llamadas de voz.",
+          "title": "Paquetes predeterminados del panel de sonidos"
+        },
+        "entrance": {
+          "description": "Reproduce automáticamente un clip corto cuando te unes a una llamada de voz. Los ajustes de sala pueden anular este valor predeterminado, y los sonidos de entrada se omiten al reconectar o en llamadas con más de 12 participantes.",
+          "none": "Ninguno",
+          "pickerAria": "Sonido de entrada predeterminado",
+          "title": "Sonido de entrada"
+        },
+        "legacyCompat": {
+          "description": "Transmite clips del panel de sonidos por una pista de audio independiente cuando hay participantes sin MSC4577 en la sala (como clientes antiguos de Element Call). Tungstn y otros clientes con MSC4577 ignoran la pista alternativa para evitar la reproducción doble. Se guarda localmente en este dispositivo.",
+          "title": "Compatibilidad de audio heredado en llamadas",
+          "toggleHint": "Inactiva salvo que otro participante de la llamada no admita la reproducción del panel de sonidos MSC4577.",
+          "toggleLabel": "Activar audio alternativo para clientes antiguos"
+        },
+        "personalPacks": {
+          "description": "Crea y organiza paquetes personales del panel de sonidos sincronizados en tu bóveda privada de Matrix.",
+          "title": "Paquetes personales del panel de sonidos"
+        },
+        "recreateKeepRefs": "Crear bóveda nueva",
+        "recreatePurgeRefs": "Crear bóveda nueva y limpiar referencias rotas",
+        "subscribedPacks": {
+          "description": "Paquetes del panel de sonidos de salas y espacios a los que te has suscrito para usarlos en llamadas.",
+          "empty": "Aún no te has suscrito a ningún paquete del panel de sonidos de salas o espacios.",
+          "encryptedRoomOnlyTooltip": "El clip cifrado está restringido a su sala y no se puede escuchar desde paquetes suscritos.",
+          "title": "Paquetes suscritos del panel de sonidos"
+        },
+        "vaultMissingDescription": "Has salido de tu bóveda personal del panel de sonidos o ya no se puede acceder a ella (por ejemplo, desde otro cliente de Matrix). No se han eliminado las referencias existentes. Puedes crear una bóveda nueva conservando las referencias antiguas o limpiar las entradas rotas.",
+        "vaultMissingTitle": "Bóveda personal del panel de sonidos no disponible",
+        "vaultRecoveredKept": "Se creó una nueva bóveda personal del panel de sonidos.",
+        "vaultRecoveredPruned": "Se creó una nueva bóveda personal y se eliminaron las referencias inactivas."
+      }
+    },
+    "appearance": {
+      "roomVisuals": {
+        "description": "Elige cómo se muestran las salas en tu lista de salas.",
+        "memberCardBackgrounds": {
+          "description": "Muestra imágenes y GIF personalizados detrás de las filas de miembros. Desactívalo para evitar descargarlos. La vista compacta no muestra fondos de tarjeta.",
+          "title": "Mostrar fondos de tarjeta de miembros"
+        },
+        "title": "Aspecto de las salas",
+        "useRoomAvatars": {
+          "description": "Muestra las imágenes de avatar de las salas en la lista de salas cuando estén disponibles.",
+          "title": "Usar avatares de sala"
+        }
+      },
+      "scaling": {
+        "appScale": {
+          "description": "Ajusta el tamaño general de la interfaz. Rango: de 0,80 a 1,50.",
+          "title": "Escala de la aplicación"
+        },
+        "description": "Cambia el tamaño de la interfaz y del texto sin reiniciar.",
+        "textScale": {
+          "description": "Ajusta el tamaño base de la fuente. Rango: de 0,50 a 2,00.",
+          "title": "Escala del texto"
+        },
+        "title": "Escalado"
+      },
+      "theme": {
+        "customColors": {
+          "background": "Superficie de fondo",
+          "clearBackground": "Restablecer superficie de fondo",
+          "clearPrimary": "Restablecer acento principal",
+          "clearSidebar": "Restablecer barra lateral",
+          "description": "Ajusta el acento principal, el fondo o la superficie de la barra lateral.",
+          "primary": "Acento principal",
+          "reset": "Restablecer ajustes",
+          "sidebar": "Superficie de la barra lateral",
+          "title": "Colores personalizados"
+        },
+        "dark": "Oscuro",
+        "description": "Elige una paleta, el modo claro u oscuro o los colores de tu sistema.",
+        "externalFile": {
+          "copied": "Copiado",
+          "copyPath": "Copiar ruta",
+          "createFailed": "No se pudo crear el archivo inicial theme.json.",
+          "createStarter": "Crear archivo inicial",
+          "description": "Carga colores dinámicamente desde un archivo local theme.json gestionado por tu entorno de escritorio o tus dotfiles.",
+          "fallbackNotice": "Usando el tema predefinido seleccionado hasta que haya un theme.json válido.",
+          "reload": "Recargar",
+          "statusActive": "theme.json activo",
+          "statusActiveNamed": "Activo: {{name}}",
+          "statusDetected": "theme.json válido detectado",
+          "statusDetectedNamed": "Detectado: {{name}}",
+          "statusInvalid": "theme.json no válido",
+          "statusMissing": "Archivo aún no encontrado.",
+          "title": "Usar archivo de tema externo"
+        },
+        "followSystem": {
+          "description": "Usa automáticamente el modo claro u oscuro del sistema operativo.",
+          "title": "Seguir la apariencia del sistema"
+        },
+        "light": "Claro",
+        "presets": {
+          "amethyst": "Amatista",
+          "default": "Tungstn",
+          "description": "Cada tema incluye paletas oscura y clara ajustadas.",
+          "ember": "Brasa",
+          "glacier": "Glaciar",
+          "moss": "Musgo",
+          "oled": "OLED puro",
+          "sakura": "Palo de rosa",
+          "system": "Sistema",
+          "title": "Tema predefinido"
+        },
+        "systemColors": {
+          "description": "Aplica el color de acento de tu sistema operativo a los destaques y bordes de enfoque.",
+          "detectedAccent": "Acento del sistema detectado: {{color}}",
+          "title": "Usar color de acento del sistema",
+          "unsupported": "Tu sistema operativo no proporciona un color de acento."
+        },
+        "title": "Tema",
+        "transparentMaterial": {
+          "accessibilityPaused": "En pausa mientras la opción Reducir transparencia o Alto contraste de tu sistema esté activada.",
+          "descriptionMacos": "Usa el efecto translúcido Vibrancy de macOS en la barra superior y la barra lateral de espacios.",
+          "descriptionWayland": "Hace translúcidas la barra superior y la barra lateral de espacios para compositores Wayland con desenfoque (como Hyprland, Niri, SwayFX o KDE Plasma con desenfoque forzado). Requiere reiniciar.",
+          "descriptionWindows": "Usa el material Acrylic de Windows en la barra superior y la barra lateral de espacios.",
+          "experimental": "Experimental",
+          "restartBlockedTransfers": "Espera a que terminen las descargas o subidas activas antes de reiniciar.",
+          "restartManually": "Cierra y vuelve a abrir Tungstn para aplicar este cambio.",
+          "restartNow": "Reiniciar ahora",
+          "restartToDisable": "Marco opaco restaurado. Reinicia Tungstn para desactivar por completo la superficie transparente de la ventana.",
+          "restartToEnable": "Reinicia Tungstn para aplicar el material transparente de la ventana.",
+          "title": "Material transparente de ventana",
+          "unsupported": "El material transparente de ventana está disponible en macOS, Windows 11 (22H2+) y sesiones Wayland en Linux.",
+          "waylandTip": "Tungstn renderiza transparencia por píxel en el marco exterior; tu compositor Wayland controla el desenfoque de fondo. Usa el ID de aplicación {{appId}} si tu compositor utiliza reglas de desenfoque por ventana."
+        }
+      },
+      "usernameStyles": {
+        "animate": {
+          "title": "Animar degradados de nombre"
+        },
+        "animateDescription": "Permite un movimiento suave del degradado cuando el movimiento reducido está desactivado.",
+        "colorByRole": {
+          "title": "Colorear nombres según el rol"
+        },
+        "colorByRoleDescription": "Tiñe los nombres de los remitentes en las salas con el color de su rol, manteniendo los estilos con degradado.",
+        "description": "Elige cómo se muestran los estilos de nombre publicados en este dispositivo. Tu estilo público sigue igual.",
+        "show": {
+          "title": "Mostrar estilos de nombre"
+        },
+        "showDescription": "Usa fuentes publicadas y colores legibles para los nombres.",
+        "title": "Estilos de nombre"
+      }
+    },
+    "general": {
+      "appBehavior": {
+        "alwaysOpenSpace": {
+          "description": "Al entrar en una sala desde otro lugar, muestra también su espacio superior si está disponible.",
+          "title": "Abrir siempre el espacio"
+        },
+        "askBeforeDeleting": {
+          "description": "Muestra un aviso de confirmación antes de eliminar un mensaje.",
+          "title": "Preguntar antes de eliminar mensajes"
+        },
+        "autofocusMessageInput": {
+          "description": "Coloca el foco del teclado en el editor de mensajes al abrir una sala.",
+          "title": "Enfocar automáticamente el editor de mensajes"
+        },
+        "description": "Configura las preferencias de navegación entre salas, mensajes y actualizaciones de la aplicación de escritorio.",
+        "rememberLastOpenRoom": {
+          "description": "Vuelve a abrir la última sala que viste al cambiar entre Mensajes, Otras salas y espacios.",
+          "title": "Recordar la última sala abierta"
+        },
+        "title": "Comportamiento de la aplicación"
+      },
+      "language": {
+        "description": "Elige el idioma usado en la interfaz de Tungstn.",
+        "displayLanguage": {
+          "title": "Idioma de la interfaz"
+        },
+        "title": "Idioma"
+      },
+      "mediaPreview": {
+        "autoplayGifs": {
+          "description": "Reproduce automáticamente los GIF y las vistas previas de imágenes animadas mientras Tungstn está en primer plano.",
+          "title": "Reproducir GIF automáticamente"
+        },
+        "collapseImagesByDefault": {
+          "description": "Muestra contraídas por defecto las imágenes y los GIF animados en la conversación.",
+          "title": "Contraer imágenes por defecto"
+        },
+        "description": "Controla las vistas previas automáticas de multimedia según la privacidad de la sala.",
+        "privateRooms": {
+          "description": "Muestra vistas previas de imágenes, vídeos y stickers en chats privados.",
+          "title": "Salas privadas"
+        },
+        "publicRooms": {
+          "description": "Muestra vistas previas de imágenes, vídeos y stickers en salas públicas.",
+          "title": "Salas públicas"
+        },
+        "title": "Vista previa multimedia"
+      },
+      "startup": {
+        "description": "Elige qué se abre al iniciar Tungstn.",
+        "inbox": "Abrir bandeja de entrada",
+        "label": "Al iniciar",
+        "previous": "Continuar donde lo dejé"
+      },
+      "thirdParty": {
+        "autoLoadRemoteGifs": {
+          "description": "Carga automáticamente los enlaces independientes .gif y .webp desde cualquier servidor externo cuando las vistas previas de enlaces y multimedia están activadas. Conectarse directamente a esos servidores revela tu dirección IP y cuándo ves un mensaje.",
+          "linkPreviewsOffHint": "Activa Vistas previas de enlaces más arriba para que los enlaces a GIF externos aparezcan en la conversación.",
+          "title": "Cargar automáticamente enlaces a GIF externos"
+        },
+        "description": "Integraciones de servicios y opciones de privacidad para las vistas previas de enlaces.",
+        "encryptedPreview": {
+          "description": "Obtiene vistas previas de enlaces directamente desde YouTube, Vimeo, Spotify, SoundCloud, X y TikTok (no desde tu servidor). Los reproductores integrados solo se cargan cuando haces clic en reproducir.",
+          "title": "Vistas previas de enlaces"
+        },
+        "gifSearch": {
+          "description": "Activa la búsqueda de GIF usando tu punto de conexión compatible con Tenor.",
+          "title": "Búsqueda de GIF"
+        },
+        "gifSearchMatrixAuth": {
+          "description": "Envía un token OpenID de Matrix de corta duración a tu punto de conexión HTTPS personalizado de búsqueda de GIF para acreditar la identidad de tu cuenta. Tu contraseña de Matrix y tu token de sesión nunca se comparten.",
+          "httpsRequiredHint": "La autenticación de Matrix requiere una URL de búsqueda de GIF https:// y no enviará tokens mediante http://.",
+          "title": "Autenticar búsqueda de GIF con Matrix"
+        },
+        "gifSearchUrl": {
+          "description": "URL base compatible con Tenor usada para las búsquedas de GIF (debe ofrecer /api/v2/search).",
+          "title": "URL personalizada de búsqueda de GIF"
+        },
+        "title": "Servicios de terceros",
+        "trustedGifOrigins": {
+          "alreadyTrusted": "Ese servidor ya está en tu lista de confianza.",
+          "clearAll": "Borrar todo",
+          "description": "Los orígenes aprobados con «Permitir siempre» o añadidos abajo (incluidos comodines de subdominio como *.tenor.com, *.giphy.com o *.klipy.com) se cargan automáticamente incluso cuando la carga automática de todos los enlaces GIF externos está desactivada. Evita usar comodines en dominios de alojamiento compartido.",
+          "empty": "Aún no hay servidores de GIF de confianza para esta cuenta.",
+          "inputAria": "Añadir servidor de GIF de confianza o comodín",
+          "inputPlaceholder": "*.tenor.com o https://gifdb.com",
+          "invalidInput": "Introduce un servidor HTTPS público o un comodín de subdominio (por ejemplo, *.tenor.com o https://gifdb.com).",
+          "removeAria": "Quitar {{origin}}",
+          "title": "Servidores de imágenes GIF de confianza",
+          "unavailable": "Inicia sesión para gestionar los servidores de imágenes GIF de confianza."
+        }
+      }
+    },
+    "layout": {
+      "search": "Buscar ajustes",
+      "title": "Ajustes"
+    },
+    "navigation": {
+      "categories": {
+        "about": "Acerca de",
+        "account": "Cuenta",
+        "appSettings": "Ajustes de la aplicación"
+      },
+      "sections": {
+        "about": "Acerca de",
+        "appearance": "Apariencia",
+        "developer": "Desarrollador",
+        "emoticons": "Emoticonos",
+        "general": "Comportamiento y multimedia",
+        "manageAccounts": "Gestionar cuentas",
+        "notifications": "Notificaciones",
+        "privacy": "Privacidad",
+        "profile": "Perfil",
+        "security": "Seguridad",
+        "shortcuts": "Atajos",
+        "soundboard": "Panel de sonidos",
+        "voice": "Voz y vídeo"
+      }
+    },
+    "nextCategory": "Siguiente categoría",
+    "notifications": {
+      "audio": {
+        "chooseSound": "Elige un sonido",
+        "customSound": "Personalizado: {{label}}",
+        "description": "Elige cuándo reproduce sonidos de notificación la aplicación y qué sonidos usar.",
+        "enable": {
+          "description": "Reproduce sonidos para mensajes, menciones y llamadas.",
+          "title": "Activar notificaciones de audio"
+        },
+        "incomingCallSound": {
+          "description": "Se usa para el tono de llamada directa entrante.",
+          "title": "Sonido de llamada entrante"
+        },
+        "mentionSound": {
+          "description": "Se usa solo cuando te mencionan.",
+          "title": "Sonido de mención"
+        },
+        "messageSound": {
+          "description": "Se usa para mensajes normales y mensajes directos.",
+          "title": "Sonido de mensajes"
+        },
+        "onlyUnfocused": {
+          "description": "Silencia el audio de notificaciones mientras usas activamente la aplicación.",
+          "title": "Reproducir sonidos solo cuando la aplicación esté en segundo plano"
+        },
+        "outgoingCallSound": {
+          "description": "Se reproduce mientras esperas a que respondan una llamada directa.",
+          "title": "Sonido de llamada saliente"
+        },
+        "selectCustom": "Seleccionar personalizado…",
+        "selectedCustomFile": "Archivo personalizado seleccionado: {{label}}",
+        "title": "Notificaciones de audio",
+        "volume": {
+          "description": "Volumen de reproducción compartido para todos los sonidos de notificación.",
+          "title": "Volumen"
+        }
+      },
+      "desktop": {
+        "description": "Controla si esta aplicación muestra notificaciones emergentes del sistema operativo.",
+        "enable": {
+          "description": "Muestra una notificación del sistema para los mensajes entrantes.",
+          "title": "Activar notificaciones de escritorio"
+        },
+        "preview": {
+          "description": "Incluye el texto del mensaje en la notificación del sistema.",
+          "title": "Mostrar el texto de los mensajes en las notificaciones"
+        },
+        "title": "Notificaciones de escritorio"
+      },
+      "level": {
+        "all": {
+          "description": "Notifica cada mensaje en cualquier sala.",
+          "title": "Todos los mensajes"
+        },
+        "description": "Elige qué mensajes activan una notificación de escritorio.",
+        "disabledHint": "Activa las notificaciones de escritorio para elegir un nivel.",
+        "mentions": {
+          "description": "Notifica solo cuando te mencionan o te envían un mensaje directo.",
+          "title": "Menciones y chats directos"
+        },
+        "mute": {
+          "description": "Sin notificaciones. Seguirás viendo los contadores de no leídos.",
+          "title": "Silenciar"
+        },
+        "title": "Nivel de notificación"
+      }
+    },
+    "security": {
+      "crossSigning": {
+        "reset": {
+          "title": "Restablecer firma cruzada"
+        },
+        "setup": {
+          "title": "Configurar firma cruzada"
+        }
+      },
+      "devices": {
+        "lastSeen": "· Visto por última vez: {{date}}",
+        "signOutNamed": "Cerrar sesión en {{device}}",
+        "thisDeviceBadge": "Este dispositivo",
+        "unknown": "Verificación no disponible",
+        "unverified": "Sin verificar",
+        "verified": "Verificado",
+        "verifyDevice": "Verificar dispositivo",
+        "verifyNamed": "Verificar {{device}}"
+      },
+      "dialogs": {
+        "cleanStale": {
+          "title": "Limpiar sesiones inactivas"
+        },
+        "removeOthers": {
+          "description_one": "Esto cerrará {{count}} sesión adicional. Esta sesión permanecerá abierta. Introduce tu contraseña para confirmar.",
+          "description_many": "Esto cerrará {{count}} sesiones adicionales. Esta sesión permanecerá abierta. Introduce tu contraseña para confirmar.",
+          "description_other": "Esto cerrará {{count}} sesiones adicionales. Esta sesión permanecerá abierta. Introduce tu contraseña para confirmar.",
+          "submit": "Cerrar todas las demás sesiones",
+          "title": "¿Cerrar todas las demás sesiones?"
+        },
+        "removeSession": {
+          "busy": "Cerrando sesión del dispositivo…",
+          "description": "Introduce la contraseña de tu cuenta para eliminar solo {{sessionLabel}} ({{deviceId}}). Las demás sesiones permanecerán abiertas.",
+          "submit": "Cerrar sesión del dispositivo",
+          "title": "Eliminar sesión"
+        }
+      },
+      "encryption": {
+        "crossSigning": {
+          "title": "Firma cruzada"
+        },
+        "identity": {
+          "title": "Identidad cifrada"
+        },
+        "messageBackup": {
+          "title": "Copia de seguridad de mensajes"
+        },
+        "recovery": {
+          "confirmDevice": "Confirma este dispositivo antes de crear una clave de recuperación.",
+          "options": "Ver opciones de clave de recuperación",
+          "reconnectBackup": "Tu copia de seguridad de mensajes existe, pero este dispositivo no puede acceder a ella. Configura la recuperación desde un dispositivo que sí tenga acceso a esa copia.",
+          "title": "Recuperación",
+          "unavailable": "No se pudieron comprobar las opciones de recuperación. Reinténtalo para actualizar tu estado de seguridad."
+        },
+        "thisDevice": {
+          "title": "Este dispositivo"
+        },
+        "title": "Chats cifrados y recuperación",
+        "verification": "Verificación del dispositivo"
+      },
+      "identityReset": {
+        "oauth": {
+          "description": "Aprueba el restablecimiento con tu proveedor de cuenta y luego vuelve aquí.",
+          "open": "Abrir página de aprobación"
+        },
+        "resetting": "Restableciendo identidad cifrada…",
+        "title": "Restablecer identidad cifrada",
+        "warning": {
+          "backup": "Se eliminará la copia de seguridad activa de mensajes en el servidor y se desactivará la recuperación.",
+          "confirm": "Restablecer identidad cifrada",
+          "history": "Los mensajes que no estén en esta sesión ni en otra copia de seguridad accesible podrían volverse irrecuperables.",
+          "identity": "Se reemplazará tu identidad de Matrix verificada actual.",
+          "title": "¿Restablecer identidad cifrada?"
+        }
+      },
+      "password": {
+        "change": {
+          "description": "Es posible que tu servidor cierre otras sesiones después de cambiar la contraseña.",
+          "submit": "Cambiar contraseña",
+          "success": "Contraseña cambiada.",
+          "title": "Cambiar contraseña"
+        },
+        "changeAccount": "Cambiar contraseña de la cuenta",
+        "dialog": {
+          "description": "Introduce tu contraseña actual y elige una contraseña nueva segura.",
+          "title": "Cambiar contraseña"
+        },
+        "errors": {
+          "currentRequired": "Introduce tu contraseña actual.",
+          "mismatch": "Las contraseñas nuevas no coinciden.",
+          "newRequired": "Introduce una nueva contraseña.",
+          "weak": "Elige una contraseña más segura."
+        },
+        "fields": {
+          "confirm": "Confirmar nueva contraseña",
+          "current": "Contraseña actual",
+          "new": "Nueva contraseña"
+        },
+        "strength": {
+          "empty": "Sin contraseña",
+          "excellent": "Excelente",
+          "fair": "Aceptable",
+          "required": "Debe ser segura",
+          "strong": "Segura",
+          "weak": "Débil"
+        },
+        "title": "Contraseña de la cuenta"
+      },
+      "recovery": {
+        "change": {
+          "submit": "Reemplazar clave de recuperación",
+          "title": "Clave de recuperación"
+        },
+        "confirm": {
+          "mismatch": "La clave de recuperación no coincide."
+        },
+        "enable": {
+          "submit": "Crear clave de recuperación"
+        },
+        "enter": {
+          "description": "Usa la clave de recuperación que guardaste al configurar la recuperación cifrada."
+        },
+        "keyLabel": "Clave de recuperación",
+        "save": {
+          "confirm": "He guardado la clave"
+        }
+      },
+      "sessions": {
+        "description": "Sesiones de Matrix activas actualmente en tu cuenta.",
+        "loading": "Cargando sesiones…",
+        "noDevices": "No se encontraron sesiones",
+        "removeOthers_one": "Cerrar la otra sesión ({{count}})",
+        "removeOthers_many": "Cerrar todas las demás sesiones ({{count}})",
+        "removeOthers_other": "Cerrar todas las demás sesiones ({{count}})",
+        "title": "Sesiones"
+      },
+      "verification": {
+        "compareEmoji": {
+          "confirm": "Coinciden",
+          "description": "Confirma que los siguientes emojis aparecen en ambos dispositivos en el mismo orden",
+          "reject": "No coinciden",
+          "title": "Comparar emojis"
+        },
+        "complete": {
+          "description": "El dispositivo se ha verificado correctamente.",
+          "title": "Verificación completada"
+        },
+        "failed": {
+          "description": "La verificación se canceló o falló.",
+          "title": "Error de verificación"
+        },
+        "loading": "Restaurando estado de verificación…",
+        "starting": "Solicitando confirmación del dispositivo…",
+        "unavailable": "No se pudo restaurar esta confirmación del dispositivo. Reinténtalo o vuelve atrás para empezar de nuevo.",
+        "waiting": {
+          "description": "Acepta la solicitud de verificación en tu otro dispositivo",
+          "title": "Esperando al dispositivo"
+        }
+      }
+    },
+    "shortcuts": {
+      "columns": {
+        "action": "Acción",
+        "keybind": "Atajo"
+      },
+      "keyboard": {
+        "addKeybind": "Añadir atajo",
+        "defaultPrefix": " · predeterminado ",
+        "description": "Personaliza los atajos dentro de la aplicación cuando está activa.",
+        "empty": "No hay atajos de teclado configurados.",
+        "pressKeys": "Pulsa teclas",
+        "removeCommandShortcut": "Quitar atajo de {{command}}",
+        "removeUnassigned": "Quitar atajo sin asignar",
+        "resetCommandShortcut": "Restablecer atajo de {{command}}",
+        "title": "Atajos de teclado",
+        "unassignedHint": "Elige una acción y graba una combinación de teclas."
+      },
+      "system": {
+        "addKeybind": "Añadir atajo",
+        "applyShortcutRequest": "Aplicar solicitud de atajo del sistema",
+        "backend": {
+          "desktopPortal": "Portal de escritorio",
+          "desktopPortalOnDesktop": "{{backend}} · {{desktop}}",
+          "nativeShortcuts": "Atajos nativos"
+        },
+        "configure": "Configurar atajos del sistema",
+        "copyHyprlandHyprlangKeybinds": "Copiar atajos de Hyprlang",
+        "copyHyprlandLuaKeybinds": "Copiar atajos Lua de Hyprland",
+        "description": {
+          "native": "Atajos globales nativos del sistema operativo que funcionan incluso cuando Tungstn no está en primer plano.",
+          "portal": "Estado y asignaciones del portal de escritorio para atajos que funcionan cuando Tungstn no está en primer plano.",
+          "portalHyprland": "Tungstn escucha las acciones del portal de escritorio. En Hyprland, asigna los atajos de teclado y ratón en hyprland.lua.",
+          "portalSystemApproval": "Graba los atajos deseados en Tungstn y aplícalos a través de {{desktop}}.",
+          "portalSystemDialog": "Tungstn registra las acciones en el portal de escritorio. {{desktop}} gestiona las asignaciones de atajos."
+        },
+        "duplicateKeybind": "Ese atajo ya está asignado.",
+        "empty": "No hay atajos del sistema configurados.",
+        "enableCommandKeybind": "Activar atajo del sistema de {{command}}",
+        "enableUnassigned": "Activar atajo del sistema sin asignar",
+        "nativeSidecar": {
+          "disable": "Desactivar",
+          "disabled": "Desactivado hasta que lo actives.",
+          "enable": "Activar",
+          "enabled": "Activado para atajos globales del sistema.",
+          "notRunning": "No está en ejecución. Soluciona el problema de permisos y vuelve a activarlo.",
+          "title": "Tungstn System Helper"
+        },
+        "noActionsFound": "No se encontraron acciones.",
+        "noKeybindSet": "Sin atajo asignado",
+        "openInputMonitoring": "Abrir Supervisión de entrada",
+        "openSystemDialog": "Abrir diálogo de atajos del sistema",
+        "portalVersion": "Portal v{{version}}",
+        "recordingFailed": "Error al grabar el atajo.",
+        "recordingTimedOut": "Se agotó el tiempo de grabación.",
+        "recordingWarning": {
+          "native": "Es posible que los atajos reservados por el sistema operativo no se registren. Los atajos de pulsación mantenida y los botones del ratón requieren una integración nativa de bajo nivel en esta plataforma.",
+          "portal": "Es posible que los atajos controlados por el compositor no se graben. Desactiva primero temporalmente esa asignación en el compositor.",
+          "portalHyprland": "Para usar «Pulsar para hablar» con el ratón en Hyprland, copia las asignaciones de Lua en hyprland.lua para que lleguen a Tungstn tanto al pulsar como al soltar.",
+          "portalSystemDialog": "Usa el diálogo de atajos de {{desktop}} para asignar atajos de teclado. Es posible que no admita botones del ratón.",
+          "portalSystemDialogUnavailable": "Graba primero el atajo aquí. {{desktop}} te pedirá que apruebes y guardes las asignaciones solicitadas."
+        },
+        "recordKeybind": "Grabar atajo",
+        "removeCommandKeybind": "Quitar atajo del sistema de {{command}}",
+        "removeUnassigned": "Quitar atajo del sistema sin asignar",
+        "resetAssignments": "Restablecer asignaciones del sistema",
+        "rowStatus": {
+          "assigned": " · asignado",
+          "bound": " · vinculado",
+          "disabled": " · desactivado",
+          "needsSetup": " · requiere configuración",
+          "pendingApply": " · pendiente de aplicar",
+          "unsupported": " · no compatible: {{reason}}"
+        },
+        "searchActions": "Buscar acciones",
+        "status": {
+          "disabled": "Desactivado",
+          "error": "Error",
+          "needsSetup": "Requiere configuración",
+          "pendingApply": "Pendiente de aplicar en el sistema",
+          "ready": "Listo",
+          "unavailable": "No disponible",
+          "unsupported": "No compatible"
+        },
+        "title": "Atajos del sistema",
+        "unassigned": "Sin asignar",
+        "unassignedHint": "Esta acción no hace nada. Elige una del menú desplegable."
+      }
+    },
+    "voice": {
+      "audioProcessing": {
+        "description": "Ajusta el procesamiento del micrófono antes de que el audio salga de la aplicación.",
+        "noiseGate": {
+          "description": "Suprime el ruido de fondo suave cuando tu micrófono está inactivo.",
+          "title": "Puerta de ruido"
+        },
+        "noiseGateThreshold": {
+          "description": "Valores más altos hacen que la puerta actúe antes. Rango: de -80 dB a 0 dB.",
+          "title": "Umbral de puerta de ruido"
+        },
+        "title": "Procesamiento de audio"
+      },
+      "devices": {
+        "allowCameraAccess": "Permitir acceso a la cámara",
+        "allowMicrophoneAccess": "Permitir acceso al micrófono",
+        "camera": {
+          "description": "Cámara usada al iniciar el vídeo.",
+          "title": "Cámara"
+        },
+        "description": "Elige la cámara y el micrófono para las llamadas, además de la salida usada para llamadas y sonidos de la aplicación.",
+        "microphone": {
+          "description": "Micrófono usado al unirte a una llamada.",
+          "title": "Micrófono"
+        },
+        "output": {
+          "description": "Altavoz o auriculares usados para las llamadas de voz, los tonos y las notificaciones.",
+          "title": "Salida"
+        },
+        "selectedCameraUnavailable": "Cámara seleccionada no disponible",
+        "selectedMicrophoneUnavailable": "Micrófono seleccionado no disponible",
+        "selectedOutputUnavailable": "Salida seleccionada no disponible",
+        "title": "Dispositivos"
+      },
+      "pushToTalk": {
+        "configureKeybind": "Configurar atajo",
+        "description": "Transmite tu voz solo mientras mantienes pulsado el atajo de pulsar para hablar.",
+        "enable": {
+          "description": "Mantiene el micrófono silenciado hasta que mantengas pulsado el atajo configurado.",
+          "title": "Activar pulsar para hablar"
+        },
+        "noShortcutWarning": "Pulsar para hablar está activado, pero no hay ningún atajo configurado.",
+        "title": "Pulsar para hablar"
+      },
+      "units": {
+        "decibels": "{{value}} dB",
+        "framesPerSecond": "fps"
+      },
+      "videoQuality": {
+        "description": "Los cambios de códec y calidad se aplicarán la próxima vez que empieces a compartir pantalla.",
+        "diagnostics": "Diagnóstico de pantalla compartida",
+        "maxBitrate": {
+          "description": "Valores más altos pueden verse más nítidos, pero usan más ancho de banda de subida.",
+          "title": "Tasa de bits máxima de vídeo"
+        },
+        "maxFramerate": {
+          "description": "Valores más altos hacen el movimiento más fluido, pero usan más CPU y ancho de banda. La salida está limitada a 60 fps incluso al capturar una pantalla de alta tasa de refresco.",
+          "title": "Tasa de fotogramas máxima de vídeo"
+        },
+        "maxResolution": {
+          "description": "Limita el tamaño del vídeo compartido. Origen usa la resolución de captura original.",
+          "title": "Resolución máxima de vídeo"
+        },
+        "nativeRuntime": {
+          "active": "Ruta nativa activa de pantalla compartida",
+          "inactive": "Empieza a compartir pantalla para ver la ruta de captura y codificación negociada.",
+          "title": "Ruta nativa de pantalla compartida"
+        },
+        "pauseLocalPreviewWhenUnfocused": {
+          "description": "Pausa la vista previa local al compartir pantalla cuando Tungstn está en segundo plano. Tu transmisión sigue activa.",
+          "title": "Pausar vista previa local de vídeo en segundo plano"
+        },
+        "preferredCodec": {
+          "checkFailed": "No se pudieron comprobar los codificadores disponibles. Automático sigue disponible.",
+          "checking": "Comprobando codificadores disponibles…",
+          "description": "Automático elige un codificador compatible. Los códecs disponibles dependen de tu dispositivo.",
+          "title": "Códec de vídeo preferido",
+          "unavailable": "Tu códec guardado no está disponible en este dispositivo. Elige Automático o un códec disponible antes de compartir."
+        },
+        "title": "Compartir pantalla"
+      }
+    }
+  },
+  "shell": {
+    "offlineBanner": "Sin conexión a internet: los mensajes no se cargarán ni se enviarán hasta que vuelvas a conectarte."
+  },
+  "shortcuts": {
+    "autocomplete": {
+      "accept": "Elegir la sugerencia seleccionada",
+      "dismiss": "Descartar sugerencias",
+      "next": "Siguiente sugerencia",
+      "previous": "Sugerencia anterior"
+    },
+    "commands": {
+      "commandPaletteToggle": "Mostrar u ocultar paleta de comandos",
+      "composerFocus": "Enfocar el editor de mensajes",
+      "dialogClose": "Cerrar cuadro de diálogo",
+      "inboxOpen": "Abrir bandeja de entrada",
+      "roomOpenNextUnread": "Abrir siguiente sala sin leer",
+      "roomSearchMessages": "Buscar mensajes",
+      "settingsClose": "Cerrar ajustes",
+      "settingsOpen": "Abrir ajustes",
+      "showKeyboardShortcuts": "Mostrar atajos de teclado",
+      "soundboardFavorite1": "Reproducir sonido favorito 1",
+      "soundboardFavorite2": "Reproducir sonido favorito 2",
+      "soundboardFavorite3": "Reproducir sonido favorito 3",
+      "soundboardFavorite4": "Reproducir sonido favorito 4",
+      "soundboardFavorite5": "Reproducir sonido favorito 5",
+      "soundboardFavorite6": "Reproducir sonido favorito 6",
+      "soundboardFavorite7": "Reproducir sonido favorito 7",
+      "soundboardFavorite8": "Reproducir sonido favorito 8",
+      "soundboardStopAll": "Detener todo el audio del panel de sonidos",
+      "voiceLeaveCall": "Salir de la llamada de voz",
+      "voicePushToTalk": "Pulsar para hablar",
+      "voiceToggleDeafen": "Ensordecer o activar audio",
+      "voiceToggleMute": "Silenciar o activar micrófono"
+    },
+    "composer": {
+      "editPrevious": "Editar tu último mensaje desde el editor vacío",
+      "lineBreak": "Insertar un salto de línea",
+      "send": "Enviar mensaje"
+    },
+    "context": {
+      "autocomplete": "Sugerencias del editor",
+      "composer": "Editor de mensajes",
+      "desktop": "Ventana de escritorio",
+      "edit": "Al editar un mensaje",
+      "emoji": "Selector de emojis",
+      "gif": "Selector de GIF",
+      "global": "Ventana activa",
+      "modal": "Cuadros de diálogo",
+      "palette": "Paleta de comandos",
+      "panel": "Control de tamaño del panel",
+      "reaction": "Reacciones a mensajes",
+      "room": "En una sala",
+      "roomPanels": "Paneles de la sala",
+      "settings": "En ajustes",
+      "slash": "Comando con barra",
+      "system": "Global del sistema",
+      "tree": "Contenido del espacio",
+      "voice": "Durante una llamada"
+    },
+    "edit": {
+      "cancel": "Cancelar la edición",
+      "save": "Guardar la edición"
+    },
+    "emoji": {
+      "choose": "Elegir el emoji seleccionado",
+      "dismiss": "Cerrar el selector",
+      "move": "Desplazarse por los emojis"
+    },
+    "gif": {
+      "choose": "Enviar el resultado seleccionado en el selector compacto",
+      "dismiss": "Cerrar el selector"
+    },
+    "overview": {
+      "hold": "Mantener",
+      "list": "Atajos por contexto",
+      "or": "o",
+      "title": "Atajos de teclado"
+    },
+    "palette": {
+      "first": "Primer resultado",
+      "last": "Último resultado",
+      "next": "Siguiente resultado",
+      "open": "Abrir el resultado seleccionado",
+      "pageDown": "Bajar una página",
+      "pageUp": "Subir una página",
+      "previous": "Resultado anterior"
+    },
+    "panel": {
+      "max": "Tamaño máximo del panel",
+      "min": "Tamaño mínimo del panel",
+      "resize": "Redimensionar el panel por su borde"
+    },
+    "reaction": {
+      "closePreview": "Cerrar la vista previa o el selector de reacciones",
+      "details": "Abrir detalles de reacciones",
+      "focusPreview": "Enfocar la acción en la vista previa de reacciones"
+    },
+    "roomPanels": {
+      "close": "Cerrar Fijados, la lista de hilos o el lector de hilos"
+    },
+    "slash": {
+      "advance": "Avanzar al siguiente campo o enviar el comando",
+      "cancel": "Limpiar un campo o cancelar el comando",
+      "remove": "Cancelar desde un campo final vacío",
+      "submit": "Ejecutar comando"
+    },
+    "tree": {
+      "collapse": "Contraer el espacio o ir al espacio superior",
+      "expand": "Expandir el espacio o ir al primer elemento",
+      "next": "Fila siguiente",
+      "open": "Abrir la sala, el espacio o la vista previa seleccionados",
+      "previous": "Fila anterior"
+    }
+  },
+  "soundboard": {
+    "entrance": {
+      "clearAria": "Quitar sonido de entrada",
+      "noMatchingSounds": "No se encontraron sonidos aptos.",
+      "preview": "Escuchar",
+      "previewAria": "Escuchar el sonido de entrada seleccionado",
+      "previewDisabledTooltip": "Selecciona un sonido para escucharlo",
+      "previewTooltip": "Escuchar sonido de entrada",
+      "searchPlaceholder": "Buscar sonidos…",
+      "unavailableSelection": "{{shortcode}} (no disponible)"
+    },
+    "packs": {
+      "addSound": "Añadir sonido",
+      "attributionPlaceholder": "Atribución (opcional)",
+      "builtinBadge": "Integrado",
+      "defaultName": "Paquete de sonidos",
+      "deletedToast": "Paquete {{name}} eliminado",
+      "deletePackAria": "Eliminar paquete {{name}}",
+      "deleteSoundAria": "Eliminar {{name}}",
+      "editPackAria": "Editar paquete {{name}}",
+      "editSoundAria": "Editar {{name}}",
+      "empty": "Aún no hay paquetes de sonidos.",
+      "emptySounds": "Aún no hay sonidos en este paquete.",
+      "encryptedBadge": "Cifrado",
+      "encryptedItemTooltip": "Cifrado (solo en esta sala)",
+      "encryptedSubscribeDisabled": "Los paquetes de salas cifradas están restringidos a esta sala y no permiten suscripción global.",
+      "inheritedSpaceHeading": "Heredados de espacios superiores",
+      "loading": "Cargando paquetes de sonidos…",
+      "namePlaceholder": "Nombre del paquete",
+      "newPack": "Nuevo paquete de sonidos",
+      "previewSoundAria": "Escuchar {{name}}",
+      "share": "Compartir",
+      "sharedAction": "Compartir",
+      "shareEmptyTooltip": "Añade al menos un sonido antes de compartir este paquete.",
+      "soundCount_one": "{{count}} sonido",
+      "soundCount_many": "{{count}} sonidos",
+      "soundCount_other": "{{count}} sonidos",
+      "stateBudgetLabel": "Tamaño del estado del paquete",
+      "subscribe": "Suscribirse",
+      "subscribed": "Suscrito",
+      "unsubscribe": "Cancelar suscripción",
+      "volumeLabel": "Vol. {{percent}}%"
+    },
+    "popover": {
+      "addSound": "Añadir sonido",
+      "auditionAria": "Escuchar {{name}}",
+      "auditionTooltip": "Escuchar localmente",
+      "compatFallbackBadge": "Audio heredado",
+      "compatFallbackTooltip": "La compatibilidad de audio heredado está activa porque al menos un participante en esta llamada no admite la reproducción del panel de sonidos MSC4577.",
+      "disabled": {
+        "externalDisallowed": "Los sonidos externos están desactivados en esta sala",
+        "noPublishData": "Tus permisos en esta llamada no permiten usar audio del panel de sonidos",
+        "roomDisabled": "El panel de sonidos está desactivado en esta sala"
+      },
+      "emptyCatalog": "Aún no hay sonidos disponibles.",
+      "favoriteAria": "Añadir {{name}} a favoritos",
+      "favoriteSlotBoundTooltip": "Espacio de favorito n.º {{slot}} ({{shortcut}})",
+      "favoriteSlotUnboundTooltip": "Espacio de favorito n.º {{slot}}: asigna un atajo global en los ajustes de Atajos de teclado",
+      "listAria": "Clips del panel de sonidos",
+      "loading": "Cargando sonidos…",
+      "masterVolumeAria": "Volumen del panel de sonidos",
+      "muteMaster": "Silenciar panel de sonidos",
+      "noSearchResults": "Ningún sonido coincide con tu búsqueda.",
+      "personalPackDefaultName": "Sonidos personales",
+      "playSoundAria": "Reproducir {{name}}",
+      "railAria": "Secciones del panel de sonidos",
+      "roomPackDefaultName": "Panel de sonidos de la sala",
+      "searchAria": "Buscar clips del panel de sonidos",
+      "searchPlaceholder": "Buscar sonidos…",
+      "sections": {
+        "favorites": "Favoritos",
+        "personal": "Personales"
+      },
+      "stopAll": "Detener todo",
+      "title": "Panel de sonidos",
+      "unfavoriteAria": "Quitar {{name}} de favoritos",
+      "unmuteMaster": "Activar sonido del panel"
+    },
+    "share": {
+      "copied": "Copiado",
+      "copyFailed": "No se pudo copiar el enlace al portapapeles.",
+      "copyLink": "Copiar enlace",
+      "createAndShareAction": "Compartir paquete",
+      "createdToast": "Se creó una sala para compartir {{name}}.",
+      "existingDescription": "Las actualizaciones se sincronizarán con la sala dedicada para compartir este paquete. Tu bóveda personal privada nunca se comparte.",
+      "failedInvitesHeading": "No se pudieron enviar algunas invitaciones:",
+      "invitedUsers": "Invitados: {{users}}",
+      "invitesHint": "Separa varios ID de usuario con comas, espacios o saltos de línea. Déjalo en blanco si solo quieres crear o sincronizar la sala compartida y copiar su enlace.",
+      "invitesLabel": "Invitar amistades por ID de Matrix (opcional)",
+      "invitesPlaceholder": "@alice:example.org, @bob:example.org",
+      "linkCopied": "Enlace del paquete de sonidos copiado al portapapeles.",
+      "newDescription": "Crea una sala de Matrix privada y de solo lectura con una copia de este paquete para que tus amistades puedan unirse y suscribirse sin acceder a tu bóveda privada.",
+      "resultCreated": "Sala compartida creada y paquete publicado.",
+      "resultSynced": "Últimos sonidos del paquete sincronizados con la sala compartida.",
+      "shareableLinkLabel": "Enlace de la sala compartida",
+      "syncAndShareAction": "Sincronizar y compartir",
+      "syncedToast": "Cambios sincronizados en la sala compartida de {{name}}.",
+      "title": "Compartir {{name}}"
+    },
+    "upload": {
+      "addedToast": "{{name}} añadido al panel de sonidos",
+      "changeFile": "Cambiar archivo",
+      "chooseEmoji": "Elegir emoji",
+      "chooseFile": "Elegir archivo",
+      "clearEmoji": "Quitar emoji",
+      "createTitle": "Añadir sonido",
+      "customEmoji": "Emoji personalizado",
+      "defaultDescription": "Sube un clip de audio (máx. 5,2 s, 512 KiB).",
+      "directUploadHint": "Subida directa",
+      "dropAudioPrompt": "Suelta aquí un archivo de audio (OGG, WebM, MP3, WAV)",
+      "editTitle": "Editar sonido",
+      "encryptAudioEditRequiresFile": "Elige otro archivo de audio para cambiar el modo de cifrado.",
+      "encryptAudioHint": "Cifra el archivo de audio solo para los miembros de esta sala. Los clips cifrados no permiten suscripción ni reproducción en otras salas.",
+      "encryptAudioLabel": "Cifrar audio (solo en esta sala)",
+      "errors": {
+        "audioContextUnavailable": "La decodificación con Web Audio no está disponible en este entorno.",
+        "audioRequired": "Elige un archivo de audio para subir.",
+        "decodeFailed": "No se pudo decodificar este archivo de audio.",
+        "duplicateShortcode": "Ya existe un sonido con este código corto en este paquete.",
+        "emptyAudio": "El archivo de audio seleccionado no contiene audio reproducible.",
+        "inputTooLarge": "El archivo de audio supera el tamaño máximo de entrada de 16 MiB.",
+        "invalidName": "El nombre visible debe tener entre 2 y 32 caracteres.",
+        "invalidShortcode": "El código corto solo puede contener letras, números, guiones bajos y guiones (1-64 caracteres).",
+        "noTargetPack": "No se pudo encontrar ni crear un paquete de sonidos.",
+        "tooLarge": "El clip de audio sigue superando el límite de 512 KiB. Prueba a recortarlo a una duración más corta."
+      },
+      "fields": {
+        "clipVolume": "Volumen del clip",
+        "displayName": "Nombre visible",
+        "emoji": "Emoji (opcional)",
+        "shortcode": "Código corto"
+      },
+      "fileInputLabel": "Elegir archivo de audio",
+      "hideEmojiPicker": "Ocultar selector",
+      "limitsHint": "Los clips de más de 5,2 s abren automáticamente el recortador de forma de onda de 5,0 s.",
+      "loadedAudioMeta": "{{duration}} en total · {{size}} original",
+      "normalizeLoudness": "Normalizar sonoridad (-14 LUFS / -1 dBFS)",
+      "packTargetDescription": "Paquete: {{packName}} (máx. 5,2 s, 512 KiB)",
+      "placeholders": {
+        "displayName": "Bocina",
+        "shortcode": "bocina"
+      },
+      "previewClip": "Escuchar",
+      "privacyDisclosure": "Los clips del panel de sonidos se guardan como archivos multimedia autenticados de Matrix (como los emojis personalizados) para funcionar en distintas llamadas; las activaciones durante la llamada están cifradas de extremo a extremo. No subas grabaciones privadas.",
+      "privacyDisclosureEncrypted": "Los clips de audio cifrados se cifran con claves de adjuntos de Matrix solo para esta sala, se descifran en memoria al reproducirse y no admiten suscripción ni reproducción en otras salas.",
+      "reencodeHint": "Se exportará en 512 KiB o menos",
+      "replaceAudioPrompt": "Mantén el audio actual o suelta otro clip para sustituirlo",
+      "stopPreview": "Detener",
+      "submitCreate": "Añadir sonido",
+      "trimClip": "Recortar",
+      "trimRangeAria": "Recortar intervalo de audio",
+      "trimWindowLabel": "Ventana de recorte (hasta 5,0 s)"
+    }
+  },
+  "spaces": {
+    "actions": {
+      "addToSpace": "Añadir al espacio"
+    },
+    "contents": {
+      "add": "Añadir sala o espacio",
+      "addFirst": "Añadir la primera sala o espacio",
+      "alreadyInPath": "Ya está en esta ruta",
+      "branch": {
+        "error": "No se pudo cargar esta rama.",
+        "loading": "Cargando este espacio…",
+        "loadingMore": "Cargando más…",
+        "loadMore": "Cargar más"
+      },
+      "breadcrumbs": "Ruta de navegación del espacio",
+      "collapse": "Contraer {{name}}",
+      "depthLimit": "Abrir para continuar",
+      "description": "Explora salas y expande subespacios a los que te has unido sin salir de esta página.",
+      "empty": "Este espacio aún no tiene salas ni subespacios.",
+      "expand": "Expandir {{name}}",
+      "filters": {
+        "all": "Todo",
+        "label": "Filtrar contenido",
+        "rooms": "Salas",
+        "spaces": "Espacios"
+      },
+      "noMatches": "Ningún contenido cargado coincide con este filtro.",
+      "partialResults": "Los resultados solo incluyen ramas cargadas. Expande o carga una rama para buscar más.",
+      "preview": {
+        "acceptInvite": "Aceptar invitación",
+        "access": "Acceso",
+        "children_one": "{{count}} elemento",
+        "children_many": "{{count}} elementos",
+        "children_other": "{{count}} elementos",
+        "conversation": "Conversación",
+        "join": "Unirse",
+        "members": "Miembros",
+        "request": "Solicitar unirse",
+        "room": "Sala",
+        "space": "Espacio",
+        "unavailable": "No disponible",
+        "working": "Procesando…"
+      },
+      "search": {
+        "label": "Buscar en el contenido cargado",
+        "placeholder": "Buscar salas y espacios cargados"
+      },
+      "suggested": "Sugerido",
+      "title": "Contenido",
+      "treeLabel": "Contenido del espacio"
+    },
+    "counts": {
+      "room": {
+        "one_one": "{{count}} sala",
+        "one_many": "{{count}} sala",
+        "one_other": "{{count}} sala",
+        "other_one": "{{count}} salas",
+        "other_many": "{{count}} salas",
+        "other_other": "{{count}} salas"
+      },
+      "space": {
+        "one_one": "{{count}} espacio",
+        "one_many": "{{count}} espacio",
+        "one_other": "{{count}} espacio",
+        "other_one": "{{count}} espacios",
+        "other_many": "{{count}} espacios",
+        "other_other": "{{count}} espacios"
+      },
+      "unread_one": "{{count}} sin leer",
+      "unread_many": "{{count}} sin leer",
+      "unread_other": "{{count}} sin leer"
+    },
+    "descriptionFallback": "Este espacio organiza salas y subespacios relacionados. Continúa donde lo dejaste o añade otra sala a la colección.",
+    "invite": {
+      "accept": "Aceptar",
+      "accepting": "Aceptando…",
+      "decline": "Rechazar",
+      "declining": "Rechazando…",
+      "description": "Acepta la invitación antes de ver y unirte a las salas de este espacio.",
+      "label": "Invitación",
+      "title": "Te han invitado a {{spaceName}}"
+    },
+    "labels": {
+      "space": "Espacio"
+    },
+    "management": {
+      "add": {
+        "createOrJoin": "Crear o unirse por dirección",
+        "description": "Selecciona salas y espacios a los que te has unido. Cada relación se guarda de forma independiente.",
+        "deselect": "Deseleccionar {{name}}",
+        "empty": "Ninguna de las salas o espacios a los que te has unido coincide con este filtro.",
+        "selected": "Salas y espacios seleccionados",
+        "submit_one": "Añadir {{count}}",
+        "submit_many": "Añadir {{count}}",
+        "submit_other": "Añadir {{count}}",
+        "title": "Añadir a {{name}}"
+      }
+    },
+    "upgrade": {
+      "newSpace": {
+        "openHistory": "Abrir historial anterior",
+        "title": "Este espacio reemplaza a un espacio anterior."
+      },
+      "oldSpace": {
+        "openReplacement": "Abrir reemplazo",
+        "replacementUnavailable": "Reemplazo no disponible localmente",
+        "title": "Este espacio se ha actualizado"
+      }
+    }
+  },
+  "spaceSettings": {
+    "actions": {
+      "copyAddress": "Copiar dirección del espacio",
+      "open": "Abrir ajustes del espacio",
+      "openShort": "Ajustes del espacio"
+    },
+    "advanced": {
+      "address": "Dirección completa",
+      "altAliases": "Alias alternativos",
+      "history": {
+        "openPredecessor": "Abrir",
+        "openSuccessor": "Abrir",
+        "predecessor": "Reemplaza a {{spaceId}}",
+        "successor": "Reemplazo: {{spaceId}}",
+        "title": "Historial de actualizaciones"
+      },
+      "permissions": "Tus permisos",
+      "predecessor": "Predecesor",
+      "replacement": "Reemplazo",
+      "roomType": "Tipo de sala",
+      "roomVersion": "Versión de la sala",
+      "roomVersionStability": "Estabilidad de la versión",
+      "upgrade": {
+        "action": "Actualizar espacio",
+        "disabled": {
+          "already-default": "Este espacio ya usa la versión de sala predeterminada del servidor.",
+          "already-replaced": "Este espacio ya tiene un reemplazo.",
+          "capability-loading": "Todavía se están cargando las versiones de sala compatibles.",
+          "permission-denied": "No tienes permiso para actualizar este espacio.",
+          "settings-loading": "Todavía se están cargando los ajustes del espacio."
+        },
+        "noTarget": "Actualmente no se recomienda ninguna versión de destino.",
+        "replacementCreated": "Espacio de reemplazo creado: {{spaceId}}",
+        "target": "Destino: versión de sala {{version}}",
+        "title": "Actualización",
+        "upgrading": "Actualizando…"
+      },
+      "versionUpgrade": {
+        "description": "Este espacio usa una versión de sala inestable y tienes permiso para actualizarlo.",
+        "title": "Actualización recomendada"
+      }
+    },
+    "aliases": {
+      "aliasLabel": "Alias del espacio",
+      "canonicalDescription": "El alias canónico ya debe existir antes de poder convertirse en la dirección principal del espacio.",
+      "description": "Gestiona las direcciones del espacio usadas para compartirlo y encontrarlo.",
+      "permalinkDescription": "Enlace de matrix.to para compartir este espacio.",
+      "setAsPrimaryDescription": "Establece esta dirección como la dirección principal del espacio al añadirla.",
+      "validation": {
+        "duplicate": "Ese alias ya está publicado para este espacio."
+      }
+    },
+    "cards": {
+      "advanced": {
+        "description": "Consulta los identificadores de protocolo, revisa la compatibilidad y actualiza este espacio.",
+        "title": "Versión y estado del espacio"
+      },
+      "contents": {
+        "description": "Revisa y organiza las salas incluidas en este espacio.",
+        "title": "Salas y subespacios"
+      },
+      "general": {
+        "description": "Cambia el nombre, el tema, el avatar y el banner del espacio.",
+        "title": "Perfil del espacio"
+      },
+      "members": {
+        "description": "Busca a una persona y gestiona su rol en este espacio.",
+        "title": "Miembros del espacio"
+      },
+      "roles": {
+        "description": "Estos permisos se aplican al espacio en sí. Cada sala que contiene tiene sus propios permisos.",
+        "title": "Permisos del espacio"
+      },
+      "soundboard": {
+        "description": "Gestiona paquetes del panel de sonidos del espacio heredados por sus salas.",
+        "title": "Panel de sonidos del espacio"
+      },
+      "visibility": {
+        "description": "Elige quién puede unirse, leer el historial y encontrar este espacio.",
+        "title": "Acceso y visibilidad"
+      }
+    },
+    "contents": {
+      "childType": {
+        "room": "Sala",
+        "space": "Subespacio"
+      },
+      "empty": "Este espacio aún no incluye ninguna sala.",
+      "removeChild": "Quitar del espacio",
+      "removeDialog": {
+        "description": "¿Quitar {{child}} de {{parent}}? Esto solo elimina la relación. La sala o el espacio en sí no se eliminarán.",
+        "submit": "Quitar",
+        "title": "Quitar del espacio"
+      },
+      "rooms": "Salas",
+      "spaceId": "ID del espacio",
+      "subspaces": "Subespacios"
+    },
+    "general": {
+      "avatar": {
+        "applyCrop": "Aplicar recorte",
+        "change": "Cambiar",
+        "cropDescription": "Elige la parte de la imagen que se usará como avatar del espacio.",
+        "cropTitle": "Ajustar avatar",
+        "markedForRemoval": "Se eliminará el avatar.",
+        "remove": "Eliminar",
+        "selected": "Seleccionado: {{name}}",
+        "upload": "Subir avatar"
+      },
+      "banner": {
+        "clickToChange": "Cambiar banner",
+        "markedForRemoval": "Se eliminará el banner.",
+        "remove": "Eliminar",
+        "selected": "Seleccionado: {{name}}"
+      },
+      "errors": {
+        "emptyName": "El nombre del espacio no puede estar vacío."
+      },
+      "fields": {
+        "banner": "Banner"
+      }
+    },
+    "leave": {
+      "action": "Salir del espacio",
+      "description": "Sal de este espacio y quítalo de tu lista actual de espacios.",
+      "leaving": "Saliendo…",
+      "title": "Salir del espacio"
+    },
+    "leaveDialog": {
+      "description": "Este espacio se quitará de tu lista de espacios. Es posible que necesites una invitación para volver a unirte.",
+      "title": "¿Salir de {{spaceName}}?"
+    },
+    "loading": "Cargando ajustes del espacio…",
+    "permissions": {
+      "changeVisibility": "Cambiar acceso",
+      "editAvatar": "Editar multimedia",
+      "editChildren": "Editar contenido",
+      "editName": "Editar nombre",
+      "editTopic": "Editar tema",
+      "invite": "Invitar miembros",
+      "upgrade": "Actualizar sala"
+    },
+    "roles": {
+      "target": "espacio"
+    },
+    "soundboard": {
+      "description": "Los paquetes del panel de sonidos guardados en este espacio son heredados automáticamente por todas las salas de voz que contiene."
+    },
+    "tabs": {
+      "advanced": "Avanzado",
+      "contents": "Contenido",
+      "general": "General",
+      "members": "Miembros",
+      "roles": "Roles",
+      "soundboard": "Panel de sonidos",
+      "visibility": "Acceso"
+    },
+    "title": "Ajustes del espacio",
+    "visibility": {
+      "directoryVisibilityDescription": "Hace que este espacio público aparezca en el directorio público de espacios.",
+      "directoryVisibilityRaw": "Valor actual del protocolo: {{value}}",
+      "fields": {
+        "canonicalAlias": "Alias canónico",
+        "directoryVisibility": "Mostrar en el directorio de espacios",
+        "guestAccess": "Permitir acceso de invitados",
+        "historyVisibility": "Visibilidad del historial",
+        "joinRule": "Regla de acceso"
+      },
+      "guestAccessDescription": "Permite que se unan usuarios invitados cuando el servidor los admite.",
+      "joinRuleRaw": "Valor actual del protocolo: {{value}}"
+    }
+  },
+  "timeline": {
+    "chat": {
+      "members": "Miembros",
+      "roomNotFound": "Sala no encontrada"
+    },
+    "codeBlock": {
+      "actions": {
+        "collapse": "Contraer bloque de código",
+        "copy": "Copiar código",
+        "expand": "Mostrar más",
+        "restore": "Mostrar bloque de código",
+        "showLess": "Mostrar menos"
+      },
+      "label": "Bloque de código"
+    },
+    "composer": {
+      "actions": {
+        "cancelReply": "Cancelar respuesta",
+        "emojiPicker": "Selector de emojis",
+        "gifPicker": "Selector de GIF",
+        "send": "Enviar",
+        "sending": "Enviando",
+        "uploadAttachment": "Subir archivo o imagen"
+      },
+      "attachments": {
+        "cancelUpload": "Cancelar subida",
+        "dropOverlayDescription": "Se añadirán al editor para que los revises.",
+        "dropOverlayTitle": "Suelta tus archivos aquí para subirlos",
+        "errors": {
+          "multipleFailed_one": "No se pudo subir {{count}} archivo adjunto. Revisa los archivos con error a continuación.",
+          "multipleFailed_many": "No se pudieron subir {{count}} archivos adjuntos. Revisa los archivos con error a continuación.",
+          "multipleFailed_other": "No se pudieron subir {{count}} archivos adjuntos. Revisa los archivos con error a continuación.",
+          "sendFailed": "No se pudo enviar el archivo adjunto.",
+          "tooLarge": "{{name}} es demasiado grande. El tamaño máximo de subida es {{max}} y el archivo pesa {{current}}.",
+          "tooLargeLabel": "Demasiado grande",
+          "uploadFailed": "No se pudo subir el archivo adjunto.",
+          "uploadFailedLabel": "Error al subir"
+        },
+        "failed": "Error al subir",
+        "itemEncrypting": "Cifrando…",
+        "itemEncryptingPercent": "Cifrando… {{percent}}%",
+        "itemFailed": "Error",
+        "itemPreparing": "Preparando…",
+        "itemReady": "Listo",
+        "itemStaged": "Listo para enviar",
+        "itemStaging": "Preparando envío…",
+        "itemStagingPercent": "Preparando envío… {{percent}}%",
+        "itemUploading": "Subiendo…",
+        "itemUploadingPercent": "Subiendo… {{percent}}%",
+        "metadataEmpty": "No se encontraron metadatos que eliminar.",
+        "metadataGifDetails": "No se admite la eliminación de metadatos de los GIF. Se suben sin cambios.",
+        "metadataNotRemoved": "Metadatos no eliminados",
+        "metadataRemoved_one": "Eliminados ({{count}})",
+        "metadataRemoved_many": "Eliminados ({{count}})",
+        "metadataRemoved_other": "Eliminados ({{count}})",
+        "metadataRetained_one": "Conservados ({{count}})",
+        "metadataRetained_many": "Conservados ({{count}})",
+        "metadataRetained_other": "Conservados ({{count}})",
+        "metadataRetainedEmpty": "No se conservaron metadatos adicionales.",
+        "metadataRetainedReason": "Se conservan los metadatos de visualización para mantener la apariencia de la imagen.",
+        "metadataReview": "Revisar metadatos",
+        "metadataSkippedDetails": "Subida sin eliminar los metadatos de la imagen.",
+        "metadataTruncated": "Algunos valores de metadatos grandes se abrevian en esta vista previa.",
+        "metadataUnchanged": "No se eliminó nada.",
+        "one": "1 archivo adjunto",
+        "readyMany_one": "{{count}} archivo adjunto",
+        "readyMany_many": "{{count}} archivos adjuntos",
+        "readyMany_other": "{{count}} archivos adjuntos",
+        "readyToSend": "Listo para enviar",
+        "remove": "Quitar adjunto",
+        "removeNamed": "Quitar {{name}}",
+        "retry": "Reintentar subida",
+        "retryNamed": "Reintentar {{name}}",
+        "review": "Revisar antes de enviar",
+        "sendAnywayNamed": "Enviar {{name}} de todos modos sin eliminar los metadatos",
+        "uploading": "Subiendo…",
+        "uploadingCountPercent_one": "Subiendo {{count}} · {{percent}}%",
+        "uploadingCountPercent_many": "Subiendo {{count}} · {{percent}}%",
+        "uploadingCountPercent_other": "Subiendo {{count}} · {{percent}}%",
+        "uploadingPercent": "Subiendo {{percent}}%",
+        "uploadProgressNamed": "Progreso de subida de {{name}}"
+      },
+      "checkingPermissions": "Comprobando los permisos para enviar mensajes…",
+      "draftSaveFailed": "No se pudo guardar el borrador de forma segura. Mantén esta ventana abierta y reinténtalo.",
+      "permissionsUnavailable": "No se pudieron comprobar tus permisos para enviar mensajes.",
+      "postingRestricted": "No tienes permiso para enviar mensajes en esta sala.",
+      "recoverDraft": "Empezar un nuevo borrador guardado",
+      "replyingTo": "Respondiendo a",
+      "roomUpgraded": "La conversación continúa en la sala de reemplazo."
+    },
+    "gifPicker": {
+      "actions": {
+        "clearSearch": "Limpiar búsqueda de GIF",
+        "sendGifUrl": "Enviar URL del GIF",
+        "sendGifUrlFromHost": "Enviar URL del GIF · {{host}}"
+      },
+      "categories": {
+        "browseAria": "Explorar GIF de {{category}}"
+      },
+      "disabledPlaceholder": "Búsqueda de GIF desactivada en ajustes",
+      "empty": {
+        "disabled": "Activa la búsqueda de GIF y configura un punto de conexión personalizado en los ajustes para usar el selector.",
+        "noCustomStickers": "No hay stickers personalizados disponibles en esta sala.",
+        "noGifsMatched": "Ningún GIF coincide con tu búsqueda.",
+        "noStickersMatched": "Ningún sticker coincide con tu búsqueda.",
+        "searchPrompt": "Busca un GIF para enviar su URL a la sala."
+      },
+      "tabs": {
+        "gif": "GIF",
+        "stickers": "STICKERS"
+      },
+      "untrustedOrigins": {
+        "allowCompact": "Permitir",
+        "allowHost": "Permitir servidor",
+        "allowHostAria": "Cargar siempre imágenes de {{origin}}",
+        "allowHostTooltip": "Cargar siempre imágenes externas de {{origin}}",
+        "allowPrefix": "Permitir",
+        "banner": "Servidores de vista previa externos bloqueados",
+        "loadCompact": "Cargar",
+        "loadPreview": "Cargar vista previa",
+        "tooltip": "Las vistas previas de servidores distintos a tu punto de conexión de búsqueda permanecen bloqueadas hasta que las permitas, para que servidores de terceros no vean tu IP."
+      }
+    },
+    "invite": {
+      "decline": "Rechazar",
+      "declineAndBlock": "Rechazar y bloquear",
+      "dm": {
+        "accept": "Empezar a chatear",
+        "title": "{{user}} te invitó a chatear"
+      },
+      "room": {
+        "accept": "Aceptar",
+        "subtitle": "Invitado por {{user}}",
+        "title": "Te han invitado a {{room}}"
+      }
+    },
+    "jumpToPresent": {
+      "action": "Ir a los mensajes recientes"
+    },
+    "linkPreview": {
+      "open": "Abrir {{title}}",
+      "play": "Reproducir {{title}}"
+    },
+    "loading": "Cargando mensajes…",
+    "loadOlder": "Cargar mensajes anteriores",
+    "location": {
+      "fallbackName": "Ubicación"
+    },
+    "markers": {
+      "beginning": "Inicio de la conversación",
+      "newBadge": "NUEVO",
+      "newMessages": "Mensajes nuevos",
+      "newMessagesOnDate": "Mensajes nuevos, {{date}}"
+    },
+    "media": {
+      "actions": {
+        "openInBrowser": "Abrir en el navegador"
+      },
+      "audio": {
+        "fallbackName": "Audio",
+        "loadFailed": "No se pudo cargar el audio.",
+        "loadingAction": "Cargando",
+        "loop": {
+          "disable": "Desactivar repetición",
+          "enable": "Activar repetición",
+          "label": "Repetir"
+        },
+        "mute": "Silenciar audio",
+        "ready": "Listo para reproducir",
+        "seek": "Desplazarse por el audio",
+        "trackerFailed": "Error al reproducir el módulo tracker.",
+        "trackerModule": "Módulo tracker",
+        "unmute": "Activar audio",
+        "volume": "Volumen"
+      },
+      "file": {
+        "downloadFailed": "Error al descargar.",
+        "fallbackName": "archivo adjunto",
+        "previewTruncated": "Vista previa truncada. Descarga el archivo para leerlo completo."
+      },
+      "image": {
+        "actions": {
+          "collapse": "Contraer imagen",
+          "copy": "Copiar imagen",
+          "copying": "Copiando imagen…",
+          "expand": "Expandir imagen",
+          "view": "Ver imagen"
+        },
+        "alwaysAllow": "Permitir siempre",
+        "alwaysAllowAria": "Cargar siempre imágenes de {{origin}}",
+        "alwaysAllowTooltip": "Cargar siempre imágenes externas de {{origin}}",
+        "cachedPreviewLabel": "Vista previa en caché",
+        "downloadName": "imagen",
+        "errors": {
+          "tooLarge": "Imagen demasiado grande",
+          "unavailable": "No disponible"
+        },
+        "loadFromOrigin": "Cargar imagen desde {{origin}}",
+        "loadFullImage": "Cargar imagen completa",
+        "loading": "Cargando imagen…",
+        "loadingFromOrigin": "Cargando imagen desde {{origin}}…",
+        "loadingFullImage": "Cargando imagen completa…",
+        "previewTitle": "Vista previa de imagen"
+      },
+      "uploading": "Subiendo…",
+      "video": {
+        "fallbackName": "Vídeo"
+      }
+    },
+    "members": {
+      "actions": {
+        "changeRole": "Cambiar rol",
+        "copyUserMxid": "Copiar MXID del usuario",
+        "openDm": "Abrir chat directo"
+      },
+      "errors": {
+        "actionFailed": "Error en la acción del participante: {{error}}"
+      },
+      "expandWidth": "Ampliar lista de miembros",
+      "resizeHeight": "Cambiar altura de la lista de miembros",
+      "resizeWidth": "Cambiar ancho de la lista de miembros",
+      "search": {
+        "clear": "Limpiar búsqueda de miembros",
+        "label": "Buscar miembros",
+        "noResults": "No hay miembros coincidentes."
+      },
+      "status": {
+        "openingDm": "Abriendo chat directo…"
+      }
+    },
+    "message": {
+      "actions": {
+        "confirmDelete": "Eliminar mensaje",
+        "copyEventJson": "Copiar JSON del evento",
+        "copyLink": "Copiar enlace",
+        "deleteWithShortcut": "Eliminar mensaje (Mayús+clic para omitir la confirmación)",
+        "discard": "Descartar",
+        "edit": "Editar mensaje",
+        "reply": "Responder",
+        "retry": "Reintentar"
+      },
+      "call": {
+        "declined": "Llamada rechazada",
+        "ended": "Llamada finalizada",
+        "inCall": "En llamada",
+        "incomingVideo": "Videollamada entrante",
+        "incomingVoice": "Llamada de voz entrante",
+        "ongoing": "En curso",
+        "outgoingVideo": "Videollamada saliente",
+        "outgoingVoice": "Llamada de voz saliente",
+        "theyDeclined": "Rechazaron la llamada",
+        "video": "Videollamada",
+        "voice": "Llamada de voz",
+        "youDeclined": "Rechazaste la llamada"
+      },
+      "deleted": "Mensaje eliminado",
+      "deleteDialog": {
+        "description": "Esto no se puede deshacer. El mensaje se eliminará para todos.",
+        "title": "¿Eliminar mensaje?"
+      },
+      "deleteFailed": "No se pudo eliminar el mensaje. Inténtalo de nuevo.",
+      "edit": {
+        "enter": "Intro para",
+        "escape": "Esc para",
+        "failed": "No se pudo guardar la edición.",
+        "placeholder": "Editar mensaje",
+        "saving": "guardando"
+      },
+      "edited": "(editado)",
+      "encrypted": {
+        "beforeJoin": "Este mensaje se envió antes de que te unieras. Su clave de cifrado no está disponible para ti.",
+        "confirmDevice": "Confirma este dispositivo usando otro dispositivo con sesión iniciada o tu clave de recuperación para acceder al historial de mensajes disponible.",
+        "historyUnavailable": "Este dispositivo no tiene la clave para este mensaje antiguo y no hay ninguna copia de seguridad de claves disponible. Es posible que aún se pueda leer en un dispositivo anterior.",
+        "identityChanged": "La identidad del remitente ya no está verificada. Confirma su identidad por un medio de confianza antes de confiar en nuevos mensajes.",
+        "missingKey": "Este dispositivo no tiene la clave para este mensaje. Puede llegar a estar disponible desde otro dispositivo o una copia de seguridad.",
+        "reviewDevice": "Revisar configuración del dispositivo",
+        "title": "Mensaje cifrado no disponible",
+        "unknown": "Este mensaje no se puede descifrar en este dispositivo. Puedes comprobar otro dispositivo con sesión iniciada o pedir al remitente que envíe un nuevo mensaje.",
+        "unknownSender": "No se pudo identificar de forma segura el dispositivo emisor. Esto también puede ocurrir con historiales importados. Pide al remitente que revise su dispositivo y envíe un nuevo mensaje.",
+        "unsignedSender": "El remitente no ha confirmado este dispositivo emisor. Pídele que complete la configuración del dispositivo en su aplicación y envíe un nuevo mensaje.",
+        "unsupported": "Este mensaje usa un cifrado que esta aplicación no puede leer. Comprueba si hay una actualización o pide al remitente que envíe un nuevo mensaje.",
+        "withheld": "El dispositivo del remitente no compartió la clave de este mensaje. Puedes pedirle que revise su dispositivo y envíe un nuevo mensaje.",
+        "withheldUnverified": "El remitente no compartió la clave de este mensaje porque este dispositivo no cumplía sus requisitos de seguridad. Revisa la configuración de tu dispositivo; es posible que esto no restaure este mensaje anterior."
+      },
+      "errors": {
+        "unsupportedEvent": "Evento no compatible ({{eventType}})"
+      },
+      "status": {
+        "discarding": "Descartando…",
+        "retrying": "Reintentando…",
+        "sending": "Enviando"
+      },
+      "undelivered": "No entregado"
+    },
+    "noRecentMessages": "No hay mensajes recientes",
+    "pins": {
+      "close": "Cerrar mensajes fijados",
+      "empty": "No hay mensajes fijados.",
+      "failed": "No se pudieron cargar los mensajes fijados.",
+      "loading": "Cargando mensajes fijados…",
+      "loadingMessage": "Cargando mensaje…",
+      "pin": "Fijar mensaje",
+      "title": "Mensajes fijados",
+      "unavailable": "Mensaje no disponible",
+      "unpin": "Desfijar mensaje",
+      "writeFailed": "No se pudieron actualizar los mensajes fijados. Comprueba tus permisos e inténtalo de nuevo."
+    },
+    "reactions": {
+      "add": "Añadir reacción",
+      "empty": "Sin reacciones.",
+      "failed": "No se pudo actualizar la reacción. Inténtalo de nuevo.",
+      "loadFailed": "No se pudieron cargar todas las reacciones.",
+      "loading": "Cargando reacciones…",
+      "more": "Más reacciones",
+      "others_one": "{{count}} persona más",
+      "others_many": "{{count}} personas más",
+      "others_other": "{{count}} personas más",
+      "preview": "<emoji/> de <people/>",
+      "reactWith": "Reaccionar con {{emoji}}",
+      "senders": "Personas que reaccionaron con {{emoji}}",
+      "sendFailed": "No se pudo enviar {{emoji}}.",
+      "summary_one": "{{emoji}}, {{count}} reacción",
+      "summary_many": "{{emoji}}, {{count}} reacciones",
+      "summary_other": "{{emoji}}, {{count}} reacciones",
+      "title": "Reacciones",
+      "view": "Ver reacciones"
+    },
+    "roomHeader": {
+      "actions": {
+        "openSettings": "Abrir ajustes de la sala",
+        "toggleMemberList": "Mostrar u ocultar lista de miembros"
+      },
+      "encryption": {
+        "encrypted": "Sala cifrada de extremo a extremo",
+        "notEncrypted": "Sin cifrar"
+      },
+      "resizePanel": "Cambiar tamaño del panel de hilos y fijados"
+    },
+    "search": {
+      "actions": {
+        "close": "Cerrar búsqueda",
+        "jump": "Ir al mensaje"
+      },
+      "emptyQuery": "Escribe al menos 2 caracteres.",
+      "indexing": "El historial cifrado todavía se está indexando.",
+      "loading": "Buscando",
+      "noResults": "Sin resultados",
+      "pagination": {
+        "next": "Página siguiente",
+        "previous": "Página anterior",
+        "range": "{{start}}-{{end}}"
+      },
+      "placeholder": "Buscar mensajes",
+      "scope": {
+        "all": "Todo",
+        "room": "Sala"
+      },
+      "title": "Buscar",
+      "warnings": {
+        "local": "Algunos resultados cifrados no están disponibles.",
+        "localQuery": "No se pudo buscar en algunos mensajes cifrados para esta consulta.",
+        "server": "Algunos resultados del servidor no están disponibles."
+      }
+    },
+    "sendFailure": {
+      "actions": {
+        "checkAgain": "Comprobar de nuevo",
+        "confirmDevice": "Confirmar este dispositivo",
+        "confirmIgnore": "Ignorar advertencias y reintentar",
+        "confirmRemove": "Quitar verificación y reintentar",
+        "ignoreWarnings": "Ignorar advertencias del dispositivo…",
+        "removeVerification": "Quitar verificación anterior…",
+        "resetOverride": "Restablecer anulación",
+        "verifyContact": "Volver a verificar contacto"
+      },
+      "crossVerificationRequired": {
+        "description": "Usa otro dispositivo con sesión iniciada o tu clave de recuperación. Cuando este dispositivo esté listo, Tungstn reintentará enviar este mensaje en cola.",
+        "title": "Confirma este dispositivo para enviar"
+      },
+      "details": "Detalles técnicos",
+      "generic": {
+        "description": "Inténtalo de nuevo. Si el envío sigue fallando, comprueba tu conexión y los detalles del mensaje a continuación.",
+        "title": "No se pudo enviar el mensaje"
+      },
+      "identityViolations": {
+        "description": "Un contacto verificado anteriormente ha cambiado su identidad cifrada. Compruébalo con esa persona y vuelve a verificarla para reanudar el envío de este mensaje.",
+        "title": "Cambió una identidad verificada"
+      },
+      "insecureDevices": {
+        "description": "Pide a las personas indicadas abajo que confirmen estos dispositivos en su propia aplicación y luego elige Comprobar de nuevo. No puedes confirmar sus dispositivos por ellas.",
+        "title": "Un contacto necesita confirmar un dispositivo"
+      },
+      "invalidMimeType": {
+        "description": "Descarta este mensaje y vuelve a añadir el adjunto con un tipo válido.",
+        "title": "El tipo de archivo adjunto no es válido"
+      },
+      "missingMedia": {
+        "description": "Descarta este mensaje y vuelve a adjuntar el archivo.",
+        "title": "Los datos del archivo adjunto ya no están disponibles"
+      },
+      "otherOptions": "Otras opciones",
+      "override": {
+        "devices": "Esto ignora permanentemente las advertencias de confianza solo para estos dispositivos en esta cuenta. Los futuros mensajes cifrados podrán compartirse con ellos hasta que restablezcas la anulación en los ajustes del dispositivo.",
+        "identities": "Esto elimina tu verificación previa de estas personas y reintenta enviar el mensaje. Los futuros mensajes las considerarán sin verificar hasta que vuelvas a verificarlas.",
+        "matching_one": "Reintentar también {{count}} mensaje afectado por este mismo problema",
+        "matching_many": "Reintentar también {{count}} mensajes afectados por este mismo problema",
+        "matching_other": "Reintentar también {{count}} mensajes afectados por este mismo problema",
+        "ordering": "El mensaje puede llegar después de mensajes más recientes; no se puede restaurar su orden original.",
+        "title": "¿Cambiar la confianza para futuros mensajes?"
+      },
+      "partial": "Mensajes reanudados: {{resolved}}; modificados: {{stale}}; sin reanudar: {{failed}}. Revisa los mensajes restantes.",
+      "settingUpDevice": "Confirma este dispositivo en la ventana de configuración. Tu mensaje en cola se volverá a enviar cuando el dispositivo esté listo.",
+      "setupAlreadyOpen": "La configuración del dispositivo ya está abierta. Termínala o ciérrala y vuelve a intentar enviar este mensaje.",
+      "stale": "El problema con este mensaje cambió. Revisa su estado actual antes de intentarlo de nuevo.",
+      "transient": {
+        "description": "Comprueba tu conexión e inténtalo de nuevo. Tu mensaje sigue en cola; no necesitas volver a escribirlo.",
+        "title": "Se interrumpió el envío"
+      },
+      "unknown": {
+        "description": "Tungstn no pudo identificar el problema. Puedes reintentar o descartar este mensaje; no se cambiará ningún ajuste de seguridad.",
+        "title": "El mensaje requiere atención"
+      },
+      "verification": {
+        "completing": "Esperando a que ambas partes terminen la verificación…",
+        "starting": "Iniciando verificación…",
+        "waiting": "Esperando a que {{userId}} acepte la solicitud de verificación…"
+      },
+      "waitingForSdk": "Esperando a que se actualice el estado del mensaje…"
+    },
+    "thread": {
+      "archiveFailed": "No se pudo archivar este envío. Tu borrador original sigue guardado. Reinténtalo cuando el almacenamiento seguro esté disponible.",
+      "archiveUnreadable": "No se pudo leer este envío guardado. Se conserva su copia cifrada.",
+      "attachFile": "Adjuntar archivo al hilo",
+      "checkDelivery": "Comprobar entrega",
+      "close": "Cerrar hilo",
+      "deliveryUnconfirmed": "Entrega sin confirmar",
+      "empty": "No hay respuestas en este hilo.",
+      "failed": "No se pudieron cargar los mensajes del hilo.",
+      "fileNotSent": "Archivo no enviado",
+      "fileSendFailed": "No se pudo enviar este archivo a su hilo original. Reintenta enviarlo aquí o quítalo.",
+      "fileUnavailable": "El hilo original no está disponible. Tu archivo sigue aquí.",
+      "fileUnconfirmed": "La entrega del archivo no está confirmada. Compruébalo de nuevo tras reconectar.",
+      "latest": "Mostrar últimas respuestas",
+      "loading": "Cargando hilo…",
+      "messageCount_one": "{{count}} mensaje",
+      "messageCount_many": "{{count}} mensajes",
+      "messageCount_other": "{{count}} mensajes",
+      "oneFile": "Elige un archivo a la vez para este hilo.",
+      "open": "Ver hilo",
+      "positionUnavailable": "Tu posición guardada no está disponible.",
+      "previewUnavailable": "Última respuesta no disponible",
+      "recoveryFailed": "No se pudo actualizar este mensaje en cola del hilo.",
+      "reply": "Responder en el hilo",
+      "retryFile": "Reintentar envío del archivo",
+      "rootRedacted": "El mensaje original fue eliminado.",
+      "savedReplyTarget": "Respuesta a {{name}} · {{event}}",
+      "savedSubmissions": "Envíos guardados ({{total}})",
+      "savedText": "Texto de mensaje guardado",
+      "sendFailed": "No se pudo enviar a este hilo. Tu texto sigue en el borrador.",
+      "sendFile": "Enviar archivo",
+      "start": "Iniciar hilo",
+      "startBlankDraft": "Empezar un borrador en blanco",
+      "submissionAccepted": "Aceptado por la cola de envío",
+      "submissionUnsent": "El mensaje no se envió",
+      "title": "Hilo",
+      "unavailable": "El mensaje original o su historial no está disponible.",
+      "unconfirmed": "La entrega no está confirmada. Compruébalo de nuevo tras reconectar o empieza un borrador en blanco para escribir otro mensaje. Este envío permanece guardado.",
+      "write": "Escribir en el hilo"
+    },
+    "threads": {
+      "close": "Cerrar hilos",
+      "dismissUnreadPill": "Descartar aviso de hilos sin leer",
+      "empty": "No se encontraron hilos.",
+      "emptyLoaded": "No se encontraron hilos en el historial cargado.",
+      "failed": "No se pudieron cargar los hilos.",
+      "loadedTitle": "Hilos en el historial cargado",
+      "loading": "Cargando hilos…",
+      "more": "Cargar más hilos",
+      "partial": "Mostrando hilos encontrados en hasta 200 eventos recientes de la sala cargados. Pueden faltar hilos más antiguos.",
+      "title": "Hilos",
+      "titleUnread_one": "Hilos ({{count}} sin leer)",
+      "titleUnread_many": "Hilos ({{count}} sin leer)",
+      "titleUnread_other": "Hilos ({{count}} sin leer)",
+      "titleUnreadMention_one": "Hilos ({{count}} sin leer, incluye menciones)",
+      "titleUnreadMention_many": "Hilos ({{count}} sin leer, incluye menciones)",
+      "titleUnreadMention_other": "Hilos ({{count}} sin leer, incluye menciones)",
+      "unavailableRoot": "Hilo {{id}}",
+      "unreadMentionStatus": "Hilo sin leer con menciones",
+      "unreadPill_one": "{{count}} hilo sin leer",
+      "unreadPill_many": "{{count}} hilos sin leer",
+      "unreadPill_other": "{{count}} hilos sin leer",
+      "unreadStatus": "Hilo sin leer"
+    },
+    "upgrade": {
+      "newRoom": {
+        "historyUnavailable": "La sala anterior no está disponible en esta cuenta.",
+        "title": "Esta sala continúa una sala anterior",
+        "viewPreviousRoom": "Ver sala anterior"
+      },
+      "oldRoom": {
+        "cancelRequest": "Cancelar solicitud",
+        "cancelRequestFailed": "No se pudo cancelar la solicitud de acceso.",
+        "joinFailed": "No fue posible unirse a la sala de reemplazo.",
+        "joinReplacement": "Unirse a la sala de reemplazo",
+        "openReplacement": "Abrir la nueva sala",
+        "requestAccess": "Solicitar acceso",
+        "requestFailed": "No se pudo solicitar acceso a la sala de reemplazo.",
+        "requestPending": "Solicitud pendiente",
+        "title": "Esta sala ha sido reemplazada"
+      }
+    }
+  },
+  "updater": {
+    "admin": "Pide a tu administrador que actualice esta instalación.",
+    "autoUpdate": "Actualizar automáticamente",
+    "autoUpdateHint": "Descarga las actualizaciones en segundo plano y las instala al salir, cuando sea compatible.",
+    "call": "Tu llamada finalizará.",
+    "check": "Buscar actualizaciones",
+    "checking": "Buscando actualizaciones…",
+    "confirm": "¿Reiniciar para actualizar Tungstn?",
+    "current": "Tungstn está actualizado.",
+    "dev": "Las actualizaciones automáticas están desactivadas en compilaciones de desarrollo.",
+    "downloading": "Descargando {{version}} · {{percent}}%",
+    "downloadOnly": "Solo descargar",
+    "downloadOnlyHint": "Descarga las actualizaciones en segundo plano. Reinicia cuando quieras instalarlas.",
+    "failedDownload": "No se pudo descargar y verificar la actualización. Comprueba tu conexión y reinténtalo.",
+    "failedInstall": "La actualización no se completó. Reinténtalo o descarga el instalador desde las Notas de la versión.",
+    "installer": "Instala el paquete de escritorio desde las Notas de la versión para recibir actualizaciones automáticas.",
+    "installing": "Instalando {{version}}…",
+    "managed": "Usa tu gestor de paquetes para actualizar Tungstn.",
+    "manual": "Desactivar las actualizaciones automáticas",
+    "manualHint": "Busca actualizaciones manualmente y elige cuándo instalarlas.",
+    "modeLabel": "Comportamiento de actualización automática",
+    "modeSaveFailed": "No se pudo guardar tu preferencia de actualización. Inténtalo de nuevo.",
+    "move": "Copia Tungstn a Aplicaciones o a tu carpeta personal de Aplicaciones y abre esa copia.",
+    "paused": "Los intentos automáticos para esta versión están en pausa. Reinténtalo o usa el instalador completo en las Notas de la versión.",
+    "progress": "Descarga de actualización",
+    "ready": "La versión {{version}} está lista. Reinicia desde la barra de título para instalarla.",
+    "restart": "Reiniciar para actualizar",
+    "retry": "Reintentar",
+    "share": "Se dejará de compartir la pantalla.",
+    "stay": "Seguir trabajando",
+    "transfer": "Se interrumpirán las transferencias de archivos activas."
+  },
+  "uploads": {
+    "emoticons": {
+      "tooLarge": "Las imágenes de emojis y stickers no pueden superar los 8 MiB."
+    },
+    "images": {
+      "busy": "Se están preparando demasiadas imágenes. Espera y vuelve a intentarlo.",
+      "cancelled": "Se canceló la preparación de la imagen.",
+      "failed": "No se pudieron eliminar los metadatos de la imagen. Vuelve a intentarlo o elige otra imagen.",
+      "invalid": "Esta imagen está dañada o tiene metadatos contradictorios. Elige otra imagen.",
+      "preparationFailedLabel": "Imagen no subida",
+      "sendAnyway": "Enviar de todos modos",
+      "timeout": "La preparación de la imagen tardó demasiado. Prueba con una imagen más pequeña.",
+      "tooLarge": "Esta imagen es demasiado grande para prepararla. Elige una imagen de menos de 64 MiB.",
+      "unavailable": "La herramienta de preparación de imágenes no está disponible. Reinicia o reinstala Tungstn y vuelve a intentarlo.",
+      "unsupported": "Aún no se pueden eliminar los metadatos de este formato o variante de imagen. Elige una imagen JPEG, PNG, WebP, TIFF o BMP, o un GIF (se sube sin cambios)."
+    }
+  },
+  "userInfo": {
+    "localTrustOverrides": {
+      "description": "Estas sesiones de Matrix pueden recibir mensajes cifrados a pesar de las advertencias de sesiones sin firmar.",
+      "resetting": "Restableciendo…",
+      "title": "Anulaciones de confianza local"
+    },
+    "verification": {
+      "start": "Verificar identidad",
+      "starting": "Iniciando verificación…",
+      "status": {
+        "unavailable": {
+          "description": "Este usuario no tiene actualmente una identidad de firma cruzada que se pueda verificar.",
+          "title": "Verificación no disponible"
+        },
+        "unverified": {
+          "description": "No has verificado la identidad de este usuario. Compara los emojis para confirmar que hablas con la persona correcta.",
+          "title": "Sin verificar"
+        },
+        "verified": {
+          "description": "Has verificado la identidad de este usuario. Se confía en su identidad actual de firma cruzada.",
+          "title": "Verificado"
+        },
+        "violation": {
+          "description": "La identidad verificada anteriormente de este usuario cambió. Verifícalo de nuevo antes de confiar en ella.",
+          "title": "Identidad cambiada"
+        }
+      }
+    }
+  },
+  "verification": {
+    "action": {
+      "busy": "Hay otra acción de confirmación de dispositivo aún en curso. Espera e inténtalo de nuevo.",
+      "pending": "Actualizando verificación…"
+    },
+    "complete": "Verificación completada correctamente.",
+    "dialog": {
+      "description": "Completa la verificación con {{userId}}.",
+      "title": "Verificar identidad"
+    },
+    "expired": "La solicitud de verificación caducó.",
+    "incoming": {
+      "actions": {
+        "accept": "Aceptar",
+        "decline": "Rechazar"
+      },
+      "description": "quiere verificarse contigo",
+      "sasUnsupported": "El otro cliente no admite la verificación SAS."
+    },
+    "sdkState": {
+      "enableRecovery": {
+        "description": "Crea y guarda en un lugar seguro una clave de recuperación antes de cerrar sesión."
+      },
+      "recover": {
+        "description": "Esta sesión no ha desbloqueado tu identidad cifrada ni tu copia de seguridad de mensajes."
+      },
+      "unverified": {
+        "title": "Esta sesión no está verificada"
+      }
+    }
+  },
+  "voice": {
+    "actions": {
+      "joinVoice": "Unirse a la llamada"
+    },
+    "controls": {
+      "cameraOptions": "Opciones de cámara",
+      "changeCameraSettings": "Cambiar ajustes de cámara",
+      "changeScreenShare": "Cambiar ajustes de transmisión",
+      "deafen": "Ensordecer",
+      "deafened": "Ensordecido",
+      "disconnect": "Desconectar",
+      "leaveCall": "Salir de la llamada de voz",
+      "mute": "Silenciar",
+      "muted": "Silenciado",
+      "screenShareOptions": "Opciones para compartir pantalla",
+      "shareScreen": "Compartir pantalla",
+      "soundboard": "Panel de sonidos",
+      "startCall": "Iniciar llamada de voz",
+      "startCamera": "Activar cámara",
+      "stopCamera": "Desactivar cámara",
+      "stopScreenShare": "Dejar de compartir pantalla",
+      "stopWatching": "Dejar de ver",
+      "undeafen": "Dejar de ensordecer",
+      "unmute": "Activar micrófono"
+    },
+    "details": {
+      "aria": "Detalles de la conexión de voz, latencia {{latency}}",
+      "encryption": "Cifrado",
+      "mic": "Micrófono",
+      "packetLoss": "Pérdida de paquetes",
+      "participants": "Participantes",
+      "rtt": "RTT",
+      "server": "Servidor",
+      "space": "Espacio",
+      "title": "Conexión de voz"
+    },
+    "devices": {
+      "allowAccess": "Mostrar dispositivos disponibles",
+      "input": "Dispositivo de entrada",
+      "openInputMenu": "Elegir dispositivo de entrada",
+      "openOutputMenu": "Elegir dispositivo de salida",
+      "output": "Dispositivo de salida",
+      "settings": "Ajustes de voz y vídeo"
+    },
+    "empty": {
+      "noOneInVoice": "No hay nadie en la llamada"
+    },
+    "externalFocus": {
+      "alwaysTrust": "Confiar siempre y unirse",
+      "alwaysTrustConnect": "Confiar siempre y conectar",
+      "connectOnce": "Conectar una vez",
+      "joinOnce": "Unirse una vez",
+      "openIdWarning": "Para verificar tu cuenta de Matrix, Tungstn enviará un token de identidad OpenID de corta duración a este servidor de voz. Continúa solo si confías en este servidor.",
+      "serverOriginLabel": "Origen del servidor de voz",
+      "sourceActiveCall": "Al unirte a {{room}} te conectas a la llamada activa alojada en un servidor de voz externo.",
+      "sourceActiveMember": "Al unirte a {{room}} te conectas a la llamada activa alojada en un servidor de voz externo (usado por {{userId}}).",
+      "sourceGeneric": "Al unirte a {{room}} te conectas a un servidor de voz externo ajeno a tu servidor de Matrix.",
+      "sourceSubscriberCall": "Otro participante se unió a {{room}} desde un servidor de voz externo. Conéctate para oírlo y verlo.",
+      "sourceSubscriberMember": "{{userId}} se unió a {{room}} desde un servidor de voz externo. Conéctate para oírlo y verlo.",
+      "title": "¿Conectar a un servidor de voz externo?"
+    },
+    "incoming": {
+      "actions": {
+        "accept": "Aceptar",
+        "decline": "Rechazar"
+      },
+      "videoCall": "Videollamada",
+      "voiceCall": "Llamada de voz"
+    },
+    "outgoing": {
+      "actions": {
+        "cancel": "Cancelar"
+      },
+      "calling": "Llamando a {{name}}"
+    },
+    "participants": {
+      "actions": {
+        "adjustStreamVolume": "Ajustar volumen de la transmisión",
+        "deafen": "Ensordecer",
+        "mute": "Silenciar",
+        "muteSoundboard": "Silenciar panel de sonidos",
+        "muteStream": "Silenciar transmisión",
+        "unmuteStream": "Activar sonido de la transmisión"
+      },
+      "liveBadge": "EN DIRECTO",
+      "profile": "Ver perfil de {{name}}",
+      "status": {
+        "camera": "Cámara activada",
+        "deafened": "Ensordecido",
+        "locallyMuted": "Silenciado localmente",
+        "muted": "Silenciado",
+        "screenShare": "Compartiendo pantalla",
+        "video": "Compartiendo vídeo"
+      },
+      "streamVolume": "Volumen de la transmisión",
+      "streamVolumeAdjust": "Volumen de la transmisión, {{value}} %, pulsa Intro para ajustar",
+      "volume": "Volumen",
+      "volumeAdjust": "Volumen, {{value}} %, pulsa Intro para ajustar"
+    },
+    "preJoin": {
+      "manyParticipants_one": "{{count}} persona en la llamada",
+      "manyParticipants_many": "{{count}} personas en la llamada",
+      "manyParticipants_other": "{{count}} personas en la llamada",
+      "moreParticipants_one": "+{{count}} más",
+      "moreParticipants_many": "+{{count}} más",
+      "moreParticipants_other": "+{{count}} más",
+      "noPermission": "Tu rol no tiene permiso para unirte a llamadas de voz en esta sala.",
+      "oneParticipant": "{{name}} está en la llamada",
+      "twoParticipants": "{{first}} y {{second}} están en la llamada"
+    },
+    "room": {
+      "chatTitle": "Chat",
+      "expandChatPanel": "Ampliar panel de chat de la sala de voz",
+      "hideChat": "Ocultar chat",
+      "resizeChatPanel": "Cambiar tamaño del panel de chat de la sala de voz"
+    },
+    "roomFallback": "Sala de voz",
+    "screenShare": {
+      "audio": {
+        "applicationStream": {
+          "empty": "No se encontraron flujos de audio de aplicaciones.",
+          "placeholder": "Elige un flujo de audio",
+          "refresh": "Actualizar flujos de audio de aplicaciones",
+          "title": "Flujo de aplicación"
+        },
+        "input": {
+          "title": "Entrada de audio"
+        },
+        "modes": {
+          "application": {
+            "description": "Envía audio desde un flujo de aplicación seleccionado.",
+            "title": "Audio de aplicación"
+          },
+          "input": {
+            "description": "Envía el audio de un micrófono, una capturadora o un dispositivo de audio virtual.",
+            "title": "Dispositivo de entrada"
+          },
+          "none": {
+            "description": "No envía audio al compartir la pantalla.",
+            "title": "Solo vídeo"
+          },
+          "system": {
+            "description": "Captura el audio de la ventana o pantalla seleccionada cuando sea compatible.",
+            "title": "Audio de origen"
+          }
+        },
+        "permission": {
+          "allow": "Permitir",
+          "description": "Los nombres de dispositivos se ocultan hasta que se permita el acceso al micrófono.",
+          "requesting": "Solicitando…"
+        },
+        "systemDescription": "El audio de origen depende de la fuente seleccionada y de la compatibilidad de la plataforma.",
+        "title": "Audio"
+      },
+      "nativePickerHint": "El selector del sistema se abrirá después de elegir si quieres incluir audio del sistema o de una aplicación.",
+      "nativeVideoOnlyHint": "Solo vídeo. Este motor de captura nativo aún no admite audio de origen. Tu micrófono no se ve afectado.",
+      "picker": {
+        "audioGroupApps": "Aplicaciones",
+        "audioUnavailable": "El audio del sistema y de aplicaciones requiere Windows 11 o Windows 10 compilación 20348+.",
+        "emptySearch": "Ninguna ventana coincide con tu filtro.",
+        "includeSystemAudio": "Incluir audio del sistema",
+        "liveBadge": "En directo",
+        "matchedBadge": "Coincide",
+        "missingWindow": "¿Falta una ventana?",
+        "missingWindowHelp": "Windows no puede capturar ventanas minimizadas ni juegos en pantalla completa exclusiva. Restaura la ventana o cambia el juego al modo Ventana sin bordes y actualiza.",
+        "muteAudio": "Silenciar audio compartido (M)",
+        "newWindowMany": "{{count}} ventanas nuevas encontradas ↓",
+        "newWindowSingle": "1 ventana nueva encontrada ↓",
+        "noSoundDetected": "Sin sonido detectado · Usar audio del sistema",
+        "primaryBadge": "Principal",
+        "searchPlaceholder": "Filtrar ventanas…",
+        "sectionScreens": "Pantallas",
+        "sectionWindows": "Ventanas",
+        "soundDetectedInclude": "Sonido detectado · Incluir",
+        "starting": "Iniciando…",
+        "switchAction": "Cambiar transmisión",
+        "systemAudio": "Audio del sistema",
+        "systemAudioDetail": "Excluye la llamada",
+        "tabAll": "Todo",
+        "tabScreens": "Pantallas",
+        "tabWindows": "Ventanas",
+        "titleSwitch": "Cambiar pantalla compartida",
+        "unmuteAudio": "Incluir audio compartido (M)",
+        "viewScreens": "Ver pantallas"
+      },
+      "previewPaused": "¡Tu transmisión sigue activa! La vista previa está en pausa para ahorrar recursos.",
+      "source": {
+        "empty": "No hay pantallas ni ventanas disponibles para compartir.",
+        "refresh": "Actualizar fuentes",
+        "title": "Fuente"
+      },
+      "status": {
+        "starting": "Empezando a compartir pantalla…"
+      },
+      "title": "Compartir pantalla"
+    },
+    "status": {
+      "connected": "Llamada conectada",
+      "connectedToVoice": "Conectado a la llamada",
+      "connecting": "Conectando a la llamada",
+      "connectingShort": "Conectando",
+      "connectionFailed": "Error al conectar a la llamada",
+      "encryption": {
+        "endToEnd": "De extremo a extremo",
+        "error": "Error",
+        "notEndToEnd": "Sin cifrado de extremo a extremo",
+        "settingUp": "Configurando",
+        "verificationNeeded": "Requiere verificación"
+      },
+      "endToEndEncrypted": "Cifrado de extremo a extremo",
+      "endToEndEncryptedTitle": "Cifrado de extremo a extremo",
+      "measuring": "Midiendo…",
+      "mic": {
+        "muted": "Silenciado",
+        "open": "Abierto",
+        "pushToTalk": "Pulsar para hablar",
+        "starting": "Iniciando…",
+        "transmitting": "Transmitiendo",
+        "unavailable": "No disponible"
+      },
+      "pushToTalkBlocked": "Pulsar para hablar bloqueado",
+      "pushToTalkBlockedDescription": "Activa el micrófono o desactiva el ensordecimiento para transmitir mientras mantienes pulsado «Pulsar para hablar».",
+      "pushToTalkIdle": "Pulsar para hablar en espera",
+      "transmittingAudio": "Transmitiendo audio"
+    },
+    "video": {
+      "actions": {
+        "watchStream": "Ver transmisión",
+        "watchStreamTitle": "Ver transmisión"
+      },
+      "receive": {
+        "decode": "Decodificación de vídeo no disponible. Reintentando…",
+        "import": "Error al importar el vídeo. Probando el modo de compatibilidad…",
+        "preparation": "Preparación de fotogramas de vídeo no disponible. Reintentando…",
+        "presentation": "Reproducción de vídeo no disponible. Reintentando…",
+        "waiting_for_keyframe": "Esperando un fotograma clave de vídeo…"
+      },
+      "stats": {
+        "title": "Estadísticas para expertos"
+      }
+    }
+  }
+}

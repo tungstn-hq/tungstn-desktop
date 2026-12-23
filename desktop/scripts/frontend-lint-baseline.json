@@ -1,0 +1,5 @@
+{
+  "oversizedFiles": {
+    "src/components/ui/sortable.tsx": "Generated shadcn/Dice UI sortable primitive; keep aligned with the registry unless split intentionally."
+  }
+}

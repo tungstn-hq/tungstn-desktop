@@ -1,0 +1,10 @@
+{
+  "source": "https://filters.adtidy.org/extension/chromium/filters/17.txt",
+  "version": "2.0.14.48",
+  "timeUpdated": "2026-09-27T16:06:15+00:00",
+  "sha256": "34e0fcbefe7d636b0c94fabc1157cf6b12136a30140efc5e1c624e7a0a400d4b",
+  "bytes": 181040,
+  "engineVersion": "6.1.0",
+  "parserVersion": "4.4.0",
+  "adapterVersion": 1
+}
