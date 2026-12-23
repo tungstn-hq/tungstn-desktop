@@ -340,7 +340,7 @@ describe("SystemThemeService lifecycle and persistence", () => {
       systemPreferences: { getAccentColor: () => "" },
     });
 
-    expect(service.getInitialBackgroundColor()).toBe("#fafafa");
+    expect(service.getInitialBackgroundColor()).toBe("#f0f8fd");
     expect(() => service.applyWindowThemeUpdate({ themeSource: "dark", backgroundColorHex: "oklch(0.1 0 0)" })).toThrow();
 
     service.applyWindowThemeUpdate({ themeSource: "dark", backgroundColorHex: "#080E16" });
@@ -715,7 +715,7 @@ describe("SystemThemeService lifecycle and persistence", () => {
     });
 
     // Initially opaque on Linux Wayland.
-    expect(service.getInitialWindowAppearance()).toEqual({ backgroundColor: "#09090b" });
+    expect(service.getInitialWindowAppearance()).toEqual({ backgroundColor: "#050b16" });
     expect(service.getSnapshot().transparentMaterial).toEqual({
       supported: true,
       experimental: true,

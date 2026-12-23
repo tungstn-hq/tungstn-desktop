@@ -15,8 +15,33 @@ import { settings } from "@/features/settings/model/settings-registry";
 import { SettingsSectionHeader } from "@/features/settings/components/settings-section-header";
 import { SettingsPanel } from "@/shared/settings-shell";
 import { openExternalUrl } from "@/core/platform/external";
-import mascotImage from "../../../../assets/mascott/tungstn-T.png";
+import { useResolvedThemePreset, type ThemePresetId } from "@/features/theming";
+import mascotAmethyst from "../../../../assets/mascott/tungstn-T-amethyst.webp";
+import mascotEmber from "../../../../assets/mascott/tungstn-T-ember.webp";
+import mascotGlacier from "../../../../assets/mascott/tungstn-T-glacier.webp";
+import mascotMoss from "../../../../assets/mascott/tungstn-T-moss.webp";
+import mascotOled from "../../../../assets/mascott/tungstn-T-oled.webp";
+import mascotSakura from "../../../../assets/mascott/tungstn-T-sakura.webp";
+import mascotTungstn from "../../../../assets/mascott/tungstn-T-tungstn.webp";
 import { useTranslation } from "react-i18next";
+
+const THEMED_MASCOT_IMAGES: Readonly<Record<ThemePresetId, string>> = {
+  default: mascotTungstn,
+  glacier: mascotGlacier,
+  moss: mascotMoss,
+  ember: mascotEmber,
+  amethyst: mascotAmethyst,
+  sakura: mascotSakura,
+  oled: mascotOled,
+  system: mascotTungstn,
+};
+
+export function getThemedMascotImage(preset: ThemePresetId | string | undefined): string {
+  if (typeof preset === "string" && Object.hasOwn(THEMED_MASCOT_IMAGES, preset)) {
+    return THEMED_MASCOT_IMAGES[preset as ThemePresetId];
+  }
+  return mascotTungstn;
+}
 
 const appVersion = __TUNGSTN_APP_VERSION__;
 const appLicense = __TUNGSTN_APP_LICENSE__;
@@ -36,6 +61,8 @@ function openExternal(url: string) {
 
 export function AboutSettingsSection() {
   const { t } = useTranslation();
+  const resolvedThemePreset = useResolvedThemePreset();
+  const mascotImage = getThemedMascotImage(resolvedThemePreset);
   const versionLabel = t("settings.about.stats.version", { defaultValue: "Version" });
 
   return (

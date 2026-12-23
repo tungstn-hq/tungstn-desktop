@@ -4,7 +4,14 @@ import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AboutSettingsSection } from "./about-settings";
+import {
+  applyResolvedThemeToDocument,
+  getResolvedThemePreset,
+  resolveTheme,
+  subscribeResolvedThemePreset,
+  type ThemePresetId,
+} from "@/features/theming";
+import { AboutSettingsSection, getThemedMascotImage } from "./about-settings";
 import { GeneralSettingsSection } from "./general-settings";
 import type { DesktopUpdateApi, DesktopUpdateMode, DesktopUpdateStatus } from "../../../../electron/desktop-update-types";
 import type { BundledLicenseDocument, BundledLicenseEntry } from "../../../../electron/bundled-licenses-types";
@@ -67,6 +74,7 @@ describe("AboutSettingsSection", () => {
   let openExternal: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    delete document.documentElement.dataset.themePreset;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -83,6 +91,7 @@ describe("AboutSettingsSection", () => {
       root.unmount();
     });
     container.remove();
+    delete document.documentElement.dataset.themePreset;
     if (electronApiDescriptor) {
       Object.defineProperty(window, "electronAPI", electronApiDescriptor);
     } else {
@@ -413,5 +422,143 @@ describe("AboutSettingsSection", () => {
       repoButton?.click();
     });
     expect(openExternal).toHaveBeenCalledWith("https://github.com/isaacs/node-lru-cache");
+  });
+
+  it("renders the tungstn WebP mascot by default and live-switches both hero images for every theme preset", async () => {
+    const defaultSrc = getThemedMascotImage("default");
+    expect(defaultSrc).toContain("tungstn-T-tungstn.webp");
+    expect(defaultSrc).not.toContain("tungstn-T.png");
+    expect(getThemedMascotImage("system")).toBe(defaultSrc);
+    expect(getThemedMascotImage(undefined)).toBe(defaultSrc);
+    expect(getThemedMascotImage("not-a-preset")).toBe(defaultSrc);
+    expect(getThemedMascotImage("__proto__")).toBe(defaultSrc);
+
+    await act(async () => {
+      root.render(createElement(AboutSettingsSection));
+    });
+
+    const getMascotImages = () => {
+      const images = Array.from(container.querySelectorAll("img"));
+      expect(images).toHaveLength(2);
+      const narrow = images.find((img) => img.getAttribute("alt") === "");
+      const desktop = images.find((img) => img.getAttribute("alt") === "Tungstn mascot");
+      expect(narrow).toBeDefined();
+      expect(desktop).toBeDefined();
+      return [narrow!, desktop!] as const;
+    };
+
+    const assertBothImagesMatch = (expectedFragment: string) => {
+      const [narrow, desktop] = getMascotImages();
+      const narrowSrc = narrow.getAttribute("src") ?? "";
+      const desktopSrc = desktop.getAttribute("src") ?? "";
+      expect(narrowSrc).toContain(expectedFragment);
+      expect(desktopSrc).toContain(expectedFragment);
+      expect(narrowSrc).toBe(desktopSrc);
+      expect(narrowSrc).not.toContain("tungstn-T.png");
+      return desktopSrc;
+    };
+
+    // Unset data-theme-preset resolves to the default tungstn WebP mascot.
+    const initialSrc = assertBothImagesMatch("tungstn-T-tungstn.webp");
+
+    // Switching through all 6 non-default curated presets (same dark polarity)
+    // live-updates both hero <img> tags to distinct matching WebP assets.
+    const curatedPresets: readonly Exclude<ThemePresetId, "default" | "system">[] = [
+      "glacier",
+      "moss",
+      "ember",
+      "amethyst",
+      "sakura",
+      "oled",
+    ];
+    const seenSrcs = new Set<string>([initialSrc]);
+
+    for (const presetId of curatedPresets) {
+      await act(async () => {
+        applyResolvedThemeToDocument(
+          resolveTheme({ presetId, polarity: "dark", useSystemColors: false }),
+          document.documentElement,
+        );
+      });
+      const src = assertBothImagesMatch(`tungstn-T-${presetId}.webp`);
+      expect(seenSrcs.has(src)).toBe(false);
+      seenSrcs.add(src);
+    }
+
+    // "system" preset resolves back to tungstn-T-tungstn.webp.
+    await act(async () => {
+      applyResolvedThemeToDocument(
+        resolveTheme({ presetId: "system", polarity: "dark", useSystemColors: false }),
+        document.documentElement,
+      );
+    });
+    assertBothImagesMatch("tungstn-T-tungstn.webp");
+
+    // Direct external DOM mutations stay in sync via the preset MutationObserver.
+    await act(async () => {
+      document.documentElement.dataset.themePreset = "ember";
+      await Promise.resolve();
+    });
+    assertBothImagesMatch("tungstn-T-ember.webp");
+
+    // Invalid and unset data-theme-preset values fall back to tungstn-T-tungstn.webp.
+    await act(async () => {
+      document.documentElement.dataset.themePreset = "unknown-preset";
+      await Promise.resolve();
+    });
+    assertBothImagesMatch("tungstn-T-tungstn.webp");
+
+    await act(async () => {
+      document.documentElement.dataset.themePreset = "sakura";
+      await Promise.resolve();
+    });
+    assertBothImagesMatch("tungstn-T-sakura.webp");
+
+    await act(async () => {
+      delete document.documentElement.dataset.themePreset;
+      await Promise.resolve();
+    });
+    assertBothImagesMatch("tungstn-T-tungstn.webp");
+    expect(getResolvedThemePreset()).toBe("default");
+  });
+
+  it("initializes from an existing data-theme-preset attribute and avoids duplicate notifications", async () => {
+    document.documentElement.dataset.themePreset = "amethyst";
+
+    await act(async () => {
+      root.render(createElement(AboutSettingsSection));
+    });
+
+    const images = Array.from(container.querySelectorAll("img"));
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      expect(image.getAttribute("src")).toContain("tungstn-T-amethyst.webp");
+    }
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeResolvedThemePreset(listener);
+    try {
+      await act(async () => {
+        applyResolvedThemeToDocument(
+          resolveTheme({ presetId: "moss", polarity: "dark", useSystemColors: false }),
+          document.documentElement,
+        );
+        await Promise.resolve();
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      for (const image of container.querySelectorAll("img")) {
+        expect(image.getAttribute("src")).toContain("tungstn-T-moss.webp");
+      }
+
+      // Unmounting and clearing data-theme-preset while unsubscribed resets snapshot to default.
+      unsubscribe();
+      await act(async () => {
+        root.unmount();
+      });
+      delete document.documentElement.dataset.themePreset;
+      expect(getResolvedThemePreset()).toBe("default");
+    } finally {
+      unsubscribe();
+    }
   });
 });

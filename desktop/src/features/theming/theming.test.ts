@@ -4,11 +4,12 @@ import type {
   TransparentMaterialCapabilities,
 } from "@/core/platform/system-theme";
 import { isMachinePreferenceKey, preferenceKeys } from "@/core/preferences/preference-keys";
-import { clampOklchToSrgbGamut } from "./derive-system-theme";
+import { clampOklchToSrgbGamut, oklchStringToHex } from "./derive-system-theme";
 import {
   applyResolvedThemeToDocument,
   contrastBetweenOklch,
   deriveAccessiblePrimary,
+  getResolvedThemePreset,
   oklchStringToRgbTriplet,
   parseCustomThemeColors,
   parseOklch,
@@ -17,6 +18,7 @@ import {
   resolveTransparentMaterialDocumentState,
   serializeCustomThemeColors,
   subscribeResolvedThemePolarity,
+  subscribeResolvedThemePreset,
   THEME_COLOR_TOKEN_KEYS,
   THEME_PRESETS,
 } from "./index";
@@ -473,7 +475,7 @@ describe("theming presets and resolution", () => {
       useExternalThemeFile: false,
       systemSnapshot: baseSnapshot,
     });
-    expect(withoutExternal.windowBackgroundHex).toBe("#09090b");
+    expect(withoutExternal.windowBackgroundHex).toBe("#050b16");
 
     // Enabled external theme file overrides preset + OS system accent.
     const withExternalDark = resolveTheme({
@@ -890,5 +892,133 @@ describe("theming presets and resolution", () => {
     applyResolvedThemeToDocument(forced, fakeRoot, macState);
     expect(fakeRoot.dataset.transparentMaterial).toBeUndefined();
     expect(fakeRoot.dataset.transparentMaterialBackend).toBeUndefined();
+  });
+
+  it("matches the tungstn website dark and light hue palettes with desktop-calibrated contrast", () => {
+    const defaultDark = resolveTheme({
+      presetId: "default",
+      polarity: "dark",
+      useSystemColors: false,
+    });
+    expect(defaultDark.windowBackgroundHex).toBe("#050b16");
+    expect(oklchStringToHex(defaultDark.tokens.background)).toBe("#050B16");
+    expect(oklchStringToHex(defaultDark.tokens.card)).toBe("#0A1320");
+    expect(oklchStringToHex(defaultDark.tokens.sidebar)).toBe("#03060F");
+    expect(oklchStringToHex(defaultDark.tokens.foreground)).toBe("#F2F8FC");
+    expect(oklchStringToHex(defaultDark.tokens["muted-foreground"])).toBe("#8C9AAB");
+    expect(oklchStringToHex(defaultDark.tokens.primary)).toBe("#2B6ADB");
+    expect(oklchStringToHex(defaultDark.tokens.border)).toBe("#263142");
+
+    const defaultLight = resolveTheme({
+      presetId: "default",
+      polarity: "light",
+      useSystemColors: false,
+    });
+    expect(defaultLight.windowBackgroundHex).toBe("#f0f8fd");
+    expect(oklchStringToHex(defaultLight.tokens.background)).toBe("#F0F8FD");
+    expect(oklchStringToHex(defaultLight.tokens.card)).toBe("#FBFDFF");
+    expect(oklchStringToHex(defaultLight.tokens.sidebar)).toBe("#E7F1F8");
+    expect(oklchStringToHex(defaultLight.tokens.foreground)).toBe("#0C1626");
+    expect(oklchStringToHex(defaultLight.tokens["muted-foreground"])).toBe("#4C596C");
+    expect(oklchStringToHex(defaultLight.tokens.primary)).toBe("#245FD4");
+    expect(oklchStringToHex(defaultLight.tokens.border)).toBe("#C8D6E1");
+
+    for (const resolved of [defaultDark, defaultLight]) {
+      const pairs: ReadonlyArray<readonly [keyof typeof resolved.tokens, keyof typeof resolved.tokens]> = [
+        ["background", "foreground"],
+        ["background", "muted-foreground"],
+        ["card", "card-foreground"],
+        ["card", "muted-foreground"],
+        ["popover", "popover-foreground"],
+        ["secondary", "secondary-foreground"],
+        ["accent", "accent-foreground"],
+        ["sidebar", "sidebar-foreground"],
+        ["destructive", "destructive-foreground"],
+        ["success", "success-foreground"],
+        ["warning", "warning-foreground"],
+      ];
+      for (const [bgKey, fgKey] of pairs) {
+        const bg = parseOklch(resolved.tokens[bgKey])!;
+        const fg = parseOklch(resolved.tokens[fgKey])!;
+        expect(
+          contrastBetweenOklch(bg, fg),
+          `${resolved.polarity} ${bgKey}/${fgKey}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // Other curated presets keep their shared status tokens independent of default tungstn status colors.
+    const glacierDark = resolveTheme({
+      presetId: "glacier",
+      polarity: "dark",
+      useSystemColors: false,
+    });
+    expect(glacierDark.tokens.destructive).toBe("oklch(0.55 0.2 27)");
+    expect(glacierDark.tokens.success).toBe("oklch(0.6 0.17 145)");
+  });
+
+  it("notifies theme preset listeners on same-polarity preset transitions and ignores no-op re-applications", () => {
+    const fakeProps = new Map<string, string>();
+    const fakeRoot = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty: (name: string, value: string) => {
+          fakeProps.set(name, value);
+        },
+        removeProperty: (name: string) => {
+          fakeProps.delete(name);
+        },
+      },
+    } as unknown as HTMLElement;
+
+    const defaultDark = resolveTheme({ presetId: "default", polarity: "dark", useSystemColors: false });
+    const glacierDark = resolveTheme({ presetId: "glacier", polarity: "dark", useSystemColors: false });
+    const emberDark = resolveTheme({ presetId: "ember", polarity: "dark", useSystemColors: false });
+
+    // Establish baseline before subscribing.
+    applyResolvedThemeToDocument(defaultDark, fakeRoot);
+    expect(getResolvedThemePreset()).toBe("default");
+
+    const presetListener = vi.fn();
+    const polarityListener = vi.fn();
+    const unsubscribePreset = subscribeResolvedThemePreset(presetListener);
+    const unsubscribePolarity = subscribeResolvedThemePolarity(polarityListener);
+
+    try {
+      // No-op re-application of the active preset/polarity does not notify.
+      applyResolvedThemeToDocument(defaultDark, fakeRoot);
+      expect(presetListener).not.toHaveBeenCalled();
+      expect(polarityListener).not.toHaveBeenCalled();
+
+      // Same-polarity preset transition (default dark -> glacier dark) notifies preset listeners only.
+      applyResolvedThemeToDocument(glacierDark, fakeRoot);
+      expect(getResolvedThemePreset()).toBe("glacier");
+      expect(presetListener).toHaveBeenCalledTimes(1);
+      expect(polarityListener).not.toHaveBeenCalled();
+
+      // Repeated application of the same preset is a no-op.
+      applyResolvedThemeToDocument(glacierDark, fakeRoot);
+      expect(presetListener).toHaveBeenCalledTimes(1);
+
+      // Switching to another preset in the same polarity notifies again.
+      applyResolvedThemeToDocument(emberDark, fakeRoot);
+      expect(getResolvedThemePreset()).toBe("ember");
+      expect(presetListener).toHaveBeenCalledTimes(2);
+      expect(polarityListener).not.toHaveBeenCalled();
+
+      // External drift on root.dataset.themePreset still notifies when reconciled.
+      fakeRoot.dataset.themePreset = "sakura";
+      applyResolvedThemeToDocument(emberDark, fakeRoot);
+      expect(presetListener).toHaveBeenCalledTimes(3);
+
+      // Unsubscribing stops subsequent notifications.
+      unsubscribePreset();
+      applyResolvedThemeToDocument(defaultDark, fakeRoot);
+      expect(getResolvedThemePreset()).toBe("default");
+      expect(presetListener).toHaveBeenCalledTimes(3);
+    } finally {
+      unsubscribePreset();
+      unsubscribePolarity();
+    }
   });
 });

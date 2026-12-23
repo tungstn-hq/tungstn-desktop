@@ -113,11 +113,11 @@ export function ThemeSettingsControls({ disabled = false }: ThemeSettingsControl
     () => ({
       polarity: activePolarity,
       colors: {
-        primary: oklchStringToHex(activeResolved.tokens.primary, "#5B7CFA").toLowerCase(),
+        primary: oklchStringToHex(activeResolved.tokens.primary, "#2B6ADB").toLowerCase(),
         background: activeResolved.windowBackgroundHex.toLowerCase(),
-        card: oklchStringToHex(activeResolved.tokens.card, "#18181B").toLowerCase(),
-        sidebar: oklchStringToHex(activeResolved.tokens.sidebar, "#141418").toLowerCase(),
-        border: oklchStringToHex(activeResolved.tokens.border, "#2E2E34").toLowerCase(),
+        card: oklchStringToHex(activeResolved.tokens.card, "#0A1320").toLowerCase(),
+        sidebar: oklchStringToHex(activeResolved.tokens.sidebar, "#03060F").toLowerCase(),
+        border: oklchStringToHex(activeResolved.tokens.border, "#263142").toLowerCase(),
       },
     }),
     [activePolarity, activeResolved],
@@ -147,11 +147,11 @@ export function ThemeSettingsControls({ disabled = false }: ThemeSettingsControl
   };
 
   const primaryHex =
-    customColors.primary ?? oklchStringToHex(activeResolved.tokens.primary, "#5B7CFA");
+    customColors.primary ?? oklchStringToHex(activeResolved.tokens.primary, "#2B6ADB");
   const backgroundHex =
     customColors.background ?? activeResolved.windowBackgroundHex.toUpperCase();
   const sidebarHex =
-    customColors.sidebar ?? oklchStringToHex(activeResolved.tokens.sidebar, "#141418");
+    customColors.sidebar ?? oklchStringToHex(activeResolved.tokens.sidebar, "#03060F");
 
   const systemColorsDescription = systemSnapshot.supportsSystemColors
     ? t("settings.appearance.theme.systemColors.description", {

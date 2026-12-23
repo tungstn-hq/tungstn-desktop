@@ -1,9 +1,12 @@
 export {
   applyResolvedThemeToDocument,
   getResolvedThemePolarity,
+  getResolvedThemePreset,
   resolveTransparentMaterialDocumentState,
   subscribeResolvedThemePolarity,
+  subscribeResolvedThemePreset,
   useResolvedThemePolarity,
+  useResolvedThemePreset,
   type TransparentMaterialDocumentState,
 } from "./apply-theme";
 export {

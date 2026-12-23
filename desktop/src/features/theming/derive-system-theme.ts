@@ -208,7 +208,7 @@ export function parseOklch(value: string): OklchColor | null {
   return { l: clamp(l, 0, 1), c: Math.max(0, c), h };
 }
 
-export function oklchStringToHex(value: string, fallback = "#09090b"): string {
+export function oklchStringToHex(value: string, fallback = "#050b16"): string {
   const parsed = parseOklch(value);
   return parsed ? oklchToHex(parsed).toUpperCase() : fallback.toUpperCase();
 }
@@ -439,8 +439,8 @@ export function deriveMacOsSurfaceOverrides(
   let windowBackgroundHex: string | undefined;
   const fallbackBackdrop: RgbColor =
     polarity === "light"
-      ? { r: 250 / 255, g: 250 / 255, b: 250 / 255 }
-      : { r: 9 / 255, g: 9 / 255, b: 11 / 255 };
+      ? { r: 240 / 255, g: 248 / 255, b: 253 / 255 }
+      : { r: 5 / 255, g: 11 / 255, b: 22 / 255 };
 
   const windowRgb = parseSurfaceRgb(surfaces.windowBackground, fallbackBackdrop);
   let bg: OklchColor | null = null;

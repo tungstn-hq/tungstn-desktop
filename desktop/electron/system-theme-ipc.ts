@@ -31,8 +31,8 @@ import {
   type InitialWindowAppearance,
 } from "./transparent-material-policy";
 
-const DEFAULT_DARK_BACKGROUND = "#09090b";
-const DEFAULT_LIGHT_BACKGROUND = "#fafafa";
+const DEFAULT_DARK_BACKGROUND = "#050b16";
+const DEFAULT_LIGHT_BACKGROUND = "#f0f8fd";
 const WINDOW_THEME_FILENAME = "window-theme.json";
 const HEX_6_RE = /^#[0-9a-f]{6}$/i;
 const RGBA_8_NO_HASH_RE = /^[0-9a-f]{8}$/i;

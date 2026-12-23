@@ -29,21 +29,21 @@ const MAX_THEME_NAME_LENGTH = 64;
 const DEFAULT_STARTER_DARK_COLORS: Required<
   Pick<ExternalThemeColorMap, "primary" | "background" | "card" | "sidebar" | "border">
 > = {
-  primary: "#5b7cfa",
-  background: "#09090b",
-  card: "#141418",
-  sidebar: "#070709",
-  border: "#2e2e34",
+  primary: "#2b6adb",
+  background: "#050b16",
+  card: "#0a1320",
+  sidebar: "#03060f",
+  border: "#263142",
 };
 
 const DEFAULT_STARTER_LIGHT_COLORS: Required<
   Pick<ExternalThemeColorMap, "primary" | "background" | "card" | "sidebar" | "border">
 > = {
-  primary: "#3b68d8",
-  background: "#fafafa",
-  card: "#ffffff",
-  sidebar: "#f3f3f5",
-  border: "#d8d8de",
+  primary: "#245fd4",
+  background: "#f0f8fd",
+  card: "#fbfdff",
+  sidebar: "#e7f1f8",
+  border: "#c8d6e1",
 };
 
 export interface ResolveExternalThemeFilePathOptions {

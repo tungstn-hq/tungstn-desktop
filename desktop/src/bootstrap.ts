@@ -80,11 +80,11 @@ function renderStartupFailure(): void {
       && typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-color-scheme: light)").matches
     );
-  const bgColor = isLight ? "#fafafa" : "#09090b";
-  const fgColor = isLight ? "#18181b" : "#fafafa";
-  const mutedColor = isLight ? "#52525b" : "#a1a1aa";
-  const btnBorder = isLight ? "#d4d4d8" : "#3f3f46";
-  const btnBg = isLight ? "#f4f4f5" : "#27272a";
+  const bgColor = isLight ? "#f0f8fd" : "#050b16";
+  const fgColor = isLight ? "#0c1626" : "#f2f8fc";
+  const mutedColor = isLight ? "#4c596c" : "#8c9aab";
+  const btnBorder = isLight ? "#c8d6e1" : "#263142";
+  const btnBg = isLight ? "#e3eef5" : "#0a1320";
 
   document.documentElement.style.backgroundColor = bgColor;
   document.body.style.margin = "0";

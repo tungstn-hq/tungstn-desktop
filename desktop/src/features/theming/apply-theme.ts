@@ -4,32 +4,38 @@ import type {
   TransparentMaterialBackend,
 } from "@/core/platform/system-theme";
 import { oklchStringToRgbTriplet, type ResolvedTheme } from "./derive-system-theme";
-import { THEME_COLOR_TOKEN_KEYS, type ThemeColorTokenKey, type ThemePolarity } from "./presets";
+import {
+  isValidThemePresetId,
+  THEME_COLOR_TOKEN_KEYS,
+  type ThemeColorTokenKey,
+  type ThemePolarity,
+  type ThemePresetId,
+} from "./presets";
 
 const EMOJI_PICKER_RGB_TOKENS = [
   {
     cssVar: "--app-emoji-picker-rgb-background",
     tokenKey: "popover",
-    darkFallback: "15, 15, 18",
-    lightFallback: "253, 253, 253",
+    darkFallback: "10, 19, 32",
+    lightFallback: "251, 253, 255",
   },
   {
     cssVar: "--app-emoji-picker-rgb-color",
     tokenKey: "popover-foreground",
-    darkFallback: "250, 250, 250",
-    lightFallback: "17, 17, 22",
+    darkFallback: "242, 248, 252",
+    lightFallback: "12, 22, 38",
   },
   {
     cssVar: "--app-emoji-picker-rgb-accent",
     tokenKey: "primary",
-    darkFallback: "39, 110, 225",
-    lightFallback: "15, 100, 191",
+    darkFallback: "43, 106, 219",
+    lightFallback: "36, 95, 212",
   },
   {
     cssVar: "--app-emoji-picker-rgb-input",
     tokenKey: "background",
-    darkFallback: "10, 10, 10",
-    lightFallback: "250, 250, 250",
+    darkFallback: "5, 11, 22",
+    lightFallback: "240, 248, 253",
   },
 ] as const satisfies ReadonlyArray<{
   cssVar: string;
@@ -97,6 +103,103 @@ export function useResolvedThemePolarity(): ThemePolarity {
   );
 }
 
+let currentPreset: ThemePresetId = "default";
+let currentPresetFromDocument = false;
+const presetListeners = new Set<() => void>();
+let presetObserver: MutationObserver | null = null;
+
+function isDocumentRoot(root: HTMLElement): boolean {
+  return typeof document !== "undefined" && root === document.documentElement;
+}
+
+function notifyPreset(next: ThemePresetId, previous: ThemePresetId): void {
+  const changed = currentPreset !== next || previous !== next;
+  currentPreset = next;
+  if (!changed) return;
+  presetListeners.forEach((listener) => listener());
+}
+
+function ensurePresetObserver(): void {
+  if (
+    presetObserver !== null
+    || typeof document === "undefined"
+    || typeof MutationObserver === "undefined"
+  ) {
+    return;
+  }
+  const root = document.documentElement;
+  if (!root) return;
+
+  const currentAttr = root.dataset.themePreset;
+  if (isValidThemePresetId(currentAttr)) {
+    currentPreset = currentAttr;
+    currentPresetFromDocument = true;
+  } else if (currentAttr !== undefined || currentPresetFromDocument) {
+    currentPreset = "default";
+    currentPresetFromDocument = true;
+  }
+
+  presetObserver = new MutationObserver(() => {
+    const attr = document.documentElement.dataset.themePreset;
+    const next: ThemePresetId = isValidThemePresetId(attr) ? attr : "default";
+    currentPresetFromDocument = true;
+    notifyPreset(next, currentPreset);
+  });
+  presetObserver.observe(root, {
+    attributes: true,
+    attributeFilter: ["data-theme-preset"],
+  });
+}
+
+function teardownPresetObserverIfUnused(): void {
+  if (presetListeners.size > 0 || presetObserver === null) {
+    return;
+  }
+  presetObserver.disconnect();
+  presetObserver = null;
+}
+
+export function subscribeResolvedThemePreset(listener: () => void): () => void {
+  presetListeners.add(listener);
+  ensurePresetObserver();
+  return () => {
+    presetListeners.delete(listener);
+    teardownPresetObserverIfUnused();
+  };
+}
+
+export function getResolvedThemePreset(): ThemePresetId {
+  if (typeof document !== "undefined") {
+    const attr = document.documentElement.dataset.themePreset;
+    if (isValidThemePresetId(attr)) {
+      return attr;
+    }
+    if (attr !== undefined || currentPresetFromDocument) {
+      return "default";
+    }
+  }
+  return currentPreset;
+}
+
+export function useResolvedThemePreset(): ThemePresetId {
+  return useSyncExternalStore(
+    subscribeResolvedThemePreset,
+    getResolvedThemePreset,
+    () => "default",
+  );
+}
+
+function resolvePreviousPreset(root: HTMLElement): ThemePresetId {
+  const previousAttr = root.dataset.themePreset;
+  if (isValidThemePresetId(previousAttr)) {
+    return previousAttr;
+  }
+  if (previousAttr !== undefined || (isDocumentRoot(root) && currentPresetFromDocument)) {
+    return "default";
+  }
+  return currentPreset;
+}
+
 export function applyResolvedThemeToDocument(
   resolved: ResolvedTheme,
   root: HTMLElement = document.documentElement,
@@ -107,9 +210,11 @@ export function applyResolvedThemeToDocument(
     previousAttr === "light" || previousAttr === "dark"
       ? previousAttr
       : currentPolarity;
+  const previousPreset = resolvePreviousPreset(root);
 
   root.dataset.theme = resolved.polarity;
   root.dataset.themePreset = resolved.presetId;
+  currentPresetFromDocument = isDocumentRoot(root);
 
   const materialBackend = transparentMaterial?.backend;
   const materialActive =
@@ -154,4 +259,5 @@ export function applyResolvedThemeToDocument(
   }
 
   notifyPolarity(resolved.polarity, previousPolarity);
+  notifyPreset(resolved.presetId, previousPreset);
 }

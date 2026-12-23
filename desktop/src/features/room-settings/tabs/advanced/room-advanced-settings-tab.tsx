@@ -156,7 +156,7 @@ export function RoomAdvancedSettingsTab(context: RoomSettingsContext) {
         )}
       >
         {replacementRoomId && (
-          <div className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success-foreground">
+          <div className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success">
             {t("roomSettings.advanced.upgrade.replacementCreated", {
               defaultValue: "Replacement room created: {{roomId}}",
               roomId: replacementRoomId,

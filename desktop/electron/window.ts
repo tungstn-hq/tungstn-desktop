@@ -11,7 +11,7 @@ import { shouldMonitorRendererStartup } from "./renderer-startup-navigation";
 import type { InitialWindowAppearance } from "./transparent-material-policy";
 
 const DEFAULT_RENDERER_STARTUP_TIMEOUT_MS = 20_000;
-const WINDOW_BACKGROUND_COLOR = "#09090b";
+const WINDOW_BACKGROUND_COLOR = "#050b16";
 
 interface MainWindowServiceOptions {
   dirname: string;

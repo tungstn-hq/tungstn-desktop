@@ -185,7 +185,7 @@ export function SpaceAdvancedSettings({
         icon={<ArrowUpCircle className="h-4 w-4" />}
       >
         {replacementSpaceId && (
-          <div className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success-foreground">
+          <div className="rounded-lg bg-success/10 px-3 py-2 text-sm text-success">
             {t("spaceSettings.advanced.upgrade.replacementCreated", {
               defaultValue: "Replacement space created: {{spaceId}}",
               spaceId: replacementSpaceId,
