@@ -9,6 +9,17 @@ is_zero_oid() {
   [[ "$1" =~ ^0+$ ]]
 }
 
+is_full_ci_ref() {
+  case "$1" in
+    refs/heads/main|refs/tags/v*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 is_rust_path() {
   case "$1" in
     Cargo.toml|Cargo.lock|clippy.toml|rust-toolchain.toml|.cargo/*|crates/*|patches/*|*.rs)
@@ -22,7 +33,7 @@ is_rust_path() {
 
 is_frontend_path() {
   case "$1" in
-    desktop/*)
+    desktop/*|LICENSES/third-party-npm.json)
       return 0
       ;;
     *)
@@ -31,14 +42,41 @@ is_frontend_path() {
   esac
 }
 
+is_workflow_path() {
+  case "$1" in
+    .github/workflows/*|.github/check-action-pins.rb)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+add_desktop_changed_file() {
+  local rel="${1#desktop/}"
+  local existing
+  if [[ ${#desktop_changed_files[@]} -gt 0 ]]; then
+    for existing in "${desktop_changed_files[@]}"; do
+      if [[ "$existing" == "$rel" ]]; then
+        return 0
+      fi
+    done
+  fi
+  desktop_changed_files+=("$rel")
+}
+
 remote_exclude_arg="--remotes"
 if [[ -n "$(git for-each-ref --count=1 "refs/remotes/$remote_name")" ]]; then
   remote_exclude_arg="--remotes=$remote_name"
 fi
 
+full_ci_push=0
 rust_changed=0
 frontend_changed=0
+workflow_changed=0
 pushed_non_head=0
+desktop_changed_files=()
 head_oid="$(git rev-parse HEAD 2>/dev/null || true)"
 
 while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
@@ -47,6 +85,10 @@ while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
   if is_zero_oid "$local_oid"; then
     # Remote branch or tag deletion.
     continue
+  fi
+
+  if is_full_ci_ref "$remote_ref"; then
+    full_ci_push=1
   fi
 
   if [[ -n "$head_oid" && "$local_oid" != "$head_oid" ]]; then
@@ -69,25 +111,37 @@ while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
     done < <(git log --format= --name-only -z "$local_oid" --not "$remote_exclude_arg")
   fi
 
-  for path in "${changed_paths[@]}"; do
-    if is_rust_path "$path"; then
-      rust_changed=1
-    fi
-    if is_frontend_path "$path"; then
-      frontend_changed=1
-    fi
-    if [[ "$rust_changed" -eq 1 && "$frontend_changed" -eq 1 ]]; then
-      break
-    fi
-  done
-
-  if [[ "$rust_changed" -eq 1 && "$frontend_changed" -eq 1 ]]; then
-    break
+  if [[ ${#changed_paths[@]} -gt 0 ]]; then
+    for path in "${changed_paths[@]}"; do
+      if is_rust_path "$path"; then
+        rust_changed=1
+      fi
+      if is_frontend_path "$path"; then
+        frontend_changed=1
+        if [[ "$path" == desktop/* ]]; then
+          add_desktop_changed_file "$path"
+        fi
+      fi
+      if is_workflow_path "$path"; then
+        workflow_changed=1
+      fi
+    done
   fi
 done
 
-if [[ "$rust_changed" -eq 0 && "$frontend_changed" -eq 0 ]]; then
+if [[ "$workflow_changed" -eq 0 && "$rust_changed" -eq 0 && "$frontend_changed" -eq 0 ]]; then
   exit 0
+fi
+
+if [[ "$workflow_changed" -eq 1 ]]; then
+  if ! command -v ruby >/dev/null 2>&1; then
+    echo "pre-push: ruby not found in PATH." >&2
+    exit 1
+  fi
+
+  echo "pre-push: GitHub workflow changes detected; running 'ruby .github/check-action-pins.rb'..." >&2
+  echo "pre-push: (bypass once with 'git push --no-verify')" >&2
+  ruby .github/check-action-pins.rb
 fi
 
 if [[ "$rust_changed" -eq 1 ]]; then
@@ -98,12 +152,18 @@ if [[ "$rust_changed" -eq 1 ]]; then
 
   dirty_rust="$(git status --porcelain -- Cargo.toml Cargo.lock clippy.toml rust-toolchain.toml .cargo crates patches '*.rs')"
   if [[ "$pushed_non_head" -eq 1 || -n "$dirty_rust" ]]; then
-    echo "pre-push: note — running Rust lint checks against the current working tree." >&2
+    echo "pre-push: note — running Rust checks against the current working tree." >&2
   fi
 
-  echo "pre-push: Rust changes detected; running 'cargo xtask check-rust --only lint'..." >&2
-  echo "pre-push: (bypass once with 'git push --no-verify')" >&2
-  CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint
+  if [[ "$full_ci_push" -eq 1 ]]; then
+    echo "pre-push: Rust changes on main/release tag; running full CI check 'cargo xtask check-rust'..." >&2
+    echo "pre-push: (bypass once with 'git push --no-verify')" >&2
+    CARGO_BUILD_WARNINGS=deny cargo xtask check-rust
+  else
+    echo "pre-push: Rust changes detected; running 'cargo xtask check-rust --only lint'..." >&2
+    echo "pre-push: (bypass once with 'git push --no-verify')" >&2
+    CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint
+  fi
 fi
 
 if [[ "$frontend_changed" -eq 1 ]]; then
@@ -112,21 +172,31 @@ if [[ "$frontend_changed" -eq 1 ]]; then
     exit 1
   fi
 
-  dirty_frontend="$(git status --porcelain -- 'desktop/*')"
+  dirty_frontend="$(git status --porcelain -- 'desktop/*' LICENSES/third-party-npm.json)"
   if [[ "$pushed_non_head" -eq 1 || -n "$dirty_frontend" ]]; then
-    echo "pre-push: note — running frontend static checks against the current working tree." >&2
+    echo "pre-push: note — running frontend checks against the current working tree." >&2
   fi
 
-  echo "pre-push: Frontend changes detected; running static checks (format, egress, i18n, lint, typecheck)..." >&2
-  echo "pre-push: (bypass once with 'git push --no-verify')" >&2
-  pnpm --dir desktop username-fonts:check
-  pnpm --dir desktop format:check
-  pnpm --dir desktop egress:check
-  pnpm --dir desktop url-tracking:check
-  pnpm --dir desktop generated:headers
-  pnpm --dir desktop i18n:check
-  pnpm --dir desktop i18n:types:check
-  pnpm --dir desktop lint:frontend
-  pnpm --dir desktop typecheck
-  pnpm --dir desktop typecheck:electron
+  if [[ "$full_ci_push" -eq 1 ]]; then
+    echo "pre-push: Frontend changes on main/release tag; running full CI check 'pnpm --dir desktop check'..." >&2
+    echo "pre-push: (bypass once with 'git push --no-verify')" >&2
+    pnpm --dir desktop check
+  else
+    echo "pre-push: Frontend changes detected; running static checks and related tests..." >&2
+    echo "pre-push: (bypass once with 'git push --no-verify')" >&2
+    pnpm --dir desktop username-fonts:check
+    pnpm --dir desktop format:check
+    pnpm --dir desktop egress:check
+    pnpm --dir desktop url-tracking:check
+    pnpm --dir desktop licenses:check:frontend
+    pnpm --dir desktop generated:headers
+    pnpm --dir desktop i18n:check
+    pnpm --dir desktop i18n:types:check
+    pnpm --dir desktop lint:frontend
+    pnpm --dir desktop typecheck
+    pnpm --dir desktop typecheck:electron
+    if [[ ${#desktop_changed_files[@]} -gt 0 ]]; then
+      pnpm --dir desktop exec vitest related --run --passWithNoTests "${desktop_changed_files[@]}"
+    fi
+  fi
 fi

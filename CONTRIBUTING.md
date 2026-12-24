@@ -26,7 +26,7 @@ Thank you for your interest in contributing to Tungstn. Before opening a pull re
    git config core.hooksPath .githooks
    ```
    - `pre-commit`: runs `rustfmt --check` on staged `.rs` files and formatting + TS/TSX/JS/JSON syntax checks on staged `desktop/` files (<1s; skipped when unrelated files are staged).
-   - `pre-push`: runs `CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint` (egress audit, `rustfmt`, `clippy`, `rustdoc -Dwarnings`) when pushed commits touch Rust/Cargo files, and static frontend checks (`format:check`, `egress:check`, `generated:headers`, `i18n:check`, `i18n:types:check`, `lint:frontend`, `typecheck`, `typecheck:electron`) when pushed commits touch `desktop/`. Bypass once with `--no-verify`.
+   - `pre-push`: on feature branches, runs `CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint` when pushed commits touch Rust/Cargo files, static frontend checks (`username-fonts:check`, `format:check`, `egress:check`, `url-tracking:check`, `licenses:check:frontend`, `generated:headers`, `i18n:check`, `i18n:types:check`, `lint:frontend`, `typecheck`, `typecheck:electron`) plus `vitest related` when pushed commits touch `desktop/`, and `ruby .github/check-action-pins.rb` when workflows change. On pushes to `main` or `v*` release tags, upgrades to full CI parity (`CARGO_BUILD_WARNINGS=deny cargo xtask check-rust` for Rust changes and `pnpm --dir desktop check` including the full Vitest suite for frontend changes). Bypass once with `--no-verify`.
 
 ## Supply-Chain & Dependency Rules
 
