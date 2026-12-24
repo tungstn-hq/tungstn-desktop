@@ -101,6 +101,7 @@ jobs:
         env:
           DIST_REPO: ${{ vars.TUNGSTN_RELEASE_REPOSITORY }}
           PROTECTED: ${{ github.ref_protected }}
+          MACOS_RELEASE_RUNNER: ${{ vars.TUNGSTN_MACOS_RELEASE_RUNNER }}
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
@@ -135,10 +136,22 @@ jobs:
             echo "repository=${DIST_REPO#*/}" >> "$GITHUB_OUTPUT"
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
+          macos_os="macos-26"
+          if [[ "$release" == "true" && -n "$MACOS_RELEASE_RUNNER" ]]; then
+            case "$MACOS_RELEASE_RUNNER" in
+              macos-15|macos-15-xlarge|macos-26|macos-26-xlarge)
+                macos_os="$MACOS_RELEASE_RUNNER"
+                ;;
+              *)
+                echo "Unsupported TUNGSTN_MACOS_RELEASE_RUNNER: $MACOS_RELEASE_RUNNER" >&2
+                exit 1
+                ;;
+            esac
+          fi
           linux='{"os":"ubuntu-24.04","platform":"linux","arch":"x64","node_platform":"linux","label":"Linux x64","xtask_cmd":"build-linux"}'
           windows='{"os":"windows-2025","platform":"windows","arch":"x64","node_platform":"win32","label":"Windows x64","xtask_cmd":"build-win"}'
-          macos='{"os":"macos-26","platform":"macos","arch":"arm64","node_platform":"darwin","label":"macOS arm64","xtask_cmd":"build-mac"}'
-          macos_check='{"os":"macos-26","platform":"macos"}'
+          macos="{\"os\":\"$macos_os\",\"platform\":\"macos\",\"arch\":\"arm64\",\"node_platform\":\"darwin\",\"label\":\"macOS arm64\",\"xtask_cmd\":\"build-mac\"}"
+          macos_check="{\"os\":\"$macos_os\",\"platform\":\"macos\"}"
           windows_check='{"os":"windows-2025","platform":"windows"}'
 
           # Keep fallback matrices non-empty when skipped by has_sidecars / has_platform_checks.
