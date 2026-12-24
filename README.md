@@ -52,7 +52,37 @@ Prebuilt desktop installers and companion corresponding-source archives are publ
 | macOS | `arm64` (Apple silicon) | DMG + updater ZIP (Developer ID notarized or FOSS ad-hoc Ed25519) |
 | Windows | `x64` | NSIS installer (Authenticode per-user/machine-wide or FOSS per-user Ed25519) |
 
-See [docs/releases/desktop-updates.md](docs/releases/desktop-updates.md) for installation steps, automatic update modes (`Auto-update`, `Download only`, `Disable automatic updates`), manual `SHA256SUMS` verification, and profile upgrade notes. Distribution releases verify updates across all three platforms using Ed25519-signed manifests and SHA-512 digests, with optional Apple Developer ID notarization and Windows Authenticode publisher verification (via `tungstn-system-helper.exe`) controlled by explicit fail-closed signing modes.
+### Installing
+
+#### Linux (x64)
+
+Install the latest verified AppImage directly into your app drawer (verifies `SHA256SUMS.sig` with Ed25519 and the AppImage's SHA-256 digest, installs to `~/Applications/Tungstn.AppImage`, extracts the icon, and registers the `.desktop` launcher + `tungstn://` URL handler):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tungstn-hq/tungstn-desktop/main/scripts/install-linux.sh | sh
+```
+
+Requires FUSE2 (`sudo pacman -S fuse2` on Arch, `sudo apt install libfuse2t64` on Ubuntu/Debian, `sudo dnf install fuse-libs` on Fedora). To uninstall while keeping your profile and keyring:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tungstn-hq/tungstn-desktop/main/scripts/install-linux.sh | sh -s -- --uninstall
+```
+
+You can also download the `.AppImage` manually from [GitHub Releases](https://github.com/tungstn-hq/tungstn-desktop/releases/latest) into a writable directory (such as `~/Applications/`), run `chmod +x`, and launch it.
+
+#### macOS (Apple silicon)
+
+Download `Tungstn-<version>-mac-arm64.dmg` from [GitHub Releases](https://github.com/tungstn-hq/tungstn-desktop/releases/latest), open it, and drag `Tungstn Desktop.app` into `/Applications` (or a writable `~/Applications`). For ad-hoc signed FOSS releases, clear browser quarantine once after the first download:
+
+```sh
+xattr -cr "/Applications/Tungstn Desktop.app"
+```
+
+#### Windows (x64)
+
+Download and run `Tungstn-<version>-win-x64.exe` from [GitHub Releases](https://github.com/tungstn-hq/tungstn-desktop/releases/latest). For FOSS Ed25519 releases without an Authenticode certificate, Windows SmartScreen may show a warning on the first download (**More info → Run anyway**); subsequent in-app updates are Ed25519-verified and install silently.
+
+See [docs/releases/desktop-updates.md](docs/releases/desktop-updates.md) for automatic update modes (`Auto-update`, `Download only`, `Disable automatic updates`), manual `SHA256SUMS` verification, and profile upgrade notes. Distribution releases verify updates across all three platforms using Ed25519-signed manifests and SHA-512 digests, with optional Apple Developer ID notarization and Windows Authenticode publisher verification (via `tungstn-system-helper.exe`) controlled by explicit fail-closed signing modes.
 
 ## Architecture
 
