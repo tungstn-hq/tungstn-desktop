@@ -335,7 +335,7 @@ describe("TextMessage", () => {
     expect(revokeSpy).toHaveBeenCalledWith(cachedBlobUrl);
   });
 
-  it("auto-loads session-approved GIFs expanded even when uncached and collapseImagesByDefault is true", async () => {
+  it("starts session-approved GIFs collapsed with zero IPC when collapseImagesByDefault is true, and auto-loads them expanded when false", async () => {
     const webpUrl = "https://media0.giphy.com/media/abc/giphy.webp";
     approveRemoteAnimatedImageForSession("client-1", webpUrl);
     mockLoadRemoteAnimatedImage.mockResolvedValue({
@@ -349,7 +349,7 @@ describe("TextMessage", () => {
         createElement(TextMessage, {
           clientId: "client-1",
           roomId: "!room:example",
-          eventId: "$sent",
+          eventId: "$sent-collapsed",
           body: webpUrl,
           formattedBody: null,
           format: null,
@@ -364,12 +364,54 @@ describe("TextMessage", () => {
         }),
       );
     });
+    await flushPromises();
 
+    // Honors collapseImagesByDefault from the first frame with zero flash and zero IPC.
+    expect(container.querySelector("[data-image-collapsed='true']")).not.toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(mockLoadRemoteAnimatedImage).not.toHaveBeenCalled();
+
+    // Expanding loads and reveals the GIF in a single click.
+    const expandButton = container.querySelector<HTMLButtonElement>("[data-image-expand-action='true']");
+    await act(async () => {
+      expandButton?.click();
+    });
     await vi.waitFor(() => {
       expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toMatch(/^blob:/);
     });
     expect(container.querySelector("[data-image-collapsed='true']")).toBeNull();
     expect(mockLoadRemoteAnimatedImage).toHaveBeenCalledExactlyOnceWith(webpUrl);
+
+    // With collapseImagesByDefault: false, an uncached session-approved GIF still auto-loads expanded.
+    mockLoadRemoteAnimatedImage.mockClear();
+    const webpUrl2 = "https://media0.giphy.com/media/def/giphy.webp";
+    approveRemoteAnimatedImageForSession("client-1", webpUrl2);
+    await act(async () => {
+      root.render(
+        createElement(TextMessage, {
+          clientId: "client-1",
+          roomId: "!room:example",
+          eventId: "$sent-expanded",
+          body: webpUrl2,
+          formattedBody: null,
+          format: null,
+          autoplayGifs: true,
+          collapseImagesByDefault: false,
+          previewMedia: true,
+          previewUrls: true,
+          autoLoadRemoteGifLinks: false,
+          roomEmoticonMap: new Map(),
+          mentionedUserIds: [],
+          roomMention: false,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toMatch(/^blob:/);
+    });
+    expect(container.querySelector("[data-image-collapsed='true']")).toBeNull();
+    expect(mockLoadRemoteAnimatedImage).toHaveBeenCalledExactlyOnceWith(webpUrl2);
   });
 
   it("lazy-loads via IntersectionObserver when autoLoadRemoteGifLinks is true and defers IPC when collapsed", async () => {
@@ -789,7 +831,7 @@ describe("TextMessage", () => {
     expect(container.querySelector("code")?.textContent).toBe("x");
   });
 
-  it("renders an aliased cached preview uncollapsed with zero IPC and upgrades on Load full image or Always allow", async () => {
+  it("starts an aliased cached preview collapsed when collapseImagesByDefault is true, reveals preview on expand with zero IPC, and upgrades on Load full image", async () => {
     const previewUrl = "https://matrix.tungstn.io/gif-search/media/1.sig/tok.gif";
     const fullUrl = "https://i.pinimg.com/originals/sent.gif";
     const seeded = await loadRemoteAnimatedImageForClient("client-1", previewUrl, {
@@ -824,6 +866,18 @@ describe("TextMessage", () => {
           roomMention: false,
         }),
       );
+    });
+
+    // Starts collapsed immediately with zero IPC and hides the alias bar while collapsed.
+    expect(mockLoadRemoteAnimatedImage).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-image-collapsed='true']")).not.toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[data-remote-image-preview-alias-bar='true']")).toBeNull();
+
+    // Expanding reveals the cached preview and alias bar with zero IPC.
+    const expandButton = container.querySelector<HTMLButtonElement>("[data-image-expand-action='true']");
+    await act(async () => {
+      expandButton?.click();
     });
 
     expect(mockLoadRemoteAnimatedImage).not.toHaveBeenCalled();
@@ -871,7 +925,7 @@ describe("TextMessage", () => {
     expect(useTrustedRemoteGifOriginsStore.getState().isOriginTrusted("client-1", "https://i.pinimg.com")).toBe(false);
   });
 
-  it("auto-upgrades an aliased preview when autoLoadRemoteGifLinks is true", async () => {
+  it("defers auto-upgrade of an aliased preview while collapsed and stays expanded after upgrading on expand", async () => {
     const previewUrl = "https://matrix.tungstn.io/gif-search/media/2.sig/tok.gif";
     const fullUrl = "https://media1.tenor.com/m/abc/full.gif";
     const seeded = await loadRemoteAnimatedImageForClient("client-1", previewUrl, {
@@ -913,12 +967,81 @@ describe("TextMessage", () => {
         }),
       );
     });
+    await flushPromises();
+
+    // Must start collapsed with zero flash and zero eager full-res IPC while collapsed.
+    expect(container.querySelector("[data-image-collapsed='true']")).not.toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[data-remote-image-preview-alias-bar='true']")).toBeNull();
+    expect(mockLoadRemoteAnimatedImage).not.toHaveBeenCalled();
+
+    // Clicking Expand triggers auto-upgrade and keeps the upgraded full-res GIF expanded (no re-collapse).
+    const expandButton = container.querySelector<HTMLButtonElement>("[data-image-expand-action='true']");
+    await act(async () => {
+      expandButton?.click();
+    });
 
     await vi.waitFor(() => {
       expect(container.querySelector("[data-remote-image-preview-alias-bar='true']")).toBeNull();
+      const src = container.querySelector<HTMLImageElement>("img")?.getAttribute("src");
+      expect(src).toMatch(/^blob:/);
+      expect(src).not.toBe(previewBlobUrl);
     });
     expect(mockLoadRemoteAnimatedImage).toHaveBeenCalledExactlyOnceWith(fullUrl);
-    expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src")).not.toBe(previewBlobUrl);
+    expect(container.querySelector("[data-image-collapsed='true']")).toBeNull();
+
+    // With collapseImagesByDefault: false, an aliased preview auto-upgrades immediately while expanded.
+    mockLoadRemoteAnimatedImage.mockClear();
+    const previewUrl2 = "https://matrix.tungstn.io/gif-search/media/2b.sig/tok.gif";
+    const fullUrl2 = "https://media1.tenor.com/m/def/full.gif";
+    const seeded2 = await loadRemoteAnimatedImageForClient("client-1", previewUrl2, {
+      loader: async () => ({
+        ok: true,
+        bytes: new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]),
+        mimeType: "image/gif",
+      }),
+    });
+    expect(seeded2.ok).toBe(true);
+    if (!seeded2.ok) return;
+    const previewBlobUrl2 = seeded2.handle.objectUrl;
+    expect(aliasCachedRemoteAnimatedImagePreview("client-1", previewUrl2, fullUrl2)).toBe(true);
+    seeded2.handle.release();
+
+    mockLoadRemoteAnimatedImage.mockResolvedValueOnce({
+      ok: true,
+      bytes: new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02]),
+      mimeType: "image/gif",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(TextMessage, {
+          clientId: "client-1",
+          roomId: "!room:example",
+          eventId: "$aliased-auto-expanded",
+          body: fullUrl2,
+          formattedBody: null,
+          format: null,
+          autoplayGifs: true,
+          collapseImagesByDefault: false,
+          previewMedia: true,
+          previewUrls: true,
+          autoLoadRemoteGifLinks: true,
+          roomEmoticonMap: new Map(),
+          mentionedUserIds: [],
+          roomMention: false,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-remote-image-preview-alias-bar='true']")).toBeNull();
+      const src = container.querySelector<HTMLImageElement>("img")?.getAttribute("src");
+      expect(src).toMatch(/^blob:/);
+      expect(src).not.toBe(previewBlobUrl2);
+    });
+    expect(mockLoadRemoteAnimatedImage).toHaveBeenCalledExactlyOnceWith(fullUrl2);
+    expect(container.querySelector("[data-image-collapsed='true']")).toBeNull();
   });
 
   it("auto-loads timeline GIFs matching a trusted subdomain wildcard without matching suffix spoofs", async () => {

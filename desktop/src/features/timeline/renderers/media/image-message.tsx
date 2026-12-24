@@ -128,6 +128,7 @@ export function CollapsedImageMessage({
 export function ImageMessage({
   autoplayGifs,
   collapseImagesByDefault = false,
+  onCollapsedChange,
   body,
   clientId,
   url,
@@ -145,6 +146,7 @@ export function ImageMessage({
 }: {
   autoplayGifs: boolean;
   collapseImagesByDefault?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
   body: string;
   clientId?: string | null;
   url: string;
@@ -175,6 +177,7 @@ export function ImageMessage({
   const toggleCollapsed = (next: boolean) => {
     restoreDisclosureFocus.current = true;
     setCollapsed(next);
+    onCollapsedChange?.(next);
   };
   const collapseResetRef = useRef({ collapseImagesByDefault, sourceJson, url });
   const [viewerOpen, setViewerOpen] = useState(false);

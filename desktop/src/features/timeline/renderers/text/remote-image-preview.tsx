@@ -51,12 +51,17 @@ export function RemoteImagePreview({
   const handleRef = useRef<RemoteAnimatedImageHandle | null>(null);
   const mountedRef = useRef(true);
   const requestTokenRef = useRef(0);
+  const collapseImagesByDefaultRef = useRef(collapseImagesByDefault);
+  const prevCollapseImagesByDefaultRef = useRef(collapseImagesByDefault);
 
   const [handle, setHandle] = useState<RemoteAnimatedImageHandle | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const [failureReason, setFailureReason] = useState<RemoteAnimatedImageFailureReason | null>(null);
   const [loadTrigger, setLoadTrigger] = useState<LoadTrigger>("none");
   const [expandedFromCollapsed, setExpandedFromCollapsed] = useState(false);
+  const [imageCollapsed, setImageCollapsed] = useState(collapseImagesByDefault);
+
+  collapseImagesByDefaultRef.current = collapseImagesByDefault;
 
   const origin = useMemo(() => {
     try {
@@ -94,6 +99,7 @@ export function RemoteImagePreview({
   useLayoutEffect(() => {
     mountedRef.current = true;
     requestTokenRef.current += 1;
+    const defaultCollapsed = collapseImagesByDefaultRef.current;
     const cached = retainCachedRemoteAnimatedImage(clientId, url);
     if (cached) {
       installHandle(cached);
@@ -101,6 +107,7 @@ export function RemoteImagePreview({
       setStatus("idle");
       setFailureReason(null);
       setExpandedFromCollapsed(false);
+      setImageCollapsed(defaultCollapsed);
     } else {
       releaseCurrentHandle();
       setHandle(null);
@@ -108,6 +115,7 @@ export function RemoteImagePreview({
       setStatus("idle");
       setFailureReason(null);
       setExpandedFromCollapsed(false);
+      setImageCollapsed(defaultCollapsed);
     }
 
     return () => {
@@ -116,6 +124,13 @@ export function RemoteImagePreview({
       releaseCurrentHandle();
     };
   }, [clientId, installHandle, releaseCurrentHandle, url]);
+
+  useEffect(() => {
+    if (prevCollapseImagesByDefaultRef.current === collapseImagesByDefault) return;
+    prevCollapseImagesByDefaultRef.current = collapseImagesByDefault;
+    setExpandedFromCollapsed(false);
+    setImageCollapsed(collapseImagesByDefault);
+  }, [collapseImagesByDefault]);
 
   const triggerLoad = useCallback(async (
     trigger: "auto" | "session" | "manual",
@@ -127,6 +142,9 @@ export function RemoteImagePreview({
     const token = requestTokenRef.current + 1;
     requestTokenRef.current = token;
     setLoadTrigger(trigger);
+    if (trigger === "manual") {
+      setImageCollapsed(false);
+    }
     setFailureReason(null);
 
     const cached = retainCachedRemoteAnimatedImage(clientId, url, {
@@ -179,12 +197,20 @@ export function RemoteImagePreview({
   }, [clientId, installHandle, url]);
 
   useEffect(() => {
-    if (!sessionApproved || handle || handleRef.current || status !== "idle") return;
+    if (
+      !sessionApproved
+      || (collapseImagesByDefault && !expandedFromCollapsed)
+      || handle
+      || handleRef.current
+      || status !== "idle"
+    ) {
+      return;
+    }
     void triggerLoad("session", {
       bypassNegativeCache: false,
       priority: "high",
     });
-  }, [handle, sessionApproved, status, triggerLoad]);
+  }, [collapseImagesByDefault, expandedFromCollapsed, handle, sessionApproved, status, triggerLoad]);
 
   useEffect(() => {
     if (
@@ -232,24 +258,34 @@ export function RemoteImagePreview({
   }, [autoLoadEligible, collapseImagesByDefault, handle, sessionApproved, status, triggerLoad]);
 
   useEffect(() => {
-    if (!handle?.isPreviewAlias || !autoLoadEligible || status !== "idle") return;
+    if (
+      !handle?.isPreviewAlias
+      || !autoLoadEligible
+      || (collapseImagesByDefault && !expandedFromCollapsed)
+      || status !== "idle"
+    ) {
+      return;
+    }
     void triggerLoad("auto", {
       bypassNegativeCache: false,
       priority: "high",
     });
-  }, [autoLoadEligible, handle, status, triggerLoad]);
+  }, [autoLoadEligible, collapseImagesByDefault, expandedFromCollapsed, handle, status, triggerLoad]);
 
   useEffect(() => {
     if (
-      loadTrigger === "auto"
+      (loadTrigger === "auto" || loadTrigger === "session")
       && status === "loading"
-      && (!autoLoadEligible || (collapseImagesByDefault && !handle?.isPreviewAlias))
+      && (
+        (loadTrigger === "auto" && !autoLoadEligible)
+        || (collapseImagesByDefault && !expandedFromCollapsed)
+      )
     ) {
       requestTokenRef.current += 1;
       setStatus("idle");
       setLoadTrigger("none");
     }
-  }, [autoLoadEligible, collapseImagesByDefault, handle, loadTrigger, status]);
+  }, [autoLoadEligible, collapseImagesByDefault, expandedFromCollapsed, loadTrigger, status]);
 
   let failureHint: string | null = null;
   if (status === "failed" && failureReason !== null) {
@@ -286,14 +322,12 @@ export function RemoteImagePreview({
 
   if (handle) {
     const shouldCollapse = (
-      handle.isPreviewAlias
-      || loadTrigger === "manual"
-      || loadTrigger === "session"
+      loadTrigger === "manual"
       || expandedFromCollapsed
-      || sessionApproved
     )
       ? false
       : collapseImagesByDefault;
+    const showAliasBar = handle.isPreviewAlias && !shouldCollapse && !imageCollapsed;
 
     const showAliasAlwaysAllow = !originTrusted && status !== "loading" && Boolean(origin);
     let upgradeLabel: string = t("timeline.media.image.loadFullImage", {
@@ -312,6 +346,10 @@ export function RemoteImagePreview({
         <ImageMessage
           autoplayGifs={autoplayGifs}
           collapseImagesByDefault={shouldCollapse}
+          onCollapsedChange={(nextCollapsed) => {
+            setImageCollapsed(nextCollapsed);
+            setExpandedFromCollapsed(!nextCollapsed);
+          }}
           body={url}
           url={url}
           externalPreviewData={handle.objectUrl}
@@ -322,7 +360,7 @@ export function RemoteImagePreview({
           height={null}
           previewMedia
         />
-        {handle.isPreviewAlias && (
+        {showAliasBar && (
           <div
             data-remote-image-preview-alias-bar="true"
             className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
@@ -394,9 +432,8 @@ export function RemoteImagePreview({
   }
 
   if (
-    autoLoadEligible
+    (autoLoadEligible || sessionApproved)
     && collapseImagesByDefault
-    && !sessionApproved
     && !expandedFromCollapsed
     && status === "idle"
   ) {
@@ -408,6 +445,7 @@ export function RemoteImagePreview({
           imageType={getImageTypeLabel(url, remoteAnimatedImageMimeType(url))}
           onExpand={() => {
             setExpandedFromCollapsed(true);
+            setImageCollapsed(false);
             void triggerLoad("manual", {
               bypassNegativeCache: false,
               priority: "high",
