@@ -24,7 +24,10 @@ const bytes = Buffer.from("installer fixture");
 const digest = createHash("sha512").update(bytes).digest("base64");
 function manifest(platform, version = "1.0.1") {
   const url = "Tungstn-" + version + "-" + release.targets[platform].suffix;
-  return { version, path: url, sha512: digest, files: [{ url, size: bytes.length, sha512: digest }] };
+  const fileEntry = platform === "linux"
+    ? { url, size: bytes.length, sha512: digest, blockMapSize: 8 }
+    : { url, size: bytes.length, sha512: digest };
+  return { version, path: url, sha512: digest, files: [fileEntry] };
 }
 const dirs = [];
 function stageReleaseFixture(dir, version = "1.0.1") {

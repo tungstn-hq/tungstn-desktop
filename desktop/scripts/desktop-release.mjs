@@ -116,7 +116,8 @@ export async function validatePackages(dir, releaseTag, publicKey) {
     expected.add(file.url);
     expected.add(target.manifest);
     expected.add(target.manifest + ".sig");
-    if (platform !== "linux" || file.blockMapSize != null || existsSync(fullPath + ".blockmap")) {
+    // AppImage embeds its blockmap inside the binary and still records blockMapSize in latest-linux.yml.
+    if (platform !== "linux" || existsSync(fullPath + ".blockmap")) {
       expected.add(file.url + ".blockmap");
     }
     if (platform === "darwin") expected.add(file.url.replace(/\.zip$/, ".dmg"));
@@ -204,7 +205,10 @@ async function promote(repo, dir) {
     const args = ["release", "create", tag, "--repo", repo, "--draft", "--title", "Tungstn " + version, "--notes", body];
     if (source.toLowerCase() === repo.toLowerCase()) args.push("--verify-tag");
     gh(args);
-    remote = matchingRelease();
+    for (let attempt = 0; attempt < 6 && !remote?.draft; attempt++) {
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 2000));
+      remote = matchingRelease();
+    }
     assert.ok(remote?.draft, "Could not locate the new draft");
   }
   for (const name of local.keys()) {
