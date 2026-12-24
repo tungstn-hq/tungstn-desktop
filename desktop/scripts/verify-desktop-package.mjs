@@ -51,7 +51,7 @@ function nativeBinary(file) {
     assert.match(run("file", ["-Lb", file]), /ELF 64-bit.*x86-64/);
     assert.ok(statSync(file).mode & 0o111, file);
   } else if (platform === "darwin") {
-    run("lipo", ["-verify_arch", "arm64", file]);
+    run("lipo", [file, "-verify_arch", "arm64"]);
     const identity = spawnSync("codesign", ["-d", "--verbose=4", file], { encoding: "utf8" });
     assert.equal(identity.status, 0, file);
     if (macSigningMode === "developer-id") {
@@ -302,8 +302,13 @@ if (platform === "linux") {
   const nsis = args => spawnSync(pkg, args, { timeout: 240000, windowsVerbatimArguments: true });
 
   if (windowsSigningMode === "ed25519") {
-    nativeBinary(pkg);
+    assert.ok(statSync(pkg).size > 0, pkg);
     const pkgBytes = readFileSync(pkg);
+    assert.equal(pkgBytes.toString("ascii", 0, 2), "MZ", pkg);
+    const peOffset = pkgBytes.readUInt32LE(60);
+    assert.equal(pkgBytes.toString("ascii", peOffset, peOffset + 4), "PE\0\0", pkg);
+    // NSIS produces a 32-bit x86 (0x014c) installer stub that unpacks the x64 app verified in inspectResources().
+    assert.ok([0x014c, 0x8664].includes(pkgBytes.readUInt16LE(peOffset + 4)), pkg);
     const pkgSha512 = createHash("sha512").update(pkgBytes).digest("base64");
     const sameVersionRequest = Buffer.from(JSON.stringify({
       file: pkg,

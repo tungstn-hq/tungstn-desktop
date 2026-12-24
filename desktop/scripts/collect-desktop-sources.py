@@ -1,5 +1,6 @@
 """Attach locked third-party inputs and their notices to the matching platform package."""
 import argparse
+import hashlib
 import importlib.util
 import io
 import json
@@ -118,6 +119,45 @@ def stage_webrtc(destination, env_file, tools, reuse_staged=False):
         out.write("LK_CUSTOM_WEBRTC=" + str(staged_dir.resolve()) + "\n")
 
 
+def tar_content_sha256(path):
+    """Hash a gzip tar's logical entries and file bytes, ignoring non-deterministic archive timestamps."""
+    digest = hashlib.sha256()
+    with tarfile.open(path, "r:gz") as archive:
+        for member in sorted(archive.getmembers(), key=lambda entry: entry.name):
+            digest.update(
+                member.name.encode("utf-8")
+                + b"\0"
+                + member.type
+                + b"\0"
+                + member.linkname.encode("utf-8")
+                + b"\0"
+            )
+            if member.isfile():
+                extracted = archive.extractfile(member)
+                assert extracted is not None
+                file_hash = hashlib.sha256()
+                size = 0
+                while chunk := extracted.read(65536):
+                    size += len(chunk)
+                    file_hash.update(chunk)
+                digest.update(str(size).encode("ascii") + b"\0" + file_hash.digest())
+    return digest.hexdigest()
+
+
+def verified_tar_content_archive(url, cached_path, content_digest, tools):
+    """Verify dynamic Gitiles tarballs by their deterministic decompressed member tree."""
+    if cached_path.exists() and tar_content_sha256(cached_path) == content_digest:
+        return cached_path
+    cached_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="source-download-", dir=cached_path.parent) as temporary:
+        downloaded = Path(temporary) / cached_path.name
+        tools.download_to_path(url, downloaded, timeout=120)
+        if tar_content_sha256(downloaded) != content_digest:
+            raise SystemExit(f"Archive content checksum mismatch: {url}")
+        downloaded.replace(cached_path)
+    return cached_path
+
+
 def add_upstream_inputs(bundle, tools, npm_versions):
     # npm ships compiled AdGuard bundles and platform-specific libvips binaries. Preserve
     # their upstream sources, build recipes and the exact patches used by sharp-libvips.
@@ -138,7 +178,10 @@ def add_upstream_inputs(bundle, tools, npm_versions):
         if "webrtcPlatform" in item:
             continue
         name = item["name"]
-        file = tools.verified_archive(item["url"], CACHE / name, item["sha256"])
+        if "contentSha256" in item:
+            file = verified_tar_content_archive(item["url"], CACHE / name, item["contentSha256"], tools)
+        else:
+            file = tools.verified_archive(item["url"], CACHE / name, item["sha256"])
         if name.startswith("chiptune3-"):
             with tarfile.open(file) as chiptune:
                 installed = (DESKTOP / "public/chiptune3/libopenmpt.worklet.js").read_bytes()
@@ -182,8 +225,13 @@ def collect(notices, output, tools):
                 # Individual crate directories omit workspace manifests, shared licenses and build scripts.
                 with tempfile.TemporaryDirectory() as tmp:
                     archive = Path(tmp) / "workspace.tar.gz"
-                    subprocess.run(["git", "archive", "--format=tar.gz", "--output", str(archive), revision],
-                                   cwd=command("git", "rev-parse", "--show-toplevel", cwd=package).strip(), check=True)
+                    subprocess.run([
+                        "git",
+                        "-c", "filter.lfs.smudge=",
+                        "-c", "filter.lfs.process=",
+                        "-c", "filter.lfs.required=false",
+                        "archive", "--format=tar.gz", "--output", str(archive), revision,
+                    ], cwd=command("git", "rev-parse", "--show-toplevel", cwd=package).strip(), check=True)
                     bundle.add(archive, "cargo/workspaces/" + revision + ".tar.gz")
                 git_sources.add(pkg["source"])
             inventory.append({"package": pkg["name"], "version": pkg["version"], "source": pkg["source"],

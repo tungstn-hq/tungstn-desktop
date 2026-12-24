@@ -197,7 +197,7 @@
   {
     "name": "electron-ffmpeg-9db86ce5.tar.gz",
     "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+archive/9db86ce5b5b454dfc96c435f9f0723012980c37f.tar.gz",
-    "sha256": "038039297000734c7d14ee338993b6fc847d5569e858da8d8cebcd13cca4f28b"
+    "contentSha256": "100d248d2f01fe21be45a41108cc89af8e5c582f2241df050676214d25a5b903"
   },
   {
     "name": "expat-2.6.3.tar.xz",
@@ -252,7 +252,7 @@
   {
     "name": "webrtc-ffmpeg-ad41607c.tar.gz",
     "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+archive/ad41607c61898cf7150e0fb20fe4bbabd44922a3.tar.gz",
-    "sha256": "bc6bca824d1720a4f4eb5f20604396e76d059337e5f90f0291e2c3fb8db9bbd7"
+    "contentSha256": "4f5dae57410732bf726d05da008700d26ad354d8f5830d3711c0044fcb88f7d9"
   },
   {
     "name": "chromium-156.0.8078.149-DEPS",
