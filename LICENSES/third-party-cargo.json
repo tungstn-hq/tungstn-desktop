@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "ecosystem": "cargo",
   "generator": "desktop/scripts/generate-third-party-notices.mjs",
-  "cargoLockSha256": "8ff04e4138dd330f11c3280d4cdce544e46beda6cf4cc33f6747b92bb81211cd",
-  "packagesSha256": "14e0dfb5f9e362735e92baa3c1ced6caa4df5f4bef41fcac477b542681c6632a",
+  "cargoLockSha256": "eb23a0fe11f1e871c9ff95e34a04c400628ceb9222a8040c50d0f0e1019c002c",
+  "packagesSha256": "173e45e7a094a289b7c7a314305981fcaf9c14f027ba9bb4b27fa3f015935bec",
   "packageCount": 665,
   "directCount": 73,
   "packages": [
@@ -6940,7 +6940,7 @@
     },
     {
       "name": "xxhash-rust",
-      "version": "0.8.15",
+      "version": "0.8.21",
       "license": "BSL-1.0",
       "direct": false,
       "source": "crates.io",
