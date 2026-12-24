@@ -87,6 +87,27 @@ pub(crate) fn require_machine_publisher(
     publisher.context("Machine updates require an Authenticode publisher")
 }
 
+pub(crate) const VS_FIXEDFILEINFO_SIGNATURE: u32 = 0xFEEF_04BD;
+pub(crate) const VS_FIXEDFILEINFO_STRUC_VERSION: u32 = 0x0001_0000;
+
+/// Validates the fixed-file-info header returned by `VerQueryValueW(L"\\")`.
+///
+/// NSIS's `CResourceVersionInfo` zero-initializes `VS_FIXEDFILEINFO` and leaves
+/// `dwStrucVersion` as `0`, whereas standard Windows resource compilers and
+/// `resedit` write `VS_FFI_STRUCVERSION` (`0x0001_0000`). Both are accepted as
+/// long as `dwSignature` matches `VS_FFI_SIGNATURE` (`0xFEEF_04BD`).
+pub(crate) fn validate_fixed_version_header(
+    dw_signature: u32,
+    dw_struc_version: u32,
+) -> Result<()> {
+    ensure!(
+        dw_signature == VS_FIXEDFILEINFO_SIGNATURE
+            && matches!(dw_struc_version, 0 | VS_FIXEDFILEINFO_STRUC_VERSION),
+        "Invalid fixed version signature"
+    );
+    Ok(())
+}
+
 /// Checks whether a PE executable contains an embedded Authenticode certificate
 /// table (`IMAGE_DIRECTORY_ENTRY_SECURITY`). Used to fail closed so an offline
 /// revocation error on an Authenticode-signed helper can never treat it as
@@ -279,5 +300,20 @@ mod tests {
                 .expect("signed PE32 should parse")
         );
         assert!(pe_has_authenticode_directory(&mut Cursor::new(b"not a PE".to_vec())).is_err());
+    }
+
+    #[test]
+    fn fixed_version_header_accepts_standard_and_nsis_zero_struc_version() {
+        assert!(
+            validate_fixed_version_header(
+                VS_FIXEDFILEINFO_SIGNATURE,
+                VS_FIXEDFILEINFO_STRUC_VERSION
+            )
+            .is_ok()
+        );
+        assert!(validate_fixed_version_header(VS_FIXEDFILEINFO_SIGNATURE, 0).is_ok());
+        assert!(validate_fixed_version_header(VS_FIXEDFILEINFO_SIGNATURE, 0x0002_0000).is_err());
+        assert!(validate_fixed_version_header(0, VS_FIXEDFILEINFO_STRUC_VERSION).is_err());
+        assert!(validate_fixed_version_header(0xDEAD_BEEF, 0).is_err());
     }
 }

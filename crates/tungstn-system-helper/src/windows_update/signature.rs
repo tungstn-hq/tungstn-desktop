@@ -2,7 +2,9 @@
 //! signature that passed verification. A second signature or a timestamp signer
 //! must never supply the certificate used for pinning.
 use super::{local_file, wide};
-use crate::windows_update_policy::{InstallerVersion, pe_has_authenticode_directory};
+use crate::windows_update_policy::{
+    InstallerVersion, pe_has_authenticode_directory, validate_fixed_version_header,
+};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,8 +19,7 @@ use windows_sys::Win32::{
     Foundation::GetLastError,
     Security::{Cryptography::*, WinTrust::*},
     Storage::FileSystem::{
-        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FFI_SIGNATURE, VS_FFI_STRUCVERSION,
-        VS_FIXEDFILEINFO, VerQueryValueW,
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
     },
 };
 
@@ -253,11 +254,7 @@ impl VersionResource {
         );
         // SAFETY: The root query returned a fixed file info structure of the checked size.
         let fixed = unsafe { value.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
-        ensure!(
-            fixed.dwSignature == VS_FFI_SIGNATURE as u32
-                && fixed.dwStrucVersion == VS_FFI_STRUCVERSION as u32,
-            "Invalid fixed version signature"
-        );
+        validate_fixed_version_header(fixed.dwSignature, fixed.dwStrucVersion)?;
         Ok((fixed.dwFileVersionMS, fixed.dwFileVersionLS))
     }
 }
