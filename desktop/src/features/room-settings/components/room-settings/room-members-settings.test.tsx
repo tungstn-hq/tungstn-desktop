@@ -1174,8 +1174,10 @@ describe("MembersSettings (Rooms & Spaces)", () => {
     await act(async () => { findMenuItem("Remove from room")!.click(); });
     const cancelDialog = document.querySelector('[role="dialog"]')!;
     await act(async () => { findButton("Cancel", cancelDialog)!.click(); });
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(blairMenu);
+    });
     expect(document.activeElement).not.toBe(findButton("Invite people", container));
-    expect(document.activeElement).toBe(blairMenu);
 
     // Confirm Kick for Blair while onPermissionsChanged lags behind getRoomMembers refresh:
     // focus must still move to adjacent row Casey (not row 0 Alex Admin).
