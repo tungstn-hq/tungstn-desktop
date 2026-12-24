@@ -20,6 +20,7 @@ concurrency:
 jobs:
   cleanup:
     name: Prune stale Actions caches
+    if: ${{ !(github.event_name == 'pull_request' && (github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]')) && !(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
