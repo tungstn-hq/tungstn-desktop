@@ -2175,9 +2175,25 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async fetchAuthenticatedGifSearch(clientId: string, expectedBaseUrl: string, endpoint: GifSearchEndpointKind): Promise<Result<AuthenticatedGifSearchResponse, CommandError>> {
+    async getGifSearchAuthStatus(clientId: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("fetch_authenticated_gif_search", { clientId, expectedBaseUrl, endpoint }) };
+            return { status: "ok", data: await invoke("get_gif_search_auth_status", { clientId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async setGifSearchApiKey(clientId: string, expectedBaseUrl: string, apiKey: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_gif_search_api_key", { clientId, expectedBaseUrl, apiKey }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async clearGifSearchApiKey(clientId: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("clear_gif_search_api_key", { clientId }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2799,6 +2815,8 @@ export type Result<T, E> =
             .register::<PasswordResetEmailResult>()
             .register::<LoginResult>()
             .register::<LogoutOutcome>()
+            .register::<tungstn_ipc_types::GifSearchAuthMode>()
+            .register::<tungstn_ipc_types::GifSearchAuthStatus>()
             .register::<tungstn_ipc_types::GifSearchEndpointKind>()
             .register::<tungstn_ipc_types::AuthenticatedGifSearchResponse>()
             .register::<SessionRestoreReport>()

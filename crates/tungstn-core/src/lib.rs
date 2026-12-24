@@ -82,7 +82,7 @@ use crate::client::ClientManager;
 use crate::config::PreferenceStore;
 use crate::emoji_healing::EmojiHealingStore;
 use crate::event_bus::EventBus;
-use crate::gif_search::GifSearchService;
+use crate::gif_search::{GifSearchCredentialStore, GifSearchService};
 use crate::media::MediaCache;
 use crate::search::SearchIndexService;
 use crate::store::AppStore;
@@ -132,6 +132,8 @@ pub struct AppServices {
     pub media_cache: Arc<MediaCache>,
     /// Persisted local diagnostics/trust state for emoji healing.
     pub emoji_healing: Arc<EmojiHealingStore>,
+    /// Encrypted, on-demand per-account GIF search API key store.
+    pub gif_search_credentials: Arc<GifSearchCredentialStore>,
     /// Persistence coordinator for application-owned data.
     pub store: Arc<AppStore>,
     /// Cross-cutting application event bus.
@@ -150,11 +152,15 @@ impl AppServices {
         let preferences = PreferenceStore::open(&store.preferences_path())?;
         let media_cache = Arc::new(MediaCache::new(store.media_cache_dir())?);
         let emoji_healing = EmojiHealingStore::open(&store.emoji_healing_path())?;
+        let gif_search_credentials = Arc::new(GifSearchCredentialStore::new(
+            store.gif_search_credentials_path(),
+        ));
         let events = Arc::new(EventBus::new());
         let search = Arc::new(SearchIndexService::open(store.search_index_path())?);
         let mut clients = ClientManager::new(data_dir, events.clone(), search.clone())?;
         clients.emoji_healing = Some(emoji_healing.clone());
         clients.preferences = Some(preferences.clone());
+        clients.gif_search_credentials = Some(gif_search_credentials.clone());
         let clients = Arc::new(clients);
         let timeline_mgr = Arc::new(TimelineManager::new(events.clone(), search.clone()));
 
@@ -165,6 +171,7 @@ impl AppServices {
             preferences,
             media_cache,
             emoji_healing,
+            gif_search_credentials,
             store,
             events,
             search,
@@ -206,6 +213,7 @@ impl App {
             preferences,
             media_cache,
             emoji_healing,
+            gif_search_credentials,
             store,
             events,
             search,
@@ -214,7 +222,7 @@ impl App {
         } = services;
         *clients.voice.write() = Arc::downgrade(&voip);
         *clients.timelines.write() = Arc::downgrade(&timeline_mgr);
-        let gif_search = Arc::new(GifSearchService::new());
+        let gif_search = Arc::new(GifSearchService::new(gif_search_credentials));
         *clients.gif_search.write() = Arc::downgrade(&gif_search);
         preferences.attach_gif_search(&gif_search);
 

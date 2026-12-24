@@ -122,6 +122,7 @@ fn new_owns_expected_data_paths_and_bootstrap_artifacts() -> Result<()> {
     assert!(!app.store().preferences_path().exists());
     assert!(!app.store().emoji_healing_path().exists());
     assert!(!app.store().sessions_path().exists());
+    assert!(!app.store().gif_search_credentials_path().exists());
 
     Ok(())
 }

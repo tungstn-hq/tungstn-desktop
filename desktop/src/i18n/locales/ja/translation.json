@@ -2201,6 +2201,24 @@
           "description": "設定された Tenor 互換エンドポイントを使って GIF 検索を有効にします。",
           "title": "GIF 検索"
         },
+        "gifSearchApiKey": {
+          "clear": "",
+          "clearFailed": "",
+          "description": "",
+          "httpsUrlRequired": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "matrixPrecedence": "",
+          "matrixPrecedenceWithKey": "",
+          "replace": "",
+          "replacePlaceholder": "",
+          "save": "",
+          "savedForUrl": "",
+          "saveFailed": "",
+          "unavailable": "",
+          "urlMismatch": "",
+          "urlMismatchUnknown": ""
+        },
         "gifSearchMatrixAuth": {
           "description": "アカウント本人であることを証明するため、有効期間の短い Matrix OpenID トークンをカスタム HTTPS GIF 検索エンドポイントに送信します。Matrix のパスワードやセッショントークンが共有されることはありません。",
           "httpsRequiredHint": "Matrix 認証には https:// の GIF 検索 URL が必要です。http:// 経由でトークンは送信されません。",

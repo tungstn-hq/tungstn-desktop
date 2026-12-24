@@ -22,11 +22,9 @@ import type {
 } from "@/core/types";
 
 const fetchGifSearchMock = vi.hoisted(() => vi.fn());
-const fetchAuthenticatedGifSearchMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/core/bridge/media", () => ({
   fetchGifSearch: fetchGifSearchMock,
-  fetchAuthenticatedGifSearch: fetchAuthenticatedGifSearchMock,
 }));
 
 vi.mock("@virtuoso.dev/masonry", () => ({
@@ -53,7 +51,6 @@ describe("GifPicker", () => {
     clearGifCategoryCache();
     clearProxiedGifPreviewCacheForTest();
     fetchGifSearchMock.mockReset();
-    fetchAuthenticatedGifSearchMock.mockReset();
     useClientStore.setState({ activeClientId: "alice@example.org" });
     useTrustedRemoteGifOriginsStore.setState({ originsByAccount: {} });
     stubRemoteAnimatedImageProxy();
@@ -230,15 +227,16 @@ describe("GifPicker", () => {
       endpoint: GifSearchEndpointKind,
     ): Promise<AuthenticatedGifSearchResponse> => {
       if (endpoint.kind === "categories") {
-        return { outcome: "response", status: 200, body: JSON.stringify({ tags: [] }) };
+        return { outcome: "response", status: 200, authMode: "none", body: JSON.stringify({ tags: [] }) };
       }
       if (endpoint.pos) {
         const payload = await pagination.promise;
-        return { outcome: "response", status: 200, body: JSON.stringify(payload) };
+        return { outcome: "response", status: 200, authMode: "none", body: JSON.stringify(payload) };
       }
       return {
         outcome: "response",
         status: 200,
+        authMode: "none",
         body: JSON.stringify({
           next: endpoint.query === "goku" ? "2" : null,
           results: [tenorResult(endpoint.query)],
@@ -405,6 +403,7 @@ describe("GifPicker", () => {
     fetchGifSearchMock.mockResolvedValue({
       outcome: "response",
       status: 200,
+      authMode: "none",
       body: JSON.stringify({
         next: null,
         results: [tenorResult("ok"), tenorResult("broken")],
@@ -480,6 +479,7 @@ describe("GifPicker", () => {
     fetchGifSearchMock.mockResolvedValue({
       outcome: "response",
       status: 200,
+      authMode: "none",
       body: JSON.stringify({
         next: null,
         results: [
@@ -555,6 +555,7 @@ describe("GifPicker", () => {
     fetchGifSearchMock.mockResolvedValue({
       outcome: "response",
       status: 200,
+      authMode: "none",
       body: JSON.stringify({
         next: null,
         results: [tenorResult("ext", "https://untrusted.example", "https://untrusted.example")],
@@ -606,6 +607,7 @@ describe("GifPicker", () => {
         return {
           outcome: "response",
           status: 200,
+          authMode: "none",
           body: JSON.stringify({
             tags: [
               {
@@ -625,6 +627,7 @@ describe("GifPicker", () => {
       return {
         outcome: "response",
         status: 200,
+        authMode: "none",
         body: JSON.stringify({
           next: null,
           results: [tenorResult(endpoint.query)],
@@ -680,5 +683,102 @@ describe("GifPicker", () => {
     await vi.waitFor(() => {
       expect(container.querySelector('[data-gif-categories-grid="true"]')).not.toBeNull();
     });
+  });
+
+  it("uses the required Search KLIPY attribution placeholder for KLIPY endpoints and preserves default placeholders otherwise", async () => {
+    stubGifSearch(fetchGifSearchMock);
+
+    await act(async () => {
+      root.render(createElement(GifPicker, {
+        enabled: true,
+        remoteSearchEnabled: true,
+        customSearchUrl: "https://api.klipy.com/v2",
+        customResults: [],
+        onSelect: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+
+    expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search KLIPY");
+
+    const stickersButton = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "STICKERS");
+    await act(async () => {
+      stickersButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search stickers");
+
+    const gifButton = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "GIF");
+    await act(async () => {
+      gifButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search KLIPY");
+
+    await act(async () => {
+      root.render(createElement(GifPicker, {
+        enabled: true,
+        remoteSearchEnabled: true,
+        customSearchUrl: "https://tenor.test",
+        customResults: [],
+        onSelect: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+    expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search GIFs");
+  });
+
+  it("shows the untrusted-origin banner in search-prompt state for untrusted category covers and loads covers once allowed", async () => {
+    const proxyMock = stubRemoteAnimatedImageProxy();
+    fetchGifSearchMock.mockResolvedValue({
+      outcome: "response",
+      status: 200,
+      authMode: "api_key",
+      body: JSON.stringify({
+        tags: [
+          {
+            name: "Cats",
+            searchterm: "cats",
+            image: "https://static.klipy.com/cat.gif",
+          },
+        ],
+      }),
+    });
+
+    await act(async () => {
+      root.render(createElement(GifPicker, {
+        enabled: true,
+        remoteSearchEnabled: true,
+        customSearchUrl: "https://api.klipy.com/v2",
+        customResults: [],
+        onSelect: vi.fn().mockResolvedValue(undefined),
+      }));
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-gif-category-tile="cats"]')).not.toBeNull();
+      const banner = container.querySelector('[data-gif-untrusted-banner="true"]');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain("static.klipy.com");
+      expect(banner?.textContent).toContain("(1)");
+    });
+
+    expect(proxyMock).not.toHaveBeenCalledWith("https://static.klipy.com/cat.gif");
+    expect(container.querySelector('img[data-gif-category-image="cats"]')).toBeNull();
+
+    const allowButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Always load images from https://static.klipy.com"]',
+    );
+    expect(allowButton).not.toBeNull();
+    await act(async () => {
+      allowButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      const cover = container.querySelector<HTMLImageElement>('img[data-gif-category-image="cats"]');
+      expect(cover).not.toBeNull();
+      expect(cover?.getAttribute("src")).toMatch(/^blob:/);
+    });
+    expect(proxyMock).toHaveBeenCalledWith("https://static.klipy.com/cat.gif");
+    expect(useTrustedRemoteGifOriginsStore.getState().isOriginTrusted("alice@example.org", "https://static.klipy.com")).toBe(true);
+    expect(container.querySelector('[data-gif-untrusted-banner="true"]')).toBeNull();
   });
 });

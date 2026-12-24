@@ -36,15 +36,40 @@ pub enum GifSearchEndpointKind {
     },
 }
 
+/// Effective authentication mode used for a GIF search request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GifSearchAuthMode {
+    None,
+    ApiKey,
+    #[serde(rename = "matrix_openid")]
+    MatrixOpenId,
+}
+
+/// Non-secret authentication status for GIF search on a Matrix account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GifSearchAuthStatus {
+    pub effective_auth: GifSearchAuthMode,
+    pub api_key_configured: bool,
+    pub api_key_bound_base_url: Option<String>,
+    pub api_key_matches_saved_url: bool,
+}
+
 /// Outcome of a public or authenticated GIF search or featured-categories request executed inside Rust.
 ///
-/// Neither Matrix OpenID tokens nor exchanged Bearer tokens ever cross the IPC boundary.
+/// Neither Matrix OpenID tokens, exchanged Bearer tokens, nor saved API keys ever cross the IPC boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum AuthenticatedGifSearchResponse {
     /// Upstream GET response. `body` is populated only for 2xx responses so raw upstream error
     /// payloads are never forwarded to the renderer.
-    Response { status: u16, body: Option<String> },
+    Response {
+        status: u16,
+        body: Option<String>,
+        #[serde(rename = "authMode")]
+        auth_mode: GifSearchAuthMode,
+    },
     /// The OpenID token exchange endpoint returned a non-2xx HTTP status code.
     AuthExchangeRejected { status: u16 },
 }

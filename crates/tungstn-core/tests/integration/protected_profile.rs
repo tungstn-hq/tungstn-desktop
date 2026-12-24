@@ -36,6 +36,35 @@ fn seal_sessions_fixture(master: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
     output
 }
 
+fn seal_gif_credentials_fixture(master: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
+    const MAGIC: &[u8] = b"TGSGIFK1";
+    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, b"Tungstn desktop storage v1");
+    let prk = salt.extract(master);
+    let info: [&[u8]; 2] = [b"gif search credentials AEAD", b""];
+    let mut key_bytes = [0u8; 32];
+    prk.expand(&info, hkdf::HKDF_SHA256)
+        .expect("expand gif credentials key")
+        .fill(&mut key_bytes)
+        .expect("fill gif credentials key");
+    let cipher = aead::LessSafeKey::new(
+        aead::UnboundKey::new(&aead::AES_256_GCM, &key_bytes).expect("gif cipher key"),
+    );
+    let nonce = [0x24u8; 12];
+    let mut payload = plaintext.to_vec();
+    cipher
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(MAGIC),
+            &mut payload,
+        )
+        .expect("seal gif credentials fixture");
+    let mut output = Vec::with_capacity(MAGIC.len() + nonce.len() + payload.len());
+    output.extend_from_slice(MAGIC);
+    output.extend_from_slice(&nonce);
+    output.extend_from_slice(&payload);
+    output
+}
+
 async fn verify_encrypted_profile(root: std::path::PathBuf, expected_identity: &str) {
     let account = root.join("alice");
     let search_file = root.join("search/search-index.sqlite3");
@@ -149,6 +178,12 @@ async fn persists_and_reopens_encrypted_sdk_identity_and_search_pools() {
                     br#"[{"client_id":"alice","homeserver_url":"https://example.org","user_id":"@alice:example.org","device_id":"G","access_token":"private-token-fixture","refresh_token":null}]"#,
                 );
                 std::fs::write(root.join("sessions.json"), sealed).expect("write sealed sessions");
+                let sealed_gif = seal_gif_credentials_fixture(
+                    &[0x82; 32],
+                    br#"{"version":1,"accounts":{"alice":{"bound_api_base_url":"https://api.klipy.com/v2","api_key":"klipy-protected-fixture-key"}}}"#,
+                );
+                std::fs::write(root.join("gif-search-credentials.enc"), sealed_gif)
+                    .expect("write sealed gif credentials");
                 return;
             }
             "verify" => {
@@ -165,6 +200,7 @@ async fn persists_and_reopens_encrypted_sdk_identity_and_search_pools() {
     let account = root.join("alice");
     let search_file = root.join("search/search-index.sqlite3");
     let sessions = root.join("sessions.json");
+    let gif_credentials = root.join("gif-search-credentials.enc");
     let unrelated = root.join("chromium/cache/matrix-sdk-crypto.sqlite3");
     std::fs::create_dir_all(unrelated.parent().expect("fixture directory"))
         .expect("create fixture directory");
@@ -188,6 +224,7 @@ async fn persists_and_reopens_encrypted_sdk_identity_and_search_pools() {
     assert!(run_stage("verify").success());
     for (file, secret) in [
         (sessions, "private-token-fixture"),
+        (gif_credentials, "klipy-protected-fixture-key"),
         (
             account.join("matrix-sdk-crypto.sqlite3"),
             "encrypted-device-secret",
@@ -243,6 +280,16 @@ async fn rejects_plaintext_databases_and_sessions_without_mutation() {
         std::fs::write(&sessions, raw).expect("write plaintext sessions");
         assert!(run_reject("sessions", dir.path()).success());
         assert_eq!(std::fs::read(&sessions).expect("reread sessions"), raw);
+    }
+
+    // Plaintext gif-search-credentials.enc fails closed without modifying the file.
+    {
+        let dir = tempdir().expect("tempdir");
+        let creds = dir.path().join("gif-search-credentials.enc");
+        let raw = br#"{"version":1,"accounts":{"alice":{"bound_api_base_url":"https://api.klipy.com/v2","api_key":"plaintext-key"}}}"#;
+        std::fs::write(&creds, raw).expect("write plaintext gif credentials");
+        assert!(run_reject("gif-credentials", dir.path()).success());
+        assert_eq!(std::fs::read(&creds).expect("reread gif credentials"), raw);
     }
 
     // Plaintext SQLite search database fails closed without modifying the file.

@@ -2291,6 +2291,24 @@
           "description": "Active la recherche de GIF via votre point de terminaison compatible Tenor.",
           "title": "Recherche de GIF"
         },
+        "gifSearchApiKey": {
+          "clear": "",
+          "clearFailed": "",
+          "description": "",
+          "httpsUrlRequired": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "matrixPrecedence": "",
+          "matrixPrecedenceWithKey": "",
+          "replace": "",
+          "replacePlaceholder": "",
+          "save": "",
+          "savedForUrl": "",
+          "saveFailed": "",
+          "unavailable": "",
+          "urlMismatch": "",
+          "urlMismatchUnknown": ""
+        },
         "gifSearchMatrixAuth": {
           "description": "Envoie un jeton Matrix OpenID de courte durée à votre point de terminaison HTTPS personnalisé de recherche de GIF pour prouver l’identité de votre compte. Votre mot de passe Matrix et votre jeton de session ne sont jamais partagés.",
           "httpsRequiredHint": "L’authentification Matrix nécessite une URL de recherche de GIF en https:// et n’enverra pas de jetons en http://.",

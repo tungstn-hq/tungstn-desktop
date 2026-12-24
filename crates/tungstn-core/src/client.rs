@@ -80,6 +80,7 @@ pub struct ClientManager {
     pub(crate) search: Arc<SearchIndexService>,
     pub(crate) emoji_healing: Option<Arc<crate::emoji_healing::EmojiHealingStore>>,
     pub(crate) preferences: Option<Arc<crate::config::PreferenceStore>>,
+    pub(crate) gif_search_credentials: Option<Arc<crate::gif_search::GifSearchCredentialStore>>,
     pub(crate) soundboard_inflight: crate::soundboard_cache::SoundboardInFlightDownloads,
     pub(crate) in_flight_room_joins: rooms::InFlightRoomJoins,
 }
@@ -358,6 +359,7 @@ impl ClientManager {
             sessions_path,
             emoji_healing: None,
             preferences: None,
+            gif_search_credentials: None,
             soundboard_inflight: crate::soundboard_cache::SoundboardInFlightDownloads::default(),
             in_flight_room_joins: rooms::InFlightRoomJoins::default(),
             #[cfg(test)]

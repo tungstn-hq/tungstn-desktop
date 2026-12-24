@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tungstn_ipc_types::{
-    AuthenticatedGifSearchResponse, GifSearchEndpointKind, SoundboardAudioResponse,
-    SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
+    AuthenticatedGifSearchResponse, GifSearchAuthStatus, GifSearchEndpointKind,
+    SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
 };
 
 use super::MediaResponse;
@@ -132,23 +132,42 @@ async fn handle_fetch_gif_search(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FetchAuthenticatedGifSearchRequest {
+struct GifSearchAuthStatusRequest {
     client_id: String,
-    expected_base_url: String,
-    endpoint: GifSearchEndpointKind,
 }
 
-async fn handle_fetch_authenticated_gif_search(
+fn handle_get_gif_search_auth_status(
     state: &Arc<AppState>,
-    request: FetchAuthenticatedGifSearchRequest,
-) -> Result<AuthenticatedGifSearchResponse> {
-    super::fetch_authenticated_gif_search(
+    request: GifSearchAuthStatusRequest,
+) -> Result<GifSearchAuthStatus> {
+    super::get_gif_search_auth_status(state, request.client_id)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetGifSearchApiKeyRequest {
+    client_id: String,
+    expected_base_url: String,
+    api_key: zeroize::Zeroizing<String>,
+}
+
+fn handle_set_gif_search_api_key(
+    state: &Arc<AppState>,
+    request: SetGifSearchApiKeyRequest,
+) -> Result<GifSearchAuthStatus> {
+    super::set_gif_search_api_key(
         state,
         request.client_id,
         request.expected_base_url,
-        request.endpoint,
+        request.api_key,
     )
-    .await
+}
+
+fn handle_clear_gif_search_api_key(
+    state: &Arc<AppState>,
+    request: GifSearchAuthStatusRequest,
+) -> Result<GifSearchAuthStatus> {
+    super::clear_gif_search_api_key(state, request.client_id)
 }
 
 async fn handle_fetch_url_preview(
@@ -322,12 +341,26 @@ crate::command_registry::declare_mixed_commands! {
         response: AuthenticatedGifSearchResponse,
         handler: Async(handle_fetch_gif_search)
     },
-    FETCH_AUTHENTICATED_GIF_SEARCH {
+    GET_GIF_SEARCH_AUTH_STATUS {
         visibility: Public,
-        id: "fetch_authenticated_gif_search",
-        request: FetchAuthenticatedGifSearchRequest,
-        response: AuthenticatedGifSearchResponse,
-        handler: Async(handle_fetch_authenticated_gif_search)
+        id: "get_gif_search_auth_status",
+        request: GifSearchAuthStatusRequest,
+        response: GifSearchAuthStatus,
+        handler: Sync(handle_get_gif_search_auth_status)
+    },
+    SET_GIF_SEARCH_API_KEY {
+        visibility: Public,
+        id: "set_gif_search_api_key",
+        request: SetGifSearchApiKeyRequest,
+        response: GifSearchAuthStatus,
+        handler: Sync(handle_set_gif_search_api_key)
+    },
+    CLEAR_GIF_SEARCH_API_KEY {
+        visibility: Public,
+        id: "clear_gif_search_api_key",
+        request: GifSearchAuthStatusRequest,
+        response: GifSearchAuthStatus,
+        handler: Sync(handle_clear_gif_search_api_key)
     },
     PREFETCH_SOUNDBOARD_PACK {
         visibility: Public,
@@ -543,44 +576,42 @@ mod account_tests {
     }
 
     #[test]
-    fn fetch_authenticated_gif_search_request_deserializes_strict_variants_and_defaults_limit() {
-        let categories: FetchAuthenticatedGifSearchRequest = serde_json::from_value(json!({
-            "clientId": "alice",
-            "expectedBaseUrl": "https://matrix.tungstn.io/gif-search",
-            "endpoint": { "kind": "categories" }
+    fn gif_search_auth_management_requests_require_explicit_camel_case_fields() {
+        let status: GifSearchAuthStatusRequest = serde_json::from_value(json!({
+            "clientId": "alice"
         }))
-        .expect("deserialize categories");
-        assert_eq!(categories.client_id, "alice");
-        assert_eq!(categories.endpoint, GifSearchEndpointKind::Categories);
-
-        let search_default_limit: FetchAuthenticatedGifSearchRequest =
-            serde_json::from_value(json!({
-                "clientId": "alice",
-                "expectedBaseUrl": "https://matrix.tungstn.io/gif-search",
-                "endpoint": { "kind": "search", "query": "wave" }
-            }))
-            .expect("deserialize search with default limit");
-        assert_eq!(
-            search_default_limit.endpoint,
-            GifSearchEndpointKind::Search {
-                query: "wave".to_owned(),
-                limit: 24,
-                pos: None,
-            }
+        .expect("deserialize status request");
+        assert_eq!(status.client_id, "alice");
+        assert!(serde_json::from_value::<GifSearchAuthStatusRequest>(json!({})).is_err());
+        assert!(
+            serde_json::from_value::<GifSearchAuthStatusRequest>(json!({ "clientId": null }))
+                .is_err()
         );
 
-        let unknown_kind = serde_json::from_value::<FetchAuthenticatedGifSearchRequest>(json!({
+        let set_key: SetGifSearchApiKeyRequest = serde_json::from_value(json!({
             "clientId": "alice",
-            "expectedBaseUrl": "https://matrix.tungstn.io/gif-search",
-            "endpoint": { "kind": "arbitrary_path", "path": "/secret" }
-        }));
-        assert!(unknown_kind.is_err());
+            "expectedBaseUrl": "https://api.klipy.com",
+            "apiKey": "test-klipy-key"
+        }))
+        .expect("deserialize set api key request");
+        assert_eq!(set_key.client_id, "alice");
+        assert_eq!(set_key.expected_base_url, "https://api.klipy.com");
+        assert_eq!(set_key.api_key.as_str(), "test-klipy-key");
 
-        let missing_client = serde_json::from_value::<FetchAuthenticatedGifSearchRequest>(json!({
-            "expectedBaseUrl": "https://matrix.tungstn.io/gif-search",
-            "endpoint": { "kind": "categories" }
-        }));
-        assert!(missing_client.is_err());
+        assert!(
+            serde_json::from_value::<SetGifSearchApiKeyRequest>(json!({
+                "clientId": "alice",
+                "expectedBaseUrl": "https://api.klipy.com"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<SetGifSearchApiKeyRequest>(json!({
+                "clientId": "alice",
+                "apiKey": "test-klipy-key"
+            }))
+            .is_err()
+        );
     }
 
     #[test]
@@ -657,6 +688,15 @@ mod account_tests {
         });
         assert!(matches!(projected.kind, ErrorKind::InvalidArguments));
         assert!(projected.message.contains("mismatched"));
+
+        let invalid_key = super::super::project_gif_search_error(GifSearchError::InvalidApiKey);
+        assert!(matches!(invalid_key.kind, ErrorKind::InvalidArguments));
+        let unavailable =
+            super::super::project_gif_search_error(GifSearchError::StorageProtectionUnavailable);
+        assert!(matches!(unavailable.kind, ErrorKind::Storage));
+        let store_failed =
+            super::super::project_gif_search_error(GifSearchError::CredentialStoreFailed);
+        assert!(matches!(store_failed.kind, ErrorKind::Storage));
 
         let log_output = String::from_utf8(logs.0.lock().expect("read logs").clone())
             .expect("logs are valid UTF-8");

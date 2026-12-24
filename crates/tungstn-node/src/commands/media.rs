@@ -11,9 +11,10 @@ use serde::Serialize;
 use tungstn_core::client::{MediaFetchError, MediaHandle};
 use tungstn_core::gif_search::GifSearchError;
 use tungstn_ipc_types::{
-    AuthenticatedGifSearchResponse, GifSearchEndpointKind, SoundboardAudioResponse,
-    SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
+    AuthenticatedGifSearchResponse, GifSearchAuthStatus, GifSearchEndpointKind,
+    SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
 };
+use zeroize::Zeroizing;
 
 use super::error_projection::{map_soundboard_error, sanitize_err};
 use crate::error::{CommandError, ErrorKind, Result};
@@ -119,7 +120,11 @@ fn project_gif_search_error(error: GifSearchError) -> CommandError {
         GifSearchError::Disabled
         | GifSearchError::InvalidBaseUrl
         | GifSearchError::UrlMismatch
-        | GifSearchError::InvalidRequest => ErrorKind::InvalidArguments,
+        | GifSearchError::InvalidRequest
+        | GifSearchError::InvalidApiKey => ErrorKind::InvalidArguments,
+        GifSearchError::StorageProtectionUnavailable | GifSearchError::CredentialStoreFailed => {
+            ErrorKind::Storage
+        }
         GifSearchError::Timeout => ErrorKind::Timeout,
         GifSearchError::Cancelled => ErrorKind::Other,
         GifSearchError::BlockedHost
@@ -155,7 +160,8 @@ async fn fetch_gif_search(
     state
         .app
         .gif_search()
-        .fetch_public(
+        .fetch(
+            state.app.clients().as_ref(),
             state.app.preferences().as_ref(),
             client_id.as_deref(),
             &expected_base_url,
@@ -165,23 +171,46 @@ async fn fetch_gif_search(
         .map_err(project_gif_search_error)
 }
 
-async fn fetch_authenticated_gif_search(
-    state: &AppState,
-    client_id: String,
-    expected_base_url: String,
-    endpoint: GifSearchEndpointKind,
-) -> Result<AuthenticatedGifSearchResponse> {
+fn get_gif_search_auth_status(state: &AppState, client_id: String) -> Result<GifSearchAuthStatus> {
     state
         .app
         .gif_search()
-        .fetch_authenticated(
+        .auth_status(
+            state.app.clients().as_ref(),
+            state.app.preferences().as_ref(),
+            &client_id,
+        )
+        .map_err(project_gif_search_error)
+}
+
+fn set_gif_search_api_key(
+    state: &AppState,
+    client_id: String,
+    expected_base_url: String,
+    api_key: Zeroizing<String>,
+) -> Result<GifSearchAuthStatus> {
+    state
+        .app
+        .gif_search()
+        .set_api_key(
             state.app.clients().as_ref(),
             state.app.preferences().as_ref(),
             &client_id,
             &expected_base_url,
-            &endpoint,
+            api_key,
         )
-        .await
+        .map_err(project_gif_search_error)
+}
+
+fn clear_gif_search_api_key(state: &AppState, client_id: String) -> Result<GifSearchAuthStatus> {
+    state
+        .app
+        .gif_search()
+        .clear_api_key(
+            state.app.clients().as_ref(),
+            state.app.preferences().as_ref(),
+            &client_id,
+        )
         .map_err(project_gif_search_error)
 }
 

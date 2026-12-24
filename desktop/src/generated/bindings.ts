@@ -1700,9 +1700,25 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async fetchAuthenticatedGifSearch(clientId: string, expectedBaseUrl: string, endpoint: GifSearchEndpointKind): Promise<Result<AuthenticatedGifSearchResponse, CommandError>> {
+    async getGifSearchAuthStatus(clientId: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("fetch_authenticated_gif_search", { clientId, expectedBaseUrl, endpoint }) };
+            return { status: "ok", data: await invoke("get_gif_search_auth_status", { clientId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async setGifSearchApiKey(clientId: string, expectedBaseUrl: string, apiKey: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_gif_search_api_key", { clientId, expectedBaseUrl, apiKey }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async clearGifSearchApiKey(clientId: string): Promise<Result<GifSearchAuthStatus, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("clear_gif_search_api_key", { clientId }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2450,14 +2466,14 @@ export type AttachmentUploadProgress = { bytesSent: number; phase: AttachmentUpl
 /**
  * Outcome of a public or authenticated GIF search or featured-categories request executed inside Rust.
  *
- * Neither Matrix OpenID tokens nor exchanged Bearer tokens ever cross the IPC boundary.
+ * Neither Matrix OpenID tokens, exchanged Bearer tokens, nor saved API keys ever cross the IPC boundary.
  */
 export type AuthenticatedGifSearchResponse =
 /**
  * Upstream GET response. `body` is populated only for 2xx responses so raw upstream error
  * payloads are never forwarded to the renderer.
  */
-{ body: string | null; outcome: "response"; status: number } |
+{ authMode: GifSearchAuthMode; body: string | null; outcome: "response"; status: number } |
 /**
  * The OpenID token exchange endpoint returned a non-2xx HTTP status code.
  */
@@ -2587,6 +2603,16 @@ type: "Encrypted";
  * Send status of an event.
  */
 export type EventStatus = "Sending" | "Sent" | "Synced" | { Error: { message: string } }
+
+/**
+ * Effective authentication mode used for a GIF search request.
+ */
+export type GifSearchAuthMode = "none" | "api_key" | "matrix_openid"
+
+/**
+ * Non-secret authentication status for GIF search on a Matrix account.
+ */
+export type GifSearchAuthStatus = { apiKeyBoundBaseUrl: string | null; apiKeyConfigured: boolean; apiKeyMatchesSavedUrl: boolean; effectiveAuth: GifSearchAuthMode }
 
 /**
  * Strictly typed endpoint selector for public and authenticated GIF search requests.

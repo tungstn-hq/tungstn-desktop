@@ -21,7 +21,7 @@ This document describes Tungstn Desktop's trust boundary, active security contro
   - `desktop/src/shared/emoji-picker.tsx` and `desktop/src/features/timeline/components/composer/hooks/native-emoji-autocomplete.ts` explicitly lock `emoji-mart` to offline assets (`data`, `set="native"`, `locale="en"`) so neither component nor search-index initialization can fall back to `cdn.jsdelivr.net`.
 - Packaged builds load the renderer from a custom privileged scheme (`tungstn-app://renderer/index.html`, defined in `desktop/electron/security.ts` and `desktop/electron/app-protocol.ts`) rather than `file://`. Development builds constrain trust strictly to `http://localhost:5173`.
 - Privileged IPC handlers validate the live main window, main frame, and exact trusted document URL via `createAppSenderValidator` (`desktop/electron/security.ts`).
-- `desktop/electron/preload.ts` exposes a narrow `window.electronAPI` surface with no raw `ipcRenderer` access. Invoke and push channels are checked against `desktop/electron/ipc-allowlist.ts`, and core sidecar command IDs are checked against the generated `desktop/electron/core-command-ids.ts` allowlist (`283` public commands; `20` internal/private commands are blocked from direct renderer invocation).
+- `desktop/electron/preload.ts` exposes a narrow `window.electronAPI` surface with no raw `ipcRenderer` access. Invoke and push channels are checked against `desktop/electron/ipc-allowlist.ts`, and core sidecar command IDs are checked against the generated `desktop/electron/core-command-ids.ts` allowlist (`287` public commands; `20` internal/private commands are blocked from direct renderer invocation).
 - External navigation via `open-external` checks an explicit URL protocol allowlist (`http:`, `https:`, `mailto:`, `tel:`, `matrix:`) in `desktop/electron/security.ts`; the renderer has no arbitrary shell execution surface.
 - Renderer Content Security Policy is defined in `desktop/electron/renderer-csp.ts` and enforced alongside bundled subframe HTTP CSPs in `desktop/electron/app-protocol.ts`:
   - `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`
@@ -54,7 +54,7 @@ Tungstn explicitly separates locally encrypted artifacts from owner-restricted p
 
 - **Encrypted at rest (or RAM-only):**
   - Matrix SDK crypto/state/event-cache SQLite databases (`matrix-sdk-*.sqlite3`) and local FTS5 search database (`search-index.sqlite3`) via bundled SQLCipher with HKDF-SHA256 keys derived from the OS-keyring-wrapped master key (`crates/tungstn-core/src/storage_protection.rs`).
-  - Persisted session credentials (`sessions.json`) via AES-256-GCM (`aws-lc-rs`).
+  - Persisted session credentials (`sessions.json`) and per-account GIF search API keys (`gif-search-credentials.enc`, decrypted on demand and purged on account retirement) via AES-256-GCM (`aws-lc-rs`) under domain-separated HKDF-SHA256 keys.
   - Unsent message drafts (`local-drafts-v1/`) via OS `safeStorage` (requiring allowlisted secure backends on Linux via `assessLinuxSecureStorage`).
   - Decrypted media thumbnails (held strictly in RAM; never written to disk).
 - **Protected by OS owner-only permissions (`0700`/`0600` on Unix, owner-only DACLs on Windows):**

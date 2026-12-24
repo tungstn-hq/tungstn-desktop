@@ -28,6 +28,8 @@ export type {
   EmojiRepairRunResult,
   EmoticonPack,
   EmoticonPackRef,
+  GifSearchAuthMode,
+  GifSearchAuthStatus,
   GifSearchEndpointKind,
   GlobalEmoticonPack,
   GlobalShortcutBindingStatus,

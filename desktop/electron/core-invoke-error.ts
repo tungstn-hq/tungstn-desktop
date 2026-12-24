@@ -10,7 +10,7 @@ export interface SidecarResponseResult {
 }
 
 const SENSITIVE_ARG_KEY_PATTERN =
-  /(password|token|secret|passphrase|recovery[-_]?key|backup[-_]?key|private[-_]?key|access[-_]?token|refresh[-_]?token|metadata[-_]?removal|^source[-_]?json$|^callback[-_]?url$|^authorization[-_]?url$|^state$|^path$|^sourcePath$|^data$|^dataBase64$)/i;
+  /(password|token|secret|passphrase|api[-_]?key|recovery[-_]?key|backup[-_]?key|private[-_]?key|access[-_]?token|refresh[-_]?token|metadata[-_]?removal|^source[-_]?json$|^callback[-_]?url$|^authorization[-_]?url$|^state$|^path$|^sourcePath$|^data$|^dataBase64$)/i;
 const MAX_STRING_LENGTH = 240;
 const MAX_ARRAY_ITEMS = 12;
 const MAX_OBJECT_KEYS = 24;

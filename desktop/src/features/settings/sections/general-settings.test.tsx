@@ -11,17 +11,27 @@ import {
 import enTranslation from "@/i18n/locales/en/translation.json";
 import { useTrustedRemoteGifOriginsStore } from "@/features/timeline";
 import { useClientStore } from "@/stores/client-store";
+import type { GifSearchAuthStatus } from "@/core/types";
 import type { DesktopUpdateApi, DesktopUpdateStatus } from "../../../../electron/desktop-update-types";
 
 const preferenceMocks = vi.hoisted(() => ({
   getPreference: vi.fn<(key: string) => Promise<unknown>>(),
   setPreference: vi.fn<(key: string, value: unknown) => Promise<void>>(),
   clearGifCategoryCache: vi.fn<(clientId?: string) => void>(),
+  getGifSearchAuthStatus: vi.fn<(clientId: string) => Promise<GifSearchAuthStatus>>(),
+  setGifSearchApiKey: vi.fn<(clientId: string, expectedBaseUrl: string, apiKey: string) => Promise<GifSearchAuthStatus>>(),
+  clearGifSearchApiKey: vi.fn<(clientId: string) => Promise<GifSearchAuthStatus>>(),
 }));
 
 vi.mock("@/core/bridge/preferences", () => ({
   getPreference: preferenceMocks.getPreference,
   setPreference: preferenceMocks.setPreference,
+}));
+
+vi.mock("@/core/bridge/media", () => ({
+  getGifSearchAuthStatus: preferenceMocks.getGifSearchAuthStatus,
+  setGifSearchApiKey: preferenceMocks.setGifSearchApiKey,
+  clearGifSearchApiKey: preferenceMocks.clearGifSearchApiKey,
 }));
 
 vi.mock("@/features/timeline", async (importOriginal) => {
@@ -60,6 +70,26 @@ describe("GeneralSettingsSection", () => {
         storedPreferences.set(key, value);
       },
     );
+    preferenceMocks.getGifSearchAuthStatus.mockResolvedValue({
+      effectiveAuth: "none",
+      apiKeyConfigured: false,
+      apiKeyBoundBaseUrl: null,
+      apiKeyMatchesSavedUrl: false,
+    });
+    preferenceMocks.setGifSearchApiKey.mockImplementation(
+      async (_clientId: string, expectedBaseUrl: string) => ({
+        effectiveAuth: "api_key",
+        apiKeyConfigured: true,
+        apiKeyBoundBaseUrl: expectedBaseUrl,
+        apiKeyMatchesSavedUrl: true,
+      }),
+    );
+    preferenceMocks.clearGifSearchApiKey.mockResolvedValue({
+      effectiveAuth: "none",
+      apiKeyConfigured: false,
+      apiKeyBoundBaseUrl: null,
+      apiKeyMatchesSavedUrl: false,
+    });
 
     const status: DesktopUpdateStatus = { phase: "idle", mode: "automatic" };
     const updates: DesktopUpdateApi = {
@@ -398,5 +428,279 @@ describe("GeneralSettingsSection", () => {
     });
     expect(preferenceMocks.clearGifCategoryCache).toHaveBeenCalledWith("client-1");
     expect(container.textContent).toContain("will not send tokens over http://");
+  });
+
+  it("manages a write-only GIF search API key with URL binding, Matrix precedence, account isolation, stale-fetch cancellation, and inline errors", async () => {
+    storedPreferences.set(
+      "accounts.client-1.media.gif_search_url",
+      "https://API.KLIPY.COM:443/v2/",
+    );
+    await renderSection();
+
+    const panel = container.querySelector<HTMLElement>('[data-slot="gif-search-api-key-panel"]');
+    expect(panel).not.toBeNull();
+    expect(preferenceMocks.getGifSearchAuthStatus).toHaveBeenCalledWith("client-1");
+
+    const keyInput = panel?.querySelector<HTMLInputElement>('input[aria-label="GIF search API key"]');
+    expect(keyInput).not.toBeNull();
+    expect(keyInput?.type).toBe("password");
+    expect(keyInput?.getAttribute("autocomplete")).toBe("off");
+    expect(keyInput?.getAttribute("spellcheck")).toBe("false");
+
+    const getSaveButton = () => Array.from(panel?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+      .find((button) => button.type === "submit");
+    const getClearButton = () => Array.from(panel?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+      .find((button) => button.textContent?.trim() === "Clear key");
+    const setNativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+    expect(getSaveButton()?.textContent?.trim()).toBe("Save key");
+    expect(getSaveButton()?.disabled).toBe(true);
+    expect(getClearButton()?.disabled).toBe(true);
+
+    // Entering a key and saving stores it against canonicalized baseUrl, clears draft, and invalidates category cache.
+    await act(async () => {
+      setNativeValue?.call(keyInput, "  klipy-secret-value  ");
+      keyInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(getSaveButton()?.disabled).toBe(false);
+
+    preferenceMocks.clearGifCategoryCache.mockClear();
+    await act(async () => {
+      keyInput?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(preferenceMocks.setGifSearchApiKey).toHaveBeenCalledWith(
+      "client-1",
+      "https://api.klipy.com/v2",
+      "klipy-secret-value",
+    );
+    expect(preferenceMocks.clearGifCategoryCache).toHaveBeenCalledWith("client-1");
+    expect(keyInput?.value).toBe("");
+    expect(getSaveButton()?.textContent?.trim()).toBe("Replace key");
+    expect(getClearButton()?.disabled).toBe(false);
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "API key saved for https://api.klipy.com/v2.",
+    );
+
+    // Changing URL to a different host surfaces bound-URL mismatch warning.
+    preferenceMocks.getGifSearchAuthStatus.mockResolvedValueOnce({
+      effectiveAuth: "none",
+      apiKeyConfigured: true,
+      apiKeyBoundBaseUrl: "https://api.klipy.com/v2",
+      apiKeyMatchesSavedUrl: false,
+    });
+    const urlInput = container.querySelector<HTMLInputElement>('input[type="url"]');
+    await act(async () => {
+      setNativeValue?.call(urlInput, "https://other-gif.example/v2");
+      urlInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "bound to https://api.klipy.com/v2",
+    );
+
+    // Enabling Matrix auth disables Save key, shows precedence notice, but keeps Clear key enabled.
+    preferenceMocks.getGifSearchAuthStatus.mockResolvedValueOnce({
+      effectiveAuth: "matrix_openid",
+      apiKeyConfigured: true,
+      apiKeyBoundBaseUrl: "https://api.klipy.com/v2",
+      apiKeyMatchesSavedUrl: false,
+    });
+    const authSwitch = container.querySelector<HTMLButtonElement>(
+      '[data-setting-id="setting-general.gif-search-matrix-auth"] [role="switch"]',
+    );
+    await act(async () => {
+      authSwitch?.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      setNativeValue?.call(keyInput, "unsaved-draft-key");
+      keyInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(getSaveButton()?.disabled).toBe(true);
+    expect(getClearButton()?.disabled).toBe(false);
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "Matrix authentication takes precedence",
+    );
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "inactive while Matrix authentication is enabled",
+    );
+
+    // Clicking Clear key while Matrix auth is ON works, clears draft, updates status, and clears category cache.
+    preferenceMocks.clearGifCategoryCache.mockClear();
+    preferenceMocks.clearGifSearchApiKey.mockResolvedValueOnce({
+      effectiveAuth: "matrix_openid",
+      apiKeyConfigured: false,
+      apiKeyBoundBaseUrl: null,
+      apiKeyMatchesSavedUrl: false,
+    });
+    await act(async () => {
+      getClearButton()?.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(preferenceMocks.clearGifSearchApiKey).toHaveBeenCalledWith("client-1");
+    expect(preferenceMocks.clearGifCategoryCache).toHaveBeenCalledWith("client-1");
+    expect(keyInput?.value).toBe("");
+    expect(getClearButton()?.disabled).toBe(true);
+
+    // Turn Matrix auth back off and verify inline error when save rejects.
+    preferenceMocks.getGifSearchAuthStatus.mockResolvedValueOnce({
+      effectiveAuth: "none",
+      apiKeyConfigured: false,
+      apiKeyBoundBaseUrl: null,
+      apiKeyMatchesSavedUrl: false,
+    });
+    await act(async () => {
+      authSwitch?.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    preferenceMocks.setGifSearchApiKey.mockRejectedValueOnce(new Error("Invalid API key."));
+    await act(async () => {
+      setNativeValue?.call(keyInput, "bad-key");
+      keyInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      keyInput?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-error"]')?.textContent).toBe(
+      "Invalid API key.",
+    );
+
+    // Switching accounts immediately clears the unsaved draft and ignores stale in-flight status responses.
+    let resolveStaleClient2!: (status: GifSearchAuthStatus) => void;
+    preferenceMocks.getGifSearchAuthStatus
+      .mockImplementationOnce(() => new Promise<GifSearchAuthStatus>((resolve) => {
+        resolveStaleClient2 = resolve;
+      }))
+      .mockResolvedValueOnce({
+        effectiveAuth: "api_key",
+        apiKeyConfigured: true,
+        apiKeyBoundBaseUrl: "https://client3.example/v2",
+        apiKeyMatchesSavedUrl: true,
+      });
+
+    await act(async () => {
+      useClientStore.setState({ activeClientId: "client-2" });
+    });
+    expect(keyInput?.value).toBe("");
+
+    await act(async () => {
+      useClientStore.setState({ activeClientId: "client-3" });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "API key saved for https://client3.example/v2.",
+    );
+
+    // Resolving client-2's stale promise must not overwrite client-3's status.
+    await act(async () => {
+      resolveStaleClient2({
+        effectiveAuth: "none",
+        apiKeyConfigured: false,
+        apiKeyBoundBaseUrl: null,
+        apiKeyMatchesSavedUrl: false,
+      });
+      await Promise.resolve();
+    });
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "API key saved for https://client3.example/v2.",
+    );
+
+    // Signed-out state disables save and clear.
+    await act(async () => {
+      useClientStore.setState({ activeClientId: null });
+    });
+    expect(getSaveButton()?.disabled).toBe(true);
+    expect(getClearButton()?.disabled).toBe(true);
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')?.textContent).toContain(
+      "Sign in to manage a GIF search API key.",
+    );
+  });
+
+  it("resets busy state and ignores stale responses when switching accounts during an in-flight API key save", async () => {
+    storedPreferences.set(
+      "accounts.client-1.media.gif_search_url",
+      "https://api.klipy.com/v2",
+    );
+    storedPreferences.set(
+      "accounts.client-2.media.gif_search_url",
+      "https://api.klipy.com/v2",
+    );
+    await renderSection();
+
+    const panel = container.querySelector<HTMLElement>('[data-slot="gif-search-api-key-panel"]');
+    const keyInput = panel?.querySelector<HTMLInputElement>('input[aria-label="GIF search API key"]');
+    const getSaveButton = () => Array.from(panel?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+      .find((button) => button.type === "submit");
+    const setNativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+    let resolveSlowSave!: (status: GifSearchAuthStatus) => void;
+    preferenceMocks.setGifSearchApiKey.mockImplementationOnce(
+      () => new Promise<GifSearchAuthStatus>((resolve) => {
+        resolveSlowSave = resolve;
+      }),
+    );
+
+    await act(async () => {
+      setNativeValue?.call(keyInput, "client-1-key");
+      keyInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      keyInput?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(keyInput?.disabled).toBe(true);
+    expect(getSaveButton()?.disabled).toBe(true);
+
+    // Switching to client-2 while client-1's save is still pending immediately clears busy state.
+    preferenceMocks.getGifSearchAuthStatus.mockResolvedValueOnce({
+      effectiveAuth: "none",
+      apiKeyConfigured: false,
+      apiKeyBoundBaseUrl: null,
+      apiKeyMatchesSavedUrl: false,
+    });
+    await act(async () => {
+      useClientStore.setState({ activeClientId: "client-2" });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(keyInput?.disabled).toBe(false);
+    expect(keyInput?.value).toBe("");
+
+    await act(async () => {
+      setNativeValue?.call(keyInput, "client-2-key");
+      keyInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(getSaveButton()?.disabled).toBe(false);
+
+    // Late resolution of client-1's save must not overwrite client-2's status or clear client-2's draft.
+    await act(async () => {
+      resolveSlowSave({
+        effectiveAuth: "api_key",
+        apiKeyConfigured: true,
+        apiKeyBoundBaseUrl: "https://api.klipy.com/v2",
+        apiKeyMatchesSavedUrl: true,
+      });
+      await Promise.resolve();
+    });
+    expect(keyInput?.disabled).toBe(false);
+    expect(keyInput?.value).toBe("client-2-key");
+    expect(panel?.querySelector('[data-slot="gif-search-api-key-status"]')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { useClientStore } from "@/stores/client-store";
 import { useTrustedRemoteGifOriginsStore } from "../../../state/trusted-remote-gif-origins-store";
 import type { GifSearchResult } from "../gif-picker";
+import { isKlipyGifSearchBaseUrl } from "../gif-picker-auth";
 import {
   extractHttpsSearchEndpointOrigin,
   summarizeUntrustedPickerOrigins,
@@ -78,7 +79,8 @@ interface UseGifPickerControllerResult {
 
 function pickerPlaceholder(customSearchUrl: string | null, remoteSearchEnabled: boolean): string {
   if (!remoteSearchEnabled) return "Search custom media";
-  return normalizeCustomSearchUrl(customSearchUrl) ? "Search GIFs" : "Set custom GIF endpoint";
+  if (!normalizeCustomSearchUrl(customSearchUrl)) return "Set custom GIF endpoint";
+  return isKlipyGifSearchBaseUrl(customSearchUrl) ? "Search KLIPY" : "Search GIFs";
 }
 
 function stickerPlaceholder(): string {
@@ -162,10 +164,22 @@ export function useGifPickerController({
     trustedOrigins,
     manuallyApprovedUrls: manualApprovedPreviews,
   }), [manualApprovedPreviews, searchEndpointOrigin, trustedOrigins]);
-  const untrustedOrigins = useMemo(
-    () => summarizeUntrustedPickerOrigins(activeResults, originPolicy),
-    [activeResults, originPolicy],
+  const showingCategoriesPrompt = (
+    enabled
+    && remoteSearchEnabled
+    && activeTab === "gif"
+    && !query.trim()
+    && categories.length > 0
   );
+  const untrustedOrigins = useMemo(() => {
+    if (showingCategoriesPrompt) {
+      const categoryPreviews = categories.flatMap((category) => (
+        category.imageUrl ? [{ previewUrl: category.imageUrl }] : []
+      ));
+      return summarizeUntrustedPickerOrigins(categoryPreviews, originPolicy);
+    }
+    return summarizeUntrustedPickerOrigins(activeResults, originPolicy);
+  }, [activeResults, categories, originPolicy, showingCategoriesPrompt]);
 
   useEffect(() => {
     setManualApprovedPreviews({});

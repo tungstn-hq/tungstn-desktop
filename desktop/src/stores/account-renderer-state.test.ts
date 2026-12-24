@@ -335,6 +335,7 @@ describe("clearAccountRendererState and hard-invalidation edge cases", () => {
     fetchGifSearchMock.mockResolvedValue({
       outcome: "response",
       status: 200,
+      authMode: "none",
       body: JSON.stringify({
         tags: [{ name: "Wave", searchterm: "wave", image: "https://tenor.test/wave.gif" }],
       }),

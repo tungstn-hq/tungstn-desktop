@@ -202,6 +202,9 @@ pub enum StorageProtectionError {
 
     #[error("Encrypted database failed integrity check")]
     DatabaseIntegrityFailed,
+
+    #[error("Protected storage is not available")]
+    Unavailable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

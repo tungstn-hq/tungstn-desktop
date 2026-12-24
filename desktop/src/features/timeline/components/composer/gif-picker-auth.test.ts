@@ -1,22 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  fetchAuthenticatedGifSearchJson,
-  fetchPublicGifSearchJson,
+  fetchGifSearchJson,
+  isKlipyGifSearchBaseUrl,
   isSameEndpointTarget,
   parseHttpsGifSearchBaseUrl,
 } from "./gif-picker-auth";
 
-const fetchAuthenticatedGifSearchMock = vi.hoisted(() => vi.fn());
 const fetchGifSearchMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/core/bridge/media", () => ({
-  fetchAuthenticatedGifSearch: fetchAuthenticatedGifSearchMock,
   fetchGifSearch: fetchGifSearchMock,
 }));
 
-describe("gif picker Matrix OpenID auth", () => {
+describe("gif picker auth and endpoint helpers", () => {
   afterEach(() => {
-    fetchAuthenticatedGifSearchMock.mockReset();
     fetchGifSearchMock.mockReset();
     vi.unstubAllGlobals();
   });
@@ -83,6 +80,33 @@ describe("gif picker Matrix OpenID auth", () => {
     }
   });
 
+  it("identifies KLIPY HTTPS endpoints case-insensitively and rejects lookalikes or invalid URLs", () => {
+    for (const klipyUrl of [
+      "https://api.klipy.com/v2",
+      "https://API.KLIPY.COM:443/v2///",
+      "https://klipy.com/v2",
+      "https://cdn.klipy.com/v2",
+      "  https://edge.api.Klipy.Com/v2  ",
+    ]) {
+      expect(isKlipyGifSearchBaseUrl(klipyUrl), klipyUrl).toBe(true);
+    }
+
+    for (const nonKlipy of [
+      null,
+      "",
+      "http://api.klipy.com/v2",
+      "https://evilklipy.com/v2",
+      "https://klipy.com.evil.example/v2",
+      "https://api.klipy.com/v2?key=secret",
+      "https://api.klipy.com/v2#frag",
+      "https://user@api.klipy.com/v2",
+      "https://tenor.googleapis.com/v2",
+      "https://matrix.tungstn.io/gif-search",
+    ]) {
+      expect(isKlipyGifSearchBaseUrl(nonKlipy), String(nonKlipy)).toBe(false);
+    }
+  });
+
   it("compares canonicalized endpoint URLs so mixed-case and :443 match while dot-segments and sibling prefixes fail", () => {
     const base = parseHttpsGifSearchBaseUrl("https://matrix.tungstn.io/gif-search")!;
     expect(
@@ -102,71 +126,75 @@ describe("gif picker Matrix OpenID auth", () => {
     ).toBe(false);
   });
 
-  it("refuses to call Rust IPC for missing accounts, http://, IP literals, or private hosts", async () => {
+  it("refuses to call Rust IPC for http://, IP literals, or private hosts", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
-      fetchAuthenticatedGifSearchJson(
-        "http://matrix.tungstn.io/gif-search",
-        { kind: "categories" },
-        "alice",
-      ),
+      fetchGifSearchJson("http://matrix.tungstn.io/gif-search", { kind: "categories" }, "alice"),
     ).rejects.toThrow("public https://");
     await expect(
-      fetchAuthenticatedGifSearchJson(
-        "https://192.168.1.5/gif-search",
-        { kind: "categories" },
-        "alice",
-      ),
+      fetchGifSearchJson("http://localhost:8080/gif", { kind: "categories" }, "alice"),
     ).rejects.toThrow("public https://");
     await expect(
-      fetchAuthenticatedGifSearchJson(
-        "https://printer.local/gif-search",
-        { kind: "categories" },
-        "alice",
-      ),
+      fetchGifSearchJson("https://192.168.1.5/gif-search", { kind: "categories" }, "alice"),
     ).rejects.toThrow("public https://");
     await expect(
-      fetchAuthenticatedGifSearchJson(
-        "https://matrix.tungstn.io/gif-search",
-        { kind: "categories" },
-        null,
-      ),
-    ).rejects.toThrow("Sign in");
+      fetchGifSearchJson("https://printer.local/gif-search", { kind: "categories" }, "alice"),
+    ).rejects.toThrow("public https://");
 
-    expect(fetchAuthenticatedGifSearchMock).not.toHaveBeenCalled();
+    expect(fetchGifSearchMock).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("delegates authenticated search/categories to Rust with canonicalized base URL and never calls window.fetch", async () => {
+  it("delegates search/categories to unified Rust IPC with canonicalized base URL, propagates authMode, and never calls window.fetch", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    fetchAuthenticatedGifSearchMock.mockResolvedValueOnce({
+    fetchGifSearchMock.mockResolvedValueOnce({
       outcome: "response",
       status: 200,
+      authMode: "api_key",
       body: JSON.stringify({ results: [], next: "2" }),
     });
 
-    const response = await fetchAuthenticatedGifSearchJson(
-      "https://MATRIX.TUNGSTN.IO:443/gif-search///",
+    const response = await fetchGifSearchJson(
+      "https://API.KLIPY.COM:443/v2///",
       { kind: "search", query: "wave", limit: 24, pos: "1" },
       " alice ",
     );
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(fetchAuthenticatedGifSearchMock).toHaveBeenCalledWith(
+    expect(fetchGifSearchMock).toHaveBeenCalledWith(
       "alice",
-      "https://matrix.tungstn.io/gif-search",
+      "https://api.klipy.com/v2",
       { kind: "search", query: "wave", limit: 24, pos: "1" },
     );
     expect(response.ok).toBe(true);
     expect(response.status).toBe(200);
+    expect(response.authMode).toBe("api_key");
     expect(await response.json()).toEqual({ results: [], next: "2" });
+
+    fetchGifSearchMock.mockResolvedValueOnce({
+      outcome: "response",
+      status: 200,
+      authMode: "none",
+      body: JSON.stringify({ results: [], next: "3" }),
+    });
+    const anonResponse = await fetchGifSearchJson(
+      "https://TENOR.EXAMPLE:443/gif///",
+      { kind: "categories" },
+      "   ",
+    );
+    expect(fetchGifSearchMock).toHaveBeenLastCalledWith(
+      null,
+      "https://tenor.example/gif",
+      { kind: "categories" },
+    );
+    expect(anonResponse.authMode).toBe("none");
   });
 
   it("maps OpenID exchange rejections cleanly including 401, 403, 404/405/501, and 429", async () => {
-    fetchAuthenticatedGifSearchMock
+    fetchGifSearchMock
       .mockResolvedValueOnce({ outcome: "auth_exchange_rejected", status: 403 })
       .mockResolvedValueOnce({ outcome: "auth_exchange_rejected", status: 401 })
       .mockResolvedValueOnce({ outcome: "auth_exchange_rejected", status: 404 })
@@ -175,7 +203,7 @@ describe("gif picker Matrix OpenID auth", () => {
       .mockResolvedValueOnce({ outcome: "auth_exchange_rejected", status: 429 })
       .mockResolvedValueOnce({ outcome: "auth_exchange_rejected", status: 502 });
 
-    const call = () => fetchAuthenticatedGifSearchJson(
+    const call = () => fetchGifSearchJson(
       "https://matrix.tungstn.io/gif-search",
       { kind: "categories" },
       "alice",
@@ -188,36 +216,5 @@ describe("gif picker Matrix OpenID auth", () => {
     await expect(call()).rejects.toThrow("does not support Matrix OpenID");
     await expect(call()).rejects.toThrow("rate-limited");
     await expect(call()).rejects.toThrow("status 502");
-  });
-
-  it("routes unauthenticated GIF search through Rust IPC with canonicalized public https:// URL and never calls window.fetch", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(
-      fetchPublicGifSearchJson("http://localhost:8080/gif", { kind: "categories" }, "alice"),
-    ).rejects.toThrow("public https://");
-    expect(fetchGifSearchMock).not.toHaveBeenCalled();
-
-    fetchGifSearchMock.mockResolvedValueOnce({
-      outcome: "response",
-      status: 200,
-      body: JSON.stringify({ results: [], next: "3" }),
-    });
-
-    const response = await fetchPublicGifSearchJson(
-      "https://TENOR.EXAMPLE:443/gif///",
-      { kind: "search", query: "wave", limit: 24, pos: null },
-      " alice ",
-    );
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(fetchGifSearchMock).toHaveBeenCalledWith(
-      "alice",
-      "https://tenor.example/gif",
-      { kind: "search", query: "wave", limit: 24, pos: null },
-    );
-    expect(response.ok).toBe(true);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ results: [], next: "3" });
   });
 });

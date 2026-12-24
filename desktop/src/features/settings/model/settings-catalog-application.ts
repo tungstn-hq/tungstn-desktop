@@ -100,7 +100,7 @@ export const generalSettings = {
     "general",
     "settings.general.thirdParty.title",
     "Third-party services",
-    ["GIF search", "Tenor", "URL preview"],
+    ["GIF search", "Tenor", "Klipy", "KLIPY", "API key", "URL preview"],
   ),
   gifSearch: toggle(
     "general.gif-search",
@@ -109,7 +109,7 @@ export const generalSettings = {
     "GIF search",
     preferenceKeys.tenorGifSearch,
     true,
-    ["Tenor", "animated image"],
+    ["Tenor", "Klipy", "KLIPY", "API key", "animated image"],
   ),
   gifSearchMatrixAuth: toggle(
     "general.gif-search-matrix-auth",
@@ -118,7 +118,7 @@ export const generalSettings = {
     "Authenticate GIF search with Matrix",
     preferenceKeys.gifSearchMatrixAuth,
     false,
-    ["GIF", "OpenID", "auth", "authentication", "Matrix", "token", "endpoint"],
+    ["GIF", "Klipy", "KLIPY", "API key", "OpenID", "auth", "authentication", "Matrix", "token", "endpoint"],
   ),
   encryptedUrlPreview: toggle(
     "general.encrypted-url-preview",

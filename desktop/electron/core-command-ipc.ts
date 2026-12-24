@@ -19,6 +19,13 @@ import {
   registerAllowedIpcListener,
 } from "./ipc-allowlist";
 
+const GIF_SEARCH_SENSITIVE_COMMANDS = new Set<string>([
+  "fetch_gif_search",
+  "set_gif_search_api_key",
+  "clear_gif_search_api_key",
+  "get_gif_search_auth_status",
+]);
+
 interface CoreCommandIpcOptions {
   isDev: boolean;
   isTrustedIpcSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
@@ -135,11 +142,8 @@ export function registerCoreCommandIpc(options: CoreCommandIpcOptions): void {
           console.warn("[core-invoke] fetch_url_preview failed");
           return toCoreInvokeErrorPayload(new Error("URL preview request could not be completed."));
         }
-        if (
-          commandForDiagnostics === "fetch_authenticated_gif_search"
-          || commandForDiagnostics === "fetch_gif_search"
-        ) {
-          // Never log GIF search queries, pagination cursors, or custom endpoint URLs.
+        if (GIF_SEARCH_SENSITIVE_COMMANDS.has(commandForDiagnostics)) {
+          // Never log GIF search queries, pagination cursors, endpoint URLs, API keys, or raw errors.
           console.warn(`[core-invoke] ${commandForDiagnostics} failed`);
           return toCoreInvokeErrorPayload(
             isStructuredCommandError(error)

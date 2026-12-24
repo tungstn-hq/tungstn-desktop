@@ -1,8 +1,8 @@
+import type { GifSearchAuthMode } from "@/core/types";
 import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
 import type { GifSearchResult } from "./gif-picker";
 import {
-    fetchAuthenticatedGifSearchJson,
-    fetchPublicGifSearchJson,
+    fetchGifSearchJson,
     parseHttpsGifSearchBaseUrl,
     type GifSearchAuthOptions,
 } from "./gif-picker-auth";
@@ -144,9 +144,7 @@ export async function fetchGifCategories(
 
     const request = (async (): Promise<GifCategory[]> => {
         try {
-            const response = useMatrixAuth
-                ? await fetchAuthenticatedGifSearchJson(customBase, { kind: "categories" }, clientId)
-                : await fetchPublicGifSearchJson(customBase, { kind: "categories" }, clientId);
+            const response = await fetchGifSearchJson(customBase, { kind: "categories" }, clientId);
             if (!response.ok) {
                 if (
                     isCategoryGenerationCurrent(clientId, startGeneration, startClientGeneration)
@@ -258,6 +256,9 @@ export function normalizeCustomSearchUrl(value: string | null): string | null {
 }
 
 export function parseTenorResult(result: Record<string, unknown>): GifSearchResult | null {
+    if (typeof result.type === "string" && result.type.trim().toLowerCase() === "ad") {
+        return null;
+    }
     const mediaFormats = result.media_formats;
     if (!mediaFormats || typeof mediaFormats !== "object") return null;
     const formats = mediaFormats as Record<string, Record<string, unknown> | undefined>;
@@ -267,10 +268,12 @@ export function parseTenorResult(result: Record<string, unknown>): GifSearchResu
         formats.nanogif,
         formats.mediumgif,
         formats.gif,
+        formats.webp,
     ]);
     const validGif = pickValidTenorFormat([formats.gif]);
     const validMediumGif = pickValidTenorFormat([formats.mediumgif]);
-    let fullRes = validGif ?? validMediumGif;
+    const validWebp = pickValidTenorFormat([formats.webp]);
+    let fullRes = validGif ?? validMediumGif ?? validWebp;
     if (!preview || !fullRes) return null;
 
     if (validGif && Number.isFinite(validGif.size) && validGif.size > 3_000_000 && validMediumGif) {
@@ -278,7 +281,6 @@ export function parseTenorResult(result: Record<string, unknown>): GifSearchResu
     }
 
     const baseFullRes = fullRes;
-    const validWebp = pickValidTenorFormat([formats.webp]);
     if (validWebp && isStrictlySmallerPositiveSize(validWebp.size, fullRes.size)) {
         fullRes = validWebp;
     }
@@ -292,6 +294,7 @@ export function parseTenorResult(result: Record<string, unknown>): GifSearchResu
         ?? extractPositiveDims(baseFullRes.format)
         ?? (validGif ? extractPositiveDims(validGif.format) : null)
         ?? (validMediumGif ? extractPositiveDims(validMediumGif.format) : null)
+        ?? (validWebp ? extractPositiveDims(validWebp.format) : null)
     );
     if (!resolvedDims) return null;
     const [width, height] = resolvedDims;
@@ -303,6 +306,30 @@ export function parseTenorResult(result: Record<string, unknown>): GifSearchResu
         height,
         mimeType,
     };
+}
+
+function gifSearchHttpErrorMessage(status: number, authMode: GifSearchAuthMode): string {
+    if (status === 401) {
+        if (authMode === "matrix_openid") {
+            return "GIF search authentication failed. Check that your Matrix account is allowed by this endpoint.";
+        }
+        if (authMode === "api_key") {
+            return "GIF search API key was rejected by this endpoint. Check your API key in Settings.";
+        }
+        return "GIF search endpoint requires authentication. Configure an API key or enable Matrix authentication in Settings.";
+    }
+    if (status === 403) {
+        if (authMode === "api_key") {
+            return "GIF search API key is not authorized for this endpoint. Check your API key in Settings.";
+        }
+        if (authMode === "matrix_openid") {
+            return "Your Matrix account is not authorized by this GIF search endpoint.";
+        }
+    }
+    if (status === 429) {
+        return "GIF search is rate-limited (status 429). Please try again shortly.";
+    }
+    return `GIF search failed with status ${status}`;
 }
 
 export async function searchGifs(
@@ -324,25 +351,13 @@ export async function searchGifs(
         limit: MAX_RESULTS_PER_PAGE,
         pos: pos?.trim() || null,
     };
-    const response = authOptions?.useMatrixAuth
-        ? await fetchAuthenticatedGifSearchJson(customBase, endpoint, authOptions.clientId)
-        : await fetchPublicGifSearchJson(customBase, endpoint, authOptions?.clientId);
+    const response = await fetchGifSearchJson(customBase, endpoint, authOptions?.clientId);
 
     if (!response.ok) {
-        if (response.status === 401) {
-            throw new Error(
-                authOptions?.useMatrixAuth
-                    ? "GIF search authentication failed. Check that your Matrix account is allowed by this endpoint."
-                    : "GIF search endpoint requires authentication. Enable Matrix authentication in Settings.",
-            );
-        }
-        if (response.status === 429) {
-            throw new Error("GIF search is rate-limited (status 429). Please try again shortly.");
-        }
-        throw new Error(`GIF search failed with status ${response.status}`);
+        throw new Error(gifSearchHttpErrorMessage(response.status, response.authMode));
     }
 
-    const payload = await response.json() as { results?: unknown[]; next?: string | null };
+    const payload = await response.json() as { results?: unknown[]; next?: unknown };
     const results = dedupeGifResults((payload.results ?? [])
         .flatMap((entry) => {
             if (!entry || typeof entry !== "object") return [];
@@ -350,9 +365,13 @@ export async function searchGifs(
             return parsed ? [parsed] : [];
         }));
 
+    const next = typeof payload.next === "string" && payload.next.trim() !== ""
+        ? payload.next.trim()
+        : null;
+
     return {
         results,
-        next: payload.next ?? null,
+        next,
     };
 }
 

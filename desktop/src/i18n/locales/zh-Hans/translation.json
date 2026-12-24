@@ -2201,6 +2201,24 @@
           "description": "使用你配置的 Tenor 兼容接口启用 GIF 搜索。",
           "title": "GIF 搜索"
         },
+        "gifSearchApiKey": {
+          "clear": "",
+          "clearFailed": "",
+          "description": "",
+          "httpsUrlRequired": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "matrixPrecedence": "",
+          "matrixPrecedenceWithKey": "",
+          "replace": "",
+          "replacePlaceholder": "",
+          "save": "",
+          "savedForUrl": "",
+          "saveFailed": "",
+          "unavailable": "",
+          "urlMismatch": "",
+          "urlMismatchUnknown": ""
+        },
         "gifSearchMatrixAuth": {
           "description": "向自定义 HTTPS GIF 搜索接口发送短期 Matrix OpenID 令牌以验证账号身份。绝不会共享你的 Matrix 密码或会话令牌。",
           "httpsRequiredHint": "Matrix 身份验证需要 https:// 格式的 GIF 搜索 URL，不会通过 http:// 发送令牌。",

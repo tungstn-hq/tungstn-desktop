@@ -40,7 +40,8 @@ pub use emoticons::{
 pub use events::{RoomJoinPhase, RoomJoinProgress};
 pub use ignored_users::{IgnoredUserEntry, IgnoredUsersState};
 pub use media::{
-    AuthenticatedGifSearchResponse, GifSearchEndpointKind, MediaUploadConfig, UrlPreview,
+    AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
+    MediaUploadConfig, UrlPreview,
 };
 pub use member::{MemberInfo, MemberPresence, MemberRole};
 pub use notifications::{

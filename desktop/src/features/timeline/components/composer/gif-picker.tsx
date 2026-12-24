@@ -255,7 +255,7 @@ export function GifPicker({
         </div>
 
         <div className="px-2 pb-2">
-          {contentState === "results" && (
+          {(contentState === "results" || contentState === "search-prompt") && untrustedOrigins.length > 0 && (
             <GifPickerUntrustedBanner
               origins={untrustedOrigins}
               canTrustOrigins={canTrustOrigins}

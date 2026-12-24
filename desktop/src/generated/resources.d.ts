@@ -2245,8 +2245,26 @@ export default interface Resources {
             "title": "Link previews"
           },
           "gifSearch": {
-            "description": "Enable GIF search using your configured Tenor-compatible endpoint.",
+            "description": "Enable GIF search using your configured Tenor- or KLIPY-compatible endpoint.",
             "title": "GIF search"
+          },
+          "gifSearchApiKey": {
+            "clear": "Clear key",
+            "clearFailed": "Could not clear GIF search API key.",
+            "description": "Optional write-only API key sent by Tungstn to your saved HTTPS GIF search endpoint (for example, a KLIPY or Tenor v2 key). Stored encrypted per account and bound to the saved URL.",
+            "httpsUrlRequired": "Save a public https:// GIF search URL above before storing an API key.",
+            "inputAria": "GIF search API key",
+            "inputPlaceholder": "Enter API key",
+            "matrixPrecedence": "Matrix authentication takes precedence over API key authentication while enabled.",
+            "matrixPrecedenceWithKey": "Matrix authentication takes precedence over API key authentication. A saved API key exists for this account, but it is inactive while Matrix authentication is enabled.",
+            "replace": "Replace key",
+            "replacePlaceholder": "Enter new API key to replace saved key",
+            "save": "Save key",
+            "saveFailed": "Could not save GIF search API key.",
+            "savedForUrl": "API key saved for {{url}}.",
+            "unavailable": "Sign in to manage a GIF search API key.",
+            "urlMismatch": "Saved API key is bound to {{url}} and will not be sent to the current URL until replaced or cleared.",
+            "urlMismatchUnknown": "Saved API key is bound to a different URL and will not be sent to the current URL until replaced or cleared."
           },
           "gifSearchMatrixAuth": {
             "description": "Send a short-lived Matrix OpenID token to your custom HTTPS GIF search endpoint to prove your account identity. Your Matrix password and session token are never shared.",
@@ -2254,7 +2272,7 @@ export default interface Resources {
             "title": "Authenticate GIF search with Matrix"
           },
           "gifSearchUrl": {
-            "description": "Tenor-compatible base URL used for GIF search requests (must expose /api/v2/search).",
+            "description": "Tenor- or KLIPY-compatible HTTPS base URL (e.g. https://api.klipy.com/v2 or a custom /api/v2 proxy).",
             "title": "Custom GIF Search URL"
           },
           "title": "Third-party services",

@@ -1,5 +1,5 @@
-import { fetchAuthenticatedGifSearch, fetchGifSearch } from "@/core/bridge/media";
-import type { GifSearchEndpointKind } from "@/core/types";
+import { fetchGifSearch } from "@/core/bridge/media";
+import type { GifSearchAuthMode, GifSearchEndpointKind } from "@/core/types";
 import { isIpLiteralHost, isPublicImageHost } from "../../renderers/text/remote-animated-image";
 
 const CONTROL_CHAR_OR_BACKSLASH_PATTERN = /[\u0000-\u001F\u007F-\u009F\\]/;
@@ -12,6 +12,7 @@ export interface GifSearchAuthOptions {
 export interface GifSearchHttpResult {
   ok: boolean;
   status: number;
+  authMode: GifSearchAuthMode;
   json: () => Promise<unknown>;
 }
 
@@ -59,6 +60,18 @@ export function parseHttpsGifSearchBaseUrl(
   }
 }
 
+export function isKlipyGifSearchBaseUrl(customBase: string | null): boolean {
+  if (typeof customBase !== "string") return false;
+  const parsedBase = parseHttpsGifSearchBaseUrl(customBase);
+  if (!parsedBase) return false;
+  try {
+    const hostname = new URL(parsedBase.baseUrl).hostname.toLowerCase();
+    return hostname === "api.klipy.com" || hostname === "klipy.com" || hostname.endsWith(".klipy.com");
+  } catch {
+    return false;
+  }
+}
+
 export function isSameEndpointTarget(
   endpointUrl: string,
   parsedBase: { baseUrl: string; origin: string },
@@ -97,10 +110,14 @@ function authExchangeRejectedError(status: number): Error {
 }
 
 /**
- * Executes an unauthenticated Tenor v2 GIF search or featured-categories request via Rust's
+ * Executes a Tenor/KLIPY v2 GIF search or featured-categories request via Rust's
  * SSRF-hardened public HTTPS client without issuing direct renderer `fetch()` requests.
+ *
+ * Rust authoritatively selects Matrix OpenID auth, stored API key auth, or unauthenticated
+ * requests based on saved account settings; tokens and API keys are never exposed to the
+ * renderer during search.
  */
-export async function fetchPublicGifSearchJson(
+export async function fetchGifSearchJson(
   customBase: string,
   endpoint: GifSearchEndpointKind,
   clientId?: string | null,
@@ -122,41 +139,7 @@ export async function fetchPublicGifSearchJson(
   return {
     ok: result.status >= 200 && result.status < 300,
     status: result.status,
-    json: async () => (result.body === null ? null : JSON.parse(result.body) as unknown),
-  };
-}
-
-/**
- * Executes an authenticated Tenor v2 GIF search or featured-categories request via Rust.
- *
- * Matrix OpenID token minting, exchange, and Bearer token caching happen strictly inside
- * `tungstn-core`; neither token is ever exposed to the renderer.
- */
-export async function fetchAuthenticatedGifSearchJson(
-  customBase: string,
-  endpoint: GifSearchEndpointKind,
-  clientId: string | null | undefined,
-): Promise<GifSearchHttpResult> {
-  const normalizedClientId = clientId?.trim() ?? "";
-  if (!normalizedClientId) {
-    throw new Error("Sign in to a Matrix account to authenticate GIF search.");
-  }
-  const parsedBase = parseHttpsGifSearchBaseUrl(customBase);
-  if (!parsedBase) {
-    throw new Error("Matrix authentication requires a public https:// GIF search URL.");
-  }
-
-  const result = await fetchAuthenticatedGifSearch(
-    normalizedClientId,
-    parsedBase.baseUrl,
-    endpoint,
-  );
-  if (result.outcome === "auth_exchange_rejected") {
-    throw authExchangeRejectedError(result.status);
-  }
-  return {
-    ok: result.status >= 200 && result.status < 300,
-    status: result.status,
+    authMode: result.authMode,
     json: async () => (result.body === null ? null : JSON.parse(result.body) as unknown),
   };
 }

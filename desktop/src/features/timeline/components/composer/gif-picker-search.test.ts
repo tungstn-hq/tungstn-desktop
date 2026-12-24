@@ -13,11 +13,9 @@ import {
     searchGifs,
 } from "./gif-picker-search";
 
-const fetchAuthenticatedGifSearchMock = vi.hoisted(() => vi.fn());
 const fetchGifSearchMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/core/bridge/media", () => ({
-    fetchAuthenticatedGifSearch: fetchAuthenticatedGifSearchMock,
     fetchGifSearch: fetchGifSearchMock,
 }));
 
@@ -58,7 +56,6 @@ function tenorResult(overrides: Record<string, unknown> = {}) {
 describe("gif picker search helpers", () => {
     afterEach(() => {
         clearGifCategoryCache();
-        fetchAuthenticatedGifSearchMock.mockReset();
         fetchGifSearchMock.mockReset();
         vi.useRealTimers();
         vi.unstubAllGlobals();
@@ -197,7 +194,29 @@ describe("gif picker search helpers", () => {
         });
     });
 
-    it("searches a Tenor-compatible endpoint through Rust IPC and keeps pagination cursor without calling global fetch", async () => {
+    it("skips Klipy ad entries and supports webp-only media_formats fallback", () => {
+        expect(parseTenorResult(tenorResult({ type: "ad" }))).toBeNull();
+        expect(parseTenorResult(tenorResult({ type: " AD " }))).toBeNull();
+        expect(parseTenorResult(tenorResult({ type: "gif" }))).not.toBeNull();
+
+        expect(parseTenorResult({
+            media_formats: {
+                webp: {
+                    url: "https://static.klipy.com/cat.webp",
+                    dims: [400, 300],
+                    size: 95_000,
+                },
+            },
+        })).toEqual({
+            fullResUrl: "https://static.klipy.com/cat.webp",
+            height: 300,
+            mimeType: "image/webp",
+            previewUrl: "https://static.klipy.com/cat.webp",
+            width: 400,
+        });
+    });
+
+    it("searches a Tenor-compatible endpoint through Rust IPC and normalizes pagination cursors without calling global fetch", async () => {
         const fetchMock = vi.fn(() => {
             throw new Error("global fetch must not be called");
         });
@@ -205,9 +224,10 @@ describe("gif picker search helpers", () => {
         fetchGifSearchMock.mockResolvedValueOnce({
             outcome: "response",
             status: 200,
+            authMode: "none",
             body: JSON.stringify({
-                next: "cursor-2",
-                results: [tenorResult(), tenorResult()],
+                next: " cursor-2 ",
+                results: [tenorResult(), tenorResult(), tenorResult({ type: "ad" })],
             }),
         });
 
@@ -229,6 +249,29 @@ describe("gif picker search helpers", () => {
         );
         expect(response.next).toBe("cursor-2");
         expect(response.results).toHaveLength(1);
+
+        // Empty or whitespace-only `next` cursors (Klipy v2 / gif-proxy) normalize to null.
+        fetchGifSearchMock.mockResolvedValueOnce({
+            outcome: "response",
+            status: 200,
+            authMode: "api_key",
+            body: JSON.stringify({
+                next: "",
+                results: [tenorResult()],
+            }),
+        });
+        expect((await searchGifs("wave", "https://api.klipy.com/v2", null, { clientId: "alice" })).next).toBeNull();
+
+        fetchGifSearchMock.mockResolvedValueOnce({
+            outcome: "response",
+            status: 200,
+            authMode: "api_key",
+            body: JSON.stringify({
+                next: "   ",
+                results: [tenorResult()],
+            }),
+        });
+        expect((await searchGifs("wave", "https://api.klipy.com/v2", null, { clientId: "alice" })).next).toBeNull();
     });
 
     it("falls back to the original string when a URL filename cannot be parsed", () => {
@@ -269,6 +312,7 @@ describe("gif picker search helpers", () => {
         fetchGifSearchMock.mockResolvedValueOnce({
             outcome: "response",
             status: 200,
+            authMode: "none",
             body: JSON.stringify({
                 tags: [
                     { name: "Laughing", searchterm: "laughing", image: "https://tenor.test/media/1.gif" },
@@ -303,6 +347,7 @@ describe("gif picker search helpers", () => {
         fetchGifSearchMock.mockResolvedValueOnce({
             outcome: "response",
             status: 404,
+            authMode: "none",
             body: null,
         });
         expect(await fetchGifCategories("https://tenor.test", "alice")).toEqual([]);
@@ -313,27 +358,55 @@ describe("gif picker search helpers", () => {
         expect(readCachedGifCategories("https://tenor.test", "alice")).toBeNull();
     });
 
-    it("routes Matrix-authenticated requests through scoped Rust IPC without renderer tokens, surfaces 401/429 guidance, and separates auth category cache", async () => {
+    it("routes all GIF requests through unified Rust IPC, surfaces authMode-aware 401/403/429 guidance, and separates auth category cache", async () => {
         const fetchMock = vi.fn(() => {
             throw new Error("global fetch must not be called");
         });
         vi.stubGlobal("fetch", fetchMock);
-        fetchGifSearchMock.mockResolvedValueOnce({ outcome: "response", status: 401, body: null });
+
+        fetchGifSearchMock
+            .mockResolvedValueOnce({ outcome: "response", status: 401, authMode: "none", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 401, authMode: "api_key", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 401, authMode: "matrix_openid", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 403, authMode: "api_key", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 403, authMode: "matrix_openid", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 403, authMode: "none", body: null })
+            .mockResolvedValueOnce({ outcome: "response", status: 429, authMode: "api_key", body: null });
 
         await expect(searchGifs("cats", "https://tenor.test")).rejects.toThrow(
-            "Enable Matrix authentication in Settings.",
+            "GIF search endpoint requires authentication. Configure an API key or enable Matrix authentication in Settings.",
         );
-        expect(fetchAuthenticatedGifSearchMock).not.toHaveBeenCalled();
+        await expect(searchGifs("cats", "https://api.klipy.com/v2", null, { clientId: "alice" })).rejects.toThrow(
+            "GIF search API key was rejected by this endpoint. Check your API key in Settings.",
+        );
+        await expect(searchGifs("cats", "https://tenor.test", null, { useMatrixAuth: true, clientId: "alice" })).rejects.toThrow(
+            "GIF search authentication failed. Check that your Matrix account is allowed by this endpoint.",
+        );
+        await expect(searchGifs("cats", "https://api.klipy.com/v2", null, { clientId: "alice" })).rejects.toThrow(
+            "GIF search API key is not authorized for this endpoint. Check your API key in Settings.",
+        );
+        await expect(searchGifs("cats", "https://tenor.test", null, { useMatrixAuth: true, clientId: "alice" })).rejects.toThrow(
+            "Your Matrix account is not authorized by this GIF search endpoint.",
+        );
+        await expect(searchGifs("cats", "https://tenor.test", null, { clientId: "alice" })).rejects.toThrow(
+            "GIF search failed with status 403",
+        );
+        await expect(searchGifs("cats", "https://api.klipy.com/v2", null, { clientId: "alice" })).rejects.toThrow(
+            "rate-limited",
+        );
+
+        fetchGifSearchMock.mockClear();
 
         // Categories 401 is not negative-cached so toggling auth on fetches right away.
-        fetchGifSearchMock.mockResolvedValueOnce({ outcome: "response", status: 401, body: null });
+        fetchGifSearchMock.mockResolvedValueOnce({ outcome: "response", status: 401, authMode: "none", body: null });
         expect(await fetchGifCategories("https://tenor.test", "alice", false)).toEqual([]);
         expect(readCachedGifCategories("https://tenor.test", "alice", false)).toBeNull();
 
-        fetchAuthenticatedGifSearchMock
+        fetchGifSearchMock
             .mockResolvedValueOnce({
                 outcome: "response",
                 status: 200,
+                authMode: "matrix_openid",
                 body: JSON.stringify({
                     tags: [{ name: "Wave", searchterm: "wave", image: "https://tenor.test/media/wave.gif" }],
                 }),
@@ -341,20 +414,11 @@ describe("gif picker search helpers", () => {
             .mockResolvedValueOnce({
                 outcome: "response",
                 status: 200,
+                authMode: "matrix_openid",
                 body: JSON.stringify({
                     results: [tenorResult()],
                     next: "2",
                 }),
-            })
-            .mockResolvedValueOnce({
-                outcome: "response",
-                status: 401,
-                body: null,
-            })
-            .mockResolvedValueOnce({
-                outcome: "response",
-                status: 429,
-                body: null,
             });
 
         const authedCategories = await fetchGifCategories("https://TENOR.TEST:443/", "alice", true);
@@ -369,33 +433,25 @@ describe("gif picker search helpers", () => {
             clientId: "alice",
         });
         expect(searchResult.results).toHaveLength(1);
-        expect(fetchAuthenticatedGifSearchMock).toHaveBeenNthCalledWith(
-            1,
+        expect(fetchGifSearchMock).toHaveBeenNthCalledWith(
+            2,
             "alice",
             "https://tenor.test",
             { kind: "categories" },
         );
-        expect(fetchAuthenticatedGifSearchMock).toHaveBeenNthCalledWith(
-            2,
+        expect(fetchGifSearchMock).toHaveBeenNthCalledWith(
+            3,
             "alice",
             "https://tenor.test",
             { kind: "search", query: "cats", limit: 24, pos: null },
         );
-        // Global window.fetch was never called for either public or authenticated GIF search.
         expect(fetchMock).not.toHaveBeenCalled();
-        expect(fetchGifSearchMock).toHaveBeenCalledTimes(2);
-
-        await expect(
-            searchGifs("cats", "https://tenor.test", null, { useMatrixAuth: true, clientId: "alice" }),
-        ).rejects.toThrow("GIF search authentication failed.");
-        await expect(
-            searchGifs("cats", "https://tenor.test", null, { useMatrixAuth: true, clientId: "alice" }),
-        ).rejects.toThrow("rate-limited");
 
         // Per-account category cache clearing removes only the specified account.
-        fetchAuthenticatedGifSearchMock.mockResolvedValueOnce({
+        fetchGifSearchMock.mockResolvedValueOnce({
             outcome: "response",
             status: 200,
+            authMode: "matrix_openid",
             body: JSON.stringify({
                 tags: [{ name: "Hi", searchterm: "hi", image: "https://tenor.test/media/hi.gif" }],
             }),

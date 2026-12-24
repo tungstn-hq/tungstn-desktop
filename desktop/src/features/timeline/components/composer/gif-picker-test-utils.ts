@@ -79,6 +79,7 @@ export function stubGifSearch(
                     outcome: "response",
                     status: 200,
                     body: JSON.stringify({ tags: [] }),
+                    authMode: "none",
                 };
             }
             return {
@@ -88,6 +89,7 @@ export function stubGifSearch(
                     next: null,
                     results: [tenorResult(endpoint.query || "unknown")],
                 }),
+                authMode: "none",
             };
         },
     );

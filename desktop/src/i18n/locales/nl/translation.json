@@ -2246,6 +2246,24 @@
           "description": "Schakel GIF-zoeken in via je geconfigureerde Tenor-compatibele eindpunt.",
           "title": "GIF-zoeken"
         },
+        "gifSearchApiKey": {
+          "clear": "",
+          "clearFailed": "",
+          "description": "",
+          "httpsUrlRequired": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "matrixPrecedence": "",
+          "matrixPrecedenceWithKey": "",
+          "replace": "",
+          "replacePlaceholder": "",
+          "save": "",
+          "savedForUrl": "",
+          "saveFailed": "",
+          "unavailable": "",
+          "urlMismatch": "",
+          "urlMismatchUnknown": ""
+        },
         "gifSearchMatrixAuth": {
           "description": "Verstuur een tijdelijk Matrix OpenID-token naar je aangepaste HTTPS-eindpunt voor GIF-zoeken om je accountidentiteit te bewijzen. Je Matrix-wachtwoord en sessietoken worden nooit gedeeld.",
           "httpsRequiredHint": "Matrix-authenticatie vereist een https://-URL voor GIF-zoeken en verstuurt geen tokens via http://.",

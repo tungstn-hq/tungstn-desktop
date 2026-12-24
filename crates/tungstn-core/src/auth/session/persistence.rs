@@ -469,6 +469,9 @@ impl ClientManager {
         if let Some(emoji) = &self.emoji_healing {
             ids.extend(emoji.stored_account_ids());
         }
+        if let Some(gif_credentials) = &self.gif_search_credentials {
+            ids.extend(gif_credentials.stored_account_ids()?);
+        }
         ids.extend(stored.iter().map(|s| s.client_id.clone()));
         for id in ids {
             candidates.insert(self.logout_marker_path(&id), id);
@@ -668,10 +671,16 @@ impl ClientManager {
             .as_ref()
             .map(|store| store.forget_account(client_id))
             .transpose();
+        let gif_credentials = self
+            .gif_search_credentials
+            .as_ref()
+            .map(|store| store.forget_account(client_id))
+            .transpose();
         let blobs = self.clear_shared_media_cache();
         search
             .and(emoji.map(|_| ()))
             .and(prefs.map(|_| ()))
+            .and(gif_credentials.map(|_| ()))
             .and(blobs)
     }
 

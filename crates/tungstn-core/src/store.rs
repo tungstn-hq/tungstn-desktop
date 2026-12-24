@@ -65,4 +65,9 @@ impl AppStore {
     pub fn sessions_path(&self) -> PathBuf {
         self.root.join("sessions.json")
     }
+
+    /// Persisted AEAD-encrypted GIF search API keys.
+    pub fn gif_search_credentials_path(&self) -> PathBuf {
+        self.root.join("gif-search-credentials.enc")
+    }
 }

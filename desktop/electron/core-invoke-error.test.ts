@@ -233,6 +233,31 @@ describe("core invoke error payload", () => {
     expect(serializedPayload).not.toContain("is invalid");
     expect(payload.message).toBe("Sensitive core command failed");
   });
+
+  it.each(["apiKey", "api_key", "api-key"])("redacts %s arguments and echoed errors from diagnostics and error payloads", (key) => {
+    const secretKey = "klipy-synthetic-secret-api-key-999";
+    const args = {
+      clientId: "alice@example.org",
+      expectedBaseUrl: "https://api.klipy.com/v2",
+      [key]: secretKey,
+    };
+    const error = new Error(`Rejected key ${secretKey}`);
+
+    expect(hasSensitiveCoreInvokeArgs(args)).toBe(true);
+    expect(redactCoreInvokeArgs(args)).toEqual({
+      clientId: "alice@example.org",
+      expectedBaseUrl: "https://api.klipy.com/v2",
+      [key]: "[REDACTED]",
+    });
+    expect(redactCoreInvokeMessage(error.message, args)).toBe("[REDACTED]");
+
+    const diagnostic = formatCoreInvokeFailure("set_gif_search_api_key", args, error.message);
+    const payload = toCoreInvokeErrorPayload(error, args);
+
+    expect(diagnostic).not.toContain(secretKey);
+    expect(JSON.stringify(payload)).not.toContain(secretKey);
+    expect(payload.message).toBe("Sensitive core command failed");
+  });
 });
 
 

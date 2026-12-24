@@ -6,7 +6,11 @@ use tungstn_ipc_types::{ErrorKind, UrlPreview};
 use super::test_state;
 use crate::commands::media::{
     MediaResponse,
-    routing::{FETCH_MEDIA, FETCH_MEDIA_SOURCE, FETCH_MEDIA_THUMBNAIL, FETCH_URL_PREVIEW},
+    routing::{
+        CLEAR_GIF_SEARCH_API_KEY, FETCH_GIF_SEARCH, FETCH_MEDIA, FETCH_MEDIA_SOURCE,
+        FETCH_MEDIA_THUMBNAIL, FETCH_URL_PREVIEW, GET_GIF_SEARCH_AUTH_STATUS,
+        SET_GIF_SEARCH_API_KEY,
+    },
 };
 use crate::dispatcher::dispatch;
 use crate::state::AppState;
@@ -395,4 +399,64 @@ fn url_preview_preserves_deserialization_contract() {
             .expect("missing URL previews should serialize"),
         Value::Null
     );
+}
+
+#[tokio::test]
+async fn gif_search_commands_route_correctly_and_reject_removed_command() {
+    let (state, data_dir) = test_state("media-gif-search-commands");
+
+    // Removed legacy command must be rejected as unknown.
+    let removed = dispatch(
+        &state,
+        "fetch_authenticated_gif_search",
+        json!({
+            "clientId": "alice",
+            "expectedBaseUrl": "https://api.klipy.com",
+            "endpoint": { "kind": "categories" }
+        }),
+    )
+    .await
+    .expect_err("removed fetch_authenticated_gif_search must fail");
+    assert!(matches!(removed.kind, ErrorKind::InvalidArguments));
+    assert_eq!(
+        removed.message,
+        "Unknown command: fetch_authenticated_gif_search"
+    );
+
+    // Auth status / set / clear require an authenticated client.
+    for (command, args) in [
+        (GET_GIF_SEARCH_AUTH_STATUS, json!({ "clientId": "missing" })),
+        (
+            SET_GIF_SEARCH_API_KEY,
+            json!({
+                "clientId": "missing",
+                "expectedBaseUrl": "https://api.klipy.com",
+                "apiKey": "secret-klipy-key-never-echoed"
+            }),
+        ),
+        (CLEAR_GIF_SEARCH_API_KEY, json!({ "clientId": "missing" })),
+    ] {
+        let err = dispatch(&state, command, args)
+            .await
+            .expect_err("unauthenticated client must fail");
+        assert!(matches!(err.kind, ErrorKind::ClientNotFound), "{command}");
+        assert!(!err.message.contains("secret-klipy-key-never-echoed"));
+    }
+
+    // Unified fetch_gif_search rejects non-https URLs cleanly before network access.
+    let bad_url = dispatch(
+        &state,
+        FETCH_GIF_SEARCH,
+        json!({
+            "clientId": null,
+            "expectedBaseUrl": "http://api.klipy.com",
+            "endpoint": { "kind": "categories" }
+        }),
+    )
+    .await
+    .expect_err("insecure URL must fail");
+    assert!(matches!(bad_url.kind, ErrorKind::InvalidArguments));
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
 }

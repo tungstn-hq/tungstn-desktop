@@ -244,46 +244,106 @@ describe("QR ownership at the core IPC boundary", () => {
     }
   });
 
-  it.each([true, false])("redacts fetch_authenticated_gif_search args in development=%s while preserving structured errors", async (isDev) => {
-    const f = fixture(isDev);
+  it("rejects removed fetch_authenticated_gif_search at the core IPC boundary", async () => {
+    const f = fixture(false);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     try {
-      const args = {
+      const result = await f.invoke(f.event, "fetch_authenticated_gif_search", {
+        clientId: "alice",
+        expectedBaseUrl: "https://private-gif.example.org/v2",
+        endpoint: { kind: "categories" },
+      });
+      expect(result).toMatchObject({ __coreInvokeError: true });
+      expect(f.sidecarInvoke).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    [
+      "fetch_gif_search",
+      {
         clientId: "alice",
         expectedBaseUrl: "https://private-gif.example.org/secret-prefix",
         endpoint: { kind: "search", query: "sensitive-search-term", limit: 24, pos: "secret-cursor" },
-      };
-      f.sidecarInvoke.mockRejectedValueOnce({
-        kind: "InvalidArguments",
-        code: null,
-        matrixErrorCode: null,
-        httpStatusCode: null,
-        message: "Matrix authentication for GIF search is not enabled.",
-      });
-      const structured = await f.invoke(f.event, "fetch_authenticated_gif_search", args);
-      expect(structured).toMatchObject({
-        __coreInvokeError: true,
-        message: "Matrix authentication for GIF search is not enabled.",
-      });
+      },
+      "GIF search URL does not match saved settings.",
+      ["private-gif.example.org", "secret-prefix", "sensitive-search-term", "secret-cursor"],
+    ],
+    [
+      "set_gif_search_api_key",
+      {
+        clientId: "alice",
+        expectedBaseUrl: "https://private-gif.example.org/secret-prefix",
+        apiKey: "klipy-secret-api-key-12345",
+      },
+      "Invalid API key.",
+      ["private-gif.example.org", "secret-prefix", "klipy-secret-api-key-12345"],
+    ],
+    [
+      "clear_gif_search_api_key",
+      {
+        clientId: "alice-secret-client",
+      },
+      "Could not clear API key.",
+      ["alice-secret-client"],
+    ],
+    [
+      "get_gif_search_auth_status",
+      {
+        clientId: "alice-secret-client",
+      },
+      "Could not read GIF search auth status.",
+      ["alice-secret-client"],
+    ],
+  ] as const)(
+    "redacts %s args and raw errors in both dev and prod while preserving structured CommandError payloads",
+    async (command, args, safeStructuredMessage, secrets) => {
+      for (const isDev of [true, false]) {
+        const f = fixture(isDev);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+        try {
+          f.sidecarInvoke.mockRejectedValueOnce({
+            kind: "InvalidArguments",
+            code: null,
+            matrixErrorCode: null,
+            httpStatusCode: null,
+            message: safeStructuredMessage,
+          });
+          const structured = await f.invoke(f.event, command, args);
+          expect(structured).toMatchObject({
+            __coreInvokeError: true,
+            message: safeStructuredMessage,
+            error: {
+              kind: "InvalidArguments",
+              message: safeStructuredMessage,
+            },
+          });
 
-      f.sidecarInvoke.mockRejectedValueOnce(new Error("raw failure mentioning sensitive-search-term"));
-      const raw = await f.invoke(f.event, "fetch_authenticated_gif_search", args);
-      expect(raw).toEqual({
-        __coreInvokeError: true,
-        message: "GIF search request failed.",
-      });
+          f.sidecarInvoke.mockRejectedValueOnce(
+            new Error(`raw failure leaking ${secrets.join(" ")}`),
+          );
+          const raw = await f.invoke(f.event, command, args);
+          expect(raw).toEqual({
+            __coreInvokeError: true,
+            message: "GIF search request failed.",
+          });
 
-      const logged = JSON.stringify([warn.mock.calls, debug.mock.calls]);
-      for (const secret of ["private-gif.example.org", "secret-prefix", "sensitive-search-term", "secret-cursor"]) {
-        expect(logged).not.toContain(secret);
+          const logged = JSON.stringify([warn.mock.calls, debug.mock.calls, raw]);
+          for (const secret of secrets) {
+            expect(logged).not.toContain(secret);
+          }
+          expect(debug).not.toHaveBeenCalled();
+          expect(warn).toHaveBeenCalledWith(`[core-invoke] ${command} failed`);
+        } finally {
+          warn.mockRestore();
+          debug.mockRestore();
+        }
       }
-      expect(warn).toHaveBeenCalledWith("[core-invoke] fetch_authenticated_gif_search failed");
-    } finally {
-      warn.mockRestore();
-      debug.mockRestore();
-    }
-  });
+    },
+  );
 
   it("routes start_room_voice_screen_share through windowsScreenShareInvoke and treats cancel/stop cleanly in dev mode", async () => {
     vi.resetAllMocks();

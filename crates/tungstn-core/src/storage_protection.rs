@@ -21,7 +21,10 @@ use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result, StorageProtectionError};
 
-const SESSION_MAGIC: &[u8] = b"TGSSESS1";
+const SESSION_MAGIC: &[u8; 8] = b"TGSSESS1";
+const GIF_CREDENTIALS_MAGIC: &[u8; 8] = b"TGSGIFK1";
+const AEAD_NONCE_LEN: usize = 12;
+const AEAD_PREFIX_LEN: usize = 8 + AEAD_NONCE_LEN;
 const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 const SDK_DATABASES: &[&str] = &[
     "matrix-sdk-state.sqlite3",
@@ -54,19 +57,76 @@ struct StorageProtection {
     key: Zeroizing<[u8; 32]>,
 }
 
+fn derive_key(master: &[u8; 32], label: &[u8], store: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
+    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, b"Tungstn desktop storage v1");
+    let prk = salt.extract(master);
+    let info = [label, store];
+    let output = prk
+        .expand(&info, hkdf::HKDF_SHA256)
+        .map_err(|_| CoreError::msg("Storage key derivation failed"))?;
+    let mut key = Zeroizing::new([0u8; 32]);
+    output
+        .fill(key.as_mut())
+        .map_err(|_| CoreError::msg("Storage key derivation failed"))?;
+    Ok(key)
+}
+
+fn gif_credentials_cipher_from_master(master: &[u8; 32]) -> Result<aead::LessSafeKey> {
+    let bytes = derive_key(master, b"gif search credentials AEAD", b"")?;
+    Ok(aead::LessSafeKey::new(
+        aead::UnboundKey::new(&aead::AES_256_GCM, bytes.as_ref())
+            .map_err(|_| CoreError::msg("Invalid GIF credential cipher key"))?,
+    ))
+}
+
+fn seal_aead(
+    cipher: &aead::LessSafeKey,
+    magic: &[u8; 8],
+    bytes: &mut Zeroizing<Vec<u8>>,
+    failure_message: &'static str,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let mut nonce = [0u8; AEAD_NONCE_LEN];
+    SystemRandom::new()
+        .fill(&mut nonce)
+        .map_err(|_| CoreError::msg("Storage entropy unavailable"))?;
+    let mut sealed = Zeroizing::new(Vec::with_capacity(
+        bytes.len() + aead::AES_256_GCM.tag_len(),
+    ));
+    sealed.extend_from_slice(bytes);
+    cipher
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(magic.as_slice()),
+            &mut *sealed,
+        )
+        .map_err(|_| CoreError::msg(failure_message))?;
+    let mut output = Zeroizing::new(Vec::with_capacity(AEAD_PREFIX_LEN + sealed.len()));
+    output.extend_from_slice(magic);
+    output.extend_from_slice(&nonce);
+    output.extend_from_slice(&sealed);
+    Ok(output)
+}
+
+fn open_aead<'a>(
+    cipher: &aead::LessSafeKey,
+    magic: &[u8; 8],
+    bytes: &'a mut [u8],
+) -> Result<&'a [u8]> {
+    let invalid = || CoreError::StorageProtection(StorageProtectionError::KeyMismatch);
+    if !bytes.starts_with(magic) || bytes.len() < AEAD_PREFIX_LEN {
+        return Err(invalid());
+    }
+    let (prefix, ciphertext) = bytes.split_at_mut(AEAD_PREFIX_LEN);
+    let nonce = aead::Nonce::try_assume_unique_for_key(&prefix[8..]).map_err(|_| invalid())?;
+    cipher
+        .open_in_place(nonce, aead::Aad::from(magic.as_slice()), ciphertext)
+        .map(|plain| &*plain)
+        .map_err(|_| invalid())
+}
+
 impl StorageProtection {
     fn derive(&self, label: &[u8], store: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
-        let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, b"Tungstn desktop storage v1");
-        let prk = salt.extract(self.key.as_ref());
-        let info = [label, store];
-        let output = prk
-            .expand(&info, hkdf::HKDF_SHA256)
-            .map_err(|_| CoreError::msg("Storage key derivation failed"))?;
-        let mut key = Zeroizing::new([0u8; 32]);
-        output
-            .fill(key.as_mut())
-            .map_err(|_| CoreError::msg("Storage key derivation failed"))?;
-        Ok(key)
+        derive_key(&self.key, label, store)
     }
 
     fn database_key(&self, path: &Path) -> Result<Zeroizing<String>> {
@@ -95,17 +155,21 @@ impl StorageProtection {
                 .map_err(|_| CoreError::msg("Invalid session cipher key"))?,
         ))
     }
+
     fn open_sessions<'a>(&self, bytes: &'a mut [u8]) -> Result<&'a [u8]> {
-        let invalid = || CoreError::StorageProtection(StorageProtectionError::KeyMismatch);
-        if !bytes.starts_with(SESSION_MAGIC) || bytes.len() < 20 {
-            return Err(invalid());
-        }
-        let (prefix, ciphertext) = bytes.split_at_mut(20);
-        let nonce = aead::Nonce::try_assume_unique_for_key(&prefix[8..]).map_err(|_| invalid())?;
-        self.sessions_cipher()?
-            .open_in_place(nonce, aead::Aad::from(SESSION_MAGIC), ciphertext)
-            .map(|plain| &*plain)
-            .map_err(|_| invalid())
+        open_aead(&self.sessions_cipher()?, SESSION_MAGIC, bytes)
+    }
+
+    fn gif_credentials_cipher(&self) -> Result<aead::LessSafeKey> {
+        gif_credentials_cipher_from_master(&self.key)
+    }
+
+    fn open_gif_credentials<'a>(&self, bytes: &'a mut [u8]) -> Result<&'a [u8]> {
+        open_aead(
+            &self.gif_credentials_cipher()?,
+            GIF_CREDENTIALS_MAGIC,
+            bytes,
+        )
     }
 }
 
@@ -113,23 +177,12 @@ pub(crate) fn protect_sessions(mut bytes: Zeroizing<Vec<u8>>) -> Result<Zeroizin
     let Some(protection) = PROTECTION.get() else {
         return Ok(bytes);
     };
-    let mut nonce = [0; 12];
-    SystemRandom::new()
-        .fill(&mut nonce)
-        .map_err(|_| CoreError::msg("Storage entropy unavailable"))?;
-    protection
-        .sessions_cipher()?
-        .seal_in_place_append_tag(
-            aead::Nonce::assume_unique_for_key(nonce),
-            aead::Aad::from(SESSION_MAGIC),
-            &mut *bytes,
-        )
-        .map_err(|_| CoreError::msg("Session encryption failed"))?;
-    let mut output = Zeroizing::new(Vec::with_capacity(20 + bytes.len()));
-    output.extend_from_slice(SESSION_MAGIC);
-    output.extend_from_slice(&nonce);
-    output.extend_from_slice(&bytes);
-    Ok(output)
+    seal_aead(
+        &protection.sessions_cipher()?,
+        SESSION_MAGIC,
+        &mut bytes,
+        "Session encryption failed",
+    )
 }
 
 pub(crate) fn unprotect_sessions(bytes: &mut [u8]) -> Result<&[u8]> {
@@ -137,6 +190,58 @@ pub(crate) fn unprotect_sessions(bytes: &mut [u8]) -> Result<&[u8]> {
         return Ok(bytes);
     };
     protection.open_sessions(bytes)
+}
+
+/// Encrypt GIF search credentials under a domain-separated AES-256-GCM key.
+///
+/// Fails closed if storage protection has not been initialized; never falls back to plaintext.
+pub(crate) fn protect_gif_credentials(mut bytes: Zeroizing<Vec<u8>>) -> Result<Zeroizing<Vec<u8>>> {
+    let Some(protection) = PROTECTION.get() else {
+        return Err(CoreError::StorageProtection(
+            StorageProtectionError::Unavailable,
+        ));
+    };
+    seal_aead(
+        &protection.gif_credentials_cipher()?,
+        GIF_CREDENTIALS_MAGIC,
+        &mut bytes,
+        "GIF credential encryption failed",
+    )
+}
+
+/// Decrypt and authenticate GIF search credentials under the domain-separated AES-256-GCM key.
+///
+/// Fails closed if storage protection has not been initialized.
+pub(crate) fn unprotect_gif_credentials(bytes: &mut [u8]) -> Result<&[u8]> {
+    let Some(protection) = PROTECTION.get() else {
+        return Err(CoreError::StorageProtection(
+            StorageProtectionError::Unavailable,
+        ));
+    };
+    protection.open_gif_credentials(bytes)
+}
+
+#[cfg(test)]
+pub(crate) fn protect_gif_credentials_with_master_for_test(
+    master: &[u8; 32],
+    mut bytes: Zeroizing<Vec<u8>>,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let cipher = gif_credentials_cipher_from_master(master)?;
+    seal_aead(
+        &cipher,
+        GIF_CREDENTIALS_MAGIC,
+        &mut bytes,
+        "GIF credential encryption failed",
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn unprotect_gif_credentials_with_master_for_test<'a>(
+    master: &[u8; 32],
+    bytes: &'a mut [u8],
+) -> Result<&'a [u8]> {
+    let cipher = gif_credentials_cipher_from_master(master)?;
+    open_aead(&cipher, GIF_CREDENTIALS_MAGIC, bytes)
 }
 
 // The SDK owns its connection pool. SQLite invokes this hook for EVERY new
@@ -216,6 +321,14 @@ pub(crate) fn initialize(root: &Path, master: Zeroizing<[u8; 32]>) -> Result<()>
         Ok(bytes) => {
             let mut bytes = Zeroizing::new(bytes);
             protection.open_sessions(&mut bytes)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    match fs::read(root.join("gif-search-credentials.enc")) {
+        Ok(bytes) => {
+            let mut bytes = Zeroizing::new(bytes);
+            protection.open_gif_credentials(&mut bytes)?;
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
@@ -470,7 +583,14 @@ fn verify_and_recover_databases(root: &Path, protection: &StorageProtection) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::immutable_sqlite_uri_from_str;
+    use zeroize::Zeroizing;
+
+    use super::{
+        GIF_CREDENTIALS_MAGIC, SESSION_MAGIC, derive_key, immutable_sqlite_uri_from_str, open_aead,
+        protect_gif_credentials, protect_gif_credentials_with_master_for_test, seal_aead,
+        unprotect_gif_credentials, unprotect_gif_credentials_with_master_for_test,
+    };
+    use crate::error::{CoreError, StorageProtectionError};
 
     #[test]
     fn formats_immutable_sqlite_uris_across_unix_and_windows_paths() {
@@ -486,5 +606,123 @@ mod tests {
             immutable_sqlite_uri_from_str(r"\\?\UNC\server\share\db%1.sqlite3", true),
             "file://server/share/db%251.sqlite3?immutable=1"
         );
+    }
+
+    #[test]
+    fn gif_credentials_aead_round_trips_rejects_tampering_wrong_key_and_cross_domain() {
+        let master_a = [0x41u8; 32];
+        let master_b = [0x42u8; 32];
+        let plaintext = br#"{"version":1,"accounts":{"alice":{"bound_api_base_url":"https://api.klipy.com/v2","api_key":"klipy-super-secret-key-999"}}}"#;
+
+        let sealed = protect_gif_credentials_with_master_for_test(
+            &master_a,
+            Zeroizing::new(plaintext.to_vec()),
+        )
+        .expect("seal gif credentials");
+        assert!(sealed.starts_with(GIF_CREDENTIALS_MAGIC));
+        assert!(
+            !sealed
+                .windows("klipy-super-secret-key-999".len())
+                .any(|w| w == b"klipy-super-secret-key-999"),
+            "ciphertext must not contain plaintext API key"
+        );
+
+        // Fresh nonce on every seal.
+        let sealed_again = protect_gif_credentials_with_master_for_test(
+            &master_a,
+            Zeroizing::new(plaintext.to_vec()),
+        )
+        .expect("seal gif credentials twice");
+        assert_ne!(&sealed[8..20], &sealed_again[8..20]);
+
+        // Round-trip decryption succeeds with matching key.
+        let mut to_open = sealed.clone();
+        let opened = unprotect_gif_credentials_with_master_for_test(&master_a, &mut to_open)
+            .expect("open gif credentials");
+        assert_eq!(opened, plaintext);
+
+        // Wrong master key fails with KeyMismatch.
+        let mut wrong_key_buf = sealed.clone();
+        assert!(matches!(
+            unprotect_gif_credentials_with_master_for_test(&master_b, &mut wrong_key_buf),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+
+        // Ciphertext tampering fails with KeyMismatch.
+        let mut tampered = sealed.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(matches!(
+            unprotect_gif_credentials_with_master_for_test(&master_a, &mut tampered),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+
+        // Header/magic tampering fails with KeyMismatch.
+        let mut bad_magic = sealed.clone();
+        bad_magic[0] ^= 0x01;
+        assert!(matches!(
+            unprotect_gif_credentials_with_master_for_test(&master_a, &mut bad_magic),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+
+        // Cross-domain rejection: payload sealed under `sessions AEAD` cannot open as GIF credentials.
+        let sessions_key = derive_key(&master_a, b"sessions AEAD", b"").expect("derive sessions");
+        let sessions_cipher = aws_lc_rs::aead::LessSafeKey::new(
+            aws_lc_rs::aead::UnboundKey::new(&aws_lc_rs::aead::AES_256_GCM, sessions_key.as_ref())
+                .expect("sessions cipher"),
+        );
+        let mut session_payload = Zeroizing::new(plaintext.to_vec());
+        let mut session_sealed = seal_aead(
+            &sessions_cipher,
+            SESSION_MAGIC,
+            &mut session_payload,
+            "seal session",
+        )
+        .expect("seal session");
+        assert!(matches!(
+            unprotect_gif_credentials_with_master_for_test(&master_a, &mut session_sealed),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+        // Even if magic header were swapped to GIF_CREDENTIALS_MAGIC, HKDF domain separation rejects it.
+        session_sealed[..8].copy_from_slice(GIF_CREDENTIALS_MAGIC);
+        assert!(matches!(
+            unprotect_gif_credentials_with_master_for_test(&master_a, &mut session_sealed),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+        // And GIF credentials ciphertext cannot open as sessions.
+        let mut gif_as_session = sealed;
+        assert!(matches!(
+            open_aead(&sessions_cipher, SESSION_MAGIC, &mut gif_as_session),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::KeyMismatch
+            ))
+        ));
+    }
+
+    #[test]
+    fn gif_credentials_storage_protection_fails_closed_when_uninitialized() {
+        assert!(matches!(
+            protect_gif_credentials(Zeroizing::new(b"{}".to_vec())),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::Unavailable
+            ))
+        ));
+        let mut bytes = b"TGSGIFK1123456789012ciphertext".to_vec();
+        assert!(matches!(
+            unprotect_gif_credentials(&mut bytes),
+            Err(CoreError::StorageProtection(
+                StorageProtectionError::Unavailable
+            ))
+        ));
     }
 }

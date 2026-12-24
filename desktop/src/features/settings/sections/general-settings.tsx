@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsControlRow } from "@/shared/settings-shell";
 import { useClientStore } from "@/stores/client-store";
 import { DesktopUpdateModeSetting } from "./desktop-update-settings";
+import { GifSearchApiKeyPanel } from "./gif-search-api-key-panel";
 import { TrustedRemoteGifOriginsPanel } from "./trusted-remote-gif-origins-panel";
 
 export function GeneralSettingsSection() {
@@ -112,7 +113,7 @@ export function GeneralSettingsSection() {
         <PreferenceToggleRow
           setting={settings.general.gifSearch}
           description={t("settings.general.thirdParty.gifSearch.description", {
-            defaultValue: "Enable GIF search using your configured Tenor-compatible endpoint.",
+            defaultValue: "Enable GIF search using your configured Tenor- or KLIPY-compatible endpoint.",
           })}
           checked={tenorGifSearch.value}
           disabled={isLoading}
@@ -129,7 +130,8 @@ export function GeneralSettingsSection() {
             </div>
             <div className="text-xs text-muted-foreground">
               {t("settings.general.thirdParty.gifSearchUrl.description", {
-                defaultValue: "Tenor-compatible base URL used for GIF search requests (must expose /api/v2/search).",
+                defaultValue:
+                  "Tenor- or KLIPY-compatible HTTPS base URL (e.g. https://api.klipy.com/v2 or a custom /api/v2 proxy).",
               })}
             </div>
           </div>
@@ -137,7 +139,7 @@ export function GeneralSettingsSection() {
             type="url"
             value={gifSearchUrlDraft}
             disabled={isLoading}
-            placeholder="https://example.com"
+            placeholder="https://api.klipy.com/v2"
             className="h-10 w-full"
             onChange={(event) => {
               const nextValue = event.target.value;
@@ -147,6 +149,12 @@ export function GeneralSettingsSection() {
             }}
           />
         </label>
+        <GifSearchApiKeyPanel
+          clientId={activeClientId}
+          savedGifSearchUrl={gifSearchUrl.value}
+          matrixAuthEnabled={gifSearchMatrixAuth.value}
+          disabled={isLoading}
+        />
         <PreferenceToggleRow
           setting={settings.general.gifSearchMatrixAuth}
           description={t("settings.general.thirdParty.gifSearchMatrixAuth.description", {

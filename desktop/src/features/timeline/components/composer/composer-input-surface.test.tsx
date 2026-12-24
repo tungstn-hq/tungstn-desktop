@@ -13,7 +13,6 @@ const fetchGifSearchMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/core/bridge/media", () => ({
   fetchGifSearch: fetchGifSearchMock,
-  fetchAuthenticatedGifSearch: vi.fn(),
 }));
 
 const emojiAutocompleteOptions: AutocompleteOption[] = [
@@ -439,6 +438,7 @@ describe("ComposerInputSurface autocomplete keyboard behavior", () => {
     fetchGifSearchMock.mockResolvedValue({
       outcome: "response",
       status: 200,
+      authMode: "none",
       body: JSON.stringify({
         next: null,
         results: [

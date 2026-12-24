@@ -94,7 +94,12 @@ pub(crate) fn lock_core_directory(root: &Path) -> io::Result<fs::File> {
             protect_directory(&entry.path())?;
         } else if matches!(
             name.as_ref(),
-            "sessions.json" | "sessions.json.tmp" | "emoji-healing.json" | "preferences.json"
+            "sessions.json"
+                | "sessions.json.tmp"
+                | "gif-search-credentials.enc"
+                | "gif-search-credentials.enc.tmp"
+                | "emoji-healing.json"
+                | "preferences.json"
         ) || name.starts_with(".refresh-")
             || name.starts_with(".logout-")
             || name.starts_with(".retirement-")
@@ -213,6 +218,8 @@ mod tests {
     fn migrations_protect_all_retirement_markers() -> io::Result<()> {
         let profile = tempfile::tempdir()?;
         let markers = [
+            "gif-search-credentials.enc",
+            "gif-search-credentials.enc.tmp",
             ".retirement-id",
             ".last-retirement-id",
             ".account-runtime-id",

@@ -2291,6 +2291,24 @@
           "description": "Ativa a pesquisa de GIFs usando seu endpoint compatível com Tenor configurado.",
           "title": "Pesquisa de GIFs"
         },
+        "gifSearchApiKey": {
+          "clear": "",
+          "clearFailed": "",
+          "description": "",
+          "httpsUrlRequired": "",
+          "inputAria": "",
+          "inputPlaceholder": "",
+          "matrixPrecedence": "",
+          "matrixPrecedenceWithKey": "",
+          "replace": "",
+          "replacePlaceholder": "",
+          "save": "",
+          "savedForUrl": "",
+          "saveFailed": "",
+          "unavailable": "",
+          "urlMismatch": "",
+          "urlMismatchUnknown": ""
+        },
         "gifSearchMatrixAuth": {
           "description": "Envia um token Matrix OpenID de curta duração ao seu endpoint HTTPS personalizado de pesquisa de GIFs para comprovar a identidade da sua conta. Sua senha Matrix e seu token de sessão nunca são compartilhados.",
           "httpsRequiredHint": "A autenticação Matrix exige uma URL de pesquisa de GIFs https:// e não envia tokens por http://.",

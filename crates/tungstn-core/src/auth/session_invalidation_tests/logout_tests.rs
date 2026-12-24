@@ -311,3 +311,186 @@ async fn committed_logout_finishes_after_caller_cancellation_and_preserves_other
     assert!(other_store.join("sentinel").exists());
     Ok(())
 }
+
+#[tokio::test]
+async fn hard_logout_and_hard_invalidation_purge_gif_api_key_while_soft_logout_preserves_it()
+-> Result<()> {
+    use crate::gif_search::{GifSearchCredentialStore, GifSearchService};
+    use zeroize::Zeroizing;
+
+    let data_dir = std::env::temp_dir().join(format!(
+        "tungstn-core-gif-key-logout-tests-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let events = Arc::new(EventBus::new());
+    let search = Arc::new(SearchIndexService::open(
+        data_dir.join("search").join("search-index.sqlite3"),
+    )?);
+    let cred_path = data_dir.join("gif-search-credentials.enc");
+    let creds = Arc::new(GifSearchCredentialStore::with_test_key(
+        cred_path.clone(),
+        Zeroizing::new([0x61u8; 32]),
+    ));
+    let gif_service = Arc::new(GifSearchService::new(Arc::clone(&creds)));
+    let prefs = crate::config::PreferenceStore::open(&data_dir.join("preferences.json"))?;
+    let mut manager = ClientManager::new(data_dir.clone(), events.clone(), search)?;
+    manager.gif_search_credentials = Some(Arc::clone(&creds));
+    manager.preferences = Some(Arc::clone(&prefs));
+    *manager.gif_search.write() = Arc::downgrade(&gif_service);
+    let manager = Arc::new(manager);
+
+    let mock_alice = MatrixMockServer::new().await;
+    let mock_bob = MatrixMockServer::new().await;
+    let alice_id = "alice@example.org";
+    let bob_id = "bob@example.org";
+
+    let register = |id: &str, client: matrix_sdk::Client| -> Result<()> {
+        let matrix_session = client
+            .matrix_auth()
+            .session()
+            .expect("mock client has a Matrix session");
+        let stored = StoredSession {
+            store_id: None,
+            client_id: id.to_owned(),
+            homeserver_url: client.homeserver().to_string(),
+            user_id: matrix_session.meta.user_id.to_string(),
+            device_id: matrix_session.meta.device_id.to_string(),
+            access_token: matrix_session.tokens.access_token,
+            refresh_token: matrix_session.tokens.refresh_token,
+            authentication: Default::default(),
+            invalidated: false,
+            soft_logout: false,
+        };
+        manager.save_session(&stored);
+        let session = Arc::new(ClientSession::new(id.to_owned(), client, None));
+        assert!(manager.try_insert_session(session).is_some());
+        std::fs::create_dir_all(data_dir.join(id))?;
+        Ok(())
+    };
+
+    register(alice_id, mock_alice.client_builder().build().await)?;
+    register(bob_id, mock_bob.client_builder().build().await)?;
+
+    for id in [alice_id, bob_id] {
+        prefs.set(
+            &format!("accounts.{id}.{}", crate::config::keys::GIF_SEARCH_URL),
+            crate::config::PreferenceValue::String("https://api.klipy.com".to_owned()),
+        );
+        gif_service
+            .set_api_key(
+                &manager,
+                &prefs,
+                id,
+                "https://api.klipy.com",
+                Zeroizing::new(format!("klipy-key-{id}")),
+            )
+            .expect("save gif api key");
+        gif_service.seed_cached_token_for_test(
+            id,
+            "https://api.klipy.com/v2",
+            "cached-bearer",
+            Duration::from_secs(3600),
+        );
+    }
+
+    // 1. Soft logout for alice clears in-memory Bearer token but PRESERVES encrypted API key.
+    let alice_session = manager.get_client(alice_id).expect("alice session");
+    let alice_runtime = manager.get_runtime(alice_id).expect("alice runtime");
+    let alice_sync = SyncService::new(
+        alice_session.clone(),
+        alice_id.to_owned(),
+        events.clone(),
+        manager.search.clone(),
+        SessionInvalidationHandler::new(|_| async { SessionInvalidationDecision::Stale }),
+    )
+    .await?;
+    let alice_sync_id = alice_sync.runtime_id();
+    manager.register_sync_service(alice_id, &alice_runtime, alice_sync)?;
+    drop(alice_session);
+    drop(alice_runtime);
+
+    let soft_decision = manager
+        .teardown_invalidated_session(SessionInvalidation {
+            client_id: alice_id.to_owned(),
+            soft_logout: true,
+            runtime_id: alice_sync_id,
+        })
+        .await?;
+    assert!(matches!(
+        soft_decision,
+        SessionInvalidationDecision::Applied(_)
+    ));
+    drop(soft_decision);
+    assert!(!gif_service.has_cached_token(alice_id, "https://api.klipy.com/v2"));
+    assert_eq!(
+        creds.bound_base_url(alice_id).expect("alice key preserved"),
+        Some("https://api.klipy.com/v2".to_owned())
+    );
+    assert!(gif_service.has_cached_token(bob_id, "https://api.klipy.com/v2"));
+
+    // 2. Re-register alice and perform hard logout -> purges alice's key while preserving bob's.
+    let mock_alice_2 = MatrixMockServer::new().await;
+    register(alice_id, mock_alice_2.client_builder().build().await)?;
+    mock_alice_2.mock_logout().ok().expect(1).mount().await;
+
+    let outcome = manager.logout(alice_id).await?;
+    assert_eq!(outcome.local_store, LogoutLocalCleanup::Complete);
+    assert_eq!(
+        creds.bound_base_url(alice_id).expect("alice key purged"),
+        None
+    );
+    assert_eq!(
+        creds.bound_base_url(bob_id).expect("bob key preserved"),
+        Some("https://api.klipy.com/v2".to_owned())
+    );
+    assert!(cred_path.exists());
+
+    // 3. Hard invalidation (soft_logout: false) for bob purges bob's key and deletes empty file.
+    let bob_session = manager.get_client(bob_id).expect("bob session");
+    let bob_runtime = manager.get_runtime(bob_id).expect("bob runtime");
+    let bob_sync = SyncService::new(
+        bob_session.clone(),
+        bob_id.to_owned(),
+        events.clone(),
+        manager.search.clone(),
+        SessionInvalidationHandler::new(|_| async { SessionInvalidationDecision::Stale }),
+    )
+    .await?;
+    let bob_sync_id = bob_sync.runtime_id();
+    manager.register_sync_service(bob_id, &bob_runtime, bob_sync)?;
+    drop(bob_session);
+    drop(bob_runtime);
+
+    let hard_decision = manager
+        .teardown_invalidated_session(SessionInvalidation {
+            client_id: bob_id.to_owned(),
+            soft_logout: false,
+            runtime_id: bob_sync_id,
+        })
+        .await?;
+    assert!(matches!(
+        hard_decision,
+        SessionInvalidationDecision::Applied(_)
+    ));
+    drop(hard_decision);
+    assert!(!gif_service.has_cached_token(bob_id, "https://api.klipy.com/v2"));
+    assert_eq!(creds.bound_base_url(bob_id).expect("bob key purged"), None);
+    assert!(
+        !cred_path.exists(),
+        "empty gif-search-credentials.enc must be deleted after last account retires"
+    );
+
+    // 4. If gif-search-credentials.enc cleanup encounters an I/O error, logout reports
+    //    local_store = Incomplete so cleanup retries on restart.
+    let charlie_id = "charlie@example.org";
+    let mock_charlie = MatrixMockServer::new().await;
+    register(charlie_id, mock_charlie.client_builder().build().await)?;
+    mock_charlie.mock_logout().ok().expect(1).mount().await;
+    std::fs::create_dir(&cred_path)?;
+    let failed_outcome = manager.logout(charlie_id).await?;
+    assert_eq!(failed_outcome.local_store, LogoutLocalCleanup::Incomplete);
+    std::fs::remove_dir(&cred_path)?;
+
+    let _ = std::fs::remove_dir_all(&data_dir);
+    Ok(())
+}
