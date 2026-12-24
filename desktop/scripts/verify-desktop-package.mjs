@@ -161,8 +161,15 @@ async function inspectResources(resources, app) {
       if (statSync(path.join(parent, file)).isFile()) copyNotice(path.join(parent, file), file);
     }
   }
-  const electronDist = path.join(root, "desktop/node_modules/electron/dist");
-  for (const name of ["LICENSE", "LICENSES.chromium.html"]) copyNotice(path.join(electronDist, name), "electron/" + name);
+  const electronNoticeDir = platform === "darwin" ? resources : path.dirname(resources);
+  for (const [packagedName, noticeName] of [
+    ["LICENSE.electron.txt", "LICENSE"],
+    ["LICENSES.chromium.html", "LICENSES.chromium.html"],
+  ]) {
+    const source = path.join(electronNoticeDir, packagedName);
+    assert.ok(statSync(source).size > 0, source);
+    copyNotice(source, "electron/" + noticeName);
+  }
 }
 
 function verifyNestedMacCode(folder) {
