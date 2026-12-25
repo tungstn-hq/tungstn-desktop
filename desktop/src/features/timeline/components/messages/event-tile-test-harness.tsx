@@ -8,6 +8,7 @@ import { UserInfoPopoverProvider } from "@/features/user-info-popover";
 import { useClientStore } from "@/stores/client-store";
 import { EventTile } from "./event-tile";
 import type { TimelineMessageItemSharedProps } from "./message-item";
+import { ReadReceiptPopoverHost } from "./read-receipt-popover-host";
 
 vi.mock("../composer/chat-emoji-picker", () => ({
     ChatEmojiPicker: ({ onSelect }: { onSelect: (value: string) => void }) => createElement(
@@ -197,6 +198,7 @@ export interface EventTileRenderOptions {
 }
 
 export function renderEventTile(root: Root, options: EventTileRenderOptions): void {
+    const resolvedSharedProps = options.sharedProps ?? sharedProps();
     root.render(
         createElement(UserInfoPopoverProvider, null,
             createElement("ol", null,
@@ -205,10 +207,16 @@ export function renderEventTile(root: Root, options: EventTileRenderOptions): vo
                     isHighlighted: options.isHighlighted ?? false,
                     isPickerOpen: options.isPickerOpen ?? false,
                     repliedToEvent: options.repliedToEvent ?? null,
-                    sharedProps: options.sharedProps ?? sharedProps(),
+                    sharedProps: resolvedSharedProps,
                     showSender: options.showSender ?? true,
                 }),
             ),
+            createElement(ReadReceiptPopoverHost, {
+                clientId: resolvedSharedProps.clientId,
+                roomId: resolvedSharedProps.roomId,
+                threadRootId: resolvedSharedProps.threadRootId,
+                showReadReceipts: resolvedSharedProps.showReadReceipts ?? true,
+            }),
         ),
     );
 }

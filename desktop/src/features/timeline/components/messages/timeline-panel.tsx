@@ -31,6 +31,7 @@ import { useTimelinePredecessorBanner } from "./use-timeline-predecessor-banner"
 import { buildMessageListBaseItems } from "./message-panel-rows";
 import type { TimelineMessageItemSharedProps } from "./message-item";
 import { MessageDeleteDialog, type MessageRedactionRequest } from "./message-actions";
+import { ReadReceiptPopoverHost } from "./read-receipt-popover-host";
 import { ScrollPanel, type ScrollToTokenOptions } from "./scroll-panel";
 import type { ViewportAnchorPurpose } from "./scroll-panel-anchors";
 import { useTimelineEventHighlight } from "./use-timeline-event-highlight";
@@ -924,6 +925,12 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
                 pickerState={pickerState}
                 emojiEntries={emojiEntries}
                 onSelect={selectReaction}
+            />
+            <ReadReceiptPopoverHost
+                clientId={clientId}
+                roomId={roomId}
+                threadRootId={threadRootId}
+                showReadReceipts={showReadReceipts}
             />
             <MessageDeleteDialog
                 request={validRequest}

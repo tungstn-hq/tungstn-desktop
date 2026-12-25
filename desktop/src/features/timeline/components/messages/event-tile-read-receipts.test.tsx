@@ -7,6 +7,7 @@ import {
   makeTimelineView,
   useTimelineReadReceiptsStore,
 } from "../../state/timeline-read-receipts-store";
+import { useReadReceiptPopoverStore } from "../../state/read-receipt-popover-store";
 import { sharedPropsEqualForTile } from "./event-tile-model";
 import {
   cleanupEventTileFixture,
@@ -38,11 +39,13 @@ describe("EventTile read receipt isolation and accessibility", () => {
   beforeEach(() => {
     fixture = createEventTileFixture();
     messageContentRenderSpy.mockReset();
+    useReadReceiptPopoverStore.getState().close();
     useTimelineReadReceiptsStore.getState().clearAll();
   });
 
   afterEach(async () => {
     await cleanupEventTileFixture(fixture);
+    useReadReceiptPopoverStore.getState().close();
     useTimelineReadReceiptsStore.getState().clearAll();
   });
 
@@ -128,6 +131,15 @@ describe("EventTile read receipt isolation and accessibility", () => {
     });
 
     expect(fixture.container.querySelector("[data-read-receipt-trigger]")?.getAttribute("aria-label")).toBe("Read by Bob and Carol");
+    expect(messageContentRenderSpy).toHaveBeenCalledTimes(1);
+
+    // Opening the shared ReadReceiptPopoverHost from the tile trigger does not re-render EventTile body.
+    const trigger = fixture.container.querySelector<HTMLButtonElement>("[data-read-receipt-trigger]")!;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(document.body.querySelectorAll("[data-read-receipt-popover]")).toHaveLength(1);
+    expect(document.body.querySelector("[data-read-receipt-popover]")?.textContent).toContain("Carol");
     expect(messageContentRenderSpy).toHaveBeenCalledTimes(1);
 
     // RedactedEventTile also shows read receipts; StateEventTile does not.

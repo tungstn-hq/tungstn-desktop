@@ -10,6 +10,7 @@ import {
   makeTimelineView,
   useTimelineReadReceiptsStore,
 } from "../../state/timeline-read-receipts-store";
+import { useReadReceiptPopoverStore } from "../../state/read-receipt-popover-store";
 
 const mocks = vi.hoisted(() => ({
   getEventReadReceipts: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("virtua", () => ({
 }));
 
 import { ReadReceiptGroup, type ReadReceiptGroupProps } from "./read-receipt-group";
+import { ReadReceiptPopoverHost } from "./read-receipt-popover-host";
 
 function reader(
   userId: string,
@@ -87,13 +89,23 @@ describe("ReadReceiptGroup", () => {
 
   function renderGroup(overrides: Partial<ReadReceiptGroupProps> = {}) {
     root.render(
-      createElement(ReadReceiptGroup, {
-        clientId,
-        roomId,
-        remoteEventId: eventId,
-        senderId: "@sender:example.org",
-        ...overrides,
-      }),
+      createElement(
+        "div",
+        null,
+        createElement(ReadReceiptGroup, {
+          clientId,
+          roomId,
+          remoteEventId: eventId,
+          senderId: "@sender:example.org",
+          ...overrides,
+        }),
+        createElement(ReadReceiptPopoverHost, {
+          clientId: overrides.clientId ?? clientId,
+          roomId: overrides.roomId ?? roomId,
+          threadRootId: overrides.threadRootId,
+          showReadReceipts: overrides.showReadReceipts ?? true,
+        }),
+      ),
     );
   }
 
@@ -103,6 +115,7 @@ describe("ReadReceiptGroup", () => {
     mocks.getEventReadReceipts.mockReset();
     mocks.openUserInfoPopover.mockReset();
     mocks.tooltipOpenValues.length = 0;
+    useReadReceiptPopoverStore.getState().close();
     useTimelineReadReceiptsStore.getState().clearAll();
     useIgnoredUsersStore.getState().reset();
     useClientStore.setState({
@@ -132,6 +145,7 @@ describe("ReadReceiptGroup", () => {
       root.unmount();
     });
     container.remove();
+    useReadReceiptPopoverStore.getState().close();
     useTimelineReadReceiptsStore.getState().clearAll();
     useIgnoredUsersStore.getState().reset();
     useClientStore.setState({ activeClientId: null, myProfile: null });
@@ -451,6 +465,10 @@ describe("ReadReceiptGroup", () => {
             remoteEventId: eventId,
             senderId: "@sender:example.org",
           }),
+          createElement(ReadReceiptPopoverHost, {
+            clientId,
+            roomId,
+          }),
         ),
       );
     });
@@ -493,6 +511,10 @@ describe("ReadReceiptGroup", () => {
             roomId,
             remoteEventId: eventId,
             senderId: "@sender:example.org",
+          }),
+          createElement(ReadReceiptPopoverHost, {
+            clientId,
+            roomId,
           }),
         ),
       );
@@ -558,6 +580,10 @@ describe("ReadReceiptGroup", () => {
             remoteEventId: eventId,
             senderId: "@sender:example.org",
           }),
+          createElement(ReadReceiptPopoverHost, {
+            clientId,
+            roomId,
+          }),
         ),
       );
     });
@@ -589,5 +615,96 @@ describe("ReadReceiptGroup", () => {
 
     expect(document.body.querySelector("[data-read-receipt-popover]")).toBeNull();
     expect(document.activeElement).not.toBe(trigger);
+  });
+
+  it("shares a single popover across multiple rows, smoothly retargets from row A to row B, and toggles closed on second click", async () => {
+    useTimelineReadReceiptsStore.getState().seedView(roomView, 1, {
+      "$msg-a": {
+        readers: [reader("@alice:example.org", "Alice")],
+        totalCount: 1,
+      },
+      "$msg-b": {
+        readers: [
+          reader("@bob:example.org", "Bob"),
+          reader("@carol:example.org", "Carol"),
+        ],
+        totalCount: 2,
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(
+            "div",
+            { "data-row": "a" },
+            createElement(ReadReceiptGroup, {
+              clientId,
+              roomId,
+              remoteEventId: "$msg-a",
+              senderId: "@sender:example.org",
+            }),
+          ),
+          createElement(
+            "div",
+            { "data-row": "b" },
+            createElement(ReadReceiptGroup, {
+              clientId,
+              roomId,
+              remoteEventId: "$msg-b",
+              senderId: "@sender:example.org",
+            }),
+          ),
+          createElement(ReadReceiptPopoverHost, {
+            clientId,
+            roomId,
+          }),
+        ),
+      );
+    });
+
+    const triggerA = container.querySelector<HTMLButtonElement>('[data-row="a"] [data-read-receipt-trigger]')!;
+    const triggerB = container.querySelector<HTMLButtonElement>('[data-row="b"] [data-read-receipt-trigger]')!;
+    expect(triggerA.getAttribute("aria-expanded")).toBe("false");
+    expect(triggerB.getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.querySelectorAll("[data-read-receipt-popover]")).toHaveLength(0);
+
+    // Click row A -> single popover opens for row A.
+    await act(async () => {
+      triggerA.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      triggerA.click();
+    });
+    expect(document.body.querySelectorAll("[data-read-receipt-popover]")).toHaveLength(1);
+    expect(
+      document.body.querySelector("[data-read-receipt-popover]")?.getAttribute("data-read-receipt-event-id"),
+    ).toBe("$msg-a");
+    expect(document.body.querySelector("[data-read-receipt-popover]")?.textContent).toContain("Alice");
+    expect(triggerA.getAttribute("aria-expanded")).toBe("true");
+    expect(triggerB.getAttribute("aria-expanded")).toBe("false");
+
+    // Click row B -> retargets the single shared popover to row B without duplicating popovers.
+    await act(async () => {
+      triggerB.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      triggerB.click();
+    });
+    expect(document.body.querySelectorAll("[data-read-receipt-popover]")).toHaveLength(1);
+    expect(
+      document.body.querySelector("[data-read-receipt-popover]")?.getAttribute("data-read-receipt-event-id"),
+    ).toBe("$msg-b");
+    expect(document.body.querySelector("[data-read-receipt-popover]")?.textContent).toContain("Bob");
+    expect(document.body.querySelector("[data-read-receipt-popover]")?.textContent).toContain("Carol");
+    expect(triggerA.getAttribute("aria-expanded")).toBe("false");
+    expect(triggerB.getAttribute("aria-expanded")).toBe("true");
+
+    // Click row B again -> toggles closed cleanly.
+    await act(async () => {
+      triggerB.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      triggerB.click();
+    });
+    expect(document.body.querySelectorAll("[data-read-receipt-popover]")).toHaveLength(0);
+    expect(triggerA.getAttribute("aria-expanded")).toBe("false");
+    expect(triggerB.getAttribute("aria-expanded")).toBe("false");
   });
 });
