@@ -15,6 +15,7 @@ interface UseReadMarkerLeaveSyncArgs {
   roomId: string;
   items: TimelineItemData[];
   readMarker: TimelineReadMarker | null;
+  fullyReadEventId?: string | null;
   showStateEvents: boolean;
 }
 
@@ -25,20 +26,37 @@ interface LeaveSyncVisit {
   markReadAllowed: boolean;
   items: TimelineItemData[];
   readMarker: TimelineReadMarker | null;
+  fullyReadEventId: string | null;
   showStateEvents: boolean;
   pendingMarker: string | null;
   sentMarker: string | null;
   sentQualifyingTarget: string | null;
+  localSentIds: Set<string>;
 }
 
-function flushVisit(visit: LeaveSyncVisit): void {
-  const target = visit.pendingMarker;
+function flushVisit(visit: LeaveSyncVisit, overrideTargetEventId?: string | null): void {
+  let target = visit.pendingMarker;
   visit.pendingMarker = null;
+  if (
+    overrideTargetEventId
+    && (!target || isTimelineEventAtOrBefore(visit.items, target, overrideTargetEventId))
+  ) {
+    target = overrideTargetEventId;
+  }
   if (!visit.markReadAllowed || !visit.clientId || !target) return;
   if (visit.sentMarker && isTimelineEventAtOrBefore(visit.items, target, visit.sentMarker)) return;
+  if (
+    !overrideTargetEventId
+    && visit.fullyReadEventId
+    && isTimelineEventAtOrBefore(visit.items, target, visit.fullyReadEventId)
+  ) {
+    return;
+  }
   visit.sentMarker = target;
+  visit.localSentIds.add(target);
   void roomBridge.sendFullyReadMarker(visit.clientId, visit.roomId, target).catch(() => {
     if (visit.sentMarker === target) visit.sentMarker = null;
+    visit.localSentIds.delete(target);
     if (
       visit.markReadAllowed
       && (!visit.pendingMarker || isTimelineEventAtOrBefore(visit.items, visit.pendingMarker, target))
@@ -55,12 +73,14 @@ export function useReadMarkerLeaveSync({
   roomId,
   items,
   readMarker,
+  fullyReadEventId = null,
   showStateEvents,
 }: UseReadMarkerLeaveSyncArgs) {
   const visitRef = useRef<LeaveSyncVisit | null>(null);
 
-  // Scope flush cleanup strictly to the room/account visit so opening Settings,
-  // threads, pins, or losing focus never triggers writes while still in the room.
+  // Scope flush cleanup strictly to the room/account visit (plus window unload)
+  // so opening Settings, threads, pins, or losing focus never triggers writes
+  // while still in the room.
   useLayoutEffect(() => {
     const visit: LeaveSyncVisit = {
       clientId,
@@ -69,13 +89,22 @@ export function useReadMarkerLeaveSync({
       markReadAllowed: false,
       items: [],
       readMarker: null,
+      fullyReadEventId: null,
       showStateEvents: false,
       pendingMarker: null,
       sentMarker: null,
       sentQualifyingTarget: null,
+      localSentIds: new Set<string>(),
     };
     visitRef.current = visit;
+    const handleUnload = () => {
+      flushVisit(visit);
+    };
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
     return () => {
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
       flushVisit(visit);
       if (visitRef.current === visit) visitRef.current = null;
     };
@@ -88,21 +117,23 @@ export function useReadMarkerLeaveSync({
     visit.markReadAllowed = markReadAllowed;
     visit.items = items;
     visit.readMarker = readMarker;
+    visit.fullyReadEventId = fullyReadEventId;
     visit.showStateEvents = showStateEvents;
     if (!markReadAllowed) {
       visit.pendingMarker = null;
     }
-  }, [canRecord, markReadAllowed, items, readMarker, showStateEvents]);
+  }, [canRecord, fullyReadEventId, items, markReadAllowed, readMarker, showStateEvents]);
 
   const reportVisibleFullyRead = useCallback((eventId: string | null) => {
     const visit = visitRef.current;
-    if (!visit || !visit.canRecord || !visit.markReadAllowed || !visit.readMarker || !eventId) {
+    if (!visit || !visit.canRecord || !visit.markReadAllowed || !eventId) {
       return;
     }
     if (!document.hasFocus() || document.visibilityState === "hidden") return;
     const nextPending = advancePendingReadMarkerTarget({
       items: visit.items,
       marker: visit.readMarker,
+      fullyReadEventId: visit.fullyReadEventId,
       visibleEventId: eventId,
       currentPendingEventId: visit.pendingMarker,
       showStateEvents: visit.showStateEvents,
@@ -117,10 +148,10 @@ export function useReadMarkerLeaveSync({
     visit.pendingMarker = nextPending;
   }, []);
 
-  const flushPendingReadMarker = useCallback(() => {
+  const flushPendingReadMarker = useCallback((overrideTargetEventId?: string | null) => {
     const visit = visitRef.current;
     if (!visit || visit.clientId !== clientId || visit.roomId !== roomId) return;
-    flushVisit(visit);
+    flushVisit(visit, overrideTargetEventId);
   }, [clientId, roomId]);
 
   const fullyReadTracker = useMemo<FullyReadMarkerTracker>(() => ({
@@ -131,20 +162,27 @@ export function useReadMarkerLeaveSync({
       }
       return isTimelineEventAtOrBefore(visit.items, eventId, visit.sentMarker);
     },
+    wasLocallySent: (eventId: string) => {
+      const visit = visitRef.current;
+      if (!visit || visit.clientId !== clientId || visit.roomId !== roomId) {
+        return false;
+      }
+      return visit.localSentIds.has(eventId);
+    },
     markSent: (eventId: string) => {
       const visit = visitRef.current;
       if (!visit || visit.clientId !== clientId || visit.roomId !== roomId) return;
+      visit.localSentIds.add(eventId);
       if (visit.sentMarker && isTimelineEventAtOrBefore(visit.items, eventId, visit.sentMarker)) return;
       visit.sentMarker = eventId;
-      visit.sentQualifyingTarget = visit.readMarker
-        ? advancePendingReadMarkerTarget({
-          items: visit.items,
-          marker: visit.readMarker,
-          visibleEventId: eventId,
-          currentPendingEventId: null,
-          showStateEvents: visit.showStateEvents,
-        })
-        : null;
+      visit.sentQualifyingTarget = advancePendingReadMarkerTarget({
+        items: visit.items,
+        marker: visit.readMarker,
+        fullyReadEventId: visit.fullyReadEventId,
+        visibleEventId: eventId,
+        currentPendingEventId: null,
+        showStateEvents: visit.showStateEvents,
+      });
       if (visit.pendingMarker && isTimelineEventAtOrBefore(visit.items, visit.pendingMarker, eventId)) {
         visit.pendingMarker = null;
       }
@@ -152,6 +190,7 @@ export function useReadMarkerLeaveSync({
     clearFailed: (eventId: string) => {
       const visit = visitRef.current;
       if (!visit || visit.clientId !== clientId || visit.roomId !== roomId) return;
+      visit.localSentIds.delete(eventId);
       if (visit.sentMarker !== eventId) return;
       const retryTarget = visit.sentQualifyingTarget;
       visit.sentMarker = null;
@@ -163,6 +202,11 @@ export function useReadMarkerLeaveSync({
       ) {
         visit.pendingMarker = retryTarget;
       }
+    },
+    clearPending: () => {
+      const visit = visitRef.current;
+      if (!visit || visit.clientId !== clientId || visit.roomId !== roomId) return;
+      visit.pendingMarker = null;
     },
   }), [clientId, roomId]);
 

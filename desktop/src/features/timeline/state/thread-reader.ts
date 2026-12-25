@@ -5,6 +5,7 @@ import type { ThreadRootChange, TimelineDiff, TimelineEventData, TimelineItemDat
 import { closeThreadTimeline, openThreadTimeline, openRoomTimelineAroundEvent, paginateBackward, paginateForward, resolveThreadRoot, unsubscribe } from "@/core/bridge/rooms";
 import { eventItems, normalizeTimelineItem, timelineItemId } from "../model/timeline-normalize";
 import { applyTimelineDiffBatch } from "./timeline-state-ops";
+import { useTimelineReadReceiptsStore } from "./timeline-read-receipts-store";
 
 export interface ThreadTarget extends TimelineView {
   scope: { kind: "thread"; root_event_id: string };
@@ -120,6 +121,7 @@ export function closeThread(target: ThreadTarget) {
   const { reader } = useThreadReader.getState();
   if (reader?.target !== target) return;
   useThreadReader.setState({ reader: null });
+  useTimelineReadReceiptsStore.getState().clearView(target);
   pendingDiffs.clear();
   pendingRootRedactions.clear();
   const close = closeThreadTimeline(target, reader.generation).catch(() => undefined);
@@ -171,6 +173,7 @@ export function openThread(request: ThreadTarget) {
       const deleted = pendingRootRedactions.has(opened.generation) || (root?.type === "Event" && root.event.is_redacted);
       pendingDiffs.clear();
       pendingRootRedactions.clear();
+      useTimelineReadReceiptsStore.getState().seedView(opened.view, opened.generation, opened.readReceipts);
       update(target, { items, hitEnd: !centered, generation: opened.generation, root: deleted ? { state: "redacted" } : undefined });
     } catch (error) {
       update(target, { error: isUnavailable(error) ? "unavailable" : "open" });

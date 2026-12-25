@@ -8,7 +8,11 @@ export type TimelineOpenOutcome = "opened" | "failed" | "cancelled" | "unavailab
 export type TimelineOpenResult = {
   generation?: number;
   subscriptionId: string;
+  view?: TimelineSubscription["view"];
   hitStart?: boolean;
+  fullyReadEventId?: string | null;
+  isMarkedUnread?: boolean;
+  readReceipts?: TimelineSubscription["readReceipts"];
 } & (
   | Pick<TimelineSubscription, "initialItems" | "initialEvents">
   | { initialEvents: TimelineEventData[]; initialItems?: null }

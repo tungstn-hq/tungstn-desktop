@@ -387,6 +387,7 @@
     "find": "会話を検索",
     "includeMuted": "ミュート中を含める",
     "loading": "会話を読み込み中…",
+    "markedUnread": "",
     "mentionCount_other": "未読のメンション {{count}}件",
     "mentionedYou": "メンションされました",
     "missingEvent": "そのメッセージは利用できません。前回の閲覧位置を復元できませんでした。",
@@ -739,6 +740,8 @@
         "copyAddress": "ルームアドレスをコピー",
         "editRoom": "ルームを編集",
         "leaveRoom": "ルームを退出",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "ルームをミュート",
         "useDefaultNotifications": "デフォルトの通知を使用"
       },
@@ -1930,6 +1933,9 @@
           "description": "メッセージを読んだことを他のルームメンバーに知らせます。オフにすると既読状況は非公開になります。",
           "title": "既読通知を送信"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "チャットのプライバシー",
         "typingIndicator": {
           "description": "メッセージを入力していることを他のルームメンバーに知らせます。",
@@ -2725,6 +2731,7 @@
       "composerFocus": "入力欄にフォーカス",
       "dialogClose": "ダイアログを閉じる",
       "inboxOpen": "受信トレイを開く",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "次の未読ルームを開く",
       "roomSearchMessages": "メッセージを検索",
       "settingsClose": "設定を閉じる",
@@ -3699,6 +3706,23 @@
       "title": "リアクション",
       "view": "リアクションを表示"
     },
+    "readReceipts": {
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_other": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "ルーム設定を開く",
@@ -3854,6 +3878,10 @@
       "unreadMentionStatus": "メンションのある未読スレッド",
       "unreadPill_other": "未読スレッド {{count}}件",
       "unreadStatus": "未読スレッド"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

@@ -87,6 +87,7 @@ interface TimelineState {
   requestEventFocus: (clientId: string, roomId: string, eventId: string, viewportOffset?: number, restoreLatest?: boolean, exact?: boolean) => void;
   clearEventFocusRequest: (clientId: string, roomId: string, nonce?: number) => void;
   applyDiffs: (clientId: string, roomId: string, diffs: TimelineDiff[], generation?: number) => void;
+  applyRoomReadMarkerUpdated: (clientId: string, roomId: string, eventId: string) => void;
   retryLocalMessage: (clientId: string, roomId: string, transactionId: string) => Promise<boolean>;
   discardLocalMessage: (clientId: string, roomId: string, transactionId: string) => Promise<boolean>;
   retryFailedMessagesForOpenTimelines: () => Promise<void>;
@@ -280,6 +281,23 @@ export const useTimelineStore = create<TimelineState>((set, get) => {
     applyDiffs: (...args) => {
       delivery.receive(...args);
       retryActions.syncLocalMessageTimeoutsForOpenTimelines();
+    },
+
+    applyRoomReadMarkerUpdated: (clientId, roomId, eventId) => {
+      const key = timelineRoomKey(clientId, roomId);
+      set((state) => {
+        const timeline = state.timelines[key];
+        if (!timeline || timeline.fullyReadEventId === eventId) return state;
+        return {
+          timelines: {
+            ...state.timelines,
+            [key]: {
+              ...timeline,
+              fullyReadEventId: eventId,
+            },
+          },
+        };
+      });
     },
 
     retryLocalMessage: retryActions.retryLocalMessage,

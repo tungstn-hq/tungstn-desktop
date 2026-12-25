@@ -24,11 +24,12 @@ import { selectThreadDraftReply } from "../../state/draft-store";
 import { TimelinePanel, type TimelinePanelHandle, type TimelinePanelProps } from "../messages/timeline-panel";
 import { useTimelineReadReceipts } from "./hooks/use-timeline-read-receipts";
 import { useTimelineEventMap } from "./hooks/use-timeline-event-map";
+import { useWindowActive } from "@/hooks/use-window-active";
 
 const noop = () => {};
 const resolved = async () => {};
 type DisplayProps = Pick<TimelinePanelProps, "autoLoadRemoteGifLinks" | "autoplayGifs" | "collapseImagesByDefault" | "emojiEntries" |
-  "emoticonMap" | "ignoredUserIds" | "isDirectRoom" | "previewMedia" | "previewUrls" | "showStateEvents" | "tagByUserId">;
+  "emoticonMap" | "ignoredUserIds" | "isDirectRoom" | "previewMedia" | "previewUrls" | "showReadReceipts" | "showStateEvents" | "tagByUserId">;
 
 export function ThreadPane({ reader, root, entry, permissions = null, composerAccess = "checking", replacementAction, ownUserId = null, composing = false, onClose, onFocus, composerEmoticons, customGifResults, readEnabled = false, publicReadReceipt = false, takeOpenRead, ...display }: DisplayProps & {
   reader: ThreadReader;
@@ -48,6 +49,7 @@ export function ThreadPane({ reader, root, entry, permissions = null, composerAc
   onFocus: () => void;
 }) {
   const { t } = useTranslation();
+  const isWindowFocused = useWindowActive();
   const input = useRef<ComposerEditorHandle>(null);
   const files = useRef<ComposerHandle>(null);
   const aside = useRef<HTMLElement>(null);
@@ -107,9 +109,10 @@ export function ThreadPane({ reader, root, entry, permissions = null, composerAc
   const byId = useTimelineEventMap(events);
   const confirmedThreadReadIds = useMemo(() => new Set(eventItems(reader.items).map((event) => event.remote_event_id)
     .filter((id): id is string => Boolean(id))), [reader.items]);
+  const isViewingHistory = Boolean(saved || (historyPosition && reader.hitEnd === false));
   const canRead = readEnabled && generation !== undefined && !saved && !focusPending && !focusUnavailable && !reader.paging && !reader.error;
   const read = useTimelineReadReceipts({
-    enabled: canRead, publicReadReceipt, clientId: target.clientId, roomId: target.roomId,
+    enabled: canRead, isWindowFocused, publicReadReceipt, clientId: target.clientId, roomId: target.roomId,
     scope: target.scope, generation, events,
   });
   const thread = useMemo(() => ({view: target, generation}), [target, generation]);
@@ -280,18 +283,22 @@ export function ThreadPane({ reader, root, entry, permissions = null, composerAc
       {reader.hitStart && !events.some((event) => event.remote_event_id !== rootId) && <StatusPanel layout="banner" role="status">
         {t("timeline.thread.empty", { defaultValue: "No replies in this thread." })}
       </StatusPanel>}
-      <TimelinePanel ref={panel} {...display} threadRootId={rootId} unconfirmedThreadEntryId={!streamedEntry ? entry?.remote_event_id ?? undefined : undefined}
+      <TimelinePanel ref={panel} {...display} threadRootId={rootId}
+        unconfirmedThreadEntryId={!streamedEntry ? entry?.remote_event_id ?? undefined : undefined}
+        unconfirmedThreadRootId={!streamRoot ? rootId : undefined}
         positionBlocked={Boolean(saved && !placementFailed && (savedRowPresent || !reader.hitStart) && !reader.error)}
         suppressLoadingIndicator={threadLoadingError}
         revealBlocked={Boolean(initialRootPending && isLiveThread)}
         captureBlocked={generation === undefined || (needsFirstPage && !readingWhileLoading) || Boolean(saved) || focusPending}
         onViewportScroll={needsFirstPage && !historyPosition && !target.focusEventId ? trackOpeningScroll : undefined}
         clientId={target.clientId} roomId={target.roomId} readOnly onOpenThread={selectReply} permissions={generation === undefined ? null : permissions} canRedactOthers={Boolean(permissions?.can_redact_others)}
+        isWindowFocused={isWindowFocused}
+        autoReadEnabled={canRead && !isViewingHistory && window.hitEnd && !needsFirstPage}
         onReadInteraction={canRead ? read : undefined} confirmedThreadReadIds={confirmedThreadReadIds}
         events={window.activeEvents} items={window.activeItems} eventById={byId}
         viewKey={JSON.stringify([target.clientId, target.roomId, rootId, generation])}
         hitStart={window.hitStart} hitEnd={window.hitEnd} isLiveTimeline={isLiveThread}
-        isViewingHistory={Boolean(saved || (historyPosition && reader.hitEnd === false))}
+        isViewingHistory={isViewingHistory}
         paginationEnabled={paginationEnabled}
         backPaginating={reader.paging && reader.pageDirection === "backward"}
         forwardPaginating={reader.paging && reader.pageDirection === "forward"}

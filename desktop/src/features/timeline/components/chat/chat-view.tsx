@@ -16,6 +16,7 @@ import {
 } from "@/features/timeline/state/timeline-store-access";
 import { useClientStore } from "@/stores/client-store";
 import { useIgnoredUserIds } from "@/stores/ignored-users-store";
+import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useTypingStore } from "@/stores/typing-store";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
@@ -45,6 +46,7 @@ import { InvitedRoomView } from "./invited-room-view";
 import { RoomUpgradeBanner } from "./room-upgrade-banner";
 import { useTimelineLifecycle } from "./hooks/use-timeline-lifecycle";
 import { useReadMarkerLeaveSync } from "./hooks/use-read-marker-leave-sync";
+import { useRoomReadControls } from "./hooks/use-room-read-controls";
 import { useTimelineReadReceipts } from "./hooks/use-timeline-read-receipts";
 import { useDirectVoiceCallControls } from "./hooks/use-direct-voice-call-controls";
 import { useTimelineReplyState } from "./hooks/use-timeline-reply-state";
@@ -137,6 +139,8 @@ export function ChatView({
         revealReady,
         openError,
         generation,
+        fullyReadEventId,
+        isMarkedUnread: timelineIsMarkedUnread,
         renderItems,
         renderEvents,
         isRefreshing,
@@ -201,6 +205,12 @@ export function ChatView({
         clientId ? preferenceKeys.accountPrivacyReadReceipts(clientId) : "account.none.privacy.read_receipts",
         true,
     );
+    const showReadReceipts = usePreference<boolean>(
+        clientId ? preferenceKeys.accountPrivacyShowReadReceipts(clientId) : "account.none.privacy.show_read_receipts",
+        true,
+    );
+    const effectiveShowReadReceipts =
+        !showReadReceipts.isLoading && !showReadReceipts.loadFailed && showReadReceipts.value;
     const markRead = usePreference<boolean>(
         clientId ? preferenceKeys.accountPrivacyMarkRead(clientId) : "account.none.privacy.mark_read",
         true,
@@ -220,6 +230,7 @@ export function ChatView({
         [effectiveEmoticons.emojiEntries],
     );
 
+    const roomMainRef = useRef<HTMLDivElement>(null);
     const timelinePanelRef = useRef<TimelinePanelHandle>(null);
     const thread = useChatThread(clientId, roomId, generation, !isRefreshing,
         timelinePanelRef, renderItems, isDesktopMembersLayout, revealLoadedEvent);
@@ -374,12 +385,20 @@ export function ChatView({
         thread.unavailable, messageEditing.editingEventId, openThreadRootId, updatedCards, unreadThreadMap),
     [renderItems, ignoredUserIds, activeFocusRequest, focusedEventId, thread.unavailable, messageEditing.editingEventId, openThreadRootId, updatedCards, unreadThreadMap]);
 
+    const isLocalFullyReadRef = useRef<(eventId: string) => boolean>(() => false);
+    const isLocalFullyRead = useCallback((eventId: string) => isLocalFullyReadRef.current(eventId), []);
+    const readMarkerReady = timelineReady && !isRefreshing && !presentationPending && !openError;
     const { readMarker, dismissReadMarker } = useTimelineReadMarker({
         clientId,
         roomId,
         items,
-        ready: timelineReady && !isRefreshing && !presentationPending && !openError,
+        ready: readMarkerReady,
         isWindowFocused,
+        fullyReadEventId,
+        isLocalFullyRead,
+        ownUserId,
+        showStateEvents: developerMode.value,
+        ignoredUserIds,
     });
     useTimelineLocalMessageTimeouts(syncLocalMessageTimeouts);
     const [renderRevision, setRenderRevision] = useState(0);
@@ -400,50 +419,117 @@ export function ChatView({
         timelinePanelRef,
     });
     const [positionReady, setPositionReady] = useState(false);
-    const readPreferencesReady = activeClientId === clientId && markRead.value && !markRead.isLoading && !readReceipts.isLoading;
+    const messageSearch = useMessageSearchState({
+        clientId,
+        roomId,
+    });
+    // Fail closed when privacy preference lookups fail: never leak public m.read
+    // receipts if read_receipts failed to load, and never run automatic read
+    // writes if mark_read failed to load.
+    const effectivePublicReadReceipt =
+        !readReceipts.isLoading && !readReceipts.loadFailed && readReceipts.value;
+    const readPreferencesReady =
+        activeClientId === clientId
+        && markRead.value
+        && !markRead.isLoading
+        && !markRead.loadFailed
+        && !readReceipts.isLoading;
     const compactListBlocksMain = listOpen && !isDesktopMembersLayout;
-    const receiptsEnabled = !pinsVisible && !compactListBlocksMain && !thread.ownsReading && readPreferencesReady && timelineReady && positionReady && !isRefreshing && !openError && !focus.failed && !focus.unavailable && !pendingFocusRequest && !presentationPending;
+    const receiptsEnabled =
+        !pinsVisible
+        && !compactListBlocksMain
+        && !thread.ownsReading
+        && !messageSearch.open
+        && readPreferencesReady
+        && timelineReady
+        && positionReady
+        && !isRefreshing
+        && !openError
+        && !focus.failed
+        && !focus.unavailable
+        && !pendingFocusRequest
+        && !presentationPending;
+    const unreadState = useNotificationStore((state) => (
+        clientId ? state.roomUnread[roomUnreadKey(clientId, roomId)] : undefined
+    ));
+    const hasRoomUnreadActivity =
+        (unreadState?.unread ?? room?.unread_count ?? 0) > 0
+        || (unreadState?.highlights ?? room?.highlight_count ?? 0) > 0
+        || room?.is_marked_unread === true
+        || timelineIsMarkedUnread;
     const {
         onVisibleFullyReadChange,
         flushPendingReadMarker,
         fullyReadTracker,
     } = useReadMarkerLeaveSync({
-        canRecord: receiptsEnabled && !isViewingHistory && isWindowFocused && readMarker !== null,
+        canRecord: receiptsEnabled && !isViewingHistory && isWindowFocused,
         markReadAllowed: readPreferencesReady,
         clientId,
         roomId,
         items,
         readMarker,
+        fullyReadEventId,
         showStateEvents: developerMode.value,
     });
+    useLayoutEffect(() => {
+        isLocalFullyReadRef.current = fullyReadTracker.wasLocallySent;
+    }, [fullyReadTracker]);
     const markReadProgress = useTimelineReadReceipts({
         enabled: receiptsEnabled && !isViewingHistory,
+        isWindowFocused,
         scope: MAIN_READ_SCOPE,
         generation,
-        publicReadReceipt: readReceipts.value,
+        publicReadReceipt: effectivePublicReadReceipt,
         clientId,
         roomId,
         events,
         fullyReadTracker,
     });
-    const handleMessageSent = useCallback(() => {
-        flushPendingReadMarker();
-        dismissReadMarker();
-    }, [dismissReadMarker, flushPendingReadMarker]);
-
-    const handleJumpToPresent = useTimelineJumpToPresent({
-        clientId, roomId, isViewingHistory, openError, openTimeline,
-        clearUnavailable: focus.clearUnavailable, timelinePanelRef,
-    });
-
     const handleRequestEventFocus = useCallback((eventId: string) => {
         if (!clientId) return;
         requestEventFocus(clientId, roomId, eventId);
     }, [clientId, requestEventFocus, roomId]);
-
-    const messageSearch = useMessageSearchState({
+    const {
+        handleMessageSent,
+        unreadMarkerNotice,
+    } = useRoomReadControls({
         clientId,
         roomId,
+        generation,
+        ownUserId,
+        isJoinedRoom: room?.membership === "Joined",
+        items,
+        events,
+        ready: readMarkerReady,
+        isViewingHistory,
+        readMarker,
+        fullyReadEventId,
+        hasRoomUnreadActivity,
+        isRoomMarkedUnread: room?.is_marked_unread === true || timelineIsMarkedUnread,
+        unreadThreadCount,
+        readPreferencesReady,
+        publicReadReceipt: effectivePublicReadReceipt,
+        readReceiptsLoading: readReceipts.isLoading,
+        readReceiptsLoadFailed: readReceipts.loadFailed,
+        escapeBlocked:
+            messageSearch.open
+            || Boolean(replyingTo)
+            || Boolean(messageEditing.editingEventId)
+            || Boolean(thread.active)
+            || listOpen
+            || pinsVisible,
+        mainContainerRef: roomMainRef,
+        timelinePanelRef,
+        fullyReadTracker,
+        flushPendingReadMarker,
+        markReadProgress,
+        dismissReadMarker,
+        onJumpToEvent: handleRequestEventFocus,
+    });
+
+    const handleJumpToPresent = useTimelineJumpToPresent({
+        clientId, roomId, isViewingHistory, openError, openTimeline,
+        clearUnavailable: focus.clearUnavailable, timelinePanelRef,
     });
 
 
@@ -531,7 +617,7 @@ export function ChatView({
                 events={events}
             >
                 <div className="relative flex h-full min-w-0 flex-1 overflow-hidden">
-                <div data-room-main="" className="relative flex min-w-0 flex-1 flex-col"
+                <div ref={roomMainRef} data-room-main="" className="relative flex min-w-0 flex-1 flex-col"
                     inert={(Boolean(thread.active) || listOpen || pinsVisible) && (isVoicePanel || !isDesktopMembersLayout) || undefined}
                     onFocusCapture={() => thread.setOwnsReading(false)}
                     onPointerDownCapture={() => thread.setOwnsReading(false)}>
@@ -596,9 +682,11 @@ export function ChatView({
                             emoticonMap={renderEmoticonMap}
                             tagByUserId={tagByUserId}
                             isDirectRoom={room.is_direct}
+                            showReadReceipts={effectiveShowReadReceipts}
                             emojiEntries={effectiveEmoticons.emojiEntries}
                             items={threadProjection.items}
                             threadCards={threadProjection.cards}
+                            unreadMarkerNotice={unreadMarkerNotice}
                             unreadThreadsNotice={unreadThreadsNotice}
                             onOpenThread={generation !== undefined && !isRefreshing ? thread.open : undefined}
                             suspendRoomScroll={thread.ownsReading}
@@ -632,6 +720,14 @@ export function ChatView({
                             autoLoadRemoteGifLinks={autoLoadRemoteGifLinks.value}
                             predecessor={timelinePredecessor}
                             showStateEvents={developerMode.value}
+                            isWindowFocused={isWindowFocused}
+                            autoReadEnabled={
+                                receiptsEnabled
+                                && timelineMode.kind === "live"
+                                && !isViewingHistory
+                                && hitEnd
+                                && generation !== undefined
+                            }
                             onReadInteraction={receiptsEnabled && !isViewingHistory ? markReadProgress : undefined}
                             onVisibleFullyReadChange={onVisibleFullyReadChange}
                             onReply={handleReply}
@@ -713,13 +809,13 @@ export function ChatView({
                             hidden={Boolean(thread.active)} roomEvents={eventById} onOpen={thread.open} onClose={closeList} />}
                         {thread.active && <ThreadPane key={JSON.stringify(thread.active.target)} reader={thread.active} composing={thread.composing}
                             readEnabled={thread.ownsReading && timelineReady && readPreferencesReady && !isRefreshing && !openError && !presentationPending}
-                            publicReadReceipt={readReceipts.value} takeOpenRead={thread.takeOpenRead}
+                            publicReadReceipt={effectivePublicReadReceipt} takeOpenRead={thread.takeOpenRead}
                             permissions={roomMessageActions.permissions} composerAccess={composerAccess} replacementAction={replacementAction} ownUserId={ownUserId}
                             composerEmoticons={effectiveEmoticons.map} customGifResults={effectiveEmoticons.customMediaResults}
                             root={eventById.get(thread.active.target.scope.root_event_id)}
                             entry={thread.entryId ? eventById.get(thread.entryId) : undefined}
                             onClose={thread.close} onFocus={() => thread.setOwnsReading(true)}
-                            emoticonMap={renderEmoticonMap} tagByUserId={tagByUserId} isDirectRoom={room.is_direct} emojiEntries={effectiveEmoticons.emojiEntries} ignoredUserIds={ignoredUserIds}
+                            emoticonMap={renderEmoticonMap} tagByUserId={tagByUserId} isDirectRoom={room.is_direct} showReadReceipts={effectiveShowReadReceipts} emojiEntries={effectiveEmoticons.emojiEntries} ignoredUserIds={ignoredUserIds}
                             autoplayGifs={autoplayGifs.value} collapseImagesByDefault={collapseImagesByDefault.value}
                             previewMedia={previewMedia} previewUrls={urlPreviewsEnabled.value}
                             autoLoadRemoteGifLinks={autoLoadRemoteGifLinks.value} showStateEvents={developerMode.value} />}

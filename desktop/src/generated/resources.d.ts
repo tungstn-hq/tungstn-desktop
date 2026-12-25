@@ -394,6 +394,7 @@ export default interface Resources {
       "find": "Find a conversation",
       "includeMuted": "Include muted",
       "loading": "Waiting for conversations…",
+      "markedUnread": "Marked unread",
       "mentionCount_one": "{{count}} unread mention",
       "mentionCount_other": "{{count}} unread mentions",
       "mentionedYou": "You were mentioned",
@@ -757,6 +758,8 @@ export default interface Resources {
           "copyAddress": "Copy Room Address",
           "editRoom": "Edit Room",
           "leaveRoom": "Leave Room",
+          "markAsRead": "Mark as Read",
+          "markAsUnread": "Mark as Unread",
           "muteRoom": "Mute room",
           "useDefaultNotifications": "Use default notifications"
         },
@@ -1977,6 +1980,10 @@ export default interface Resources {
             "description": "Let other room members know when you have read their messages. When off, read progress stays private.",
             "title": "Send read receipts"
           },
+          "showReadReceipts": {
+            "description": "Show who has read messages in your chats. Turning this off only hides receipt indicators for you.",
+            "title": "Show read receipts in chat"
+          },
           "title": "Chat privacy",
           "typingIndicator": {
             "description": "Let other room members know when you are typing a message.",
@@ -2774,6 +2781,7 @@ export default interface Resources {
         "composerFocus": "Focus composer",
         "dialogClose": "Close dialog",
         "inboxOpen": "Open Inbox",
+        "roomMarkAsRead": "Mark current room as read",
         "roomOpenNextUnread": "Open next unread room",
         "roomSearchMessages": "Search messages",
         "settingsClose": "Close settings",
@@ -3764,6 +3772,28 @@ export default interface Resources {
         "title": "Reactions",
         "view": "View reactions"
       },
+      "readReceipts": {
+        "ariaLabelMany_one": "Read by {{first}}, {{second}}, and {{count}} other",
+        "ariaLabelMany_other": "Read by {{first}}, {{second}}, and {{count}} others",
+        "ariaLabelOne": "Read by {{name}}",
+        "ariaLabelOneAndOthers_one": "Read by {{first}} and {{count}} other",
+        "ariaLabelOneAndOthers_other": "Read by {{first}} and {{count}} others",
+        "ariaLabelTwo": "Read by {{first}} and {{second}}",
+        "loadFailed": "Could not load all readers.",
+        "loadMore": "Load more",
+        "loading": "Loading readers",
+        "loadingMore": "Loading…",
+        "seen": "Seen",
+        "seenByCount_one": "Seen by {{count}}",
+        "seenByCount_other": "Seen by {{count}}",
+        "tooltipMany_one": "Seen by {{first}}, {{second}}, and {{count}} other",
+        "tooltipMany_other": "Seen by {{first}}, {{second}}, and {{count}} others",
+        "tooltipOne": "Seen by {{name}}",
+        "tooltipOneAndOthers_one": "Seen by {{first}} and {{count}} other",
+        "tooltipOneAndOthers_other": "Seen by {{first}} and {{count}} others",
+        "tooltipOneWithTime": "Seen by {{name}} · {{time}}",
+        "tooltipTwo": "Seen by {{first}} and {{second}}"
+      },
       "roomHeader": {
         "actions": {
           "openSettings": "Open room settings",
@@ -3924,6 +3954,10 @@ export default interface Resources {
         "unreadPill_one": "{{count}} unread thread",
         "unreadPill_other": "{{count}} unread threads",
         "unreadStatus": "Unread thread"
+      },
+      "unreadBanner": {
+        "jumpToUnread": "Jump to unread",
+        "markAsRead": "Mark as read"
       },
       "upgrade": {
         "newRoom": {

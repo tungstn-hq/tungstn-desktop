@@ -397,6 +397,7 @@
     "find": "Buscar una conversación",
     "includeMuted": "Incluir silenciadas",
     "loading": "Esperando conversaciones…",
+    "markedUnread": "",
     "mentionCount_one": "{{count}} mención sin leer",
     "mentionCount_many": "{{count}} menciones sin leer",
     "mentionCount_other": "{{count}} menciones sin leer",
@@ -771,6 +772,8 @@
         "copyAddress": "Copiar dirección de la sala",
         "editRoom": "Editar sala",
         "leaveRoom": "Salir de la sala",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "Silenciar sala",
         "useDefaultNotifications": "Usar notificaciones predeterminadas"
       },
@@ -2020,6 +2023,9 @@
           "description": "Avisa a otros miembros de la sala cuando has leído sus mensajes. Si está desactivado, tu progreso de lectura permanece privado.",
           "title": "Enviar confirmaciones de lectura"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "Privacidad del chat",
         "typingIndicator": {
           "description": "Muestra a otros miembros de la sala cuando estás escribiendo un mensaje.",
@@ -2819,6 +2825,7 @@
       "composerFocus": "Enfocar el editor de mensajes",
       "dialogClose": "Cerrar cuadro de diálogo",
       "inboxOpen": "Abrir bandeja de entrada",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "Abrir siguiente sala sin leer",
       "roomSearchMessages": "Buscar mensajes",
       "settingsClose": "Cerrar ajustes",
@@ -3825,6 +3832,33 @@
       "title": "Reacciones",
       "view": "Ver reacciones"
     },
+    "readReceipts": {
+      "ariaLabelMany_one": "",
+      "ariaLabelMany_many": "",
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_one": "",
+      "ariaLabelOneAndOthers_many": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_one": "",
+      "seenByCount_many": "",
+      "seenByCount_other": "",
+      "tooltipMany_one": "",
+      "tooltipMany_many": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_one": "",
+      "tooltipOneAndOthers_many": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "Abrir ajustes de la sala",
@@ -3990,6 +4024,10 @@
       "unreadPill_many": "{{count}} hilos sin leer",
       "unreadPill_other": "{{count}} hilos sin leer",
       "unreadStatus": "Hilo sin leer"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

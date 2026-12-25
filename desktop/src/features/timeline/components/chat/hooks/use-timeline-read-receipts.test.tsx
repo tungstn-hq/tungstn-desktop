@@ -38,7 +38,7 @@ describe("useTimelineReadReceipts", () => {
     vi.restoreAllMocks();
   });
 
-  it("passes the private receipt preference when public read receipts are disabled", async () => {
+  it("passes the private receipt preference when public read receipts are disabled and leaves m.fully_read to leave-sync", async () => {
     let current!: MarkReadUpToEvent;
 
     await act(async () => {
@@ -62,8 +62,7 @@ describe("useTimelineReadReceipts", () => {
       current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
     });
 
-    expect(mockSendFullyReadMarker).toHaveBeenCalledTimes(1);
-    expect(mockSendFullyReadMarker).toHaveBeenCalledWith("client", "!room:example.com", "$2");
+    expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
     expect(mockScopedReceipt).toHaveBeenCalledTimes(1);
     expect(mockScopedReceipt).toHaveBeenCalledWith(ROOM_VIEW, 1, "$2", "m.read.private");
   });
@@ -117,7 +116,7 @@ describe("useTimelineReadReceipts", () => {
     expect(mockScopedReceipt).not.toHaveBeenCalled();
   });
 
-  it("can advance the fully-read marker past the read receipt target", async () => {
+  it("only dispatches read receipts for readReceiptEventId and ignores fullyReadEventId-only targets", async () => {
     let current!: MarkReadUpToEvent;
 
     await act(async () => {
@@ -138,10 +137,10 @@ describe("useTimelineReadReceipts", () => {
 
     await act(async () => {
       current({ fullyReadEventId: "$own", readReceiptEventId: "$remote" });
+      current({ fullyReadEventId: "$own", readReceiptEventId: null });
     });
 
-    expect(mockSendFullyReadMarker).toHaveBeenCalledTimes(1);
-    expect(mockSendFullyReadMarker).toHaveBeenCalledWith("client", "!room:example.com", "$own");
+    expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
     expect(mockScopedReceipt).toHaveBeenCalledTimes(1);
     expect(mockScopedReceipt).toHaveBeenCalledWith(ROOM_VIEW, 1, "$remote", "m.read");
   });
@@ -166,15 +165,18 @@ describe("useTimelineReadReceipts", () => {
       );
     });
 
+    let firstOutcome!: boolean;
+    let secondOutcome!: boolean;
     await act(async () => {
-      current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
-      await Promise.resolve();
+      firstOutcome = await current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
     });
     await act(async () => {
-      current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
+      secondOutcome = await current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
     });
 
-    expect(mockSendFullyReadMarker).toHaveBeenCalledTimes(1);
+    expect(firstOutcome).toBe(false);
+    expect(secondOutcome).toBe(true);
+    expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
     expect(mockScopedReceipt).toHaveBeenCalledTimes(2);
     expect(mockScopedReceipt).toHaveBeenNthCalledWith(1, ROOM_VIEW, 1, "$2", "m.read");
     expect(mockScopedReceipt).toHaveBeenNthCalledWith(2, ROOM_VIEW, 1, "$2", "m.read");
@@ -214,7 +216,7 @@ describe("useTimelineReadReceipts", () => {
     expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
   });
 
-  it("sends both scoped main receipt and fully-read marker on explicit main-room interactions without passive writes", async () => {
+  it("deduplicates scoped main receipts and requires an active generation without sending m.fully_read", async () => {
     let current!: MarkReadUpToEvent;
     const events = [eventWithId("$1"), eventWithId("$2"), eventWithId("$3")];
 
@@ -231,36 +233,23 @@ describe("useTimelineReadReceipts", () => {
       }));
     });
 
-    // Passive mount and focus return stay completely silent for scoped room mode.
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(mockScopedReceipt).not.toHaveBeenCalled();
     expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
 
-    // Explicit interaction advances both receipt and m.fully_read.
     await act(async () => {
       current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
-    });
-    // Repeated same target and older target must not resend or regress m.fully_read.
-    await act(async () => {
       current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
-      current({ fullyReadEventId: "$1", readReceiptEventId: "$2" });
-    });
-    // Advancing to a newer event (even with readReceiptEventId: null, e.g. own/redacted/state) sends m.fully_read.
-    await act(async () => {
       current({ fullyReadEventId: "$3", readReceiptEventId: null });
     });
 
     expect(mockScopedReceipt.mock.calls).toEqual([
       [ROOM_VIEW, 4, "$2", "m.read"],
     ]);
-    expect(mockSendFullyReadMarker.mock.calls).toEqual([
-      ["client", "!room:example.com", "$2"],
-      ["client", "!room:example.com", "$3"],
-    ]);
+    expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
 
-    // Without an active generation, scoped room interactions send nothing.
     await act(async () => {
       root.render(createElement(ImperativeHarness, {
         clientId: "client",
@@ -277,7 +266,7 @@ describe("useTimelineReadReceipts", () => {
       current({ fullyReadEventId: "$3", readReceiptEventId: "$3" });
     });
     expect(mockScopedReceipt).toHaveBeenCalledTimes(1);
-    expect(mockSendFullyReadMarker).toHaveBeenCalledTimes(2);
+    expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
   });
 
   it("never sends fully-read markers for thread scopes even when fullyReadEventId is provided", async () => {
@@ -306,47 +295,63 @@ describe("useTimelineReadReceipts", () => {
     expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
   });
 
-  it("deduplicates main-room fully-read markers against a shared tracker and clears on failure", async () => {
+  it("blocks sends when native isWindowFocused is false or document is hidden, even if document.hasFocus is true", async () => {
     let current!: MarkReadUpToEvent;
-    let sent: string | null = "$2";
-    const tracker = {
-      isAlreadySent: vi.fn((id: string) => sent === id),
-      markSent: vi.fn((id: string) => { sent = id; }),
-      clearFailed: vi.fn((id: string) => { if (sent === id) sent = null; }),
-    };
 
     await act(async () => {
-      root.render(createElement(ImperativeHarness, {
-        clientId: "client",
-        roomId: "!room:example.com",
-        enabled: true,
-        publicReadReceipt: false,
-        events: [eventWithId("$2"), eventWithId("$3")],
-        scope: { kind: "room" },
-        generation: 1,
-        fullyReadTracker: tracker,
-        onReady: (fn) => { current = fn; },
-      }));
+      root.render(
+        createElement(ImperativeHarness, {
+          enabled: true,
+          isWindowFocused: false,
+          clientId: "client",
+          roomId: "!room:example.com",
+          scope: ROOM_SCOPE,
+          generation: 1,
+          events: [eventWithId("$1"), eventWithId("$2")],
+          onReady: (mark) => {
+            current = mark;
+          },
+        }),
+      );
     });
 
     await act(async () => {
       current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
     });
     expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
-    expect(mockScopedReceipt).toHaveBeenCalledTimes(1);
+    expect(mockScopedReceipt).not.toHaveBeenCalled();
 
-    mockSendFullyReadMarker.mockRejectedValueOnce(new Error("network"));
-    await act(async () => {
-      current({ fullyReadEventId: "$3", readReceiptEventId: null });
-      await Promise.resolve();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
     });
-    expect(tracker.clearFailed).toHaveBeenCalledWith("$3");
-
-    await act(async () => {
-      current({ fullyReadEventId: "$3", readReceiptEventId: null });
-    });
-    expect(mockSendFullyReadMarker).toHaveBeenCalledTimes(2);
-    expect(mockSendFullyReadMarker).toHaveBeenLastCalledWith("client", "!room:example.com", "$3");
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ImperativeHarness, {
+            enabled: true,
+            isWindowFocused: true,
+            clientId: "client",
+            roomId: "!room:example.com",
+            scope: ROOM_SCOPE,
+            generation: 1,
+            events: [eventWithId("$1"), eventWithId("$2")],
+            onReady: (mark) => {
+              current = mark;
+            },
+          }),
+        );
+      });
+      await act(async () => {
+        current({ fullyReadEventId: "$2", readReceiptEventId: "$2" });
+      });
+      expect(mockSendFullyReadMarker).not.toHaveBeenCalled();
+      expect(mockScopedReceipt).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+    }
   });
-
 });

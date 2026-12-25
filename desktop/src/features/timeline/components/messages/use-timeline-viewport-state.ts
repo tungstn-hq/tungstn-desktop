@@ -116,12 +116,27 @@ function sameTrackedMeasurement(
         && sameOptionalSet(previous.visible, next.visible);
 }
 
+function isReadMarkerStrictlyAboveViewport(
+    scrollNode: HTMLElement | null | undefined,
+): boolean {
+    if (!scrollNode) return false;
+    const viewport = scrollNode.getBoundingClientRect();
+    if (viewport.bottom <= viewport.top) return false;
+    const marker = scrollNode.querySelector<HTMLElement>('[data-timeline-read-marker="true"]');
+    if (!marker) return false;
+    const markerRect = marker.getBoundingClientRect();
+    if (markerRect.top === 0 && markerRect.bottom === 0 && markerRect.height === 0) return false;
+    return markerRect.bottom <= viewport.top;
+}
+
 interface TimelineViewportStateOptions {
     acceptsVisibleFullyRead?: (eventId: string) => boolean;
     eventsLength: number;
     isViewingHistory: boolean;
     items: TimelineItemData[];
+    onViewportUpdated?: () => void;
     onVisibleFullyReadChange?: (eventId: string | null) => void;
+    readMarkerKey?: string | null;
     scrollPanelRef: RefObject<ScrollPanel | null>;
     showStateEvents?: boolean;
     trackedEventIds?: ReadonlySet<string>;
@@ -132,24 +147,31 @@ export function useTimelineViewportState({
     eventsLength,
     isViewingHistory,
     items,
+    onViewportUpdated,
     onVisibleFullyReadChange,
+    readMarkerKey = null,
     scrollPanelRef,
     showStateEvents,
     trackedEventIds,
 }: TimelineViewportStateOptions) {
     const viewportFrameRef = useRef<number | null>(null);
     const acceptsVisibleFullyReadRef = useRef(acceptsVisibleFullyRead);
+    const onViewportUpdatedRef = useRef(onViewportUpdated);
     const trackedEventIdsRef = useRef(trackedEventIds);
     useLayoutEffect(() => {
         acceptsVisibleFullyReadRef.current = acceptsVisibleFullyRead;
+        onViewportUpdatedRef.current = onViewportUpdated;
         trackedEventIdsRef.current = trackedEventIds;
-    }, [acceptsVisibleFullyRead, trackedEventIds]);
+    }, [acceptsVisibleFullyRead, onViewportUpdated, trackedEventIds]);
     const isFarFromBottomRef = useRef(false);
     const [isFarFromBottom, setIsFarFromBottom] = useState(false);
+    const isReadMarkerAboveViewportRef = useRef(false);
+    const [isReadMarkerAboveViewport, setIsReadMarkerAboveViewport] = useState(false);
     const trackedMeasurementRef = useRef<TrackedVisibilityMeasurement | null>(null);
     const [trackedMeasurement, setTrackedMeasurement] = useState<TrackedVisibilityMeasurement | null>(null);
     const resizeObserverRef = useRef<ResizeObserver | null>(null);
     const observedScrollNodeRef = useRef<HTMLElement | null>(null);
+    const observedMessageListRef = useRef<Element | null>(null);
 
     const commitTrackedMeasurement = useCallback((
         scrollNode: HTMLElement | null | undefined,
@@ -171,9 +193,16 @@ export function useTimelineViewportState({
     const syncResizeObserver = useCallback((scrollNode: HTMLElement | null | undefined) => {
         if (typeof ResizeObserver !== "function") return;
         const target = scrollNode ?? null;
-        if (observedScrollNodeRef.current === target) return;
+        const messageList = target?.querySelector(".mx_RoomView_MessageList") ?? null;
+        if (
+            observedScrollNodeRef.current === target
+            && observedMessageListRef.current === messageList
+        ) {
+            return;
+        }
         resizeObserverRef.current?.disconnect();
         observedScrollNodeRef.current = target;
+        observedMessageListRef.current = messageList;
         if (!target) return;
         if (!resizeObserverRef.current) {
             resizeObserverRef.current = new ResizeObserver(() => {
@@ -181,6 +210,9 @@ export function useTimelineViewportState({
             });
         }
         resizeObserverRef.current.observe(target);
+        if (messageList && messageList !== target) {
+            resizeObserverRef.current.observe(messageList);
+        }
     }, []);
 
     const updateViewportState = useCallback(() => {
@@ -196,18 +228,26 @@ export function useTimelineViewportState({
         syncResizeObserver(scrollNode);
         commitTrackedMeasurement(scrollNode, trackedEventIdsRef.current);
 
-        if (!onVisibleFullyReadChange) return;
-        if (!scrollNode) {
-            onVisibleFullyReadChange(null);
-            return;
+        const nextReadMarkerAbove = isReadMarkerStrictlyAboveViewport(scrollNode);
+        if (isReadMarkerAboveViewportRef.current !== nextReadMarkerAbove) {
+            isReadMarkerAboveViewportRef.current = nextReadMarkerAbove;
+            setIsReadMarkerAboveViewport(nextReadMarkerAbove);
         }
 
-        const nextFullyRead = scrollNode.closest("[inert]")
-            ? null
-            : visibleReadProgressTargets(scrollNode, {
-                acceptsFullyRead: acceptsVisibleFullyReadRef.current,
-            }).fullyReadEventId;
-        onVisibleFullyReadChange(nextFullyRead);
+        if (onVisibleFullyReadChange) {
+            if (!scrollNode) {
+                onVisibleFullyReadChange(null);
+            } else {
+                const nextFullyRead = scrollNode.closest("[inert], [aria-hidden='true']")
+                    ? null
+                    : visibleReadProgressTargets(scrollNode, {
+                        acceptsFullyRead: acceptsVisibleFullyReadRef.current,
+                    }).fullyReadEventId;
+                onVisibleFullyReadChange(nextFullyRead);
+            }
+        }
+
+        onViewportUpdatedRef.current?.();
     }, [commitTrackedMeasurement, onVisibleFullyReadChange, scrollPanelRef, syncResizeObserver]);
 
     const scheduleViewportStateUpdate = useCallback(() => {
@@ -245,17 +285,18 @@ export function useTimelineViewportState({
 
     useEffect(() => {
         scheduleViewportStateUpdate();
-    }, [eventsLength, isViewingHistory, items, showStateEvents, trackedEventIds, scheduleViewportStateUpdate]);
+    }, [eventsLength, isViewingHistory, items, readMarkerKey, showStateEvents, trackedEventIds, scheduleViewportStateUpdate]);
 
+    const listenForWindowFocus = Boolean(onVisibleFullyReadChange || onViewportUpdated);
     useEffect(() => {
-        if (!onVisibleFullyReadChange) return;
+        if (!listenForWindowFocus) return;
         window.addEventListener("focus", scheduleViewportStateUpdate);
         document.addEventListener("visibilitychange", scheduleViewportStateUpdate);
         return () => {
             window.removeEventListener("focus", scheduleViewportStateUpdate);
             document.removeEventListener("visibilitychange", scheduleViewportStateUpdate);
         };
-    }, [onVisibleFullyReadChange, scheduleViewportStateUpdate]);
+    }, [listenForWindowFocus, scheduleViewportStateUpdate]);
 
     useEffect(() => () => {
         if (viewportFrameRef.current !== null) {
@@ -265,10 +306,12 @@ export function useTimelineViewportState({
         resizeObserverRef.current?.disconnect();
         resizeObserverRef.current = null;
         observedScrollNodeRef.current = null;
+        observedMessageListRef.current = null;
     }, []);
 
     return {
         isFarFromBottom,
+        isReadMarkerAboveViewport,
         markAtBottom,
         measuredTrackedEventIds: trackedMeasurement?.measured ?? null,
         scheduleViewportStateUpdate,

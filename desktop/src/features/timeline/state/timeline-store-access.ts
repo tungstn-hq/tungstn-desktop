@@ -1,5 +1,9 @@
 import type { TimelineOpenOutcome } from "./timeline-store-lifecycle-types";
 import { useThreadReader, closeThread, receiveThreadDiffs, threadRootChanged } from "./thread-reader";
+import {
+  applyTimelineReadReceiptsUpdated,
+  clearTimelineReadReceiptsForClient,
+} from "./timeline-read-receipts-store";
 import { useShallow } from "zustand/react/shallow";
 import type {
   TimelineDiff,
@@ -28,6 +32,8 @@ export interface TimelineFocusRequestView {
 
 interface TimelineRoomViewSource {
   generation?: number;
+  fullyReadEventId?: string | null;
+  isMarkedUnread?: boolean;
   items: TimelineItemData[];
   events: TimelineEventData[];
   window: {
@@ -52,6 +58,8 @@ interface TimelineRoomViewSource {
 
 export interface TimelineRoomViewState {
   generation?: number;
+  fullyReadEventId: string | null;
+  isMarkedUnread: boolean;
   items: TimelineItemData[];
   events: TimelineEventData[];
   revealRevision: string;
@@ -106,6 +114,8 @@ export interface TimelineCoreEventActions {
   threadRootChanged: typeof threadRootChanged;
   applyThreadDiffs: typeof receiveThreadDiffs;
   applyDiffs: (clientId: string, roomId: string, diffs: TimelineDiff[], generation?: number) => void;
+  applyReadReceiptsUpdated: typeof applyTimelineReadReceiptsUpdated;
+  applyRoomReadMarkerUpdated: (clientId: string, roomId: string, eventId: string) => void;
   resyncOpenTimelines: (clientId: string) => Promise<void>;
   retryFailedMessagesForOpenTimelines: () => Promise<void>;
   syncLocalMessageTimeoutsForOpenTimelines: () => void;
@@ -137,6 +147,8 @@ export function buildTimelineRoomViewState(params: {
 
   return {
     generation: timeline?.generation,
+    fullyReadEventId: timeline?.fullyReadEventId ?? null,
+    isMarkedUnread: timeline?.isMarkedUnread ?? false,
     items,
     events,
     revealRevision: `${timeline?.window.sequence ?? 0}:${timeline?.domMutationPaused ?? false}`,
@@ -201,6 +213,8 @@ export function useTimelineRoomActions(): TimelineRoomActions {
 export function useTimelineCoreEventActions(): TimelineCoreEventActions {
   return useTimelineStore(useShallow((state) => ({
     applyDiffs: state.applyDiffs,
+    applyReadReceiptsUpdated: applyTimelineReadReceiptsUpdated,
+    applyRoomReadMarkerUpdated: state.applyRoomReadMarkerUpdated,
     threadRootChanged,
     applyThreadDiffs: receiveThreadDiffs,
     resyncOpenTimelines: state.resyncOpenTimelines,
@@ -208,6 +222,8 @@ export function useTimelineCoreEventActions(): TimelineCoreEventActions {
     syncLocalMessageTimeoutsForOpenTimelines: state.syncLocalMessageTimeoutsForOpenTimelines,
   })));
 }
+
+export { clearTimelineReadReceiptsForClient };
 
 export function useTimelineOpenAction(): TimelineOpenAction {
   return useTimelineStore((state) => state.openTimeline);

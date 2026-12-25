@@ -5,6 +5,7 @@ import type { AppCommand } from "./types";
 export function translateCommandTitle(t: TFunction, command: AppCommand): string {
   switch (command.id) {
     case commandIds.inboxOpen: return t("shortcuts.commands.inboxOpen", { defaultValue: "Open Inbox" });
+    case commandIds.roomMarkAsRead: return t("shortcuts.commands.roomMarkAsRead", { defaultValue: "Mark current room as read" });
     case commandIds.roomOpenNextUnread: return t("shortcuts.commands.roomOpenNextUnread", { defaultValue: "Open next unread room" });
     case commandIds.settingsClose: return t("shortcuts.commands.settingsClose", { defaultValue: "Close settings" });
     case commandIds.settingsOpen: return t("shortcuts.commands.settingsOpen", { defaultValue: "Open settings" });

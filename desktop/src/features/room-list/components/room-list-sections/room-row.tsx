@@ -120,8 +120,9 @@ export function RoomRow({
     const highlightCount = unreadState?.highlights ?? room.highlight_count;
     const unreadCount = unreadState?.unread ?? room.unread_count;
     const isInvite = room.membership === "Invited";
+    const isMarkedUnread = room.is_marked_unread === true;
     const hasHighlight = highlightCount > 0 || isInvite;
-    const hasUnread = unreadCount > 0 || isInvite;
+    const hasUnread = unreadCount > 0 || isMarkedUnread || isInvite;
     const hasActivity = hasUnread || hasHighlight;
     const showLeftIndicator = hasActivity;
     const showJoinedVoicePreview = room.room_type === RoomType.VoipRoom && (joinedVoiceParticipants?.length ?? 0) > 0;

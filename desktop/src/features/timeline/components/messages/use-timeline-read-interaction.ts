@@ -6,24 +6,25 @@ import { visibleReadProgressTargets, type TimelineReadProgressTargets } from "./
 const navigationKeys = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]);
 const controls = "button, a, input, textarea, [role=button], [role=menuitem], [contenteditable=true]";
 
-export function useTimelineReadInteraction({ report, scrollPanelRef, viewKey, eventById, threadRootId, confirmedThreadReadIds }: {
-    report?: (targets: TimelineReadProgressTargets) => void;
+export function useTimelineReadInteraction({ report, scrollPanelRef, viewKey, eventById, threadRootId, confirmedThreadReadIds, isWindowFocused = true }: {
+    report?: (targets: TimelineReadProgressTargets) => void | Promise<boolean | void>;
     scrollPanelRef: RefObject<ScrollPanel | null>;
     viewKey: string;
     eventById: ReadonlyMap<string, TimelineEventData>;
     threadRootId?: string;
     confirmedThreadReadIds?: ReadonlySet<string>;
+    isWindowFocused?: boolean;
 }) {
     const frame = useRef<number | null>(null);
     const readVisible = useCallback((selectedId?: string) => {
         const node = scrollPanelRef.current?.getScrollNode();
-        if (!report || !node || node.closest("[inert]") || !document.hasFocus() || document.visibilityState === "hidden") return;
+        if (!report || !node || !isWindowFocused || node.closest("[inert], [aria-hidden='true']") || !document.hasFocus() || document.visibilityState !== "visible") return;
         report(visibleReadProgressTargets(node, {
             acceptsFullyRead: (id) => {
                 if (threadRootId) return false;
                 if (selectedId && selectedId !== id) return false;
                 const row = eventById.get(id);
-                return Boolean(row?.is_remote && !row.thread_root_event_id);
+                return Boolean(row?.is_remote && !row.thread_root_event_id && row.content.type !== "Encrypted");
             },
             acceptsReadReceipt: (id) => {
                 if (selectedId && selectedId !== id) return false;
@@ -34,12 +35,12 @@ export function useTimelineReadInteraction({ report, scrollPanelRef, viewKey, ev
                     : !row.thread_root_event_id;
             },
         }));
-    }, [report, scrollPanelRef, eventById, threadRootId, confirmedThreadReadIds]);
+    }, [report, scrollPanelRef, isWindowFocused, eventById, threadRootId, confirmedThreadReadIds]);
 
     // A scroll event can also come from pagination, restoration or a sticky live
     // tail. Only schedule a read from input, after its native scroll takes effect.
     const schedule = () => {
-        if (frame.current !== null || !document.hasFocus() || document.visibilityState === "hidden") return;
+        if (frame.current !== null || !isWindowFocused || !document.hasFocus() || document.visibilityState !== "visible") return;
         frame.current = window.requestAnimationFrame(() => {
             frame.current = null;
             readVisible();

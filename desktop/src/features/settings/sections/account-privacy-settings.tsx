@@ -276,6 +276,7 @@ export function AccountPrivacySettingsSection() {
 
   const settingContext = { activeClientId };
   const readReceipts = useToggleSetting(settings.account.readReceipts, settingContext);
+  const showReadReceipts = useToggleSetting(settings.account.showReadReceipts, settingContext);
   const markRead = useToggleSetting(settings.account.markRead, settingContext);
   const urlTrackingCleanup = useToggleSetting(settings.account.urlTrackingCleanup, settingContext);
   const typingIndicators = useToggleSetting(
@@ -330,6 +331,17 @@ export function AccountPrivacySettingsSection() {
               disabled={readReceipts.isLoading}
               onCheckedChange={(checked) => {
                 void readReceipts.setValue(checked);
+              }}
+            />
+            <PreferenceToggleRow
+              setting={settings.account.showReadReceipts}
+              description={t("settings.account.privacy.showReadReceipts.description", {
+                defaultValue: "Show who has read messages in your chats. Turning this off only hides receipt indicators for you.",
+              })}
+              checked={showReadReceipts.value}
+              disabled={showReadReceipts.isLoading}
+              onCheckedChange={(checked) => {
+                void showReadReceipts.setValue(checked);
               }}
             />
             <PreferenceToggleRow

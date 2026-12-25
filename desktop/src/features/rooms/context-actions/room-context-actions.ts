@@ -1,12 +1,18 @@
-import { Bell, BellOff, Copy, LogOut, Settings, UserPlus } from "lucide-react";
+import { Bell, BellOff, CheckCheck, Copy, LogOut, Mail, Settings, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import type { ContextAction } from "@/components/context-actions/context-action-types";
-import { setRoomNotificationSetting } from "@/core/bridge/rooms";
+import {
+    markRoomAsRead,
+    setRoomMarkedUnread,
+    setRoomNotificationSetting,
+} from "@/core/bridge/rooms";
+import { resolveAccountReadReceiptType } from "@/core/preferences/read-receipt-preference";
 import type { RoomNotificationModeSetting, RoomSummary } from "@/core/types";
 import { useContextActionHost } from "@/features/context-actions";
 import { writeClipboardText } from "@/lib/clipboard";
 import { roomAddress } from "@/lib/matrix-address";
+import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 
@@ -24,10 +30,17 @@ export function useRoomContextActions(
     const host = useContextActionHost();
     const fetchRooms = useRoomStore((state) => state.fetchRooms);
     const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
+    const unreadState = useNotificationStore(
+        (state) => state.roomUnread[roomUnreadKey(room.client_id, room.room_id)],
+    );
     const enabled = options.enabled ?? true;
     const canInvite = enabled && (options.canInvite ?? room.can_invite);
     const canLeave = enabled && (options.canLeave ?? true);
     const canManageNotifications = enabled && room.membership === "Joined";
+    const canManageReadState = enabled && room.membership === "Joined";
+    const unreadCount = unreadState?.unread ?? room.unread_count;
+    const highlightCount = unreadState?.highlights ?? room.highlight_count;
+    const isUnread = unreadCount > 0 || highlightCount > 0 || room.is_marked_unread === true;
     const canOpenSettings = enabled && host.canOpenRoomSettings;
     const address = roomAddress(room);
     const nextNotificationMode: RoomNotificationModeSetting =
@@ -35,8 +48,41 @@ export function useRoomContextActions(
     const notificationLabel = room.push_rule === "DontNotify"
         ? t("roomList.room.actions.useDefaultNotifications", { defaultValue: "Use default notifications" })
         : t("roomList.room.actions.muteRoom", { defaultValue: "Mute room" });
-    const hasPrimaryActions = Boolean(canInvite || canOpenSettings || canManageNotifications);
+    const hasPrimaryActions = Boolean(
+        canInvite || canOpenSettings || canManageNotifications || canManageReadState,
+    );
     const actions: ContextAction[] = [];
+
+    if (canManageReadState) {
+        if (isUnread) {
+            actions.push({
+                kind: "item",
+                id: "room.mark-as-read",
+                label: t("roomList.room.actions.markAsRead", { defaultValue: "Mark as Read" }),
+                icon: CheckCheck,
+                onSelect: () => {
+                    void resolveAccountReadReceiptType(room.client_id)
+                        .then((receiptType) => markRoomAsRead(room.client_id, room.room_id, receiptType))
+                        .catch((error) => {
+                            toast.error(error instanceof Error ? error.message : String(error));
+                        });
+                },
+            });
+        } else {
+            actions.push({
+                kind: "item",
+                id: "room.mark-as-unread",
+                label: t("roomList.room.actions.markAsUnread", { defaultValue: "Mark as Unread" }),
+                icon: Mail,
+                onSelect: () => {
+                    void setRoomMarkedUnread(room.client_id, room.room_id, true)
+                        .catch((error) => {
+                            toast.error(error instanceof Error ? error.message : String(error));
+                        });
+                },
+            });
+        }
+    }
 
     if (address) {
         actions.push({

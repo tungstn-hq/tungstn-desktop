@@ -142,4 +142,16 @@ describe("RoomRow mention badges", () => {
         expect(container.querySelector('[aria-label="Invited"]')).not.toBeNull();
         expect(container.querySelector('[data-slot="notification-badge"]')).toBeNull();
     });
+
+    it("renders the left unread pill and bold room title when is_marked_unread is true with zero unread_count", async () => {
+        await renderRow(makeRoom({ unread_count: 0, highlight_count: 0, is_marked_unread: true }));
+
+        const button = container.querySelector<HTMLButtonElement>('button[data-room-id="!rust:example.com"]')!;
+        const indicator = container.querySelector<HTMLSpanElement>('[data-slot="room-unread-indicator"]')!;
+
+        expect(button.className).toContain("text-foreground");
+        expect(button.querySelector("span.font-semibold")?.textContent).toBe("Rust");
+        expect(indicator.className).toContain("h-2");
+        expect(container.querySelector('[data-slot="notification-badge"]')).toBeNull();
+    });
 });

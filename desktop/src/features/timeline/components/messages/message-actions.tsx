@@ -175,7 +175,7 @@ export function MessageInlineActions({
 
   return (
     <div
-      className={`absolute right-2 top-0 z-20 flex -translate-y-1/2 items-center gap-px rounded-lg border border-border bg-card px-1 py-0.5 shadow-md transition-opacity ${
+      className={`absolute right-2 -top-1 z-20 flex -translate-y-[65%] items-center gap-px rounded-lg border border-border bg-card px-1 py-0.5 shadow-md transition-opacity ${
         visible
           ? "opacity-100"
           : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"

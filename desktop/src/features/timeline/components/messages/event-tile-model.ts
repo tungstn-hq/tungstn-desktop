@@ -74,6 +74,7 @@ export function sharedPropsEqualForTile(
         previous.permissions !== next.permissions
         || previous.threadRootId !== next.threadRootId
         || (Boolean(event.remote_event_id && event.remote_event_id === previous.unconfirmedThreadEntryId) !== Boolean(event.remote_event_id && event.remote_event_id === next.unconfirmedThreadEntryId))
+        || (Boolean(event.remote_event_id && event.remote_event_id === previous.unconfirmedThreadRootId) !== Boolean(event.remote_event_id && event.remote_event_id === next.unconfirmedThreadRootId))
         || previous.readOnly !== next.readOnly
         || previous.onOpenThread !== next.onOpenThread
         || previousCard?.count !== nextCard?.count
@@ -87,6 +88,7 @@ export function sharedPropsEqualForTile(
         || previous.roomEmoticonMap !== next.roomEmoticonMap
         || previous.tagByUserId !== next.tagByUserId
         || previous.isDirectRoom !== next.isDirectRoom
+        || (previous.showReadReceipts ?? true) !== (next.showReadReceipts ?? true)
         || previous.autoplayGifs !== next.autoplayGifs
         || previous.collapseImagesByDefault !== next.collapseImagesByDefault
         || previous.previewMedia !== next.previewMedia

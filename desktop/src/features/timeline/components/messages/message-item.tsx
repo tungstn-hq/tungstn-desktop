@@ -101,6 +101,7 @@ export interface TimelineMessageItemSharedProps {
     readOnly?: boolean;
     threadRootId?: string;
     unconfirmedThreadEntryId?: string;
+    unconfirmedThreadRootId?: string;
     permissions?: import("@/core/types").Permissions | null;
     threadCards?: ReadonlyMap<string, TimelineThreadCard>;
     onOpenThread?: (rootId: string, trigger: HTMLElement, compose?: { reply: TimelineEventData | null }) => void;
@@ -109,6 +110,7 @@ export interface TimelineMessageItemSharedProps {
     roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
     tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
     isDirectRoom?: boolean;
+    showReadReceipts?: boolean;
     autoplayGifs: boolean;
     collapseImagesByDefault: boolean;
     previewMedia: boolean;

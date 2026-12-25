@@ -4,7 +4,7 @@
   --elbow-run: calc(var(--message-gap) + var(--avatar-column) / 2);
   --connector-color: color-mix(in srgb, var(--color-muted-foreground) 45%, transparent);
   display: grid;
-  grid-template: ". reply" auto "avatar sender" auto "avatar body" auto ". footer" auto ". receipts" auto / var(--avatar-column) minmax(0, 1fr);
+  grid-template: ". reply" auto "avatar sender" auto "avatar body" auto ". footer" auto / var(--avatar-column) minmax(0, 1fr);
   column-gap: var(--message-gap);
 }
 
@@ -12,7 +12,6 @@
 .connected > :global(.mx_EventTile_senderDetails) { grid-area: sender; margin-left: 0; }
 .connected > :global(.mx_EventTile_line) { grid-area: body; margin-left: 0; }
 .connected > :global(.mx_EventTile_footer) { grid-area: footer; margin-left: 0; }
-.connected > :global(.mx_ReadReceiptGroup) { grid-area: receipts; }
 .connected > :global(.mx_EventTile_avatar) {
   grid-area: avatar;
   position: static;

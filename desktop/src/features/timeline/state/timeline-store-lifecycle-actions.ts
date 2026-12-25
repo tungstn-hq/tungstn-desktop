@@ -30,6 +30,7 @@ import {
 } from "./timeline-store-items";
 import { pruneInactiveTimelineCache } from "./timeline-store-lifecycle-cache";
 import type { TimelineLifecycleActionsOptions, TimelineOpenOutcome, TimelineOpenResult } from "./timeline-store-lifecycle-types";
+import { makeTimelineView, useTimelineReadReceiptsStore } from "./timeline-read-receipts-store";
 
 const TIMELINE_CLOSE_GRACE_MS = 1000;
 
@@ -44,6 +45,7 @@ function subscriptionItems(opened: TimelineOpenResult) {
 
 export function createTimelineLifecycleActions(options: TimelineLifecycleActionsOptions) {
   const timelineSubscriptionIds = new Map<string, string>();
+  const roomIdentityByKey = new Map<string, { clientId: string; roomId: string }>();
   const focusedOpens = new Map<string, number>();
   const timelineOpenVersions = new Map<string, number>();
   let nextOpenVersion = 0;
@@ -98,6 +100,7 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
       } else {
         void options.closeRoomTimeline(clientId, roomId).catch(() => undefined);
       }
+      useTimelineReadReceiptsStore.getState().clearView(makeTimelineView(clientId, roomId));
 
       pruneInactiveTimelineCache({
         setTimelineState: options.setTimelineState,
@@ -110,6 +113,22 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
           timelineSubscriptionIds.delete(timelineKey);
           void options.unsubscribe(evictedSubscriptionId).catch(() => undefined);
         },
+        clearRoomReadReceipts: (timelineKey) => {
+          const identity = roomIdentityByKey.get(timelineKey);
+          if (identity) {
+            roomIdentityByKey.delete(timelineKey);
+            useTimelineReadReceiptsStore
+              .getState()
+              .clearRoom(identity.clientId, identity.roomId);
+            return;
+          }
+          const separator = timelineKey.indexOf(":");
+          if (separator > 0) {
+            useTimelineReadReceiptsStore
+              .getState()
+              .clearRoom(timelineKey.slice(0, separator), timelineKey.slice(separator + 1));
+          }
+        },
       });
     }, TIMELINE_CLOSE_GRACE_MS));
   };
@@ -120,6 +139,7 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
     actionOptions?: { forceRefresh?: boolean; preserveHistory?: boolean },
   ): Promise<TimelineOpenOutcome> => {
     const key = options.timelineRoomKey(clientId, roomId);
+    roomIdentityByKey.set(key, { clientId, roomId });
     cancelPendingTimelineClose(key);
     const inFlightOpen = liveOpenPromises.get(key);
     if (inFlightOpen) return inFlightOpen;
@@ -164,6 +184,8 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
             lifecycle: reuseCachedPresentation ? "warm-refreshing" : "cold-opening",
             mode: preserveHistory ? existing.mode : liveTimelineMode(),
             generation: existing?.generation,
+            fullyReadEventId: existing?.fullyReadEventId ?? null,
+            isMarkedUnread: existing?.isMarkedUnread ?? false,
             presentationKey: presentationKey,
           },
         },
@@ -249,6 +271,12 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
               lifecycle: "ready",
               mode: liveTimelineMode(),
               generation: opened.generation,
+              fullyReadEventId: opened.fullyReadEventId !== undefined
+                ? opened.fullyReadEventId
+                : (state.timelines[key]?.fullyReadEventId ?? existing?.fullyReadEventId ?? null),
+              isMarkedUnread: opened.isMarkedUnread !== undefined
+                ? opened.isMarkedUnread
+                : (state.timelines[key]?.isMarkedUnread ?? existing?.isMarkedUnread ?? false),
               presentationKey: presentationKey,
             },
           },
@@ -257,6 +285,13 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
 
         setRoomItemIndex(key, nextItems);
         setRoomIndex(key, nextEvents);
+        if (typeof opened.generation === "number") {
+          useTimelineReadReceiptsStore.getState().seedView(
+            opened.view ?? makeTimelineView(clientId, roomId),
+            opened.generation,
+            opened.readReceipts,
+          );
+        }
         options.onTimelineInstalled?.(clientId, roomId, opened.generation);
         return "opened";
       } catch (error) {
@@ -305,6 +340,7 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
     eventId: string,
   ): Promise<TimelineOpenOutcome> => {
     const key = options.timelineRoomKey(clientId, roomId);
+    roomIdentityByKey.set(key, { clientId, roomId });
     cancelPendingTimelineClose(key);
     liveOpenPromises.delete(key);
     settleLiveOpenWaiters(key, "cancelled");
@@ -339,6 +375,8 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
           mode: existing?.mode ?? eventTimelineMode(eventId),
           presentationKey: existing?.presentationKey,
           generation: existing?.generation,
+          fullyReadEventId: existing?.fullyReadEventId ?? null,
+          isMarkedUnread: existing?.isMarkedUnread ?? false,
         },
       },
       roomOrder: touchRoomOrder(state.roomOrder, key),
@@ -386,6 +424,12 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
             lifecycle: "ready",
             mode: eventTimelineMode(eventId),
             generation: opened.generation,
+            fullyReadEventId: opened.fullyReadEventId !== undefined
+              ? opened.fullyReadEventId
+              : (state.timelines[key]?.fullyReadEventId ?? existing?.fullyReadEventId ?? null),
+            isMarkedUnread: opened.isMarkedUnread !== undefined
+              ? opened.isMarkedUnread
+              : (state.timelines[key]?.isMarkedUnread ?? existing?.isMarkedUnread ?? false),
           },
         },
         roomOrder: touchRoomOrder(state.roomOrder, key),
@@ -393,6 +437,13 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
 
       setRoomItemIndex(key, nextItems);
       setRoomIndex(key, nextEvents);
+      if (typeof opened.generation === "number") {
+        useTimelineReadReceiptsStore.getState().seedView(
+          opened.view ?? makeTimelineView(clientId, roomId),
+          opened.generation,
+          opened.readReceipts,
+        );
+      }
       options.onTimelineInstalled?.(clientId, roomId, opened.generation);
       return "opened";
     } catch (error) {
@@ -437,11 +488,13 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
 
   const clearRoom = (clientId: string, roomId: string): void => {
     const key = options.timelineRoomKey(clientId, roomId);
+    roomIdentityByKey.delete(key);
     bumpTimelineOpenVersion(key);
     cancelPendingTimelineClose(key);
     liveOpenPromises.delete(key);
     settleLiveOpenWaiters(key, "cancelled");
     clearRoomIndex(key);
+    useTimelineReadReceiptsStore.getState().clearRoom(clientId, roomId);
     options.clearRoomQueues(key);
     options.clearRetryRoomTimers(key);
     const subscriptionId = timelineSubscriptionIds.get(key);
@@ -462,6 +515,8 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
   const clearAll = (): void => {
     options.resetPaginationSkeletonRequests();
     clearAllRoomIndexes();
+    roomIdentityByKey.clear();
+    useTimelineReadReceiptsStore.getState().clearAll();
     timelineOpenVersions.clear();
     liveOpenPromises.clear();
     for (const key of Array.from(liveOpenWaiters.keys())) {

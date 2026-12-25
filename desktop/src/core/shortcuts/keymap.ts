@@ -23,6 +23,7 @@ const shortcutScopesByCommand: Partial<Record<CommandId, ShortcutScope>> = {
   [commandIds.composerFocus]: "room",
   [commandIds.dialogClose]: "modal",
   [commandIds.inboxOpen]: "global",
+  [commandIds.roomMarkAsRead]: "room",
   [commandIds.roomOpenNextUnread]: "global",
   [commandIds.roomSearchMessages]: "room",
   [commandIds.settingsClose]: "global",

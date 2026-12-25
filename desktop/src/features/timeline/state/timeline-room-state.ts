@@ -20,6 +20,8 @@ export type TimelineLifecycle = "cold-opening" | "warm-refreshing" | "ready";
 export interface RoomTimeline {
   sourceItems?: TimelineItemData[];
   generation?: number;
+  fullyReadEventId?: string | null;
+  isMarkedUnread?: boolean;
   presentationKey?: string;
   domMutationPaused?: boolean;
   openError?: boolean;

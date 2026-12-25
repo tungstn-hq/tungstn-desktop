@@ -387,6 +387,7 @@
     "find": "查找对话",
     "includeMuted": "包含免打扰",
     "loading": "正在等待对话加载…",
+    "markedUnread": "",
     "mentionCount_other": "{{count}} 条未读提及",
     "mentionedYou": "有人提到了你",
     "missingEvent": "该消息不可用，无法恢复你的阅读位置。",
@@ -739,6 +740,8 @@
         "copyAddress": "复制房间地址",
         "editRoom": "编辑房间",
         "leaveRoom": "离开房间",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "设为免打扰",
         "useDefaultNotifications": "使用默认通知"
       },
@@ -1930,6 +1933,9 @@
           "description": "让其他房间成员知道你已阅读他们的消息。关闭后，阅读进度将保持私密。",
           "title": "发送已读回执"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "聊天隐私",
         "typingIndicator": {
           "description": "让其他房间成员看到你正在输入消息。",
@@ -2725,6 +2731,7 @@
       "composerFocus": "聚焦消息输入框",
       "dialogClose": "关闭对话框",
       "inboxOpen": "打开收件箱",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "打开下一个未读房间",
       "roomSearchMessages": "搜索消息",
       "settingsClose": "关闭设置",
@@ -3699,6 +3706,23 @@
       "title": "回应",
       "view": "查看回应"
     },
+    "readReceipts": {
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_other": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "打开房间设置",
@@ -3854,6 +3878,10 @@
       "unreadMentionStatus": "包含提及的未读讨论串",
       "unreadPill_other": "{{count}} 个未读讨论串",
       "unreadStatus": "未读讨论串"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

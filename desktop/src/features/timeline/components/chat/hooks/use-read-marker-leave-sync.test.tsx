@@ -44,11 +44,23 @@ function redactedEvent(id: string, senderId = "@bob:example.com"): TimelineEvent
     };
 }
 
+function encryptedEvent(id: string, senderId = "@bob:example.com"): TimelineEventData {
+    return {
+        ...textEvent({ id, senderId }),
+        content: {
+            type: "Encrypted",
+            reason: "Unable to decrypt",
+            cause: "missing_room_key",
+        },
+    };
+}
+
 interface RoomVisitHarnessProps {
     clientId?: string;
     roomId: string;
     items: TimelineItemData[];
     events: TimelineEventData[];
+    fullyReadEventId?: string | null;
     showStateEvents?: boolean;
     isWindowFocused?: boolean;
     markReadAllowed?: boolean;
@@ -62,6 +74,7 @@ function RoomVisitHarness({
     roomId,
     items,
     events,
+    fullyReadEventId = null,
     showStateEvents = true,
     isWindowFocused = true,
     markReadAllowed = true,
@@ -75,6 +88,7 @@ function RoomVisitHarness({
         items,
         ready: true,
         isWindowFocused,
+        fullyReadEventId,
     });
     const receiptsEnabled = markReadAllowed;
     const {
@@ -82,16 +96,18 @@ function RoomVisitHarness({
         flushPendingReadMarker,
         fullyReadTracker,
     } = useReadMarkerLeaveSync({
-        canRecord: receiptsEnabled && !isViewingHistory && isWindowFocused && readMarker !== null,
+        canRecord: receiptsEnabled && !isViewingHistory && isWindowFocused,
         markReadAllowed,
         clientId,
         roomId,
         items,
         readMarker,
+        fullyReadEventId,
         showStateEvents,
     });
     const markReadProgress = useTimelineReadReceipts({
         enabled: receiptsEnabled && !isViewingHistory,
+        isWindowFocused,
         scope: MAIN_SCOPE,
         generation: 1,
         publicReadReceipt: true,
@@ -114,7 +130,7 @@ function RoomVisitHarness({
 
     return (
         <UserInfoPopoverProvider>
-            <div data-settings-open={settingsOverlayOpen ? "true" : "false"}>
+            <div data-settings-open={settingsOverlayOpen ? "true" : "false"} inert={settingsOverlayOpen || undefined}>
                 <TimelinePanel
                     autoplayGifs={false}
                     canRedactOthers={false}
@@ -130,6 +146,7 @@ function RoomVisitHarness({
                     hitStart
                     isLiveTimeline={!isViewingHistory}
                     isViewingHistory={isViewingHistory}
+                    isWindowFocused={isWindowFocused}
                     items={items}
                     onBeginEdit={vi.fn()}
                     onJumpToPresent={vi.fn()}
@@ -215,6 +232,57 @@ describe("advancePendingReadMarkerTarget", () => {
             currentPendingEventId: "$unread2",
         })).toBe("$unread2");
     });
+
+    it("protects unreached off-window fullyReadEventId, advances on live arrivals when marker is null, and skips trailing UTD events", () => {
+        const old = textEvent({ id: "$old" });
+        const live = textEvent({ id: "$live" });
+        const utd = encryptedEvent("$utd");
+
+        // Unreached off-window fullyReadEventId is protected from passive recording.
+        expect(advancePendingReadMarkerTarget({
+            items: [item(old), item(live)],
+            marker: null,
+            fullyReadEventId: "$ancient-off-window",
+            visibleEventId: "$live",
+            currentPendingEventId: null,
+        })).toBeNull();
+
+        // Already caught up to fullyReadEventId -> no-op.
+        expect(advancePendingReadMarkerTarget({
+            items: [item(old), item(live)],
+            marker: null,
+            fullyReadEventId: "$live",
+            visibleEventId: "$live",
+            currentPendingEventId: null,
+        })).toBeNull();
+
+        // Live focused arrival after persisted fullyReadEventId -> records $live.
+        expect(advancePendingReadMarkerTarget({
+            items: [item(old), item(live)],
+            marker: null,
+            fullyReadEventId: "$old",
+            visibleEventId: "$live",
+            currentPendingEventId: null,
+        })).toBe("$live");
+
+        // Never-set fullyReadEventId (null) -> initializes marker on focused viewing.
+        expect(advancePendingReadMarkerTarget({
+            items: [item(old), item(live)],
+            marker: null,
+            fullyReadEventId: null,
+            visibleEventId: "$live",
+            currentPendingEventId: null,
+        })).toBe("$live");
+
+        // Trailing UTD (Encrypted) event is skipped during automatic reading.
+        expect(advancePendingReadMarkerTarget({
+            items: [item(old), item(utd)],
+            marker: null,
+            fullyReadEventId: null,
+            visibleEventId: "$utd",
+            currentPendingEventId: null,
+        })).toBeNull();
+    });
 });
 
 describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
@@ -295,7 +363,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         }
     }
 
-    it("reproduces trailing m.room.server_acl State events: stays silent passively and flushes final ACL event on room leave", async () => {
+    it("defers m.fully_read until room leave while firing auto-read receipt after 350ms dwell without removing the NEW divider", async () => {
         const lastText = textEvent({ id: "$text", senderId: "@alice:example.com" });
         const acl1 = stateAclEvent("$acl1", "@admin:example.com");
         const acl2 = stateAclEvent("$acl2", "@admin:example.com");
@@ -317,10 +385,12 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
 
-        // Passive mount, sync arrival, focus change, and Settings overlay toggle send ZERO writes while viewing.
-        await act(async () => {
-            window.dispatchEvent(new Event("focus"));
-        });
+        // Before the 350ms dwell completes, zero writes occur.
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(container.querySelector('[data-timeline-read-marker="true"]')).not.toBeNull();
+
+        // Opening an inert Settings overlay cancels the pending dwell and blocks auto-read.
         await act(async () => {
             root.render(
                 <RoomVisitHarness
@@ -333,6 +403,14 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
             );
         });
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+
+        // Closing the Settings overlay and dwelling 350ms fires the read receipt ONLY,
+        // keeping m.fully_read deferred and the NEW divider pinned even after sync drops ReadMarker.
+        await act(async () => {
             root.render(
                 <RoomVisitHarness
                     roomId="!bigtech:example.org"
@@ -344,9 +422,31 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
             );
         });
         await flushFrames();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(350);
+        });
 
-        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).toHaveBeenCalledTimes(1);
+        expect(bridgeMocks.sendTimelineReadReceipt).toHaveBeenCalledWith(
+            { clientId: "client-1", roomId: "!bigtech:example.org", scope: MAIN_SCOPE },
+            1,
+            "$acl2",
+            "m.read",
+        );
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(container.querySelector('[data-timeline-read-marker="true"]')).not.toBeNull();
+
+        // Sync echo removes SDK ReadMarker from items -> visual NEW divider MUST remain visible.
+        await act(async () => {
+            root.render(
+                <RoomVisitHarness
+                    roomId="!bigtech:example.org"
+                    events={events}
+                    items={[item(lastText), item(acl1), item(acl2)]}
+                    showStateEvents
+                />,
+            );
+        });
         expect(container.querySelector('[data-timeline-read-marker="true"]')).not.toBeNull();
 
         // Changing rooms (unmounting) flushes m.fully_read to the final m.room.server_acl event.
@@ -356,10 +456,9 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
 
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!bigtech:example.org", "$acl2");
-        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
     });
 
-    it("does not double-send on leave when explicit interaction already sent the final marker, and advances if interaction only clicked an earlier event", async () => {
+    it("keeps m.fully_read deferred on explicit clicks (sending m.read immediately) and flushes the furthest viewed event once on leave", async () => {
         const lastText = textEvent({ id: "$text", senderId: "@alice:example.com" });
         const acl1 = stateAclEvent("$acl1", "@admin:example.com");
         const acl2 = stateAclEvent("$acl2", "@admin:example.com");
@@ -374,33 +473,26 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
 
-        // Clicking $acl2 sends $acl2 immediately; leaving must NOT double-send.
-        const acl2Row = container.querySelector<HTMLElement>('[data-timeline-remote-event-id="$acl2"]')!;
+        // Clicking $acl1 sends m.read immediately without firing an immediate m.fully_read write.
+        const acl1Row = container.querySelector<HTMLElement>('[data-timeline-remote-event-id="$acl1"]')!;
         await act(async () => {
-            acl2Row.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
+            acl1Row.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
         });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!room-1:example.org", "$acl2");
+        expect(bridgeMocks.sendTimelineReadReceipt).toHaveBeenCalledTimes(1);
+        expect(bridgeMocks.sendTimelineReadReceipt).toHaveBeenCalledWith(
+            { clientId: "client-1", roomId: "!room-1:example.org", scope: MAIN_SCOPE },
+            1,
+            "$acl1",
+            "m.read",
+        );
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
 
+        // Switching rooms flushes m.fully_read once to the furthest viewed event ($acl2).
         await act(async () => {
             root.render(<RoomVisitHarness roomId="!room-2:example.org" events={events} items={items} showStateEvents />);
         });
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
-
-        // Now in !room-2: clicking $acl1 sends $acl1; leaving advances m.fully_read to $acl2!
-        await flushFrames();
-        const room2Acl1 = container.querySelector<HTMLElement>('[data-timeline-remote-event-id="$acl1"]')!;
-        await act(async () => {
-            room2Acl1.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
-        });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(2);
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!room-2:example.org", "$acl1");
-
-        await act(async () => {
-            root.render(null);
-        });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(3);
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!room-2:example.org", "$acl2");
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!room-1:example.org", "$acl2");
     });
 
     it("flushes m.fully_read on onMessageSent before dismissing the visual divider without double-sending on leave", async () => {
@@ -485,9 +577,13 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
 
         // 2. Unfocused window (both isWindowFocused=false and document.hasFocus()=false).
         rowPositions.set("$unread", 80);
@@ -497,9 +593,13 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
 
         hasFocus = true;
         // 3. mark_read disabled from start.
@@ -508,9 +608,13 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
 
         // 4. mark_read disabled mid-visit before leaving.
         await act(async () => {
@@ -521,9 +625,13 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
             root.render(<RoomVisitHarness roomId="!toggled-off:example.org" events={events} items={withMarker} markReadAllowed={false} />);
         });
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
 
         // 5. Viewing history.
         await act(async () => {
@@ -531,19 +639,81 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
         await flushFrames();
         await act(async () => {
+            await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+        expect(bridgeMocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
 
-        // 6. No readMarker in room (room-navigation silence).
+        // 6. Already caught up (fullyReadEventId === "$unread", no readMarker) -> 0 writes.
         await act(async () => {
-            root.render(<RoomVisitHarness roomId="!no-marker:example.org" events={events} items={withoutMarker} />);
+            root.render(
+                <RoomVisitHarness
+                    roomId="!caught-up:example.org"
+                    events={events}
+                    items={withoutMarker}
+                    fullyReadEventId="$unread"
+                />,
+            );
         });
         await flushFrames();
         await act(async () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+
+        // 7. Unreached off-window fullyReadEventId (older than loaded window) -> 0 writes on leave.
+        await act(async () => {
+            root.render(
+                <RoomVisitHarness
+                    roomId="!off-window:example.org"
+                    events={events}
+                    items={withoutMarker}
+                    fullyReadEventId="$ancient-off-window"
+                />,
+            );
+        });
+        await flushFrames();
+        await act(async () => {
+            root.render(null);
+        });
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
+    });
+
+    it("records focused live arrivals without readMarker, flushes on pagehide without double-sending on unmount, and skips trailing UTD events", async () => {
+        const read = textEvent({ id: "$read", senderId: "@alice:example.com" });
+        const live = textEvent({ id: "$live", senderId: "@alice:example.com" });
+        const utd = encryptedEvent("$utd", "@alice:example.com");
+        rowPositions.set("$read", 20);
+        rowPositions.set("$live", 80);
+        rowPositions.set("$utd", 140);
+
+        await act(async () => {
+            root.render(
+                <RoomVisitHarness
+                    roomId="!live-utd:example.org"
+                    events={[read, live, utd]}
+                    items={[item(read), item(live), item(utd)]}
+                    fullyReadEventId="$read"
+                />,
+            );
+        });
+        await flushFrames();
+
+        // Dispatching pagehide flushes $live (skipping trailing $utd).
+        await act(async () => {
+            window.dispatchEvent(new Event("pagehide"));
+        });
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!live-utd:example.org", "$live");
+
+        // Subsequent unmount must not double-send.
+        await act(async () => {
+            root.render(null);
+        });
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
     });
 
     it("flushes trailing Redacted and own remote events after a ReadMarker on room leave", async () => {
@@ -587,7 +757,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!own-tail:example.org", "$own");
     });
 
-    it("does not emit a backward marker on leave after an explicit click advances ahead and items later switch to history", async () => {
+    it("does not regress when clicking an advanced event and later switching to history before leave", async () => {
         const old = textEvent({ id: "$old", senderId: "@alice:example.com" });
         const unread1 = textEvent({ id: "$unread1", senderId: "@alice:example.com" });
         const unread2 = textEvent({ id: "$unread2", senderId: "@alice:example.com" });
@@ -596,7 +766,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         const items: TimelineItemData[] = [item(old), READ_MARKER_ITEM, item(unread1), item(unread2)];
         rowPositions.set("$old", 20);
         rowPositions.set("$unread1", 80);
-        rowPositions.set("$unread2", 600); // outside viewport initially so pendingMarker records $unread1
+        rowPositions.set("$unread2", 600);
 
         await act(async () => {
             root.render(<RoomVisitHarness roomId="!monotonic-history:example.org" events={events} items={items} />);
@@ -609,8 +779,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         await act(async () => {
             row2.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
         });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!monotonic-history:example.org", "$unread2");
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
 
         // Switch timeline to a history window that no longer contains $unread1 or $unread2, then unmount.
         await act(async () => {
@@ -628,6 +797,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         });
 
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!monotonic-history:example.org", "$unread2");
     });
 
     it("retries a rejected onMessageSent fully-read flush when later leaving the room", async () => {
@@ -666,7 +836,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!send-retry:example.org", "$unread");
     });
 
-    it("suppresses backward re-recording when scrolling up after an explicit click and switching to history, and retries an in-flight click rejection after history switch", async () => {
+    it("keeps the furthest viewed marker when scrolling up after clicking and then switching to history", async () => {
         const old = textEvent({ id: "$old", senderId: "@alice:example.com" });
         const unread1 = textEvent({ id: "$unread1", senderId: "@alice:example.com" });
         const unread2 = textEvent({ id: "$unread2", senderId: "@alice:example.com" });
@@ -686,7 +856,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
         await act(async () => {
             row2.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
         });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
+        expect(bridgeMocks.sendFullyReadMarker).not.toHaveBeenCalled();
 
         // Scroll up so only $unread1 is visible, trigger scroll measurement, then switch to history and leave.
         rowPositions.set("$unread2", 600);
@@ -702,33 +872,7 @@ describe("useReadMarkerLeaveSync + TimelinePanel integration", () => {
             root.render(null);
         });
         expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(1);
-
-        // In-flight click rejection arriving after switching to history still retries $unread2 on leave.
-        let rejectClick!: (err: Error) => void;
-        bridgeMocks.sendFullyReadMarker.mockImplementationOnce(() => new Promise<void>((_, reject) => {
-            rejectClick = reject;
-        }));
-        rowPositions.set("$unread2", 140);
-        await act(async () => {
-            root.render(<RoomVisitHarness roomId="!a3b-inflight:example.org" events={events} items={items} />);
-        });
-        await flushFrames();
-        const row2Again = container.querySelector<HTMLElement>('[data-timeline-remote-event-id="$unread2"]')!;
-        await act(async () => {
-            row2Again.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
-        });
-        await act(async () => {
-            root.render(<RoomVisitHarness roomId="!a3b-inflight:example.org" events={[ancient]} items={[item(ancient)]} isViewingHistory />);
-        });
-        await act(async () => {
-            rejectClick(new Error("late failure"));
-            await Promise.resolve();
-        });
-        await act(async () => {
-            root.render(null);
-        });
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledTimes(3);
-        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenLastCalledWith("client-1", "!a3b-inflight:example.org", "$unread2");
+        expect(bridgeMocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!a2-scroll-up:example.org", "$unread2");
     });
 
     it("retries a rejected onMessageSent fully-read marker when leaving the room", async () => {

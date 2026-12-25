@@ -1,5 +1,13 @@
 import { MemberPresence } from "@/core/types";
-import type { AppEvent, ThreadRootChange, TimelineView, TimelineDiff, TimelineEventData, TimelineItemData } from "@/core/types";
+import type {
+  AppEvent,
+  ThreadRootChange,
+  TimelineDiff,
+  TimelineEventData,
+  TimelineItemData,
+  TimelineReadReceiptDelta,
+  TimelineView,
+} from "@/core/types";
 import { preloadAvatar } from "@/shared/avatar-cache";
 
 const MESSAGE_TTL_MS = 5 * 60_000;
@@ -8,6 +16,12 @@ interface TimelineEventDeps {
   threadRootChanged?: (view: TimelineView, generation: number, change: ThreadRootChange) => void;
   applyThreadDiffs?: (view: TimelineView, generation: number, diffs: TimelineDiff[]) => void;
   applyDiffs: (clientId: string, roomId: string, diffs: TimelineDiff[], generation?: number) => void;
+  applyReadReceiptsUpdated?: (
+    view: TimelineView,
+    generation: number,
+    updates: TimelineReadReceiptDelta[],
+  ) => void;
+  applyRoomReadMarkerUpdated?: (clientId: string, roomId: string, eventId: string) => void;
   setPresence: (userId: string, presence: MemberPresence, ttlMs: number | null) => void;
 }
 
@@ -33,6 +47,16 @@ export function handleTimelineEvent(event: AppEvent, deps: TimelineEventDeps): b
   if (event.domain === "ThreadRootChanged") {
     const { view, generation, change } = event.payload;
     deps.threadRootChanged?.(view, generation, change);
+    return true;
+  }
+  if (event.domain === "TimelineReadReceiptsUpdated") {
+    const { view, generation, updates } = event.payload;
+    deps.applyReadReceiptsUpdated?.(view, generation, updates);
+    return true;
+  }
+  if (event.domain === "RoomReadMarkerUpdated") {
+    const { client_id: clientId, room_id: roomId, event_id: eventId } = event.payload;
+    deps.applyRoomReadMarkerUpdated?.(clientId, roomId, eventId);
     return true;
   }
   if (event.domain !== "TimelineUpdate") return false;

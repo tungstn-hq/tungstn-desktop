@@ -168,4 +168,104 @@ describe("unread divider for a room visit", () => {
         render({ isWindowFocused: false, items: [read, unread, latest, marker, incoming] });
         expect(rowIds()).toEqual(["$read", "$unread", "$latest", "sdk-marker", "$incoming"]);
     });
+
+    it("keeps NEW divider pinned on local m.fully_read sync echo while reconciling external multi-device updates", () => {
+        const localSent = new Set<string>(["$latest"]);
+        render({
+            fullyReadEventId: "$read",
+            isLocalFullyRead: (id) => localSent.has(id),
+        });
+        expect(rowIds()).toEqual(["$read", "sdk-marker", "$unread", "$latest"]);
+
+        // Echo of a locally sent m.fully_read MUST NOT clear or shift the pinned divider.
+        render({
+            fullyReadEventId: "$latest",
+            items: [read, unread, latest],
+            isLocalFullyRead: (id) => localSent.has(id),
+        });
+        expect(rowIds()).toEqual(["$read", "sdk-marker", "$unread", "$latest"]);
+
+        // External device advances m.fully_read partially to $unread -> moves divider to before $latest.
+        render({
+            fullyReadEventId: "$unread",
+            items: [read, unread, latest],
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual(["$read", "$unread", "sync-read-marker:$unread", "$latest"]);
+
+        // External device advances m.fully_read to $latest (caught up) -> clears divider immediately.
+        render({
+            fullyReadEventId: "$latest",
+            items: [read, unread, latest],
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual(["$read", "$unread", "$latest"]);
+
+        // External device moves m.fully_read backwards to $read inside the loaded window -> projects NEW at $read.
+        render({
+            fullyReadEventId: "$read",
+            items: [read, unread, latest],
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual(["$read", "sync-read-marker:$read", "$unread", "$latest"]);
+
+        // External device moves m.fully_read to an off-window event -> clears stale in-window divider.
+        render({
+            fullyReadEventId: "$off-window",
+            items: [read, unread, latest],
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual(["$read", "$unread", "$latest"]);
+    });
+
+    it("does not project NEW above local echoes, own messages, hidden State events, or ignored users on external RoomReadMarkerUpdated", () => {
+        const ownEcho = item({
+            ...textEvent({ id: "$echo", senderId: "@me:example.org" }),
+            is_remote: false,
+            remote_event_id: null,
+        });
+        const ownRemote = item(textEvent({ id: "$own", senderId: "@me:example.org" }));
+        const hiddenState = item({
+            ...textEvent({ id: "$state", senderId: "@admin:example.org" }),
+            content: { type: "State", state_type: "m.room.member", description: "Joined" },
+        });
+        const ignoredMsg = item(textEvent({ id: "$ignored", senderId: "@troll:example.org" }));
+        const peerMsg = item(textEvent({ id: "$peer", senderId: "@alice:example.org" }));
+        const ignoredUserIds = new Set(["@troll:example.org"]);
+
+        render({
+            items: [read, ownEcho, ownRemote, hiddenState, ignoredMsg],
+            fullyReadEventId: "$initial",
+            ownUserId: "@me:example.org",
+            showStateEvents: false,
+            ignoredUserIds,
+        });
+
+        // External sync sets m.fully_read to $read, followed only by local echo / own / hidden State / ignored user -> NO divider!
+        render({
+            fullyReadEventId: "$read",
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual(["$read", "$echo", "$own", "$state", "$ignored"]);
+
+        // When a visible remote peer event follows those skipped items, NEW anchors directly above $peer.
+        render({
+            items: [read, ownEcho, ownRemote, hiddenState, ignoredMsg, peerMsg],
+            fullyReadEventId: "$other",
+            isLocalFullyRead: () => false,
+        });
+        render({
+            fullyReadEventId: "$read",
+            isLocalFullyRead: () => false,
+        });
+        expect(rowIds()).toEqual([
+            "$read",
+            "$echo",
+            "$own",
+            "$state",
+            "$ignored",
+            "sync-read-marker:$read",
+            "$peer",
+        ]);
+    });
 });

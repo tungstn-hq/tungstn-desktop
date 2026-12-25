@@ -156,6 +156,8 @@ export interface AvatarProps {
     size?: AvatarSize
     shape?: AvatarShape
     appearance?: AvatarAppearance
+    /** Set false to disable animated avatar playback on hover/motion. */
+    animated?: boolean
     onClick?: React.MouseEventHandler<HTMLSpanElement>
     className?: string
     fallbackClassName?: string
@@ -248,6 +250,7 @@ function Avatar({
     size = "md",
     shape = "round",
     appearance = "default",
+    animated = true,
     onClick,
     className,
     fallbackClassName,
@@ -255,7 +258,7 @@ function Avatar({
     const motionActive = useAvatarMotionActive()
     const onContextMenu = useUserContextMenu(clientId, userId, alt || fallback, roomId)
     const preferredSrc = src ? avatarCacheUrl(src, { clientId, size, thumbnail: true }) : undefined
-    const playbackUrl = src
+    const playbackUrl = animated && src
         ? avatarCacheUrl(src, {
             animatedOnly: true,
             clientId,
@@ -281,7 +284,8 @@ function Avatar({
         : undefined
     const playbackStatus = playbackUrl ? avatarCache.get(playbackUrl) : undefined
     const showPlayback = Boolean(
-        (locallyHovered || motionActive)
+        animated
+        && (locallyHovered || motionActive)
         && playbackUrl
         && playbackUrl !== imageUrl
         && imageUrl === preferredSrc
@@ -291,10 +295,12 @@ function Avatar({
     const playbackImage = showPlayback && playbackUrl
         ? <AvatarMotionImage src={playbackUrl} />
         : null
-    const hoverHandlers = {
-        onPointerEnter: () => setLocallyHovered(true),
-        onPointerLeave: () => setLocallyHovered(false),
-    }
+    const hoverHandlers = animated
+        ? {
+            onPointerEnter: () => setLocallyHovered(true),
+            onPointerLeave: () => setLocallyHovered(false),
+        }
+        : undefined
 
     const imageAlt = onClick ? "" : alt
     const imagePositionClassName = appearance === "space-rail" ? "absolute inset-0" : undefined

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { reactionPickerId } from "./use-timeline-reaction-picker";
 import { createPortal } from "react-dom";
-import { ArrowDown, Loader2, Spool, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCheck, Loader2, Spool, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -130,29 +130,89 @@ export function TimelineLoadOlderNotice({
     );
 }
 
+export function UnreadMarkerNotice({
+    offsetForPredecessorBanner = false,
+    onJump,
+    onMarkAsRead,
+}: {
+    offsetForPredecessorBanner?: boolean;
+    onJump: () => void;
+    onMarkAsRead: () => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div
+            data-unread-marker-notice=""
+            data-offset-predecessor={offsetForPredecessorBanner ? "true" : undefined}
+        >
+            <div className="pointer-events-auto inline-flex h-8 items-center overflow-hidden rounded-full border border-border/60 bg-background/85 text-xs shadow-lg backdrop-blur">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="inline"
+                    data-unread-marker-jump=""
+                    onClick={onJump}
+                    className="h-full gap-1.5 rounded-none rounded-l-full pl-3 pr-2.5 text-xs font-medium text-foreground hover:bg-accent/60 focus-visible:ring-inset"
+                >
+                    <span
+                        aria-hidden="true"
+                        className="size-1.5 shrink-0 rounded-full bg-destructive"
+                    />
+                    <ArrowUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span>
+                        {t("timeline.unreadBanner.jumpToUnread", {
+                            defaultValue: "Jump to unread",
+                        })}
+                    </span>
+                </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="inline"
+                    data-unread-marker-mark-read=""
+                    onClick={onMarkAsRead}
+                    className="h-full gap-1.5 rounded-none rounded-r-full border-l border-border/50 pl-2.5 pr-3 text-xs font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:ring-inset"
+                >
+                    <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                        {t("timeline.unreadBanner.markAsRead", {
+                            defaultValue: "Mark as read",
+                        })}
+                    </span>
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 export function UnreadThreadsNotice({
     count,
     hasMention = false,
     offsetForPredecessorBanner = false,
+    stacked = false,
     onOpen,
     onDismiss,
 }: {
     count: number;
     hasMention?: boolean;
     offsetForPredecessorBanner?: boolean;
+    stacked?: boolean;
     onOpen: (trigger: HTMLButtonElement) => void;
     onDismiss: () => void;
 }) {
     const { t } = useTranslation();
 
+    const topOffsetClass = offsetForPredecessorBanner
+        ? "top-[calc(var(--timeline-predecessor-banner-height,2.25rem)+0.75rem)]"
+        : "top-3";
+    const wrapperClassName = stacked
+        ? undefined
+        : cn("pointer-events-none absolute inset-x-0 z-10 flex justify-center", topOffsetClass);
+
     return (
         <div
-            className={cn(
-                "pointer-events-none absolute inset-x-0 z-10 flex justify-center",
-                offsetForPredecessorBanner
-                    ? "top-[calc(var(--timeline-predecessor-banner-height,2.25rem)+0.75rem)]"
-                    : "top-3",
-            )}
+            className={wrapperClassName}
             data-unread-threads-notice=""
             data-offset-predecessor={offsetForPredecessorBanner ? "true" : undefined}
         >

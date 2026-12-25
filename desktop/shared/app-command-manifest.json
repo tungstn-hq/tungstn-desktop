@@ -20,6 +20,11 @@
     "domain": "room"
   },
   {
+    "id": "room.markAsRead",
+    "title": "Mark current room as read",
+    "domain": "room"
+  },
+  {
     "id": "room.openNextUnread",
     "title": "Open next unread room",
     "domain": "room"

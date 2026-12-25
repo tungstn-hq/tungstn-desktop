@@ -176,7 +176,8 @@ describe("useTimelineViewportState", () => {
                 root.render(<Harness tracked={tracked} />);
             });
             await flushFrames();
-            expect(observed).toEqual([scrollNode]);
+            const messageList = scrollNode.querySelector(".mx_RoomView_MessageList")!;
+            expect(observed).toEqual([scrollNode, messageList]);
             expect(latestVisible).toEqual(new Set(["$rootTop", "$rootLower"]));
 
             // Shrink viewport without scrolling so $rootLower moves off-view.
@@ -276,20 +277,100 @@ describe("useTimelineViewportState", () => {
             expect(Array.from(activeTargets)).toEqual([]);
 
             const first = buildScrollDom({ $rootA: 10 }, () => 400);
+            const firstList = first.querySelector(".mx_RoomView_MessageList")!;
             currentNode = first;
             await act(async () => { root.render(<Harness tick={1} />); });
-            expect(activeTargets.size).toBe(1);
+            expect(activeTargets.size).toBe(2);
             expect(activeTargets.has(first)).toBe(true);
+            expect(activeTargets.has(firstList)).toBe(true);
 
             const second = buildScrollDom({ $rootA: 10 }, () => 400);
+            const secondList = second.querySelector(".mx_RoomView_MessageList")!;
             currentNode = second;
             await act(async () => { root.render(<Harness tick={2} />); });
-            expect(activeTargets.size).toBe(1);
+            expect(activeTargets.size).toBe(2);
             expect(activeTargets.has(first)).toBe(false);
+            expect(activeTargets.has(firstList)).toBe(false);
             expect(activeTargets.has(second)).toBe(true);
+            expect(activeTargets.has(secondList)).toBe(true);
         } finally {
             await act(async () => root.unmount());
         }
         expect(Array.from(activeTargets)).toEqual([]);
+    });
+
+    it("notifies onViewportUpdated when .mx_RoomView_MessageList resizes via ResizeObserver", async () => {
+        const callbacks: ResizeObserverCallback[] = [];
+        const observed: Element[] = [];
+        class MockResizeObserver {
+            constructor(cb: ResizeObserverCallback) {
+                callbacks.push(cb);
+            }
+            observe(target: Element) {
+                observed.push(target);
+            }
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal("ResizeObserver", MockResizeObserver);
+
+        let nextFrameId = 1;
+        const frames = new Map<number, FrameRequestCallback>();
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+            const id = nextFrameId++;
+            frames.set(id, cb);
+            return id;
+        });
+        vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+            frames.delete(id);
+        });
+        const flushFrames = async () => {
+            await act(async () => {
+                const pending = Array.from(frames.entries());
+                frames.clear();
+                for (const [, cb] of pending) cb(0);
+            });
+        };
+
+        const scrollNode = buildScrollDom({ $m1: 20 }, () => 400);
+        const messageList = scrollNode.querySelector(".mx_RoomView_MessageList")!;
+        const scrollPanelRef: RefObject<ScrollPanel | null> = {
+            current: {
+                getScrollNode: () => scrollNode,
+                isAtBottom: () => true,
+            } as unknown as ScrollPanel,
+        };
+        const onViewportUpdated = vi.fn();
+
+        function Harness() {
+            useTimelineViewportState({
+                eventsLength: 1,
+                isViewingHistory: false,
+                items: [],
+                onViewportUpdated,
+                scrollPanelRef,
+            });
+            return null;
+        }
+
+        const container = document.createElement("div");
+        const root = createRoot(container);
+        try {
+            await act(async () => {
+                root.render(<Harness />);
+            });
+            await flushFrames();
+            expect(observed).toContain(scrollNode);
+            expect(observed).toContain(messageList);
+
+            onViewportUpdated.mockClear();
+            for (const cb of callbacks) {
+                cb([{ target: messageList } as ResizeObserverEntry], {} as ResizeObserver);
+            }
+            await flushFrames();
+            expect(onViewportUpdated).toHaveBeenCalledTimes(1);
+        } finally {
+            await act(async () => root.unmount());
+        }
     });
 });

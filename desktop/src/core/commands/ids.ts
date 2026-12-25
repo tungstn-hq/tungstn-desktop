@@ -4,6 +4,7 @@ export const commandIds = {
   showKeyboardShortcuts: "shortcuts.show",
   dialogClose: "dialog.close",
   inboxOpen: "inbox.open",
+  roomMarkAsRead: "room.markAsRead",
   roomOpenNextUnread: "room.openNextUnread",
   roomSearchMessages: "room.searchMessages",
   settingsClose: "settings.close",

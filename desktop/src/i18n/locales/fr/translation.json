@@ -397,6 +397,7 @@
     "find": "Trouver une conversation",
     "includeMuted": "Inclure les conversations en sourdine",
     "loading": "En attente des conversations…",
+    "markedUnread": "",
     "mentionCount_one": "{{count}} mention non lue",
     "mentionCount_many": "{{count}} mentions non lues",
     "mentionCount_other": "{{count}} mentions non lues",
@@ -771,6 +772,8 @@
         "copyAddress": "Copier l’adresse du salon",
         "editRoom": "Modifier le salon",
         "leaveRoom": "Quitter le salon",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "Mettre le salon en sourdine",
         "useDefaultNotifications": "Utiliser les notifications par défaut"
       },
@@ -2020,6 +2023,9 @@
           "description": "Indique aux autres membres du salon quand vous avez lu leurs messages. Lorsque cette option est désactivée, votre progression de lecture reste privée.",
           "title": "Envoyer les accusés de lecture"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "Confidentialité des discussions",
         "typingIndicator": {
           "description": "Indique aux autres membres du salon lorsque vous êtes en train d’écrire un message.",
@@ -2819,6 +2825,7 @@
       "composerFocus": "Placer le focus dans la zone de saisie",
       "dialogClose": "Fermer la boîte de dialogue",
       "inboxOpen": "Ouvrir la boîte de réception",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "Ouvrir le prochain salon non lu",
       "roomSearchMessages": "Rechercher dans les messages",
       "settingsClose": "Fermer les paramètres",
@@ -3825,6 +3832,33 @@
       "title": "Réactions",
       "view": "Voir les réactions"
     },
+    "readReceipts": {
+      "ariaLabelMany_one": "",
+      "ariaLabelMany_many": "",
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_one": "",
+      "ariaLabelOneAndOthers_many": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_one": "",
+      "seenByCount_many": "",
+      "seenByCount_other": "",
+      "tooltipMany_one": "",
+      "tooltipMany_many": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_one": "",
+      "tooltipOneAndOthers_many": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "Ouvrir les paramètres du salon",
@@ -3990,6 +4024,10 @@
       "unreadPill_many": "{{count}} fils non lus",
       "unreadPill_other": "{{count}} fils non lus",
       "unreadStatus": "Fil non lu"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

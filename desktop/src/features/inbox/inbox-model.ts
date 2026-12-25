@@ -86,9 +86,10 @@ export function inboxRows({ clientId, rooms, spaces, filters, unread, mentions =
         if (filter === "direct" && !room.is_direct) return [];
         if (filter === "drafts" && !draftRoomIds.includes(room.room_id)) return [];
         if (filter !== "drafts") {
+          const isMarkedUnread = room.is_marked_unread === true;
           if (!includeMuted && room.push_rule === "DontNotify") return [];
-          if (!includeMuted && room.push_rule === "MentionsOnly" && counts.highlights === 0) return [];
-          if (counts.unread === 0 && counts.highlights === 0) return [];
+          if (!includeMuted && room.push_rule === "MentionsOnly" && counts.highlights === 0 && !isMarkedUnread) return [];
+          if (counts.unread === 0 && counts.highlights === 0 && !isMarkedUnread) return [];
         }
       }
       return [{ room, ...counts, context }];

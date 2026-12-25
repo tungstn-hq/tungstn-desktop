@@ -60,6 +60,15 @@ export const accountSettings = {
     true,
     ["privacy", "seen"],
   ),
+  showReadReceipts: toggle(
+    "account.show-read-receipts",
+    "privacy",
+    "settings.account.privacy.showReadReceipts.title",
+    "Show read receipts in chat",
+    accountPreference(preferenceKeys.accountPrivacyShowReadReceipts),
+    true,
+    ["privacy", "seen", "avatars", "receipts"],
+  ),
   urlTrackingCleanup: toggle(
     "account.url-tracking-cleanup",
     "privacy",

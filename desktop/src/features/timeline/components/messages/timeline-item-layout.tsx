@@ -12,6 +12,7 @@ interface TimelineItemLayoutProps {
   actions?: ReactNode;
   notice?: ReactNode;
   footer?: ReactNode;
+  receiptGutterClassName?: string;
   children: ReactNode;
 }
 
@@ -19,7 +20,7 @@ interface TimelineItemLayoutProps {
  * The caller owns the row, navigation and event-specific interactions.
  */
 export function TimelineItemLayout({
-  as: Slot = "div", avatar, avatarClassName, header, reply, actions, notice, footer, children,
+  as: Slot = "div", avatar, avatarClassName, header, reply, actions, notice, footer, receiptGutterClassName, children,
 }: TimelineItemLayoutProps) {
   return <>
     {reply && <Slot className="mx_EventTile_replyLine ml-12 block min-w-0" data-timeline-reply-preview>
@@ -38,10 +39,10 @@ export function TimelineItemLayout({
     </Slot>
     <Slot className="mx_EventTile_line ml-12 block min-w-0" data-timeline-event-line>
       {actions}
-      <Slot className="mx_EventTile_body block min-w-0">{children}</Slot>
+      <Slot className={cn("mx_EventTile_body block min-w-0", receiptGutterClassName)}>{children}</Slot>
       {notice}
     </Slot>
-    {footer && <Slot className="mx_EventTile_footer ml-12 block min-w-0 pr-4" data-timeline-event-footer>
+    {footer && <Slot className={cn("mx_EventTile_footer ml-12 block min-w-0", receiptGutterClassName ?? "pr-4")} data-timeline-event-footer>
       {footer}
     </Slot>}
   </>;

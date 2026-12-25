@@ -94,4 +94,23 @@ describe("Inbox policy", () => {
     expect(withClearedOverride.find((row) => row.mention?.eventId === "$tuesday")?.mentionRead).toBe(true);
     expect(withClearedOverride.some((row) => row.room.room_id === "!muted" && row.mentionFallback)).toBe(true);
   });
+
+  it("includes explicitly marked-unread rooms even when unread_count and highlight_count are 0", () => {
+    const markedUnread = launchRoom({
+      room_id: "!marked-unread",
+      unread_count: 0,
+      highlight_count: 0,
+      is_marked_unread: true,
+    });
+    const rows = inboxRows({
+      clientId: "a",
+      rooms: [markedUnread],
+      spaces: [],
+      filters: [],
+      unread: {},
+      filter: "unread",
+      includeMuted: false,
+    });
+    expect(rows.map((row) => row.room.room_id)).toEqual(["!marked-unread"]);
+  });
 });

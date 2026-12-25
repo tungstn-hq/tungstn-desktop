@@ -9,6 +9,7 @@ import {
   setRoomIndex,
   setRoomItemIndex,
 } from "./timeline-store-items";
+import { useTimelineReadReceiptsStore } from "./timeline-read-receipts-store";
 
 const MAX_CACHED_ROOMS = 6;
 const MAX_EVENTS_PER_INACTIVE_ROOM = 2500;
@@ -31,6 +32,7 @@ interface PruneInactiveTimelineCacheOptions {
   clearSkeletonRoomTimers: (timelineKey: string) => void;
   cancelPendingTimelineClose: (timelineKey: string) => void;
   unsubscribeTimeline: (timelineKey: string) => void;
+  clearRoomReadReceipts?: (timelineKey: string) => void;
 }
 
 export function pruneInactiveTimelineCache(options: PruneInactiveTimelineCacheOptions): void {
@@ -74,6 +76,16 @@ export function pruneInactiveTimelineCache(options: PruneInactiveTimelineCacheOp
       options.clearSkeletonRoomTimers(evict);
       options.cancelPendingTimelineClose(evict);
       options.unsubscribeTimeline(evict);
+      if (options.clearRoomReadReceipts) {
+        options.clearRoomReadReceipts(evict);
+      } else {
+        const separator = evict.indexOf(":");
+        if (separator > 0) {
+          useTimelineReadReceiptsStore
+            .getState()
+            .clearRoom(evict.slice(0, separator), evict.slice(separator + 1));
+        }
+      }
     }
 
     return { timelines, focusRequests, roomOrder };

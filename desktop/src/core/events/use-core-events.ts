@@ -17,7 +17,10 @@ import { usePresenceStore } from "@/stores/presence-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 import { useClientSyncStatusStore } from "@/stores/client-sync-status-store";
-import { useTimelineCoreEventActions } from "@/features/timeline/state/timeline-store-access";
+import {
+  clearTimelineReadReceiptsForClient,
+  useTimelineCoreEventActions,
+} from "@/features/timeline/state/timeline-store-access";
 import { useTypingStore } from "@/stores/typing-store";
 import { useClientStore } from "@/stores/client-store";
 import { workspaceGeneration } from "@/stores/workspace-generation";
@@ -61,6 +64,8 @@ export function useCoreEvents() {
   const clearClientSyncStatus = useClientSyncStatusStore((state) => state.clearClientSyncStatus);
   const {
     applyDiffs,
+    applyReadReceiptsUpdated,
+    applyRoomReadMarkerUpdated,
     threadRootChanged,
     applyThreadDiffs,
     resyncOpenTimelines,
@@ -139,6 +144,7 @@ export function useCoreEvents() {
       if (event.domain === "ClientRemoved") {
         retireSpaceContentsForClient(event.payload.client_id);
         clearClientSyncStatus(event.payload.client_id);
+        clearTimelineReadReceiptsForClient(event.payload.client_id);
         removeVerificationClient(event.payload.client_id);
         clearRoomJoinClient(event.payload.client_id);
         useSoundboardStore.getState().clearClient(event.payload.client_id);
@@ -192,6 +198,14 @@ export function useCoreEvents() {
           && typeof event.payload.space.client_id === "string"
         ) {
           eventClientId = event.payload.space.client_id;
+        } else if (
+          "view" in event.payload
+          && event.payload.view
+          && typeof event.payload.view === "object"
+          && "clientId" in event.payload.view
+          && typeof event.payload.view.clientId === "string"
+        ) {
+          eventClientId = event.payload.view.clientId;
         }
       }
 
@@ -277,6 +291,8 @@ export function useCoreEvents() {
 
       if (handleTimelineEvent(event, {
         applyDiffs,
+        applyReadReceiptsUpdated,
+        applyRoomReadMarkerUpdated,
         threadRootChanged,
         applyThreadDiffs,
         setPresence,
@@ -365,6 +381,8 @@ export function useCoreEvents() {
     applyClientSyncStatus,
     clearClientSyncStatus,
     applyDiffs,
+    applyReadReceiptsUpdated,
+    applyRoomReadMarkerUpdated,
     threadRootChanged,
     applyThreadDiffs,
     resyncOpenTimelines,

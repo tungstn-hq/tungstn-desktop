@@ -7,7 +7,11 @@ import { useRoomStore } from "@/stores/room-store";
 function hasUnread(room: RoomSummary): boolean {
   const state = useNotificationStore.getState();
   const unread = state.roomUnread[roomUnreadKey(room.client_id, room.room_id)];
-  return (unread?.highlights ?? room.highlight_count) > 0 || (unread?.unread ?? room.unread_count) > 0;
+  return (
+    (unread?.highlights ?? room.highlight_count) > 0
+    || (unread?.unread ?? room.unread_count) > 0
+    || room.is_marked_unread === true
+  );
 }
 
 function findNextUnreadRoomId(): string | null {

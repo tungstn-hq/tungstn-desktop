@@ -8,6 +8,8 @@ import type { AppEvent } from "@/core/types";
 
 const mocks = vi.hoisted(() => ({
   applyDiffs: vi.fn(),
+  applyReadReceiptsUpdated: vi.fn(),
+  clearTimelineReadReceiptsForClient: vi.fn(),
   onCoreEvent: vi.fn(),
   resyncOpenTimelines: vi.fn(),
   retryFailedMessagesForOpenTimelines: vi.fn(),
@@ -32,8 +34,11 @@ vi.mock("@/core/bridge/emoji", () => ({
 }));
 
 vi.mock("@/features/timeline/state/timeline-store-access", () => ({
+  clearTimelineReadReceiptsForClient: (clientId: string) =>
+    mocks.clearTimelineReadReceiptsForClient(clientId),
   useTimelineCoreEventActions: () => ({
     applyDiffs: mocks.applyDiffs,
+    applyReadReceiptsUpdated: mocks.applyReadReceiptsUpdated,
     resyncOpenTimelines: mocks.resyncOpenTimelines,
     retryFailedMessagesForOpenTimelines: mocks.retryFailedMessagesForOpenTimelines,
     syncLocalMessageTimeoutsForOpenTimelines: mocks.syncLocalMessageTimeoutsForOpenTimelines,
@@ -249,5 +254,49 @@ describe("useCoreEvents product sync reactions", () => {
       });
     });
     expect(useJoinOperationStore.getState().jobs).toHaveLength(0);
+    expect(mocks.clearTimelineReadReceiptsForClient).toHaveBeenCalledWith("client-1");
+  });
+
+  it("routes TimelineReadReceiptsUpdated only for the active client without mutating timeline diffs", async () => {
+    await act(async () => { root.render(createElement(HookHost)); });
+
+    const updates = [{
+      eventId: "$msg-1",
+      receipts: {
+        readers: [{ userId: "@bob:example.org", displayName: "Bob", timestampMs: 1_700_000_000_000 }],
+        totalCount: 1,
+      },
+    }];
+
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "TimelineReadReceiptsUpdated",
+        payload: {
+          view: { clientId: "other-client", roomId: "!room:example.org", scope: { kind: "room" } },
+          generation: 3,
+          updates,
+        },
+      });
+    });
+    expect(mocks.applyReadReceiptsUpdated).not.toHaveBeenCalled();
+
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "TimelineReadReceiptsUpdated",
+        payload: {
+          view: { clientId: "client-1", roomId: "!room:example.org", scope: { kind: "room" } },
+          generation: 3,
+          updates,
+        },
+      });
+    });
+
+    expect(mocks.applyReadReceiptsUpdated).toHaveBeenCalledTimes(1);
+    expect(mocks.applyReadReceiptsUpdated).toHaveBeenCalledWith(
+      { clientId: "client-1", roomId: "!room:example.org", scope: { kind: "room" } },
+      3,
+      updates,
+    );
+    expect(mocks.applyDiffs).not.toHaveBeenCalled();
   });
 });

@@ -9,16 +9,19 @@ export interface ReadProgressTargets {
 
 export interface FullyReadMarkerTracker {
   isAlreadySent: (eventId: string) => boolean;
+  wasLocallySent: (eventId: string) => boolean;
   markSent: (eventId: string) => void;
   clearFailed: (eventId: string) => void;
+  clearPending: () => void;
 }
 
 interface UseTimelineReadReceiptsArgs {
   enabled: boolean;
+  isWindowFocused?: boolean;
   publicReadReceipt: boolean;
   clientId: string;
   roomId: string;
-  events: TimelineEventData[];
+  events?: TimelineEventData[];
   scope: TimelineScope;
   generation?: number;
   fullyReadTracker?: FullyReadMarkerTracker;
@@ -27,80 +30,56 @@ interface UseTimelineReadReceiptsArgs {
 interface ReadingVisit {
   view: TimelineView;
   generation?: number;
-  marker: string | null;
   receipt: { id: string; public: boolean } | null;
 }
 
-type ReadProgress = (targets: ReadProgressTargets | null) => void;
+type ReadProgress = (targets: ReadProgressTargets | null) => Promise<boolean>;
 
-function isEventAtOrBefore(
-  events: readonly TimelineEventData[],
-  candidateId: string,
-  referenceId: string,
-): boolean {
-  if (candidateId === referenceId) return true;
-  let candidateIndex = -1;
-  let referenceIndex = -1;
-  for (let index = 0; index < events.length; index += 1) {
-    const id = events[index]?.remote_event_id;
-    if (id === candidateId) candidateIndex = index;
-    if (id === referenceId) referenceIndex = index;
-  }
-  return candidateIndex >= 0 && referenceIndex >= 0 && candidateIndex <= referenceIndex;
-}
-
+/**
+ * Dispatches scoped `m.read` / `m.read.private` read receipts for main-timeline
+ * and thread views. Automatic `m.fully_read` advancement is owned exclusively
+ * by `useReadMarkerLeaveSync` so per-wheel/click interactions never emit noisy
+ * or premature `/read_markers` writes.
+ */
 export function useTimelineReadReceipts({
   enabled,
+  isWindowFocused = true,
   publicReadReceipt,
   clientId,
   roomId,
-  events,
   scope,
   generation,
-  fullyReadTracker,
 }: UseTimelineReadReceiptsArgs): ReadProgress {
   const root = scope.kind === "thread" ? scope.root_event_id : undefined;
-  const isThreadScope = scope.kind === "thread";
-  const eventsRef = useRef(events);
-  const trackerRef = useRef(fullyReadTracker);
-  useLayoutEffect(() => {
-    eventsRef.current = events;
-    trackerRef.current = fullyReadTracker;
-  }, [events, fullyReadTracker]);
   const visit = useMemo((): ReadingVisit => {
     const normalizedScope: TimelineScope = root === undefined ? { kind: "room" } : { kind: "thread", root_event_id: root };
-    return { view: { clientId, roomId, scope: normalizedScope }, generation, marker: null, receipt: null };
+    return { view: { clientId, roomId, scope: normalizedScope }, generation, receipt: null };
   }, [clientId, roomId, root, generation]);
   const current = useRef<ReadProgress | undefined>(undefined);
   const mark = useCallback<ReadProgress>((targets) => {
-    if (current.current !== mark || !enabled || !clientId || visit.generation === undefined) return;
-    if (!document.hasFocus() || document.visibilityState === "hidden") return;
-    const marker = targets?.fullyReadEventId;
-    const tracker = trackerRef.current;
-    if (
-      !isThreadScope
-      && marker
-      && !(visit.marker && isEventAtOrBefore(eventsRef.current, marker, visit.marker))
-      && !tracker?.isAlreadySent(marker)
-    ) {
-      visit.marker = marker;
-      tracker?.markSent(marker);
-      void roomBridge.sendFullyReadMarker(clientId, roomId, marker).catch(() => {
-        if (visit.marker === marker) visit.marker = null;
-        tracker?.clearFailed(marker);
-      });
+    if (current.current !== mark || !enabled || !isWindowFocused || !clientId || visit.generation === undefined) {
+      return Promise.resolve(false);
+    }
+    if (!document.hasFocus() || document.visibilityState !== "visible") {
+      return Promise.resolve(false);
     }
 
     const id = targets?.readReceiptEventId;
-    if (!id) return;
-    if (visit.receipt?.id === id && (visit.receipt.public || !publicReadReceipt)) return;
+    if (!id) return Promise.resolve(true);
+    if (visit.receipt?.id === id && (visit.receipt.public || !publicReadReceipt)) {
+      return Promise.resolve(true);
+    }
     const request = { id, public: publicReadReceipt };
     visit.receipt = request;
     const receiptType = publicReadReceipt ? "m.read" : "m.read.private";
-    void roomBridge.sendTimelineReadReceipt(visit.view, visit.generation, id, receiptType).catch(() => {
-      if (visit.receipt === request) visit.receipt = null;
-    });
-  }, [clientId, roomId, isThreadScope, enabled, publicReadReceipt, visit]);
+    return roomBridge.sendTimelineReadReceipt(visit.view, visit.generation, id, receiptType).then(
+      () => true,
+      () => {
+        if (visit.receipt === request) visit.receipt = null;
+        return false;
+      },
+    );
+  }, [clientId, enabled, isWindowFocused, publicReadReceipt, visit]);
 
   // A pending frame may outlive its pane, its preference or its generation.
   useLayoutEffect(() => {

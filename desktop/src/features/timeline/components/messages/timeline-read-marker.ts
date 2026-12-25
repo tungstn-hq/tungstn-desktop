@@ -42,33 +42,110 @@ export function isTimelineEventAtOrBefore(
     return candidateIndex >= 0 && referenceIndex >= 0 && candidateIndex <= referenceIndex;
 }
 
+export function timelineHasEventId(
+    items: readonly TimelineItemData[],
+    targetEventId: string,
+): boolean {
+    for (const item of items) {
+        if (item.type !== "Event") continue;
+        if (
+            item.event.remote_event_id === targetEventId
+            || item.event.event_or_transaction_id === targetEventId
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+export interface BuildReadMarkerOptions {
+    ownUserId?: string | null;
+    showStateEvents?: boolean;
+    ignoredUserIds?: ReadonlySet<string>;
+}
+
+export function buildReadMarkerAfterEvent(
+    items: readonly TimelineItemData[],
+    fullyReadEventId: string,
+    options: BuildReadMarkerOptions = {},
+): TimelineReadMarker | null {
+    const eventIndex = items.findIndex((item) => (
+        item.type === "Event"
+        && (
+            item.event.remote_event_id === fullyReadEventId
+            || item.event.event_or_transaction_id === fullyReadEventId
+        )
+    ));
+    if (eventIndex < 0) return null;
+    for (let index = eventIndex + 1; index < items.length; index += 1) {
+        const nextItem = items[index];
+        if (nextItem?.type !== "Event") continue;
+        const { event } = nextItem;
+        if (!event.is_remote) continue;
+        if (options.ownUserId && event.sender_id === options.ownUserId) continue;
+        if (event.content.type === "State" && options.showStateEvents === false) continue;
+        if (event.content.type !== "State" && options.ignoredUserIds?.has(event.sender_id)) continue;
+        return {
+            item: {
+                type: "ReadMarker",
+                timeline_item_id: `sync-read-marker:${fullyReadEventId}`,
+            },
+            previousEventId: fullyReadEventId,
+            nextEventId: eventId(event),
+        };
+    }
+    return null;
+}
+
 export function advancePendingReadMarkerTarget({
     items,
     marker,
+    fullyReadEventId = null,
     visibleEventId,
     currentPendingEventId,
     showStateEvents = true,
 }: {
     items: readonly TimelineItemData[];
-    marker: TimelineReadMarker;
+    marker: TimelineReadMarker | null;
+    fullyReadEventId?: string | null;
     visibleEventId: string | null;
     currentPendingEventId: string | null;
     showStateEvents?: boolean;
 }): string | null {
     if (!visibleEventId) return currentPendingEventId;
-    const boundaryIndex = findReadMarkerBoundaryIndex(items, marker);
-    if (boundaryIndex < 0) return currentPendingEventId;
 
     let candidateIndex = -1;
     for (let index = 0; index < items.length; index += 1) {
         const item = items[index];
         if (item?.type !== "Event") continue;
-        if (item.event.is_remote && !item.event.thread_root_event_id && item.event.remote_event_id === visibleEventId) {
+        if (
+            item.event.is_remote
+            && !item.event.thread_root_event_id
+            && item.event.content.type !== "Encrypted"
+            && item.event.remote_event_id === visibleEventId
+        ) {
             candidateIndex = index;
             break;
         }
     }
-    if (candidateIndex < boundaryIndex) return currentPendingEventId;
+    if (candidateIndex < 0) return currentPendingEventId;
+
+    if (marker) {
+        const boundaryIndex = findReadMarkerBoundaryIndex(items, marker);
+        if (boundaryIndex < 0 || candidateIndex < boundaryIndex) return currentPendingEventId;
+    } else if (fullyReadEventId) {
+        const fullyReadIndex = items.findIndex((item) => (
+            item.type === "Event"
+            && (
+                item.event.remote_event_id === fullyReadEventId
+                || item.event.event_or_transaction_id === fullyReadEventId
+            )
+        ));
+        // Protect an unreached off-window m.fully_read bookmark from being
+        // silently overwritten on passive viewport measurement or room leave.
+        if (fullyReadIndex < 0) return currentPendingEventId;
+        if (candidateIndex <= fullyReadIndex) return currentPendingEventId;
+    }
 
     let effectiveIndex = candidateIndex;
     if (!showStateEvents) {

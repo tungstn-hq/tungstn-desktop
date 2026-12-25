@@ -41,6 +41,17 @@ describe("settings registry", () => {
         activeClientId: "client-1",
       }),
     ).toBe("accounts.client-1.privacy.read_receipts");
+    expect(
+      resolveSettingPreferenceKey(settings.account.showReadReceipts, {
+        activeClientId: null,
+      }),
+    ).toBeNull();
+    expect(
+      resolveSettingPreferenceKey(settings.account.showReadReceipts, {
+        activeClientId: "client-1",
+      }),
+    ).toBe("accounts.client-1.privacy.show_read_receipts");
+    expect(settings.account.showReadReceipts.defaultValue).toBe(true);
   });
 
   it("registers the On startup route setting under general with search keywords", () => {

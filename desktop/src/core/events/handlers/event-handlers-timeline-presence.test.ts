@@ -136,4 +136,60 @@ describe("timeline and presence event handlers", () => {
       preloadSpy.mockRestore();
     }
   });
+
+  it("routes TimelineReadReceiptsUpdated without preloading avatars, mutating diffs, or marking senders online", () => {
+    const preloadSpy = vi.spyOn(avatarCache, "preloadAvatar").mockImplementation(() => {});
+    const applyReadReceiptsUpdated = vi.fn();
+    const applyThreadDiffs = vi.fn();
+    const applyDiffs = vi.fn();
+    const setPresence = vi.fn();
+    const view = {
+      clientId: "client",
+      roomId: "!room:example.com",
+      scope: { kind: "room" as const },
+    };
+    const updates = [
+      {
+        eventId: "$msg-1",
+        receipts: {
+          readers: [
+            {
+              userId: "@bob:example.com",
+              displayName: "Bob",
+              avatarUrl: "mxc://example.com/bob",
+              timestampMs: Date.now(),
+            },
+          ],
+          totalCount: 1,
+        },
+      },
+      {
+        eventId: "$msg-0",
+        receipts: null,
+      },
+    ];
+
+    try {
+      const handled = handleTimelineEvent(
+        {
+          domain: "TimelineReadReceiptsUpdated",
+          payload: {
+            view,
+            generation: 9,
+            updates,
+          },
+        },
+        { applyReadReceiptsUpdated, applyThreadDiffs, applyDiffs, setPresence },
+      );
+
+      expect(handled).toBe(true);
+      expect(applyReadReceiptsUpdated).toHaveBeenCalledWith(view, 9, updates);
+      expect(preloadSpy).not.toHaveBeenCalled();
+      expect(applyDiffs).not.toHaveBeenCalled();
+      expect(applyThreadDiffs).not.toHaveBeenCalled();
+      expect(setPresence).not.toHaveBeenCalled();
+    } finally {
+      preloadSpy.mockRestore();
+    }
+  });
 });

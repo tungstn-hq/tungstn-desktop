@@ -675,3 +675,116 @@ it("suppresses the timeline loading overlay when the thread displays an error ba
     vi.useRealTimers();
   }
 });
+
+it("auto-reads live thread replies after 350ms dwell without clicks, respects confirmedThreadReadIds, and never sends m.fully_read", async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  let focused = true;
+  const focus = vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+  const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("mx_ScrollPanel")) {
+      return new DOMRect(0, 0, 400, 500);
+    }
+    const order: Record<string, number> = { $root: 20, $entry: 80, $liveReply: 140 };
+    const id = this.dataset.timelineRemoteEventId;
+    return new DOMRect(0, id && id in order ? order[id]! : 0, 400, 40);
+  });
+  onTestFinished(() => {
+    focus.mockRestore();
+    bounds.mockRestore();
+    fixture.container.removeAttribute("inert");
+    fixture.container.removeAttribute("aria-hidden");
+    vi.useRealTimers();
+  });
+
+  const initialItems = [original(), entry].map((event) => ({ type: "Event" as const, event }));
+  vi.mocked(bridge.openThreadTimeline).mockResolvedValue({
+    view: target,
+    generation: 2,
+    initialItems,
+    initialEvents: [],
+    subscriptionId: "auto-thread",
+  });
+
+  await act(async () => {
+    await openThread(target);
+    fixture.root.render(<Pane readEnabled publicReadReceipt={false} />);
+  });
+  for (let step = 0; step < 12; step += 1) {
+    if (fixture.container.querySelector('[data-timeline-presentation-settled="true"]')) break;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16);
+    });
+  }
+  expect(fixture.container.querySelector('[data-timeline-presentation-settled="true"]')).toBeTruthy();
+  expect(bridge.sendTimelineReadReceipt).not.toHaveBeenCalled();
+
+  // Dwelling 350ms auto-sends threaded m.read.private (never m.fully_read).
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  expect(vi.mocked(bridge.sendTimelineReadReceipt).mock.calls).toEqual([[
+    { clientId: target.clientId, roomId: target.roomId, scope: target.scope },
+    2,
+    "$entry",
+    "m.read.private",
+  ]]);
+  expect(bridge.sendFullyReadMarker).not.toHaveBeenCalled();
+
+  // Settings overlay (inert + aria-hidden ancestor) blocks auto-read when a new live reply arrives.
+  const liveReply = { ...textEvent({ id: "$liveReply", body: "Fresh reply" }), thread_root_event_id: "$root" };
+  await act(async () => {
+    fixture.container.setAttribute("inert", "");
+    fixture.container.setAttribute("aria-hidden", "true");
+    receiveThreadDiffs(target, 2, [{ op: "PushBack", value: { type: "Event", event: liveReply } }]);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenCalledTimes(1);
+
+  // Removing Settings overlay inert/aria-hidden while focused automatically wakes auto-read after 350ms for $liveReply.
+  await act(async () => {
+    fixture.container.removeAttribute("inert");
+    fixture.container.removeAttribute("aria-hidden");
+    await Promise.resolve();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenCalledTimes(2);
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenLastCalledWith(
+    { clientId: target.clientId, roomId: target.roomId, scope: target.scope },
+    2,
+    "$liveReply",
+    "m.read.private",
+  );
+  expect(bridge.sendFullyReadMarker).not.toHaveBeenCalled();
+
+  // Blur before dwell completes cancels auto-read for another live reply, then focus restores it.
+  const blurredReply = { ...textEvent({ id: "$blurredReply", body: "While blurred" }), thread_root_event_id: "$root" };
+  await act(async () => {
+    focused = false;
+    window.dispatchEvent(new Event("blur"));
+    receiveThreadDiffs(target, 2, [{ op: "PushBack", value: { type: "Event", event: blurredReply } }]);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    focused = true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenCalledTimes(3);
+  expect(bridge.sendTimelineReadReceipt).toHaveBeenLastCalledWith(
+    { clientId: target.clientId, roomId: target.roomId, scope: target.scope },
+    2,
+    "$blurredReply",
+    "m.read.private",
+  );
+  expect(bridge.sendFullyReadMarker).not.toHaveBeenCalled();
+});

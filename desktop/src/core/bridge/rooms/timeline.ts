@@ -2,6 +2,7 @@ import { consumeUploadGrant, peekUploadGrant } from "@/core/platform/upload-file
 import { commands } from "../../../generated/bindings";
 import { getElectronApi } from "../../platform/electron-api";
 import type {
+  FullyReadMarkerMode,
   LocalSendFailureAction,
   LocalSendFailureResolutionResult,
   LocalSendFailureScope,
@@ -10,6 +11,7 @@ import type {
   ThreadReplyAction,
   TimelineReceiptType,
   TimelineEventData,
+  TimelineEventReadReceiptsPage,
   TimelinePaginationOptions,
   TimelinePaginationReason,
   TimelinePaginationResult,
@@ -273,12 +275,54 @@ export async function sendTimelineReadReceipt(view: TimelineView, generation: nu
   unwrap(await commands.sendTimelineReadReceipt(view, generation, eventId, receiptType));
 }
 
+export async function getEventReadReceipts(
+  view: TimelineView,
+  generation: number,
+  eventId: string,
+  offset?: number | null,
+  limit?: number | null,
+): Promise<TimelineEventReadReceiptsPage> {
+  return unwrap(
+    await commands.getEventReadReceipts(view, generation, eventId, offset, limit),
+  );
+}
+
 export async function sendFullyReadMarker(
   clientId: string,
   roomId: string,
   eventId: string,
+  mode?: FullyReadMarkerMode,
 ): Promise<void> {
-  unwrap(await commands.sendFullyReadMarker(clientId, roomId, eventId));
+  unwrap(await commands.sendFullyReadMarker(clientId, roomId, eventId, mode));
+}
+
+type RoomMarkedAsReadListener = (clientId: string, roomId: string) => void;
+const roomMarkedAsReadListeners = new Set<RoomMarkedAsReadListener>();
+
+export function onRoomMarkedAsRead(listener: RoomMarkedAsReadListener): () => void {
+  roomMarkedAsReadListeners.add(listener);
+  return () => {
+    roomMarkedAsReadListeners.delete(listener);
+  };
+}
+
+export async function markRoomAsRead(
+  clientId: string,
+  roomId: string,
+  receiptType: TimelineReceiptType,
+): Promise<void> {
+  unwrap(await commands.markRoomAsRead(clientId, roomId, receiptType));
+  for (const listener of roomMarkedAsReadListeners) {
+    listener(clientId, roomId);
+  }
+}
+
+export async function setRoomMarkedUnread(
+  clientId: string,
+  roomId: string,
+  unread: boolean,
+): Promise<void> {
+  unwrap(await commands.setRoomMarkedUnread(clientId, roomId, unread));
 }
 
 export async function openRoomTimeline(

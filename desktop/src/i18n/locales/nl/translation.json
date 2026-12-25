@@ -392,6 +392,7 @@
     "find": "Gesprek zoeken",
     "includeMuted": "Inclusief gedempte",
     "loading": "Wachten op gesprekken…",
+    "markedUnread": "",
     "mentionCount_one": "{{count}} ongelezen vermelding",
     "mentionCount_other": "{{count}} ongelezen vermeldingen",
     "mentionedYou": "Je bent vermeld",
@@ -755,6 +756,8 @@
         "copyAddress": "Kameradres kopiëren",
         "editRoom": "Kamer bewerken",
         "leaveRoom": "Kamer verlaten",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "Kamer dempen",
         "useDefaultNotifications": "Standaardmeldingen gebruiken"
       },
@@ -1975,6 +1978,9 @@
           "description": "Laat andere kamerleden weten wanneer je hun berichten hebt gelezen. Wanneer dit uit staat, blijft je leesvoortgang privé.",
           "title": "Leesbevestigingen verzenden"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "Chatprivacy",
         "typingIndicator": {
           "description": "Laat andere kamerleden weten wanneer je een bericht typt.",
@@ -2772,6 +2778,7 @@
       "composerFocus": "Berichtinvoer focussen",
       "dialogClose": "Dialoogvenster sluiten",
       "inboxOpen": "Inbox openen",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "Volgende ongelezen kamer openen",
       "roomSearchMessages": "Berichten zoeken",
       "settingsClose": "Instellingen sluiten",
@@ -3762,6 +3769,28 @@
       "title": "Reacties",
       "view": "Reacties bekijken"
     },
+    "readReceipts": {
+      "ariaLabelMany_one": "",
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_one": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_one": "",
+      "seenByCount_other": "",
+      "tooltipMany_one": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_one": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "Kamerinstellingen openen",
@@ -3922,6 +3951,10 @@
       "unreadPill_one": "{{count}} ongelezen thread",
       "unreadPill_other": "{{count}} ongelezen threads",
       "unreadStatus": "Ongelezen thread"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

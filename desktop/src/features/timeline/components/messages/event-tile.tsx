@@ -44,6 +44,7 @@ import { EventTileDeliveryNotice } from "./event-tile-delivery";
 import { useLocalEchoActions } from "./use-local-echo-actions";
 import { TIMELINE_ITEM_ROW_CLASS, TimelineItemLayout } from "./timeline-item-layout";
 import { AnimatedImagePlaybackHoverProvider } from "../../renderers/media/animated-image-playback-context";
+import { ReadReceiptGroup } from "./read-receipt-group";
 
 const EMPTY_MENTION_LABEL_MAP = new Map<string, string>();
 
@@ -247,6 +248,14 @@ function EventTileComponent({
     else if (isEditing) rowStateClassName = "bg-accent/35";
     else if (actionsPinned) rowStateClassName = "bg-accent/30";
 
+    let receiptGutterClassName: string | undefined;
+    if (!isEditing) {
+        receiptGutterClassName = sharedProps.threadRootId ? "pr-14" : "pr-24";
+    }
+    const suppressReadReceipts = Boolean(
+        matrixEventId && matrixEventId === sharedProps.unconfirmedThreadRootId,
+    );
+
     return (
         <li
             className={cn(
@@ -260,8 +269,6 @@ function EventTileComponent({
                 isHighlighted && "mx_EventTile_selected message-highlight",
             )}
             tabIndex={-1}
-            aria-live="polite"
-            aria-atomic="true"
             data-scroll-tokens={scrollTokens.join(",")}
             data-layout="group"
             data-thread-card-root={hasThreadCard || undefined}
@@ -287,6 +294,7 @@ function EventTileComponent({
         >
             <AnimatedImagePlaybackHoverProvider active={actionsHoverMounted}>
                 <TimelineItemLayout
+                    receiptGutterClassName={receiptGutterClassName}
                     reply={hasReplyPreview && (
                         <ReplyPreview
                             clientId={sharedProps.clientId}
@@ -437,7 +445,22 @@ function EventTileComponent({
                 </TimelineItemLayout>
             </AnimatedImagePlaybackHoverProvider>
 
-            <div className="mx_ReadReceiptGroup" aria-hidden="true" data-timeline-receipt-slot />
+            <div
+                className="mx_ReadReceiptGroup pointer-events-none absolute right-3 bottom-1 z-10 flex items-center justify-end"
+                aria-live="off"
+                data-timeline-receipt-slot
+            >
+                <ReadReceiptGroup
+                    clientId={sharedProps.clientId}
+                    roomId={sharedProps.roomId}
+                    threadRootId={sharedProps.threadRootId}
+                    remoteEventId={matrixEventId}
+                    senderId={event.sender_id}
+                    isDirectRoom={sharedProps.isDirectRoom}
+                    showReadReceipts={sharedProps.showReadReceipts ?? true}
+                    suppressed={suppressReadReceipts}
+                />
+            </div>
         </li>
     );
 }

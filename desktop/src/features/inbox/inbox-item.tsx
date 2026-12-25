@@ -142,6 +142,14 @@ export function InboxItem({ row, directPartner, mentionPreview, onFocus, onOpen 
         {unread || "•"}
       </Badge>
     );
+  } else if (!isReadMention && room.is_marked_unread === true) {
+    statusIndicator = (
+      <span
+        data-slot="inbox-marked-unread-dot"
+        className="size-2 shrink-0 self-center rounded-full bg-primary"
+        aria-label={t("inbox.markedUnread", { defaultValue: "Marked unread" })}
+      />
+    );
   }
 
   const titleClassName = isReadMention

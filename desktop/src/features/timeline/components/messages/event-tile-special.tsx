@@ -15,6 +15,7 @@ import {
     timelineEventScrollTokens,
 } from "./event-tile-model";
 import { MessageInlineActions } from "./message-actions";
+import { ReadReceiptGroup } from "./read-receipt-group";
 import { SenderNameButton } from "./sender-name-button";
 
 interface SpecialEventTileProps {
@@ -98,6 +99,10 @@ export function RedactedEventTile({
     const senderTag = sharedProps.isDirectRoom
         ? null
         : (sharedProps.tagByUserId?.get(event.sender_id) ?? null);
+    const receiptGutterClassName = sharedProps.threadRootId ? "pr-14" : "pr-24";
+    const suppressReadReceipts = Boolean(
+        event.remote_event_id && event.remote_event_id === sharedProps.unconfirmedThreadRootId,
+    );
 
     return (
         <li
@@ -110,8 +115,6 @@ export function RedactedEventTile({
                 isHighlighted && "mx_EventTile_selected message-highlight",
             )}
             tabIndex={-1}
-            aria-live="polite"
-            aria-atomic="true"
             {...eventTileDataAttributes(event, isOwnEvent)}
         >
             <DeveloperEventInlineActions event={event} sharedProps={sharedProps} />
@@ -157,14 +160,29 @@ export function RedactedEventTile({
             </div>
 
             <div className="mx_EventTile_line ml-12 min-w-0" data-timeline-event-line>
-                <div className="mx_EventTile_body min-w-0">
+                <div className={cn("mx_EventTile_body min-w-0", receiptGutterClassName)}>
                     <p className="text-xs italic">
                         {t("timeline.message.deleted", { defaultValue: "Message deleted" })}
                     </p>
                 </div>
             </div>
 
-            <div className="mx_ReadReceiptGroup" aria-hidden="true" data-timeline-receipt-slot />
+            <div
+                className="mx_ReadReceiptGroup pointer-events-none absolute right-3 bottom-1 z-10 flex items-center justify-end"
+                aria-live="off"
+                data-timeline-receipt-slot
+            >
+                <ReadReceiptGroup
+                    clientId={sharedProps.clientId}
+                    roomId={sharedProps.roomId}
+                    threadRootId={sharedProps.threadRootId}
+                    remoteEventId={event.remote_event_id}
+                    senderId={event.sender_id}
+                    isDirectRoom={sharedProps.isDirectRoom}
+                    showReadReceipts={sharedProps.showReadReceipts ?? true}
+                    suppressed={suppressReadReceipts}
+                />
+            </div>
         </li>
     );
 }
@@ -191,8 +209,6 @@ export function StateEventTile({
                 isHighlighted && "mx_EventTile_selected message-highlight",
             )}
             tabIndex={-1}
-            aria-live="polite"
-            aria-atomic="true"
             {...eventTileDataAttributes(event, isOwnEvent)}
         >
             <DeveloperEventInlineActions event={event} sharedProps={sharedProps} />

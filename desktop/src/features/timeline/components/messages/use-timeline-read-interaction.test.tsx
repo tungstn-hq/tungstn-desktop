@@ -177,7 +177,7 @@ describe("useTimelineReadInteraction", () => {
         });
     });
 
-    it("accepts trailing Redacted, own, and Encrypted main events for fullyReadEventId while keeping readReceiptEventId strict", async () => {
+    it("accepts trailing Redacted and own main events for fullyReadEventId while skipping Encrypted UTD events and keeping readReceiptEventId strict", async () => {
         vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
             cb(0);
             return 1;
@@ -197,7 +197,7 @@ describe("useTimelineReadInteraction", () => {
             readReceiptEventId: "$other",
         });
 
-        for (const id of ["$own", "$encrypted", "$redacted"]) {
+        for (const id of ["$own", "$redacted"]) {
             const tile = scrollNode.querySelector<HTMLElement>(`[data-timeline-remote-event-id="${id}"]`)!;
             await act(async () => {
                 tile.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
@@ -207,6 +207,15 @@ describe("useTimelineReadInteraction", () => {
                 readReceiptEventId: null,
             });
         }
+
+        const encryptedTile = scrollNode.querySelector<HTMLElement>('[data-timeline-remote-event-id="$encrypted"]')!;
+        await act(async () => {
+            encryptedTile.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
+        });
+        expect(report).toHaveBeenLastCalledWith({
+            fullyReadEventId: null,
+            readReceiptEventId: null,
+        });
     });
 
     it("never produces a fullyReadEventId inside a thread pane", async () => {

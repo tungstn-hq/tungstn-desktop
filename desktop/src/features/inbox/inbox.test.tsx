@@ -671,3 +671,28 @@ it("resolves 1-on-1 DM contact avatars in Direct messages and Drafts tabs and ke
   const draftRow = node.querySelector<HTMLButtonElement>(`[data-inbox-row='${JSON.stringify([clientId, oneOnOne.room_id, null])}']`)!;
   expect(draftRow.querySelector("img")?.getAttribute("src")).toContain("henk-avatar");
 });
+
+it("renders an unread dot for explicitly marked-unread rooms when unread_count and highlight_count are 0", async () => {
+  const clientId = "marked-unread-client";
+  const markedUnread = launchRoom({
+    client_id: clientId,
+    room_id: "!marked-unread:example.org",
+    display_name: "Follow Up",
+    unread_count: 0,
+    highlight_count: 0,
+    is_marked_unread: true,
+  });
+  useClientStore.setState({ activeClientId: clientId, myProfile: null });
+  useClientSyncStatusStore.setState({ statuses: { [clientId]: { ...status, client_id: clientId } } });
+  useRoomStore.setState({ rooms: [markedUnread] });
+
+  await render();
+
+  const row = node.querySelector<HTMLButtonElement>(
+    `[data-inbox-row='${JSON.stringify([clientId, markedUnread.room_id, null])}']`,
+  )!;
+  expect(row).not.toBeNull();
+  const dot = row.querySelector<HTMLElement>('[data-slot="inbox-marked-unread-dot"]');
+  expect(dot).not.toBeNull();
+  expect(dot?.getAttribute("aria-label")).toBe("Marked unread");
+});

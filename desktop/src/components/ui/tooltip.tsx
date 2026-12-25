@@ -89,6 +89,7 @@ type SimpleTooltipProps = Omit<
   children: React.ReactElement;
   content: string;
   side?: React.ComponentProps<typeof TooltipContent>["side"];
+  delayDuration?: number;
 };
 
 /** A UI hint with no layout wrapper; trigger props and refs pass through for asChild composition. */
@@ -96,12 +97,13 @@ function SimpleTooltip({
   children,
   content,
   side,
+  delayDuration,
   open,
   onOpenChange,
   ...triggerProps
 }: SimpleTooltipProps) {
   return (
-    <TooltipProvider>
+    <TooltipProvider delayDuration={delayDuration}>
       <Tooltip open={open} onOpenChange={onOpenChange}>
         <TooltipTrigger asChild {...triggerProps}>{children}</TooltipTrigger>
         <TooltipContent side={side}>{content}</TooltipContent>

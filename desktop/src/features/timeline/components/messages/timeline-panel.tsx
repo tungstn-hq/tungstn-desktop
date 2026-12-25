@@ -1,5 +1,7 @@
 import type { ReadingPosition } from "../../state/reading-position";
 import type { TimelineThreadCard } from "../chat/thread-room-projection";
+import { useWindowActive } from "@/hooks/use-window-active";
+import { useTimelineAutoRead } from "./use-timeline-auto-read";
 import { useTimelineReadInteraction } from "./use-timeline-read-interaction";
 import { useUsernameGroupHover } from "./use-username-group-hover";
 import { readViewportAnchor, useDurableReadingPosition, type ViewportAnchor } from "./use-durable-reading-position";
@@ -37,6 +39,7 @@ import { projectTimelineReadMarker, type TimelineReadMarker } from "./timeline-r
 import { useTimelineReactionPicker } from "./use-timeline-reaction-picker";
 import {
     useTimelineViewportState,
+    visibleReadProgressTargets,
     type TimelineReadProgressTargets,
 } from "./use-timeline-viewport-state";
 import {
@@ -45,6 +48,7 @@ import {
     TimelineLoadOlderNotice,
     TimelineLoadingOverlay,
     TimelineSpinner,
+    UnreadMarkerNotice,
     UnreadThreadsNotice,
     useDelayedTrue,
 } from "./timeline-panel-presentation";
@@ -62,6 +66,7 @@ const JUMP_TO_PRESENT_STABILITY_DELAY_MS = 80;
 
 export interface TimelinePanelHandle {
     readVisible?: () => void;
+    getVisibleReadTargets?: () => TimelineReadProgressTargets | null;
     captureReadingPosition?: () => ReadingPosition | undefined;
     isAtBottom?: () => boolean;
     getViewportAnchor?: () => ViewportAnchor | null;
@@ -94,6 +99,13 @@ export interface TimelineUnreadThreadsNotice {
     onDismiss: (threads: readonly UnreadThreadNoticeItem[]) => void;
 }
 
+export interface TimelineUnreadMarkerNotice {
+    fullyReadEventId: string | null;
+    hasOffWindowUnread: boolean;
+    onJumpToEvent: (eventId: string) => void;
+    onMarkAsRead: () => void;
+}
+
 export interface TimelinePanelProps {
     readOnly?: boolean;
     paginationEnabled?: boolean;
@@ -101,7 +113,9 @@ export interface TimelinePanelProps {
     suspendRoomScroll?: boolean;
     threadRootId?: string;
     unconfirmedThreadEntryId?: string;
+    unconfirmedThreadRootId?: string;
     threadCards?: ReadonlyMap<string, TimelineThreadCard>;
+    unreadMarkerNotice?: TimelineUnreadMarkerNotice;
     unreadThreadsNotice?: TimelineUnreadThreadsNotice;
     onOpenThread?: (rootId: string, trigger: HTMLElement, compose?: { reply: TimelineEventData | null }) => void;
     backPaginating?: boolean;
@@ -113,6 +127,7 @@ export interface TimelinePanelProps {
     emoticonMap: ReadonlyMap<string, RenderedEmoticon>;
     tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
     isDirectRoom?: boolean;
+    showReadReceipts?: boolean;
     eventById: Map<string, TimelineEventData>;
     events: TimelineEventData[];
     editingEventId?: string | null;
@@ -144,7 +159,9 @@ export interface TimelinePanelProps {
     captureBlocked?: boolean;
     suppressLoadingIndicator?: boolean;
     onRequestEventFocus?: (eventId: string) => void;
-    onReadInteraction?: (targets: TimelineReadProgressTargets) => void;
+    onReadInteraction?: (targets: TimelineReadProgressTargets) => void | Promise<boolean | void>;
+    autoReadEnabled?: boolean;
+    isWindowFocused?: boolean;
     confirmedThreadReadIds?: ReadonlySet<string>;
     onVisibleFullyReadChange?: (eventId: string | null) => void;
     onBeginEdit: (event: TimelineEventData) => void;
@@ -182,6 +199,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         emoticonMap,
         tagByUserId,
         isDirectRoom = false,
+        showReadReceipts = true,
         eventById,
         events,
         editingEventId = null,
@@ -214,11 +232,16 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         suspendRoomScroll = false,
         threadRootId,
         unconfirmedThreadEntryId,
+        unconfirmedThreadRootId,
         threadCards,
+        unreadMarkerNotice,
         unreadThreadsNotice,
         onOpenThread,
         onRequestEventFocus,
-        onReadInteraction, confirmedThreadReadIds,
+        onReadInteraction,
+        autoReadEnabled,
+        isWindowFocused,
+        confirmedThreadReadIds,
         onVisibleFullyReadChange,
         onBeginEdit,
         onRedact,
@@ -276,13 +299,20 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         }
         return tracked.size > 0 ? tracked : undefined;
     }, [activeRemoteEventIds, unreadThreadsNotice]);
+    const windowActive = useWindowActive();
+    const effectiveWindowFocused = isWindowFocused ?? windowActive;
+    const viewportUpdatedCallbackRef = useRef<(() => void) | null>(null);
+    const handleViewportUpdated = useCallback(() => {
+        viewportUpdatedCallbackRef.current?.();
+    }, []);
     const acceptsVisibleFullyRead = useCallback((id: string) => {
         if (threadRootId) return false;
         const row = eventById.get(id);
-        return Boolean(row?.is_remote && !row.thread_root_event_id);
+        return Boolean(row?.is_remote && !row.thread_root_event_id && row.content.type !== "Encrypted");
     }, [eventById, threadRootId]);
     const {
         isFarFromBottom,
+        isReadMarkerAboveViewport,
         markAtBottom,
         measuredTrackedEventIds,
         scheduleViewportStateUpdate,
@@ -292,11 +322,28 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         eventsLength: events.length,
         isViewingHistory,
         items,
+        onViewportUpdated: handleViewportUpdated,
         onVisibleFullyReadChange,
+        readMarkerKey: readMarker?.nextEventId ?? null,
         scrollPanelRef,
         showStateEvents,
         trackedEventIds: trackedUnreadThreadIds,
     });
+    const hasOffWindowUnreadMarker = Boolean(
+        readMarker === null
+        && unreadMarkerNotice?.hasOffWindowUnread
+        && unreadMarkerNotice.fullyReadEventId
+        && !activeRemoteEventIds.has(unreadMarkerNotice.fullyReadEventId),
+    );
+    const showUnreadMarkerNotice = Boolean(
+        !readOnly
+        && !threadRootId
+        && unreadMarkerNotice
+        && (
+            (readMarker !== null && isReadMarkerAboveViewport)
+            || hasOffWindowUnreadMarker
+        ),
+    );
     const offViewUnreadThreads = useMemo(() => {
         if (!unreadThreadsNotice || unreadThreadsNotice.threads.length === 0) return [];
         return unreadThreadsNotice.threads.filter((entry) => (
@@ -334,8 +381,20 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         if (!unreadThreadsNotice || offViewUnreadThreads.length === 0) return;
         unreadThreadsNotice.onDismiss(offViewUnreadThreads);
     }, [offViewUnreadThreads, unreadThreadsNotice]);
+    const handleExplicitReadInteraction = useCallback((targets: TimelineReadProgressTargets) => {
+        if (targets.fullyReadEventId) {
+            onVisibleFullyReadChange?.(targets.fullyReadEventId);
+        }
+        onReadInteraction?.(targets);
+    }, [onReadInteraction, onVisibleFullyReadChange]);
     const { readVisible, interactionProps } = useTimelineReadInteraction({
-        report: onReadInteraction, scrollPanelRef, viewKey, eventById, threadRootId, confirmedThreadReadIds,
+        report: onReadInteraction ? handleExplicitReadInteraction : undefined,
+        scrollPanelRef,
+        viewKey,
+        eventById,
+        threadRootId,
+        confirmedThreadReadIds,
+        isWindowFocused: effectiveWindowFocused,
     });
     const fillEnabled = paginationEnabled && !presentationPending && !suspendRoomScroll;
     const allowForwardFill = isViewingHistory || Boolean(threadRootId);
@@ -505,7 +564,8 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         roomEmoticonMap: emoticonMap,
         tagByUserId,
         isDirectRoom,
-        readOnly, threadRootId, unconfirmedThreadEntryId, threadCards, onOpenThread, permissions,
+        showReadReceipts,
+        readOnly, threadRootId, unconfirmedThreadEntryId, unconfirmedThreadRootId, threadCards, onOpenThread, permissions,
         autoplayGifs,
         collapseImagesByDefault,
         previewMedia,
@@ -530,7 +590,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         onCancelEdit,
         onSaveEdit,
     }), [
-        readOnly, threadRootId, unconfirmedThreadEntryId, threadCards, onOpenThread, permissions,
+        readOnly, threadRootId, unconfirmedThreadEntryId, unconfirmedThreadRootId, threadCards, onOpenThread, permissions,
         canRedactOthers,
         requestRedaction,
         autoplayGifs,
@@ -545,6 +605,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         emoticonMap,
         tagByUserId,
         isDirectRoom,
+        showReadReceipts,
         onBeginEdit,
         onCancelEdit,
         onRedact,
@@ -592,11 +653,91 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         viewKey,
     });
     const positionReady = !initialPresentationPending && !positionBlocked && !liveDestinationPlacementPending;
+    const handleAutoRead = useCallback((targets: TimelineReadProgressTargets) => {
+        if (!onReadInteraction || !targets.readReceiptEventId) return;
+        // Passive auto-read advances m.read / m.read.private only; m.fully_read
+        // remains deferred to useReadMarkerLeaveSync so the "NEW" divider stays pinned.
+        return onReadInteraction({
+            fullyReadEventId: null,
+            readReceiptEventId: targets.readReceiptEventId,
+        });
+    }, [onReadInteraction]);
+    const autoReadScopeKey = useMemo(
+        () => JSON.stringify([clientId, roomId, threadRootId ?? null, viewKey, presentationGeneration]),
+        [clientId, presentationGeneration, roomId, threadRootId, viewKey],
+    );
+    const effectiveAutoReadEnabled =
+        Boolean(onReadInteraction)
+        && (autoReadEnabled ?? (isLiveTimeline && !isViewingHistory && hitEnd))
+        && positionReady
+        && !presentationPending
+        && !initialPresentationPending
+        && !suspendRoomScroll
+        && !validRequest;
+    const { evaluateAutoRead, cancelAutoReadIfOutOfView } = useTimelineAutoRead({
+        enabled: effectiveAutoReadEnabled,
+        isWindowFocused: effectiveWindowFocused,
+        onAutoRead: onReadInteraction ? handleAutoRead : undefined,
+        onVisibleFullyReadChange,
+        scrollPanelRef,
+        scopeKey: autoReadScopeKey,
+        eventById,
+        items,
+        eventsLength: events.length,
+        showStateEvents,
+        threadRootId,
+        confirmedThreadReadIds,
+    });
+    useLayoutEffect(() => {
+        viewportUpdatedCallbackRef.current = evaluateAutoRead;
+        return () => {
+            if (viewportUpdatedCallbackRef.current === evaluateAutoRead) {
+                viewportUpdatedCallbackRef.current = null;
+            }
+        };
+    }, [evaluateAutoRead]);
     const capturePosition = useDurableReadingPosition({ clientId, roomId, events, canFollowLatest: followBottom, threadRootId,
         positionBlocked: (readOnly && !threadRootId) || suspendRoomScroll || presentationPending || captureBlocked || !positionReady, scrollPanelRef });
 
+    const scrollToUnreadDivider = useCallback(() => {
+        const scrollNode = scrollPanelRef.current?.getScrollNode();
+        const markerNode = scrollNode?.querySelector<HTMLElement>('[data-timeline-read-marker="true"]');
+        if (markerNode) {
+            if (typeof markerNode.scrollIntoView === "function") {
+                markerNode.scrollIntoView({ behavior: "smooth", block: "start" });
+            } else if (readMarker?.nextEventId) {
+                scrollToEvent(readMarker.nextEventId, { smooth: true, verifyCenter: false });
+            }
+            scheduleViewportStateUpdate();
+            return;
+        }
+        if (readMarker?.nextEventId && scrollToEvent(readMarker.nextEventId, { smooth: true, verifyCenter: false })) {
+            scheduleViewportStateUpdate();
+            return;
+        }
+        if (unreadMarkerNotice?.fullyReadEventId) {
+            unreadMarkerNotice.onJumpToEvent(unreadMarkerNotice.fullyReadEventId);
+        }
+    }, [readMarker, scheduleViewportStateUpdate, scrollToEvent, unreadMarkerNotice]);
+
+    const getVisibleReadTargets = useCallback((): TimelineReadProgressTargets | null => {
+        const node = scrollPanelRef.current?.getScrollNode();
+        if (!node) return null;
+        return visibleReadProgressTargets(node, {
+            acceptsFullyRead: acceptsVisibleFullyRead,
+            acceptsReadReceipt: (id) => {
+                const row = eventById.get(id);
+                if (!row?.is_remote || row.is_redacted || row.content.type === "Encrypted") return false;
+                return threadRootId
+                    ? Boolean(confirmedThreadReadIds?.has(id) && (id === threadRootId || row.thread_root_event_id === threadRootId))
+                    : !row.thread_root_event_id;
+            },
+        });
+    }, [acceptsVisibleFullyRead, confirmedThreadReadIds, eventById, threadRootId]);
+
     useImperativeHandle(ref, () => ({
         readVisible,
+        getVisibleReadTargets,
         captureReadingPosition: capturePosition,
         isAtBottom: () => scrollPanelRef.current?.isAtBottom() ?? false,
         getViewportAnchor: () => {
@@ -611,15 +752,16 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         findRow,
         scrollToBottom,
         scrollToEvent,
-    }), [capturePosition, findRow, readVisible, scrollToBottom, scrollToEvent, threadRootId]);
+    }), [capturePosition, findRow, getVisibleReadTargets, readVisible, scrollToBottom, scrollToEvent, threadRootId]);
 
     const handleScroll = useCallback((_event: UIEvent<HTMLDivElement>) => {
         if (pickerState) closePicker();
+        cancelAutoReadIfOutOfView();
         observeViewportScroll();
         scheduleViewportStateUpdate();
         capturePosition();
         onViewportScroll?.();
-    }, [capturePosition, closePicker, observeViewportScroll, onViewportScroll, pickerState, scheduleViewportStateUpdate]);
+    }, [cancelAutoReadIfOutOfView, capturePosition, closePicker, observeViewportScroll, onViewportScroll, pickerState, scheduleViewportStateUpdate]);
 
     useLayoutEffect(() => {
         onPositionReady?.(positionReady);
@@ -733,14 +875,35 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
                 />
             )}
 
-            {showUnreadThreadsNotice && !initialPresentationPending && (
-                <UnreadThreadsNotice
-                    count={offViewUnreadThreads.length}
-                    hasMention={offViewUnreadThreads.some((entry) => entry.hasMention)}
-                    offsetForPredecessorBanner={predecessorBanner.startMarkerVisible}
-                    onOpen={handleOpenUnreadThreadsNotice}
-                    onDismiss={handleDismissUnreadThreadsNotice}
-                />
+            {(showUnreadMarkerNotice || showUnreadThreadsNotice) && !initialPresentationPending && (
+                <div
+                    className={cn(
+                        "pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-1.5",
+                        predecessorBanner.startMarkerVisible
+                            ? "top-[calc(var(--timeline-predecessor-banner-height,2.25rem)+0.75rem)]"
+                            : "top-3",
+                    )}
+                    data-timeline-top-notices=""
+                    data-offset-predecessor={predecessorBanner.startMarkerVisible ? "true" : undefined}
+                >
+                    {showUnreadMarkerNotice && unreadMarkerNotice && (
+                        <UnreadMarkerNotice
+                            offsetForPredecessorBanner={predecessorBanner.startMarkerVisible}
+                            onJump={scrollToUnreadDivider}
+                            onMarkAsRead={unreadMarkerNotice.onMarkAsRead}
+                        />
+                    )}
+                    {showUnreadThreadsNotice && (
+                        <UnreadThreadsNotice
+                            count={offViewUnreadThreads.length}
+                            hasMention={offViewUnreadThreads.some((entry) => entry.hasMention)}
+                            offsetForPredecessorBanner={predecessorBanner.startMarkerVisible}
+                            stacked
+                            onOpen={handleOpenUnreadThreadsNotice}
+                            onDismiss={handleDismissUnreadThreadsNotice}
+                        />
+                    )}
+                </div>
             )}
 
             <TimelineLoadingOverlay visible={showInitialLoadingIndicator} />

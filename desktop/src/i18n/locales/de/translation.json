@@ -392,6 +392,7 @@
     "find": "Unterhaltung finden",
     "includeMuted": "Stummgeschaltete anzeigen",
     "loading": "Warten auf Unterhaltungen…",
+    "markedUnread": "",
     "mentionCount_one": "{{count}} ungelesene Erwähnung",
     "mentionCount_other": "{{count}} ungelesene Erwähnungen",
     "mentionedYou": "Du wurdest erwähnt",
@@ -755,6 +756,8 @@
         "copyAddress": "Raumadresse kopieren",
         "editRoom": "Raum bearbeiten",
         "leaveRoom": "Raum verlassen",
+        "markAsRead": "",
+        "markAsUnread": "",
         "muteRoom": "Raum stummschalten",
         "useDefaultNotifications": "Standardbenachrichtigungen verwenden"
       },
@@ -1975,6 +1978,9 @@
           "description": "Zeigt anderen Raummitgliedern, wann du ihre Nachrichten gelesen hast. Wenn deaktiviert, bleibt dein Lesefortschritt privat.",
           "title": "Lesebestätigungen senden"
         },
+        "showReadReceipts": {
+          "description": ""
+        },
         "title": "Chat-Datenschutz",
         "typingIndicator": {
           "description": "Zeigt anderen Raummitgliedern an, wenn du eine Nachricht schreibst.",
@@ -2772,6 +2778,7 @@
       "composerFocus": "Eingabefeld fokussieren",
       "dialogClose": "Dialog schließen",
       "inboxOpen": "Posteingang öffnen",
+      "roomMarkAsRead": "",
       "roomOpenNextUnread": "Nächsten ungelesenen Raum öffnen",
       "roomSearchMessages": "Nachrichten durchsuchen",
       "settingsClose": "Einstellungen schließen",
@@ -3762,6 +3769,28 @@
       "title": "Reaktionen",
       "view": "Reaktionen ansehen"
     },
+    "readReceipts": {
+      "ariaLabelMany_one": "",
+      "ariaLabelMany_other": "",
+      "ariaLabelOne": "",
+      "ariaLabelOneAndOthers_one": "",
+      "ariaLabelOneAndOthers_other": "",
+      "ariaLabelTwo": "",
+      "loadFailed": "",
+      "loading": "",
+      "loadingMore": "",
+      "loadMore": "",
+      "seen": "",
+      "seenByCount_one": "",
+      "seenByCount_other": "",
+      "tooltipMany_one": "",
+      "tooltipMany_other": "",
+      "tooltipOne": "",
+      "tooltipOneAndOthers_one": "",
+      "tooltipOneAndOthers_other": "",
+      "tooltipOneWithTime": "",
+      "tooltipTwo": ""
+    },
     "roomHeader": {
       "actions": {
         "openSettings": "Raumeinstellungen öffnen",
@@ -3922,6 +3951,10 @@
       "unreadPill_one": "{{count}} ungelesener Thread",
       "unreadPill_other": "{{count}} ungelesene Threads",
       "unreadStatus": "Ungelesener Thread"
+    },
+    "unreadBanner": {
+      "jumpToUnread": "",
+      "markAsRead": ""
     },
     "upgrade": {
       "newRoom": {

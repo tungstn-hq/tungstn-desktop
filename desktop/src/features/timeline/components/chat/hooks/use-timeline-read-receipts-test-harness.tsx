@@ -22,6 +22,7 @@ export type MarkReadUpToEvent = ReturnType<typeof useTimelineReadReceipts>;
 
 interface HarnessProps {
   enabled: boolean;
+  isWindowFocused?: boolean;
   publicReadReceipt?: boolean;
   clientId: string;
   roomId: string;
@@ -33,6 +34,7 @@ interface HarnessProps {
 
 export function ImperativeHarness({
   enabled,
+  isWindowFocused,
   publicReadReceipt = true,
   clientId,
   roomId,
@@ -44,6 +46,7 @@ export function ImperativeHarness({
 }: HarnessProps & { onReady: (markReadUpToEvent: MarkReadUpToEvent) => void }) {
   const markReadUpToEvent = useTimelineReadReceipts({
     enabled,
+    isWindowFocused,
     publicReadReceipt,
     clientId,
     roomId,

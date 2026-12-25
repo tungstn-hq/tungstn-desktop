@@ -14,6 +14,8 @@ export const preferenceKeys = {
   startupView: "app.startup_view",
   accountPrivacyMarkRead: (clientId: string) => `accounts.${clientId}.privacy.mark_read`,
   accountPrivacyReadReceipts: (clientId: string) => `accounts.${clientId}.privacy.read_receipts`,
+  accountPrivacyShowReadReceipts: (clientId: string) =>
+    `accounts.${clientId}.privacy.show_read_receipts`,
   accountPrivacyUrlTrackingCleanup: (clientId: string) => `accounts.${clientId}.privacy.url_tracking_cleanup`,
   accountPrivacyTypingIndicators: (clientId: string) =>
     `accounts.${clientId}.privacy.typing_indicators`,
