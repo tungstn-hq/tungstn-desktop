@@ -1,3 +1,9 @@
+## Linked Issue
+
+<!-- External PRs must link an open issue labeled `pr-welcome` (e.g., `Closes #123`) or they will be closed automatically. See CONTRIBUTING.md. -->
+
+Closes #
+
 ## Summary
 
 - describe the user-visible or architectural change

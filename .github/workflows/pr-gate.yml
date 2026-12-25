@@ -1,0 +1,164 @@
+name: PR Gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  issues: read
+  pull-requests: write
+
+concurrency:
+  group: pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  REQUIRED_LABEL: pr-welcome
+  # Comma-separated list of external bot logins exempt from the linked-issue gate.
+  # Add your Weblate bot login here once configured (e.g. "dependabot[bot],weblate[bot]").
+  EXEMPT_ACTORS: dependabot[bot]
+
+jobs:
+  require-approved-issue:
+    name: Require approved issue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Enforce pr-welcome issue gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid pull request number: ${PR_NUMBER}" >&2
+            exit 1
+          fi
+
+          # Allow explicitly exempt bot accounts (exact login match).
+          IFS=',' read -r -a exempt_list <<< "${EXEMPT_ACTORS}"
+          for actor in "${exempt_list[@]}"; do
+            trimmed="$(printf '%s' "$actor" | xargs)"
+            if [[ -n "$trimmed" && "$PR_AUTHOR" == "$trimmed" ]]; then
+              echo "PR #${PR_NUMBER} author '${PR_AUTHOR}' is in EXEMPT_ACTORS; allowing."
+              exit 0
+            fi
+          done
+
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+
+          read -r -d '' QUERY <<'GRAPHQL' || true
+          query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                state
+                authorAssociation
+                labels(first: 50) {
+                  nodes {
+                    name
+                  }
+                }
+                closingIssuesReferences(first: 20) {
+                  nodes {
+                    number
+                    state
+                    repository {
+                      nameWithOwner
+                    }
+                    labels(first: 50) {
+                      nodes {
+                        name
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          GRAPHQL
+
+          evaluate_pr() {
+            gh api graphql \
+              -f query="$QUERY" \
+              -f owner="$OWNER" \
+              -f repo="$REPO" \
+              -F number="$PR_NUMBER"
+          }
+
+          check_decision() {
+            local payload="$1"
+            jq -r \
+              --arg repo "$GITHUB_REPOSITORY" \
+              --arg label "$REQUIRED_LABEL" '
+                (.data.repository.pullRequest) as $pr
+                | ($repo | ascii_downcase) as $repo_lc
+                | ($label | ascii_downcase) as $label_lc
+                | if ($pr == null) or ($pr.state != "OPEN") then
+                    "skip:not-open"
+                  elif (["OWNER", "MEMBER", "COLLABORATOR"] | index($pr.authorAssociation)) != null then
+                    "allow:maintainer"
+                  elif (($pr.labels.nodes // []) | any((.name | ascii_downcase) == $label_lc)) then
+                    "allow:pr-label"
+                  elif (
+                    ($pr.closingIssuesReferences.nodes // [])
+                    | any(
+                        (.state == "OPEN")
+                        and ((.repository.nameWithOwner | ascii_downcase) == $repo_lc)
+                        and ((.labels.nodes // []) | any((.name | ascii_downcase) == $label_lc))
+                      )
+                  ) then
+                    "allow:linked-issue"
+                  else
+                    "reject:missing-approved-issue"
+                  end
+              ' <<< "$payload"
+          }
+
+          payload="$(evaluate_pr)"
+          decision="$(check_decision "$payload")"
+
+          # Retry once briefly in case GitHub has not finished indexing closing issue references.
+          if [[ "$decision" == "reject:missing-approved-issue" ]]; then
+            sleep 3
+            payload="$(evaluate_pr)"
+            decision="$(check_decision "$payload")"
+          fi
+
+          echo "PR #${PR_NUMBER} gate decision: ${decision}"
+
+          case "$decision" in
+            skip:*|allow:*)
+              exit 0
+              ;;
+            reject:*)
+              comment_body="$(cat <<EOF
+          Thanks for your interest in contributing to Tungstn!
+
+          External pull requests require prior maintainer approval in an issue before opening a PR. Specifically, this PR must link to an **open issue in this repository** carrying the \`${REQUIRED_LABEL}\` label (using a GitHub closing keyword such as \`Closes #123\` in the PR description).
+
+          This pull request has been closed automatically. Please open or comment on an issue first, wait for a maintainer to add the \`${REQUIRED_LABEL}\` label, and then link that issue and reopen your PR (or open a new one). See \`CONTRIBUTING.md\` for details.
+          EOF
+          )"
+
+              gh api \
+                --method POST \
+                "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+                -f body="$comment_body" >/dev/null
+
+              gh api \
+                --method PATCH \
+                "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+                -f state=closed >/dev/null
+              ;;
+            *)
+              echo "Unexpected gate decision: ${decision}" >&2
+              exit 1
+              ;;
+          esac

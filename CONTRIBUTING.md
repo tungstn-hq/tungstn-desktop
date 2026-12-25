@@ -2,6 +2,15 @@
 
 Thank you for your interest in contributing to Tungstn. Before opening a pull request, read [docs/architecture-rules.md](docs/architecture-rules.md) for module ownership, layer boundaries (`desktop -> node -> core`), and Rust lint rules.
 
+## Before Opening a Pull Request
+
+External pull requests require prior maintainer approval in an issue:
+
+1. Open an issue (or comment on an existing one) describing the bug or proposed change and wait for a maintainer to add the `pr-welcome` label.
+2. Reference that open issue in your PR description using a GitHub closing keyword (for example, `Closes #123` or `Fixes #123`).
+
+Pull requests from outside collaborators that do not link to an open `pr-welcome` issue in this repository are closed automatically. Once an issue is approved and linked, you can reopen your PR or open a new one.
+
 ## Development Setup
 
 1. Install the required toolchains:
