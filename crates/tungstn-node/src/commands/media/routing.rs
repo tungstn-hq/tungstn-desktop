@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tungstn_ipc_types::{
-    AuthenticatedGifSearchResponse, GifSearchAuthStatus, GifSearchEndpointKind,
+    AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
     SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
 };
 
@@ -168,6 +168,20 @@ fn handle_clear_gif_search_api_key(
     request: GifSearchAuthStatusRequest,
 ) -> Result<GifSearchAuthStatus> {
     super::clear_gif_search_api_key(state, request.client_id)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetGifSearchAuthModeRequest {
+    client_id: String,
+    mode: GifSearchAuthMode,
+}
+
+fn handle_set_gif_search_auth_mode(
+    state: &Arc<AppState>,
+    request: SetGifSearchAuthModeRequest,
+) -> Result<GifSearchAuthStatus> {
+    super::set_gif_search_auth_mode(state, request.client_id, request.mode)
 }
 
 async fn handle_fetch_url_preview(
@@ -361,6 +375,13 @@ crate::command_registry::declare_mixed_commands! {
         request: GifSearchAuthStatusRequest,
         response: GifSearchAuthStatus,
         handler: Sync(handle_clear_gif_search_api_key)
+    },
+    SET_GIF_SEARCH_AUTH_MODE {
+        visibility: Public,
+        id: "set_gif_search_auth_mode",
+        request: SetGifSearchAuthModeRequest,
+        response: GifSearchAuthStatus,
+        handler: Sync(handle_set_gif_search_auth_mode)
     },
     PREFETCH_SOUNDBOARD_PACK {
         visibility: Public,
@@ -612,6 +633,28 @@ mod account_tests {
             }))
             .is_err()
         );
+
+        let set_mode: SetGifSearchAuthModeRequest = serde_json::from_value(json!({
+            "clientId": "alice",
+            "mode": "matrix_openid"
+        }))
+        .expect("deserialize set auth mode request");
+        assert_eq!(set_mode.client_id, "alice");
+        assert_eq!(set_mode.mode, GifSearchAuthMode::MatrixOpenId);
+
+        assert!(
+            serde_json::from_value::<SetGifSearchAuthModeRequest>(json!({
+                "clientId": "alice",
+                "mode": "unknown_mode"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<SetGifSearchAuthModeRequest>(json!({
+                "mode": "none"
+            }))
+            .is_err()
+        );
     }
 
     #[test]
@@ -691,6 +734,9 @@ mod account_tests {
 
         let invalid_key = super::super::project_gif_search_error(GifSearchError::InvalidApiKey);
         assert!(matches!(invalid_key.kind, ErrorKind::InvalidArguments));
+        let api_key_missing = super::super::project_gif_search_error(GifSearchError::ApiKeyMissing);
+        assert!(matches!(api_key_missing.kind, ErrorKind::InvalidArguments));
+        assert!(api_key_missing.message.contains("no saved key"));
         let unavailable =
             super::super::project_gif_search_error(GifSearchError::StorageProtectionUnavailable);
         assert!(matches!(unavailable.kind, ErrorKind::Storage));

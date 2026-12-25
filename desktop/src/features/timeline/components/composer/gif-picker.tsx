@@ -1,4 +1,5 @@
 import { useEffect, useRef, type WheelEvent } from "react";
+import type { GifSearchAuthMode } from "@/core/types";
 import { Search, X } from "lucide-react";
 import { VirtuosoMasonry } from "@virtuoso.dev/masonry";
 import { useTranslation } from "react-i18next";
@@ -41,6 +42,7 @@ export interface GifSearchResult {
 interface GifPickerProps {
   enabled: boolean;
   remoteSearchEnabled?: boolean;
+  authMode?: GifSearchAuthMode;
   useMatrixAuth?: boolean;
   customSearchUrl: string | null;
   customResults?: GifSearchResult[];
@@ -79,6 +81,7 @@ function handleCompactHorizontalWheel(event: WheelEvent<HTMLDivElement>) {
 export function GifPicker({
   enabled,
   remoteSearchEnabled = enabled,
+  authMode,
   useMatrixAuth = false,
   customSearchUrl,
   customResults = [],
@@ -113,6 +116,7 @@ export function GifPicker({
     enabled,
     remoteSearchEnabled,
     loadCategories: true,
+    authMode,
     useMatrixAuth,
     customSearchUrl,
     customResults,
@@ -393,6 +397,7 @@ function CompactGifOption({
 export function CompactGifPicker({
   enabled,
   remoteSearchEnabled = enabled,
+  authMode,
   useMatrixAuth = false,
   customSearchUrl,
   customResults = [],
@@ -417,6 +422,7 @@ export function CompactGifPicker({
   } = useGifPickerController({
     enabled,
     remoteSearchEnabled,
+    authMode,
     useMatrixAuth,
     customSearchUrl,
     customResults,

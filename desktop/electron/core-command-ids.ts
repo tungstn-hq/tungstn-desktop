@@ -262,6 +262,7 @@ export const CORE_COMMAND_IDS = [
   "get_gif_search_auth_status",
   "set_gif_search_api_key",
   "clear_gif_search_api_key",
+  "set_gif_search_auth_mode",
   "prefetch_soundboard_pack",
   "join_room_voice",
   "leave_call",

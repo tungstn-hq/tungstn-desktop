@@ -99,22 +99,29 @@ function writeCategoryCache(key: string, categories: GifCategory[], ttlMs: numbe
     });
 }
 
+function normalizeAuthModeKey(authMode: GifSearchAuthMode | boolean = "none"): GifSearchAuthMode {
+    if (typeof authMode === "boolean") {
+        return authMode ? "matrix_openid" : "none";
+    }
+    return authMode;
+}
+
 function categoryCacheKey(
     customBase: string,
     clientId?: string | null,
-    useMatrixAuth = false,
+    authMode: GifSearchAuthMode | boolean = "none",
 ): string {
-    return `${clientId ?? ""}\u001f${useMatrixAuth ? "1" : "0"}\u001f${customBase}`;
+    return `${clientId ?? ""}\u001f${normalizeAuthModeKey(authMode)}\u001f${customBase}`;
 }
 
 export function readCachedGifCategories(
     customSearchUrl: string | null,
     clientId?: string | null,
-    useMatrixAuth = false,
+    authMode: GifSearchAuthMode | boolean = "none",
 ): GifCategory[] | null {
     const customBase = normalizeCustomSearchUrl(customSearchUrl);
     if (!customBase) return null;
-    const key = categoryCacheKey(customBase, clientId, useMatrixAuth);
+    const key = categoryCacheKey(customBase, clientId, authMode);
     const entry = categoryCache.get(key);
     if (!entry) return null;
     if (Date.now() >= entry.expiresAt) {
@@ -127,13 +134,13 @@ export function readCachedGifCategories(
 export async function fetchGifCategories(
     customSearchUrl: string | null,
     clientId?: string | null,
-    useMatrixAuth = false,
+    authMode: GifSearchAuthMode | boolean = "none",
 ): Promise<GifCategory[]> {
     const customBase = normalizeCustomSearchUrl(customSearchUrl);
     if (!customBase) return [];
 
-    const key = categoryCacheKey(customBase, clientId, useMatrixAuth);
-    const cached = readCachedGifCategories(customSearchUrl, clientId, useMatrixAuth);
+    const key = categoryCacheKey(customBase, clientId, authMode);
+    const cached = readCachedGifCategories(customSearchUrl, clientId, authMode);
     if (cached !== null) return cached;
 
     const existing = inFlightCategoryRequests.get(key);

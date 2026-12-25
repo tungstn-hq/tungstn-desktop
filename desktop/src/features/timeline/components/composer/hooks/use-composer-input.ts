@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
-import type { Permissions } from "@/core/types";
+import type { GifSearchAuthMode, Permissions } from "@/core/types";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
 import { useUrlCleanupPolicy } from "../../../model/url-cleanup/use-url-cleanup-policy";
 import { recordEmojiMartFrequentReaction } from "../../emoji-mart-frequent";
@@ -14,6 +14,16 @@ import { useComposerPopoverState } from "./use-composer-popover-state";
 import { useLazyRoomMembers } from "./use-room-members";
 
 const MAX_LENGTH = 2000;
+
+function resolveGifSearchAuthMode(
+    authMode: GifSearchAuthMode | null,
+    legacyMatrixAuth: boolean,
+): GifSearchAuthMode {
+    if (authMode === "none" || authMode === "api_key" || authMode === "matrix_openid") {
+        return authMode;
+    }
+    return legacyMatrixAuth ? "matrix_openid" : "none";
+}
 
 export function useComposerInput({ clientId, roomId, editorRef, text, cursorPosition, setText, effectiveEmojiEntries,
     emoticonMap, customGifResults, commands = defaultSlashCommandController, permissions = null, readOnly = false }: {
@@ -34,7 +44,12 @@ export function useComposerInput({ clientId, roomId, editorRef, text, cursorPosi
     const { policy: urlCleanupPolicy } = useUrlCleanupPolicy(clientId);
     const tenorGifSearch = usePreference<boolean>(preferenceKeys.tenorGifSearch, true);
     const gifSearchUrl = usePreference<string | null>(preferenceKeys.gifSearchUrl, null);
+    const gifSearchAuthModePref = usePreference<GifSearchAuthMode | null>(preferenceKeys.gifSearchAuthMode, null);
     const gifSearchMatrixAuth = usePreference<boolean>(preferenceKeys.gifSearchMatrixAuth, false);
+    const gifSearchAuthMode = resolveGifSearchAuthMode(
+        gifSearchAuthModePref.value,
+        gifSearchMatrixAuth.value,
+    );
     const {
         members,
         isLoading: membersLoading,
@@ -215,7 +230,7 @@ export function useComposerInput({ clientId, roomId, editorRef, text, cursorPosi
         emojiPickerOpen, gifPickerOpen, compactGifPickerOpen, compactGifCommandQuery: gifCommandState?.query ?? null,
         emojiPickerButtonRef, emojiPickerRef, gifPickerButtonRef, gifPickerRef,
         effectiveEmojiEntries, showGifPickerButton, gifPickerEnabled, remoteGifSearchEnabled,
-        gifSearchUrl: gifSearchUrl.value, gifSearchMatrixAuth: gifSearchMatrixAuth.value, customGifResults, urlCleanupPolicy, readOnly,
+        gifSearchUrl: gifSearchUrl.value, gifSearchAuthMode, gifSearchMatrixAuth: gifSearchAuthMode === "matrix_openid", customGifResults, urlCleanupPolicy, readOnly,
         onApplyAutocompleteOption: applyAutocomplete,
         onSelectNextSlashCommandParameter: selectNextSlashCommandParameter,
         onSelectEmoji: (value: string) => insertTokenAtCursor(value, undefined, { trailingSpace: false }),

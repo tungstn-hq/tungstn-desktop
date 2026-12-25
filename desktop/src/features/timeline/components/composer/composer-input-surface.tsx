@@ -1,4 +1,5 @@
 import { scopedEmoticonUrl } from "@/shared/media-thumbnail-cache-url";
+import type { GifSearchAuthMode } from "@/core/types";
 import { autocompleteKeys, composerKeys, gifKeys, slashKeys } from "../timeline-shortcuts";
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ComposerAttachmentPicker } from "./composer-attachment-picker";
@@ -58,6 +59,7 @@ interface ComposerInputSurfaceProps {
   gifPickerEnabled: boolean;
   remoteGifSearchEnabled: boolean;
   gifSearchUrl: string | null;
+  gifSearchAuthMode?: GifSearchAuthMode;
   gifSearchMatrixAuth?: boolean;
   customGifResults: GifSearchResult[];
   isUploadingAttachment: boolean;
@@ -419,6 +421,7 @@ export function ComposerInputSurface({
   gifPickerEnabled,
   remoteGifSearchEnabled,
   gifSearchUrl,
+  gifSearchAuthMode,
   gifSearchMatrixAuth = false,
   customGifResults,
   isUploadingAttachment,
@@ -547,6 +550,7 @@ export function ComposerInputSurface({
             <CompactGifPicker
               enabled={remoteGifSearchEnabled}
               remoteSearchEnabled={remoteGifSearchEnabled}
+              authMode={gifSearchAuthMode}
               useMatrixAuth={gifSearchMatrixAuth}
               customSearchUrl={gifSearchUrl}
               customResults={[]}
@@ -586,6 +590,7 @@ export function ComposerInputSurface({
             <GifPicker
               enabled={gifPickerEnabled}
               remoteSearchEnabled={remoteGifSearchEnabled}
+              authMode={gifSearchAuthMode}
               useMatrixAuth={gifSearchMatrixAuth}
               customSearchUrl={gifSearchUrl}
               customResults={gifPreviews}

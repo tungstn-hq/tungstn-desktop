@@ -290,6 +290,15 @@ describe("QR ownership at the core IPC boundary", () => {
       ["alice-secret-client"],
     ],
     [
+      "set_gif_search_auth_mode",
+      {
+        clientId: "alice-secret-client",
+        mode: "matrix_openid",
+      },
+      "Could not update GIF search authentication mode.",
+      ["alice-secret-client"],
+    ],
+    [
       "get_gif_search_auth_status",
       {
         clientId: "alice-secret-client",

@@ -23,6 +23,7 @@ const GIF_SEARCH_SENSITIVE_COMMANDS = new Set<string>([
   "fetch_gif_search",
   "set_gif_search_api_key",
   "clear_gif_search_api_key",
+  "set_gif_search_auth_mode",
   "get_gif_search_auth_status",
 ]);
 

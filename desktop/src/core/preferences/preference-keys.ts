@@ -26,6 +26,7 @@ export const preferenceKeys = {
   notificationAudioOnlyWhenUnfocused: "notifications.audio_only_when_unfocused",
   notificationAudioVolume: "notifications.audio_volume",
   followSystemTheme: "ui.follow_system_theme",
+  gifSearchAuthMode: "media.gif_search_auth_mode",
   gifSearchMatrixAuth: "media.gif_search_matrix_auth",
   gifSearchUrl: "media.gif_search_url",
   collapseImagesByDefault: "media.collapse_images_by_default",

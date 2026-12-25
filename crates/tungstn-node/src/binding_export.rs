@@ -369,7 +369,7 @@ pub fn assert_current(bindings: &str, command_template: &str, command_ids: &[&st
         .collect::<BTreeSet<_>>();
     let public_ids = command_ids.iter().copied().collect::<BTreeSet<_>>();
 
-    assert_eq!(generated_wrappers.len(), 275);
+    assert_eq!(generated_wrappers.len(), 276);
     assert_eq!(custom_bridges.len(), 12);
     assert!(generated_wrappers.is_disjoint(&custom_bridges));
     assert_eq!(

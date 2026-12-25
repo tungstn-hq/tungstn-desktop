@@ -50,6 +50,7 @@ pub enum GifSearchAuthMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GifSearchAuthStatus {
+    pub configured_mode: GifSearchAuthMode,
     pub effective_auth: GifSearchAuthMode,
     pub api_key_configured: bool,
     pub api_key_bound_base_url: Option<String>,

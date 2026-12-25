@@ -1,6 +1,7 @@
 import { commands } from "../../generated/bindings";
 import type {
   AuthenticatedGifSearchResponse,
+  GifSearchAuthMode,
   GifSearchAuthStatus,
   GifSearchEndpointKind,
   UrlPreview,
@@ -43,6 +44,13 @@ export async function clearGifSearchApiKey(
   clientId: string,
 ): Promise<GifSearchAuthStatus> {
   return unwrap(await commands.clearGifSearchApiKey(clientId));
+}
+
+export async function setGifSearchAuthMode(
+  clientId: string,
+  mode: GifSearchAuthMode,
+): Promise<GifSearchAuthStatus> {
+  return unwrap(await commands.setGifSearchAuthMode(clientId, mode));
 }
 
 export interface MediaResponse {

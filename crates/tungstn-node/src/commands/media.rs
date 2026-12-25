@@ -11,7 +11,7 @@ use serde::Serialize;
 use tungstn_core::client::{MediaFetchError, MediaHandle};
 use tungstn_core::gif_search::GifSearchError;
 use tungstn_ipc_types::{
-    AuthenticatedGifSearchResponse, GifSearchAuthStatus, GifSearchEndpointKind,
+    AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
     SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
 };
 use zeroize::Zeroizing;
@@ -121,7 +121,8 @@ fn project_gif_search_error(error: GifSearchError) -> CommandError {
         | GifSearchError::InvalidBaseUrl
         | GifSearchError::UrlMismatch
         | GifSearchError::InvalidRequest
-        | GifSearchError::InvalidApiKey => ErrorKind::InvalidArguments,
+        | GifSearchError::InvalidApiKey
+        | GifSearchError::ApiKeyMissing => ErrorKind::InvalidArguments,
         GifSearchError::StorageProtectionUnavailable | GifSearchError::CredentialStoreFailed => {
             ErrorKind::Storage
         }
@@ -210,6 +211,23 @@ fn clear_gif_search_api_key(state: &AppState, client_id: String) -> Result<GifSe
             state.app.clients().as_ref(),
             state.app.preferences().as_ref(),
             &client_id,
+        )
+        .map_err(project_gif_search_error)
+}
+
+fn set_gif_search_auth_mode(
+    state: &AppState,
+    client_id: String,
+    mode: GifSearchAuthMode,
+) -> Result<GifSearchAuthStatus> {
+    state
+        .app
+        .gif_search()
+        .set_auth_mode(
+            state.app.clients().as_ref(),
+            state.app.preferences().as_ref(),
+            &client_id,
+            mode,
         )
         .map_err(project_gif_search_error)
 }

@@ -461,4 +461,44 @@ describe("gif picker search helpers", () => {
         expect(readCachedGifCategories("https://tenor.test", "alice", true)).toBeNull();
         expect(readCachedGifCategories("https://tenor.test", "bob", true)).toHaveLength(1);
     });
+
+    it("keys category cache distinctly across none, api_key, and matrix_openid auth modes", async () => {
+        fetchGifSearchMock
+            .mockResolvedValueOnce({
+                outcome: "response",
+                status: 200,
+                authMode: "none",
+                body: JSON.stringify({
+                    tags: [{ name: "Public", searchterm: "public", image: "https://tenor.test/media/public.gif" }],
+                }),
+            })
+            .mockResolvedValueOnce({
+                outcome: "response",
+                status: 200,
+                authMode: "api_key",
+                body: JSON.stringify({
+                    tags: [{ name: "Klipy", searchterm: "klipy", image: "https://tenor.test/media/klipy.gif" }],
+                }),
+            })
+            .mockResolvedValueOnce({
+                outcome: "response",
+                status: 200,
+                authMode: "matrix_openid",
+                body: JSON.stringify({
+                    tags: [{ name: "Matrix", searchterm: "matrix", image: "https://tenor.test/media/matrix.gif" }],
+                }),
+            });
+
+        const noneCategories = await fetchGifCategories("https://tenor.test", "alice", "none");
+        const apiKeyCategories = await fetchGifCategories("https://tenor.test", "alice", "api_key");
+        const matrixCategories = await fetchGifCategories("https://tenor.test", "alice", "matrix_openid");
+
+        expect(noneCategories[0]?.searchTerm).toBe("public");
+        expect(apiKeyCategories[0]?.searchTerm).toBe("klipy");
+        expect(matrixCategories[0]?.searchTerm).toBe("matrix");
+        expect(readCachedGifCategories("https://tenor.test", "alice", "none")).toEqual(noneCategories);
+        expect(readCachedGifCategories("https://tenor.test", "alice", "api_key")).toEqual(apiKeyCategories);
+        expect(readCachedGifCategories("https://tenor.test", "alice", "matrix_openid")).toEqual(matrixCategories);
+        expect(fetchGifSearchMock).toHaveBeenCalledTimes(3);
+    });
 });

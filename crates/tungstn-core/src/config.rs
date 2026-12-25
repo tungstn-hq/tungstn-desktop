@@ -32,6 +32,7 @@ pub mod keys {
     pub const SHOW_ROOM_AVATARS: &str = "media.show_room_avatars";
     pub const PREVIEW_MEDIA_PRIVATE: &str = "media.preview_in_private";
     pub const PREVIEW_MEDIA_PUBLIC: &str = "media.preview_in_public";
+    pub const GIF_SEARCH_AUTH_MODE: &str = "media.gif_search_auth_mode";
     pub const GIF_SEARCH_MATRIX_AUTH: &str = "media.gif_search_matrix_auth";
     pub const GIF_SEARCH_URL: &str = "media.gif_search_url";
 

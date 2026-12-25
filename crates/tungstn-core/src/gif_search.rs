@@ -73,6 +73,10 @@ pub enum GifSearchError {
     InvalidRequest,
     #[error("GIF search API key must be 1 to 512 printable ASCII characters without spaces.")]
     InvalidApiKey,
+    #[error(
+        "GIF search API key authentication is selected, but no saved key matches this endpoint URL."
+    )]
+    ApiKeyMissing,
     #[error("Protected storage is unavailable for GIF search credentials.")]
     StorageProtectionUnavailable,
     #[error("Failed to access saved GIF search credentials.")]
@@ -110,6 +114,7 @@ impl GifSearchError {
             Self::UrlMismatch => "url_mismatch",
             Self::InvalidRequest => "invalid_request",
             Self::InvalidApiKey => "invalid_api_key",
+            Self::ApiKeyMissing => "api_key_missing",
             Self::StorageProtectionUnavailable => "storage_protection_unavailable",
             Self::CredentialStoreFailed => "credential_store_failed",
             Self::OpenIdRequestFailed => "openid_request_failed",
@@ -310,6 +315,64 @@ pub(crate) fn is_gif_search_matrix_auth_enabled(
         config::keys::GIF_SEARCH_MATRIX_AUTH
     );
     matches!(preferences.get(&scoped_key), PreferenceValue::Bool(true))
+}
+
+fn parse_gif_search_auth_mode_pref(
+    preferences: &PreferenceStore,
+    client_id: &str,
+) -> Option<GifSearchAuthMode> {
+    let scoped_key = format!(
+        "accounts.{client_id}.{}",
+        config::keys::GIF_SEARCH_AUTH_MODE
+    );
+    match preferences.get(&scoped_key) {
+        PreferenceValue::String(raw) => match raw.as_str() {
+            "none" => Some(GifSearchAuthMode::None),
+            "api_key" => Some(GifSearchAuthMode::ApiKey),
+            "matrix_openid" => Some(GifSearchAuthMode::MatrixOpenId),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn gif_search_auth_mode_str(mode: GifSearchAuthMode) -> &'static str {
+    match mode {
+        GifSearchAuthMode::None => "none",
+        GifSearchAuthMode::ApiKey => "api_key",
+        GifSearchAuthMode::MatrixOpenId => "matrix_openid",
+    }
+}
+
+fn is_matrix_auth_mode_active(preferences: &PreferenceStore, client_id: &str) -> bool {
+    match parse_gif_search_auth_mode_pref(preferences, client_id) {
+        Some(GifSearchAuthMode::MatrixOpenId) => true,
+        Some(GifSearchAuthMode::None | GifSearchAuthMode::ApiKey) => false,
+        None => is_gif_search_matrix_auth_enabled(preferences, client_id),
+    }
+}
+
+fn write_gif_search_auth_mode_prefs(
+    preferences: &PreferenceStore,
+    client_id: &str,
+    mode: GifSearchAuthMode,
+) {
+    let mode_key = format!(
+        "accounts.{client_id}.{}",
+        config::keys::GIF_SEARCH_AUTH_MODE
+    );
+    let matrix_key = format!(
+        "accounts.{client_id}.{}",
+        config::keys::GIF_SEARCH_MATRIX_AUTH
+    );
+    preferences.set(
+        &mode_key,
+        PreferenceValue::String(gif_search_auth_mode_str(mode).to_owned()),
+    );
+    preferences.set(
+        &matrix_key,
+        PreferenceValue::Bool(mode == GifSearchAuthMode::MatrixOpenId),
+    );
 }
 
 /// Reads the saved GIF search URL matching `usePreference` lookup order:
@@ -598,14 +661,19 @@ fn bearer_auth_header(token: &BearerToken) -> std::result::Result<HeaderValue, G
 }
 
 fn preference_key_target(key: &str) -> Option<Option<&str>> {
-    if key == config::keys::GIF_SEARCH_MATRIX_AUTH || key == config::keys::GIF_SEARCH_URL {
+    if key == config::keys::GIF_SEARCH_MATRIX_AUTH
+        || key == config::keys::GIF_SEARCH_AUTH_MODE
+        || key == config::keys::GIF_SEARCH_URL
+    {
         return Some(None);
     }
     let rest = key.strip_prefix("accounts.")?;
     let auth_suffix = format!(".{}", config::keys::GIF_SEARCH_MATRIX_AUTH);
+    let mode_suffix = format!(".{}", config::keys::GIF_SEARCH_AUTH_MODE);
     let url_suffix = format!(".{}", config::keys::GIF_SEARCH_URL);
     let client_id = rest
         .strip_suffix(auth_suffix.as_str())
+        .or_else(|| rest.strip_suffix(mode_suffix.as_str()))
         .or_else(|| rest.strip_suffix(url_suffix.as_str()))?;
     (!client_id.is_empty()).then_some(Some(client_id))
 }
@@ -615,7 +683,7 @@ fn verify_saved_gif_search_config(
     client_id: &str,
     expected_canonical: &str,
 ) -> std::result::Result<(), GifSearchError> {
-    if !is_gif_search_matrix_auth_enabled(preferences, client_id) {
+    if !is_matrix_auth_mode_active(preferences, client_id) {
         return Err(GifSearchError::Disabled);
     }
     let saved_raw =
@@ -674,11 +742,13 @@ impl GifSearchService {
     ///
     /// Enforces strict public `https://` canonicalization and verifies `expected_base_url`
     /// against the saved `media.gif_search_url` preference. Resolves authentication strictly
-    /// in Rust with precedence:
-    /// 1. Matrix OpenID Bearer exchange when `accounts.{client_id}.media.gif_search_matrix_auth`
-    ///    is `true` (never consults saved API keys or falls back to `?key=`).
-    /// 2. Encrypted API key bound to the exact resolved API v2 base URL.
-    /// 3. Unauthenticated public GET.
+    /// in Rust from `accounts.{client_id}.media.gif_search_auth_mode` (with legacy migration
+    /// fallback when unset):
+    /// - `MatrixOpenId`: Matrix OpenID Bearer exchange only (never consults saved API keys
+    ///   or falls back to `?key=`).
+    /// - `ApiKey`: Encrypted API key bound to the exact resolved API v2 base URL; fails closed
+    ///   with [`GifSearchError::ApiKeyMissing`] if missing or URL-mismatched.
+    /// - `None`: Unauthenticated public GET (never reads saved API keys or mints OpenID).
     pub async fn fetch(
         &self,
         clients: &ClientManager,
@@ -773,12 +843,70 @@ impl GifSearchService {
         let bound_api_base_url = resolve_api_v2_base(&saved_canonical)?;
         self.credentials
             .set(&resolved_client_id, bound_api_base_url, parsed_key)?;
+        write_gif_search_auth_mode_prefs(
+            preferences,
+            &resolved_client_id,
+            GifSearchAuthMode::ApiKey,
+        );
         self.clear_client(&resolved_client_id);
 
         self.auth_status_for_verified_client(preferences, &resolved_client_id)
     }
 
+    /// Atomically switch the configured GIF search authentication mode for `client_id`.
+    ///
+    /// - `MatrixOpenId`: deletes any stored API key first (failing closed on storage errors),
+    ///   then persists `matrix_openid` + legacy `gif_search_matrix_auth = true` and clears
+    ///   cached Bearer tokens.
+    /// - `None`: deletes any stored API key first (failing closed on storage errors),
+    ///   then persists `none` + legacy `gif_search_matrix_auth = false` and clears cached
+    ///   Bearer tokens.
+    /// - `ApiKey`: requires an already-stored API key (creating/replacing a key goes through
+    ///   [`Self::set_api_key`]), then persists `api_key` + legacy `gif_search_matrix_auth = false`
+    ///   and clears cached Bearer tokens.
+    pub fn set_auth_mode(
+        &self,
+        clients: &ClientManager,
+        preferences: &PreferenceStore,
+        client_id: &str,
+        mode: GifSearchAuthMode,
+    ) -> std::result::Result<GifSearchAuthStatus, GifSearchError> {
+        let client = clients
+            .resolve_authenticated_client(Some(client_id))
+            .map_err(|_| GifSearchError::ClientNotFound)?;
+        let resolved_client_id = client.client_id().to_owned();
+
+        match mode {
+            GifSearchAuthMode::MatrixOpenId | GifSearchAuthMode::None => {
+                self.credentials.clear(&resolved_client_id)?;
+                write_gif_search_auth_mode_prefs(preferences, &resolved_client_id, mode);
+                self.clear_client(&resolved_client_id);
+            }
+            GifSearchAuthMode::ApiKey => {
+                if self
+                    .credentials
+                    .bound_base_url(&resolved_client_id)?
+                    .is_none()
+                {
+                    return Err(GifSearchError::InvalidRequest);
+                }
+                write_gif_search_auth_mode_prefs(
+                    preferences,
+                    &resolved_client_id,
+                    GifSearchAuthMode::ApiKey,
+                );
+                self.clear_client(&resolved_client_id);
+            }
+        }
+
+        self.auth_status_for_verified_client(preferences, &resolved_client_id)
+    }
+
     /// Remove any saved API key for `client_id` and invalidate cached Bearer tokens.
+    ///
+    /// If the account was configured for `ApiKey`, transitions `configured_mode` to `None`.
+    /// If the account was configured for `MatrixOpenId` (cleaning up a legacy unused key),
+    /// preserves `MatrixOpenId`.
     pub fn clear_api_key(
         &self,
         clients: &ClientManager,
@@ -790,10 +918,38 @@ impl GifSearchService {
             .map_err(|_| GifSearchError::ClientNotFound)?;
         let resolved_client_id = client.client_id().to_owned();
 
+        let previous_mode =
+            self.resolve_configured_gif_search_auth_mode(preferences, &resolved_client_id)?;
         self.credentials.clear(&resolved_client_id)?;
+        if previous_mode == GifSearchAuthMode::ApiKey {
+            write_gif_search_auth_mode_prefs(
+                preferences,
+                &resolved_client_id,
+                GifSearchAuthMode::None,
+            );
+        }
         self.clear_client(&resolved_client_id);
 
         self.auth_status_for_verified_client(preferences, &resolved_client_id)
+    }
+
+    /// Resolve the authoritative configured GIF search auth mode for a verified client,
+    /// applying legacy migration rules when `media.gif_search_auth_mode` is unset.
+    fn resolve_configured_gif_search_auth_mode(
+        &self,
+        preferences: &PreferenceStore,
+        client_id: &str,
+    ) -> std::result::Result<GifSearchAuthMode, GifSearchError> {
+        if let Some(mode) = parse_gif_search_auth_mode_pref(preferences, client_id) {
+            return Ok(mode);
+        }
+        if is_gif_search_matrix_auth_enabled(preferences, client_id) {
+            return Ok(GifSearchAuthMode::MatrixOpenId);
+        }
+        if self.credentials.bound_base_url(client_id)?.is_some() {
+            return Ok(GifSearchAuthMode::ApiKey);
+        }
+        Ok(GifSearchAuthMode::None)
     }
 
     /// Return the non-secret GIF search authentication status for an authenticated `client_id`.
@@ -822,14 +978,21 @@ impl GifSearchService {
         let bound = self.credentials.bound_base_url(client_id)?;
         let api_key_configured = bound.is_some();
         let api_key_matches_saved_url = bound.is_some() && bound == saved_api_base;
-        let effective_auth = if is_gif_search_matrix_auth_enabled(preferences, client_id) {
-            GifSearchAuthMode::MatrixOpenId
-        } else if api_key_matches_saved_url {
-            GifSearchAuthMode::ApiKey
-        } else {
-            GifSearchAuthMode::None
+        let configured_mode = match parse_gif_search_auth_mode_pref(preferences, client_id) {
+            Some(mode) => mode,
+            None if is_gif_search_matrix_auth_enabled(preferences, client_id) => {
+                GifSearchAuthMode::MatrixOpenId
+            }
+            None if api_key_configured => GifSearchAuthMode::ApiKey,
+            None => GifSearchAuthMode::None,
+        };
+        let effective_auth = match configured_mode {
+            GifSearchAuthMode::MatrixOpenId => GifSearchAuthMode::MatrixOpenId,
+            GifSearchAuthMode::ApiKey if api_key_matches_saved_url => GifSearchAuthMode::ApiKey,
+            GifSearchAuthMode::ApiKey | GifSearchAuthMode::None => GifSearchAuthMode::None,
         };
         Ok(GifSearchAuthStatus {
+            configured_mode,
             effective_auth,
             api_key_configured,
             api_key_bound_base_url: bound,
@@ -867,10 +1030,10 @@ impl GifSearchService {
         // of soft-logged-out or arbitrary `client_id` values.
         let (resolved_client_id, ctx) = verify_client(raw_id)?;
 
-        // Priority 1: Matrix OpenID overrides any saved API key, with zero fallback to `?key=`.
-        if is_gif_search_matrix_auth_enabled(preferences, &resolved_client_id) {
-            return self
-                .execute_authenticated_request(
+        match self.resolve_configured_gif_search_auth_mode(preferences, &resolved_client_id)? {
+            GifSearchAuthMode::MatrixOpenId => {
+                // OpenID Bearer exchange only, fail closed, never reads credentials store.
+                self.execute_authenticated_request(
                     &resolved_client_id,
                     api_v2_base,
                     auth_url,
@@ -885,21 +1048,24 @@ impl GifSearchService {
                     },
                     || mint_openid(&ctx),
                 )
-                .await;
+                .await
+            }
+            GifSearchAuthMode::ApiKey => {
+                // Bound API key for this exact resolved API v2 base URL; fail closed if missing
+                // or mismatched rather than silently downgrading to unauthenticated GET.
+                let api_key = self
+                    .credentials
+                    .load_for_base_url(&resolved_client_id, api_v2_base)?
+                    .ok_or(GifSearchError::ApiKeyMissing)?;
+                let response = self.send_get(endpoint_url, None, Some(&api_key)).await?;
+                Ok(response.into_wire_response(GifSearchAuthMode::ApiKey))
+            }
+            GifSearchAuthMode::None => {
+                // Unauthenticated public GET (never reads credentials store or mints OpenID).
+                let response = self.send_get(endpoint_url, None, None).await?;
+                Ok(response.into_wire_response(GifSearchAuthMode::None))
+            }
         }
-
-        // Priority 2: Bound API key for this exact resolved API v2 base URL.
-        if let Some(api_key) = self
-            .credentials
-            .load_for_base_url(&resolved_client_id, api_v2_base)?
-        {
-            let response = self.send_get(endpoint_url, None, Some(&api_key)).await?;
-            return Ok(response.into_wire_response(GifSearchAuthMode::ApiKey));
-        }
-
-        // Priority 3: Public unauthenticated GET.
-        let response = self.send_get(endpoint_url, None, None).await?;
-        Ok(response.into_wire_response(GifSearchAuthMode::None))
     }
 
     async fn execute_authenticated_request<P, F, Fut>(
@@ -1685,12 +1851,17 @@ mod tests {
         let alice = "alice@matrix.example.org";
         let bob = "bob@matrix.example.org";
 
-        // Unscoped auth=true must NEVER enable auth for an account (fail closed).
+        // Unscoped auth=true or auth_mode="matrix_openid" must NEVER enable auth for an account (fail closed).
         prefs.set(
             config::keys::GIF_SEARCH_MATRIX_AUTH,
             PreferenceValue::Bool(true),
         );
+        prefs.set(
+            config::keys::GIF_SEARCH_AUTH_MODE,
+            PreferenceValue::String("matrix_openid".to_owned()),
+        );
         assert!(!is_gif_search_matrix_auth_enabled(&prefs, alice));
+        assert!(!is_matrix_auth_mode_active(&prefs, alice));
 
         // Account-scoped non-boolean must fail closed.
         prefs.set(
@@ -1744,6 +1915,36 @@ mod tests {
         );
         assert!(!service.has_cached_token(alice, "https://matrix.tungstn.io/gif-search"));
         assert!(service.has_cached_token(bob, "https://matrix.tungstn.io/gif-search"));
+
+        // Account-scoped GIF_SEARCH_AUTH_MODE write evicts ONLY that account's cached token.
+        service.seed_cached_token_for_test(
+            alice,
+            "https://matrix.tungstn.io/gif-search",
+            "tok-alice-mode",
+            Duration::from_secs(3600),
+        );
+        prefs.set(
+            &format!("accounts.{alice}.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("none".to_owned()),
+        );
+        assert!(!service.has_cached_token(alice, "https://matrix.tungstn.io/gif-search"));
+        assert!(service.has_cached_token(bob, "https://matrix.tungstn.io/gif-search"));
+
+        // Unscoped GIF_SEARCH_AUTH_MODE write evicts all cached tokens.
+        service.seed_cached_token_for_test(
+            alice,
+            "https://matrix.tungstn.io/gif-search",
+            "tok-alice-mode-2",
+            Duration::from_secs(3600),
+        );
+        prefs.set(config::keys::GIF_SEARCH_AUTH_MODE, PreferenceValue::Null);
+        assert_eq!(service.cached_entry_count(), 0);
+        service.seed_cached_token_for_test(
+            bob,
+            "https://matrix.tungstn.io/gif-search",
+            "tok-bob",
+            Duration::from_secs(3600),
+        );
 
         // Unrelated preference writes do not evict bob's token.
         prefs.set(
@@ -2703,8 +2904,8 @@ mod tests {
             http_json("403 Forbidden", r#"{"detail":"denied"}"#),
             // 3. Matrix OpenID disabled + matching bound API key -> sends ?key=, no Authorization.
             http_json("200 OK", r#"{"results":[{"id":"klipy-1"}]}"#),
-            // 4. Saved API key bound to a different URL -> suppresses ?key=, sends unauthenticated GET.
-            http_json("200 OK", r#"{"tags":[{"name":"public-mismatch"}]}"#),
+            // 4. Explicit None mode sends unauthenticated GET even if URL differs.
+            http_json("200 OK", r#"{"tags":[{"name":"public-none-mode"}]}"#),
             // 5. client_id: None -> never uses any account's Matrix auth or API key.
             http_json("200 OK", r#"{"tags":[{"name":"public-anon"}]}"#),
             // 6. Redirect during API-key request -> RedirectBlocked without leaking key in error.
@@ -2844,14 +3045,14 @@ mod tests {
             }
         );
 
-        // 4. URL mismatch suppresses saved ?key= and falls through to public unauthenticated GET.
+        // 4. URL mismatch in ApiKey mode fails closed with ApiKeyMissing (never downgrades to public GET).
         let other_base = format!("{base}/other");
         let other_api_v2_base = resolve_api_v2_base(&other_base).expect("other api v2");
         let other_cat_url =
             build_endpoint_url(&other_api_v2_base, &GifSearchEndpointKind::Categories)
                 .expect("other cat");
         let other_auth_url = build_auth_exchange_url(&other_api_v2_base).expect("other auth");
-        let mismatch_resp = service
+        let mismatch_err = service
             .execute_fetch_pipeline(
                 &prefs,
                 Some("alice"),
@@ -2863,14 +3064,40 @@ mod tests {
                 |()| async { panic!("must not mint openid") },
             )
             .await
-            .expect("mismatch public response");
+            .expect_err("mismatch in ApiKey mode must fail closed");
+        assert_eq!(mismatch_err, GifSearchError::ApiKeyMissing);
+
+        // Explicit None mode sends unauthenticated GET without reading saved key or minting OpenID.
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("none".to_owned()),
+        );
+        let none_resp = service
+            .execute_fetch_pipeline(
+                &prefs,
+                Some("alice"),
+                &other_base,
+                &other_api_v2_base,
+                &other_cat_url,
+                &other_auth_url,
+                |id| Ok((id.to_owned(), ())),
+                |()| async { panic!("must not mint openid in None mode") },
+            )
+            .await
+            .expect("explicit None mode public response");
         assert_eq!(
-            mismatch_resp,
+            none_resp,
             AuthenticatedGifSearchResponse::Response {
                 status: 200,
-                body: Some(r#"{"tags":[{"name":"public-mismatch"}]}"#.to_owned()),
+                body: Some(r#"{"tags":[{"name":"public-none-mode"}]}"#.to_owned()),
                 auth_mode: GifSearchAuthMode::None,
             }
+        );
+
+        // Restore ApiKey mode for step 6 redirect test.
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("api_key".to_owned()),
         );
 
         // 5. client_id: None never touches any account's Matrix auth or API key.
@@ -3005,6 +3232,7 @@ mod tests {
                 .auth_status(&clients, &prefs, "alice")
                 .expect("initial status"),
             GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::None,
                 effective_auth: GifSearchAuthMode::None,
                 api_key_configured: false,
                 api_key_bound_base_url: None,
@@ -3083,6 +3311,7 @@ mod tests {
         assert_eq!(
             status,
             GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
                 effective_auth: GifSearchAuthMode::ApiKey,
                 api_key_configured: true,
                 api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
@@ -3101,6 +3330,7 @@ mod tests {
                 .auth_status(&clients, &prefs, "alice")
                 .expect("status with explicit /v2"),
             GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
                 effective_auth: GifSearchAuthMode::ApiKey,
                 api_key_configured: true,
                 api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
@@ -3108,28 +3338,8 @@ mod tests {
             }
         );
 
-        // Enabling Matrix OpenID overrides effective_auth while keeping key metadata intact.
-        prefs.set(
-            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
-            PreferenceValue::Bool(true),
-        );
-        assert_eq!(
-            service
-                .auth_status(&clients, &prefs, "alice")
-                .expect("status with matrix openid"),
-            GifSearchAuthStatus {
-                effective_auth: GifSearchAuthMode::MatrixOpenId,
-                api_key_configured: true,
-                api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
-                api_key_matches_saved_url: true,
-            }
-        );
-
-        // Disabling Matrix OpenID and changing URL shows mismatch + effective_auth = None.
-        prefs.set(
-            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
-            PreferenceValue::Bool(false),
-        );
+        // Changing URL while configured_mode = ApiKey shows mismatch + effective_auth = None,
+        // while keeping configured_mode = ApiKey.
         prefs.set(
             &format!("accounts.alice.{}", config::keys::GIF_SEARCH_URL),
             PreferenceValue::String("https://matrix.tungstn.io/gif-search".to_owned()),
@@ -3139,6 +3349,7 @@ mod tests {
                 .auth_status(&clients, &prefs, "alice")
                 .expect("status after url change"),
             GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
                 effective_auth: GifSearchAuthMode::None,
                 api_key_configured: true,
                 api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
@@ -3146,7 +3357,7 @@ mod tests {
             }
         );
 
-        // Clear removes encrypted file and invalidates Bearer cache.
+        // Clear removes encrypted file, resets configured_mode to None, and invalidates Bearer cache.
         service.seed_cached_token_for_test(
             "alice",
             "https://matrix.tungstn.io/gif-search/api/v2",
@@ -3159,11 +3370,26 @@ mod tests {
         assert_eq!(
             cleared,
             GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::None,
                 effective_auth: GifSearchAuthMode::None,
                 api_key_configured: false,
                 api_key_bound_base_url: None,
                 api_key_matches_saved_url: false,
             }
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("none".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(false)
         );
         assert!(!service.has_cached_token("alice", "https://matrix.tungstn.io/gif-search/api/v2"));
         assert!(!service.credentials.path().exists());
@@ -3183,5 +3409,402 @@ mod tests {
             Err(GifSearchError::StorageProtectionUnavailable)
         );
         assert!(!dir.path().join("unprotected-credentials.enc").exists());
+    }
+
+    #[tokio::test]
+    async fn set_auth_mode_enforces_mutual_exclusivity_legacy_migration_and_fail_closed_storage() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let events = Arc::new(crate::event_bus::EventBus::new());
+        let search = Arc::new(
+            crate::search::SearchIndexService::open(dir.path().join("search.sqlite3"))
+                .expect("open search"),
+        );
+        let clients = Arc::new(
+            ClientManager::new(dir.path().to_path_buf(), events, search).expect("client manager"),
+        );
+        let prefs = PreferenceStore::open(&dir.path().join("prefs.json")).expect("open prefs");
+        let service = test_service(&dir);
+
+        // Unauthenticated client rejected for set_auth_mode.
+        assert_eq!(
+            service.set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::MatrixOpenId),
+            Err(GifSearchError::ClientNotFound)
+        );
+
+        let mock = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
+        let client = mock.client_builder().build().await;
+        let session = Arc::new(crate::client::ClientSession::new(
+            "alice".to_owned(),
+            client,
+            None,
+        ));
+        assert!(clients.try_insert_session(session).is_some());
+
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_URL),
+            PreferenceValue::String("https://api.klipy.com".to_owned()),
+        );
+
+        // Setting ApiKey mode without an existing key fails with InvalidRequest.
+        assert_eq!(
+            service.set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::ApiKey),
+            Err(GifSearchError::InvalidRequest)
+        );
+
+        // Legacy migration case A: gif_search_matrix_auth = true + stored key -> resolves MatrixOpenId.
+        service
+            .credentials
+            .set(
+                "alice",
+                "https://api.klipy.com/v2".to_owned(),
+                test_api_key("legacy-unused-key"),
+            )
+            .expect("seed legacy key");
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
+            PreferenceValue::Bool(true),
+        );
+        assert_eq!(
+            service
+                .auth_status(&clients, &prefs, "alice")
+                .expect("legacy dual status"),
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::MatrixOpenId,
+                effective_auth: GifSearchAuthMode::MatrixOpenId,
+                api_key_configured: true,
+                api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
+                api_key_matches_saved_url: true,
+            }
+        );
+
+        // set_auth_mode(ApiKey) succeeds when a saved key already exists (e.g. legacy dual-configured
+        // account), atomically disabling Matrix auth and clearing cached Bearer tokens.
+        service.seed_cached_token_for_test(
+            "alice",
+            "https://api.klipy.com/v2",
+            "legacy-dual-bearer",
+            Duration::from_secs(3600),
+        );
+        let switched_to_existing_key = service
+            .set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::ApiKey)
+            .expect("switch to ApiKey when saved key exists");
+        assert_eq!(
+            switched_to_existing_key,
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
+                effective_auth: GifSearchAuthMode::ApiKey,
+                api_key_configured: true,
+                api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
+                api_key_matches_saved_url: true,
+            }
+        );
+        assert!(!service.has_cached_token("alice", "https://api.klipy.com/v2"));
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(false)
+        );
+        // Restore legacy dual-configured state (MatrixOpenId with unused key) for clear_api_key check.
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::Null,
+        );
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
+            PreferenceValue::Bool(true),
+        );
+
+        // Clearing legacy unused key while in MatrixOpenId preserves MatrixOpenId!
+        let cleaned_legacy = service
+            .clear_api_key(&clients, &prefs, "alice")
+            .expect("clear legacy unused key");
+        assert_eq!(
+            cleaned_legacy,
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::MatrixOpenId,
+                effective_auth: GifSearchAuthMode::MatrixOpenId,
+                api_key_configured: false,
+                api_key_bound_base_url: None,
+                api_key_matches_saved_url: false,
+            }
+        );
+        assert!(!service.credentials.path().exists());
+
+        // set_api_key while Matrix auth is active atomically switches to ApiKey, disables Matrix auth,
+        // and clears cached Bearer tokens.
+        service.seed_cached_token_for_test(
+            "alice",
+            "https://api.klipy.com/v2",
+            "matrix-bearer-before-api-key",
+            Duration::from_secs(3600),
+        );
+        let api_status = service
+            .set_api_key(
+                &clients,
+                &prefs,
+                "alice",
+                "https://api.klipy.com",
+                Zeroizing::new("fresh-api-key".to_owned()),
+            )
+            .expect("set api key from matrix mode");
+        assert_eq!(
+            api_status,
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
+                effective_auth: GifSearchAuthMode::ApiKey,
+                api_key_configured: true,
+                api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
+                api_key_matches_saved_url: true,
+            }
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("api_key".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(false)
+        );
+        assert!(!service.has_cached_token("alice", "https://api.klipy.com/v2"));
+
+        // set_auth_mode(MatrixOpenId) atomically deletes the stored API key, enables Matrix auth,
+        // and clears cached Bearer tokens.
+        service.seed_cached_token_for_test(
+            "alice",
+            "https://api.klipy.com/v2",
+            "stale-bearer-before-matrix",
+            Duration::from_secs(3600),
+        );
+        let matrix_status = service
+            .set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::MatrixOpenId)
+            .expect("switch to matrix");
+        assert_eq!(
+            matrix_status,
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::MatrixOpenId,
+                effective_auth: GifSearchAuthMode::MatrixOpenId,
+                api_key_configured: false,
+                api_key_bound_base_url: None,
+                api_key_matches_saved_url: false,
+            }
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("matrix_openid".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(true)
+        );
+        assert!(!service.credentials.path().exists());
+        assert!(!service.has_cached_token("alice", "https://api.klipy.com/v2"));
+
+        // Re-save key, then set_auth_mode(None) atomically deletes the key and sets None.
+        service
+            .set_api_key(
+                &clients,
+                &prefs,
+                "alice",
+                "https://api.klipy.com",
+                Zeroizing::new("another-key".to_owned()),
+            )
+            .expect("re-save key");
+        let none_status = service
+            .set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::None)
+            .expect("switch to none");
+        assert_eq!(
+            none_status,
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::None,
+                effective_auth: GifSearchAuthMode::None,
+                api_key_configured: false,
+                api_key_bound_base_url: None,
+                api_key_matches_saved_url: false,
+            }
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("none".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(false)
+        );
+        assert!(!service.credentials.path().exists());
+
+        // Legacy migration case B: gif_search_auth_mode & gif_search_matrix_auth absent + stored key -> resolves ApiKey.
+        let legacy_prefs =
+            PreferenceStore::open(&dir.path().join("legacy-prefs.json")).expect("open legacy");
+        legacy_prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_URL),
+            PreferenceValue::String("https://api.klipy.com".to_owned()),
+        );
+        service
+            .credentials
+            .set(
+                "alice",
+                "https://api.klipy.com/v2".to_owned(),
+                test_api_key("legacy-api-only-key"),
+            )
+            .expect("seed legacy api key");
+        assert_eq!(
+            service
+                .auth_status(&clients, &legacy_prefs, "alice")
+                .expect("legacy api only status"),
+            GifSearchAuthStatus {
+                configured_mode: GifSearchAuthMode::ApiKey,
+                effective_auth: GifSearchAuthMode::ApiKey,
+                api_key_configured: true,
+                api_key_bound_base_url: Some("https://api.klipy.com/v2".to_owned()),
+                api_key_matches_saved_url: true,
+            }
+        );
+
+        // Storage-protection failure on set_auth_mode fails closed WITHOUT flipping preferences.
+        let failing_creds_path = dir.path().join("failing-creds.enc");
+        std::fs::write(&failing_creds_path, b"TGSGIFK1123456789012stubciphertext")
+            .expect("write stub ciphertext");
+        let unprotected =
+            GifSearchService::new(Arc::new(GifSearchCredentialStore::new(failing_creds_path)));
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("api_key".to_owned()),
+        );
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
+            PreferenceValue::Bool(false),
+        );
+        assert_eq!(
+            unprotected.set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::MatrixOpenId),
+            Err(GifSearchError::StorageProtectionUnavailable)
+        );
+        assert_eq!(
+            unprotected.set_auth_mode(&clients, &prefs, "alice", GifSearchAuthMode::None),
+            Err(GifSearchError::StorageProtectionUnavailable)
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("api_key".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(false)
+        );
+
+        // Storage-protection failure on set_api_key while in MatrixOpenId preserves MatrixOpenId.
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("matrix_openid".to_owned()),
+        );
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_MATRIX_AUTH),
+            PreferenceValue::Bool(true),
+        );
+        assert_eq!(
+            unprotected.set_api_key(
+                &clients,
+                &prefs,
+                "alice",
+                "https://api.klipy.com",
+                Zeroizing::new("must-not-flip-mode".to_owned()),
+            ),
+            Err(GifSearchError::StorageProtectionUnavailable)
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_AUTH_MODE
+            )),
+            PreferenceValue::String("matrix_openid".to_owned())
+        );
+        assert_eq!(
+            prefs.get(&format!(
+                "accounts.alice.{}",
+                config::keys::GIF_SEARCH_MATRIX_AUTH
+            )),
+            PreferenceValue::Bool(true)
+        );
+
+        // Serialized GifSearchAuthStatus contains exact camelCase contract keys and zero secrets.
+        let status_json = serde_json::to_value(&api_status).expect("serialize status");
+        let obj = status_json.as_object().expect("status object");
+        assert_eq!(obj.len(), 5);
+        assert_eq!(
+            obj.get("configuredMode"),
+            Some(&serde_json::json!("api_key"))
+        );
+        assert_eq!(
+            obj.get("effectiveAuth"),
+            Some(&serde_json::json!("api_key"))
+        );
+        assert_eq!(obj.get("apiKeyConfigured"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            obj.get("apiKeyBoundBaseUrl"),
+            Some(&serde_json::json!("https://api.klipy.com/v2"))
+        );
+        assert_eq!(
+            obj.get("apiKeyMatchesSavedUrl"),
+            Some(&serde_json::json!(true))
+        );
+        let serialized_str = status_json.to_string();
+        assert!(!serialized_str.contains("fresh-api-key"));
+    }
+
+    #[tokio::test]
+    async fn execute_fetch_pipeline_fails_closed_when_api_key_mode_lacks_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let prefs = PreferenceStore::open(&dir.path().join("prefs.json")).expect("open prefs");
+        let service = test_service(&dir);
+
+        prefs.set(
+            &format!("accounts.alice.{}", config::keys::GIF_SEARCH_AUTH_MODE),
+            PreferenceValue::String("api_key".to_owned()),
+        );
+        let api_v2_base = "https://api.klipy.com/v2";
+        let auth_url = build_auth_exchange_url(api_v2_base).expect("auth url");
+        let cat_url =
+            build_endpoint_url(api_v2_base, &GifSearchEndpointKind::Categories).expect("cat url");
+
+        // No stored key at all -> must fail closed with ApiKeyMissing.
+        let err = service
+            .execute_fetch_pipeline(
+                &prefs,
+                Some("alice"),
+                "https://api.klipy.com",
+                api_v2_base,
+                &cat_url,
+                &auth_url,
+                |id| Ok((id.to_owned(), ())),
+                |()| async { panic!("must not mint openid") },
+            )
+            .await
+            .expect_err("missing key in api_key mode must fail closed");
+        assert_eq!(err, GifSearchError::ApiKeyMissing);
     }
 }

@@ -75,6 +75,33 @@ describe("settings registry", () => {
     expect(getRegisteredSettings()).toContain(settings.general.autoLoadRemoteGifLinks);
   });
 
+  it("registers gifSearchAuth as a general route setting with authentication search keywords", () => {
+    expect(settings.general.gifSearchAuth).toEqual({
+      id: "general.gif-search-auth",
+      keywords: [
+        "GIF",
+        "Tenor",
+        "Klipy",
+        "KLIPY",
+        "API key",
+        "OpenID",
+        "auth",
+        "authentication",
+        "Matrix",
+        "token",
+        "endpoint",
+      ],
+      kind: "route",
+      sectionId: "general",
+      titleDefault: "GIF Search Authentication",
+      titleKey: "settings.general.thirdParty.gifSearchAuth.title",
+    });
+    expect(getRegisteredSettings()).toContain(settings.general.gifSearchAuth);
+    expect(
+      getRegisteredSettings().some((setting) => setting.id === "general.gif-search-matrix-auth"),
+    ).toBe(false);
+  });
+
   it("registers useExternalThemeFile only when external theme file support is enabled for Linux", () => {
     expect(getRegisteredSettings({ hasExternalThemeFile: true })).toContain(
       settings.appearance.useExternalThemeFile,

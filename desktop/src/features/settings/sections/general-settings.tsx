@@ -23,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsControlRow } from "@/shared/settings-shell";
 import { useClientStore } from "@/stores/client-store";
 import { DesktopUpdateModeSetting } from "./desktop-update-settings";
-import { GifSearchApiKeyPanel } from "./gif-search-api-key-panel";
+import { GifSearchAuthPanel } from "./gif-search-auth-panel";
 import { TrustedRemoteGifOriginsPanel } from "./trusted-remote-gif-origins-panel";
 
 export function GeneralSettingsSection() {
@@ -32,7 +32,6 @@ export function GeneralSettingsSection() {
   const startupView = usePreference<"previous" | "inbox">(preferenceKeys.startupView, "previous");
   const tenorGifSearch = useToggleSetting(settings.general.gifSearch);
   const gifSearchUrl = usePreference<string | null>(preferenceKeys.gifSearchUrl, null);
-  const gifSearchMatrixAuth = useToggleSetting(settings.general.gifSearchMatrixAuth);
   const urlPreviewInEncryptedChats = useToggleSetting(settings.general.encryptedUrlPreview);
   const autoLoadRemoteGifLinks = useToggleSetting(settings.general.autoLoadRemoteGifLinks);
   const askBeforeDeletingMessages = useToggleSetting(settings.general.askBeforeDeleting);
@@ -57,7 +56,6 @@ export function GeneralSettingsSection() {
   const isLoading =
     tenorGifSearch.isLoading ||
     gifSearchUrl.isLoading ||
-    gifSearchMatrixAuth.isLoading ||
     urlPreviewInEncryptedChats.isLoading ||
     autoLoadRemoteGifLinks.isLoading ||
     askBeforeDeletingMessages.isLoading ||
@@ -121,6 +119,16 @@ export function GeneralSettingsSection() {
             void tenorGifSearch.setValue(checked);
           }}
         />
+        {!tenorGifSearch.value && (
+          <p
+            data-slot="gif-search-disabled-hint"
+            className="pb-1 text-xs text-muted-foreground"
+          >
+            {t("settings.general.thirdParty.gifSearch.disabledHint", {
+              defaultValue: "Enable GIF search above to configure an endpoint and authentication.",
+            })}
+          </p>
+        )}
         <label className="block space-y-2 py-3">
           <div className="space-y-1">
             <div className="text-sm font-medium text-foreground">
@@ -138,7 +146,7 @@ export function GeneralSettingsSection() {
           <Input
             type="url"
             value={gifSearchUrlDraft}
-            disabled={isLoading}
+            disabled={isLoading || !tenorGifSearch.value}
             placeholder="https://api.klipy.com/v2"
             className="h-10 w-full"
             onChange={(event) => {
@@ -149,33 +157,11 @@ export function GeneralSettingsSection() {
             }}
           />
         </label>
-        <GifSearchApiKeyPanel
+        <GifSearchAuthPanel
           clientId={activeClientId}
           savedGifSearchUrl={gifSearchUrl.value}
-          matrixAuthEnabled={gifSearchMatrixAuth.value}
-          disabled={isLoading}
+          disabled={isLoading || !tenorGifSearch.value}
         />
-        <PreferenceToggleRow
-          setting={settings.general.gifSearchMatrixAuth}
-          description={t("settings.general.thirdParty.gifSearchMatrixAuth.description", {
-            defaultValue:
-              "Send a short-lived Matrix OpenID token to your custom HTTPS GIF search endpoint to prove your account identity. Your Matrix password and session token are never shared.",
-          })}
-          checked={gifSearchMatrixAuth.value}
-          disabled={isLoading}
-          onCheckedChange={(checked) => {
-            clearGifCategoryCache(activeClientId ?? undefined);
-            void gifSearchMatrixAuth.setValue(checked);
-          }}
-        />
-        {gifSearchMatrixAuth.value && gifSearchUrlDraft.trim().toLowerCase().startsWith("http://") && (
-          <p className="pb-2 text-xs text-muted-foreground">
-            {t("settings.general.thirdParty.gifSearchMatrixAuth.httpsRequiredHint", {
-              defaultValue:
-                "Matrix authentication requires an https:// GIF search URL and will not send tokens over http://.",
-            })}
-          </p>
-        )}
         <PreferenceToggleRow
           setting={settings.general.encryptedUrlPreview}
           description={t("settings.general.thirdParty.encryptedPreview.description", {

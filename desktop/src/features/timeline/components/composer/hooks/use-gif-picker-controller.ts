@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { GifSearchAuthMode } from "@/core/types";
 import { useClientStore } from "@/stores/client-store";
 import { useTrustedRemoteGifOriginsStore } from "../../../state/trusted-remote-gif-origins-store";
 import type { GifSearchResult } from "../gif-picker";
@@ -46,6 +47,7 @@ interface UseGifPickerControllerArgs {
   enabled: boolean;
   remoteSearchEnabled: boolean;
   loadCategories?: boolean;
+  authMode?: GifSearchAuthMode;
   useMatrixAuth?: boolean;
   customSearchUrl: string | null;
   customResults: GifSearchResult[];
@@ -91,11 +93,14 @@ export function useGifPickerController({
   enabled,
   remoteSearchEnabled,
   loadCategories = false,
+  authMode,
   useMatrixAuth = false,
   customSearchUrl,
   customResults,
   onSelect,
 }: UseGifPickerControllerArgs): UseGifPickerControllerResult {
+  const resolvedAuthMode: GifSearchAuthMode = authMode ?? (useMatrixAuth ? "matrix_openid" : "none");
+  const effectiveUseMatrixAuth = resolvedAuthMode === "matrix_openid";
   const [activeTab, setActiveTab] = useState<GifPickerTab>("gif");
   const [query, setQuery] = useState("");
   const [categories, setCategories] = useState<GifCategory[]>([]);
@@ -130,7 +135,7 @@ export function useGifPickerController({
   const additionalPageCountRef = useRef(0);
   const loadMoreRequestIdRef = useRef(0);
   const searchRequestIdRef = useRef(0);
-  const prevUseMatrixAuthRef = useRef(useMatrixAuth);
+  const prevAuthModeRef = useRef<GifSearchAuthMode>(resolvedAuthMode);
 
   const cancelLoadingMore = useCallback(() => {
     loadMoreRequestIdRef.current += 1;
@@ -186,11 +191,11 @@ export function useGifPickerController({
   }, [activeClientId]);
 
   useEffect(() => {
-    if (prevUseMatrixAuthRef.current && !useMatrixAuth && activeClientId) {
+    if (prevAuthModeRef.current !== resolvedAuthMode && activeClientId) {
       clearGifCategoryCache(activeClientId);
     }
-    prevUseMatrixAuthRef.current = useMatrixAuth;
-  }, [activeClientId, useMatrixAuth]);
+    prevAuthModeRef.current = resolvedAuthMode;
+  }, [activeClientId, resolvedAuthMode]);
 
   const onApprovePreviewOnce = useCallback((previewUrl: string) => {
     setManualApprovedPreviews((current) => (
@@ -226,7 +231,7 @@ export function useGifPickerController({
       return;
     }
 
-    const cached = readCachedGifCategories(customSearchUrl, activeClientId, useMatrixAuth);
+    const cached = readCachedGifCategories(customSearchUrl, activeClientId, resolvedAuthMode);
     if (cached !== null) {
       setCategories(cached);
       setIsLoadingCategories(false);
@@ -235,7 +240,7 @@ export function useGifPickerController({
 
     let cancelled = false;
     setIsLoadingCategories(true);
-    void fetchGifCategories(customSearchUrl, activeClientId, useMatrixAuth)
+    void fetchGifCategories(customSearchUrl, activeClientId, resolvedAuthMode)
       .then((nextCategories) => {
         if (cancelled) return;
         setCategories(nextCategories);
@@ -249,7 +254,7 @@ export function useGifPickerController({
     return () => {
       cancelled = true;
     };
-  }, [activeClientId, activeTab, customSearchUrl, enabled, loadCategories, remoteSearchEnabled, useMatrixAuth]);
+  }, [activeClientId, activeTab, customSearchUrl, enabled, loadCategories, remoteSearchEnabled, resolvedAuthMode]);
 
   useEffect(() => {
     queryRef.current = query;
@@ -355,7 +360,7 @@ export function useGifPickerController({
     immediateSearchQueryRef.current = null;
     const requestId = searchRequestIdRef.current + 1;
     searchRequestIdRef.current = requestId;
-    const authOptions = { useMatrixAuth, clientId: activeClientId };
+    const authOptions = { useMatrixAuth: effectiveUseMatrixAuth, clientId: activeClientId };
     const runSearch = () => {
       resetMasonryScroll(masonryRootRef.current);
       setIsNearBottom(false);
@@ -399,7 +404,7 @@ export function useGifPickerController({
     } else {
       debounceRef.current = window.setTimeout(runSearch, delayMs);
     }
-  }, [activeClientId, activeTab, cancelLoadingMore, customSearchUrl, enabled, query, remoteSearchEnabled, useMatrixAuth]);
+  }, [activeClientId, activeTab, cancelLoadingMore, customSearchUrl, effectiveUseMatrixAuth, enabled, query, remoteSearchEnabled, resolvedAuthMode]);
 
   const loadMore = useCallback(async () => {
     if (activeTab !== "gif" || !remoteSearchEnabled || !nextCursor || isLoadingMore || !query.trim()) return;
@@ -424,7 +429,7 @@ export function useGifPickerController({
           query.trim(),
           customSearchUrl,
           cursor,
-          { useMatrixAuth, clientId: activeClientId },
+          { useMatrixAuth: effectiveUseMatrixAuth, clientId: activeClientId },
         );
         if (loadMoreRequestIdRef.current !== requestId || queryRef.current.trim() !== query.trim()) return;
         additionalPageCountRef.current += 1;
@@ -463,7 +468,7 @@ export function useGifPickerController({
         setIsLoadingMore(false);
       }
     }
-  }, [activeClientId, activeTab, customSearchUrl, hasReachedScrollCap, isLoadingMore, nextCursor, query, remoteSearchEnabled, useMatrixAuth]);
+  }, [activeClientId, activeTab, customSearchUrl, effectiveUseMatrixAuth, hasReachedScrollCap, isLoadingMore, nextCursor, query, remoteSearchEnabled, resolvedAuthMode]);
 
   const syncScrollState = useCallback(() => {
     const root = masonryRootRef.current;

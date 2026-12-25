@@ -1724,6 +1724,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async setGifSearchAuthMode(clientId: string, mode: GifSearchAuthMode): Promise<Result<GifSearchAuthStatus, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_gif_search_auth_mode", { clientId, mode }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async getSecurityState(clientId: string): Promise<Result<SecurityState, CommandError>> {
         try {
             return { status: "ok", data: await invoke("get_security_state", { clientId }) };
@@ -2612,7 +2620,7 @@ export type GifSearchAuthMode = "none" | "api_key" | "matrix_openid"
 /**
  * Non-secret authentication status for GIF search on a Matrix account.
  */
-export type GifSearchAuthStatus = { apiKeyBoundBaseUrl: string | null; apiKeyConfigured: boolean; apiKeyMatchesSavedUrl: boolean; effectiveAuth: GifSearchAuthMode }
+export type GifSearchAuthStatus = { apiKeyBoundBaseUrl: string | null; apiKeyConfigured: boolean; apiKeyMatchesSavedUrl: boolean; configuredMode: GifSearchAuthMode; effectiveAuth: GifSearchAuthMode }
 
 /**
  * Strictly typed endpoint selector for public and authenticated GIF search requests.
