@@ -19,6 +19,7 @@ interface ActiveLiveKitSessionOptions {
   >;
   mediaRecovery: VoiceParticipantMediaRecovery;
   releaseRemoteAudioElements: () => void;
+  isDeafened?: () => boolean;
 }
 
 export class ActiveLiveKitSession {
@@ -69,6 +70,7 @@ export class ActiveLiveKitSession {
       participantIdentity,
       sessionId,
       activeSessionId: this.sessionId,
+      isDeafened: this.options.isDeafened?.() ?? false,
     });
   }
 }

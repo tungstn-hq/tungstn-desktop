@@ -267,4 +267,49 @@ describe("registerVoiceRoomEventHandlers", () => {
     expect(callbacks.leaveIfDirectRoomEmpty).toHaveBeenCalledOnce();
     expect(callbacks.onRoomDisconnected).toHaveBeenCalledOnce();
   });
+
+  it("forwards suppressed stream keys to media reconciliation and prunes them once unsubscribed", () => {
+    const streamKey = "!room:example.org:@alice:example.org:TR_SCREEN";
+    const suppressed = new Set([streamKey]);
+    const videoPub = {
+      trackSid: "TR_SCREEN",
+      kind: Track.Kind.Video,
+      source: Track.Source.ScreenShare,
+      isMuted: false,
+      isSubscribed: true,
+      track: { kind: Track.Kind.Video },
+    };
+    const remote = {
+      identity: "@alice:example.org",
+      videoTrackPublications: new Map([["TR_SCREEN", videoPub]]),
+      audioTrackPublications: new Map(),
+    };
+    const { room, getJoinState } = setupRoomHandlers({
+      getSuppressedStreamKeys: () => suppressed,
+    });
+    room.remoteParticipants.set(remote.identity, remote as never);
+
+    // While still subscribed in LiveKit during async unsubscribe, suppression prevents re-adding.
+    room.emit(RoomEvent.TrackUnmuted, videoPub, remote);
+    let state = getJoinState();
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([]);
+    }
+    expect(suppressed.has(streamKey)).toBe(true);
+
+    // Once TrackUnsubscribed clears subscription, the suppressed entry is pruned.
+    videoPub.isSubscribed = false;
+    room.emit(RoomEvent.TrackUnsubscribed, videoPub.track, videoPub, remote);
+    expect(suppressed.size).toBe(0);
+
+    // Later re-subscribing the same stream is no longer suppressed.
+    videoPub.isSubscribed = true;
+    room.emit(RoomEvent.TrackSubscribed, videoPub.track, videoPub, remote);
+    state = getJoinState();
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([streamKey]);
+    }
+  });
 });

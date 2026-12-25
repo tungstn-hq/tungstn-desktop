@@ -7,9 +7,11 @@ import {
   collectAudioPublications,
   collectAudioTracks,
   collectParticipants,
+  collectSubscribedRemoteVideoStreamKeys,
   collectVideoPublications,
   collectVideoTracks,
 } from "../media/publications";
+import { reconcileWatchedVideoState } from "../model/watched-streams";
 import type { VoiceSession } from "../model/voice-types";
 import { createParticipantUserIdMap } from "@/shared/matrix-participant-identity";
 
@@ -69,6 +71,12 @@ export function createVoiceSessionSnapshot({
   participantMemberships,
   mediaError,
 }: CreateVoiceSessionSnapshotOptions): VoiceSessionSnapshot {
+  const videoPublications = collectVideoPublications(room);
+  const watchedState = reconcileWatchedVideoState({
+    roomId,
+    videoPublications,
+    subscribedRemoteStreamKeys: collectSubscribedRemoteVideoStreamKeys(room, roomId),
+  });
   return {
     sessionId,
     roomId,
@@ -94,10 +102,13 @@ export function createVoiceSessionSnapshot({
     isScreenSharing: room.localParticipant.isScreenShareEnabled,
     isScreenSharingPending: false,
     mediaError,
-    videoPublications: collectVideoPublications(room),
+    videoPublications,
     videoTracks: collectVideoTracks(room),
     audioPublications: collectAudioPublications(room),
     audioTracks: collectAudioTracks(room),
+    watchedVideoStreamKeys: watchedState.watchedVideoStreamKeys,
+    activePipStreamKey: watchedState.activePipStreamKey,
+    focusedUserId: null,
   };
 }
 

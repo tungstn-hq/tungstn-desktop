@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Settings } from "lucide-react";
 import { useClientStore } from "@/stores/client-store";
+import { openConversation } from "@/features/navigation";
 import {
     markVoiceJoinPerformance,
     useVoiceStore,
@@ -58,6 +59,7 @@ export function LeftPanelFooter({
     const joinState = useVoiceStore((s) => s.joinState);
     const joinRoom = useVoiceStore((s) => s.joinRoom);
     const rooms = useRoomStore((s) => s.rooms);
+    const activeRoomId = useRoomStore((s) => s.activeRoomId);
     const spaces = useSpaceStore((s) => s.spaces);
     const roomFilters = useSpaceStore((s) => s.roomFilters);
     const roomUpgradeIndex = useMemo(() => buildRoomUpgradeIndex(rooms), [rooms]);
@@ -154,7 +156,13 @@ export function LeftPanelFooter({
                             : false}
                         voiceRoomName={voiceRoomName}
                         voiceSpaceName={voiceSpaceName}
+                        isViewingVoiceRoom={activeRoomId === voiceRoomId}
                         showVoiceLatencyTooltip={showVoiceLatencyTooltip}
+                        onReturnToVoiceRoom={voiceClientId && voiceRoomId
+                            ? () => {
+                                openConversation(voiceClientId, voiceRoomId, undefined, "room");
+                            }
+                            : undefined}
                         onOpenVoiceSettings={onVoiceSettingsClick ?? onSettingsClick ?? (() => undefined)}
                         onRetry={() => {
                             if (!voiceClientId) return;

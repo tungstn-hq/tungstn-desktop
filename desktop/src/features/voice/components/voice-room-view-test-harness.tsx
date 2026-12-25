@@ -19,6 +19,10 @@ import {
   type VoiceVideoTrack,
   useVoiceStore,
 } from "../state/voice-store";
+import {
+  pickDefaultActivePipStreamKey,
+  voiceVideoStreamKey,
+} from "../model/watched-streams";
 import { VoiceRoomView } from "./voice-room-view";
 
 const hoistedMocks = vi.hoisted(() => ({
@@ -35,8 +39,12 @@ const hoistedMocks = vi.hoisted(() => ({
   },
   voiceStoreMocks: {
     setScreenSharing: vi.fn(async () => undefined),
-    stopWatchingRemoteVideoTrack: vi.fn(async () => undefined),
-    watchRemoteVideoTrack: vi.fn(async () => undefined),
+    stopWatchingRemoteVideoTrack: vi.fn<
+      (participantIdentity: string, trackSid: string) => Promise<void>
+    >(async () => undefined),
+    watchRemoteVideoTrack: vi.fn<
+      (participantIdentity: string, trackSid: string) => Promise<void>
+    >(async () => undefined),
   },
 }));
 
@@ -236,6 +244,63 @@ export function setupVoiceRoomViewTest(): VoiceRoomViewTestContext {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
+
+  voiceStoreMocks.watchRemoteVideoTrack.mockImplementation(
+    async (participantIdentity: string, trackSid: string) => {
+      const state = useVoiceStore.getState().joinState;
+      if (state.status !== "success") return;
+      const key = voiceVideoStreamKey(state.data.roomId, {
+        participantIdentity,
+        trackSid,
+      });
+      const existing = state.data.watchedVideoStreamKeys ?? [];
+      useVoiceStore.setState({
+        joinState: {
+          ...state,
+          data: {
+            ...state.data,
+            watchedVideoStreamKeys: [
+              ...existing.filter((entry) => entry !== key),
+              key,
+            ],
+            activePipStreamKey: key,
+          },
+        },
+      });
+    },
+  );
+
+  voiceStoreMocks.stopWatchingRemoteVideoTrack.mockImplementation(
+    async (participantIdentity: string, trackSid: string) => {
+      const state = useVoiceStore.getState().joinState;
+      if (state.status !== "success") return;
+      const key = voiceVideoStreamKey(state.data.roomId, {
+        participantIdentity,
+        trackSid,
+      });
+      const nextKeys = (state.data.watchedVideoStreamKeys ?? []).filter(
+        (entry) => entry !== key,
+      );
+      const nextPip =
+        (state.data.activePipStreamKey ?? null) === key
+          ? pickDefaultActivePipStreamKey(
+            state.data.roomId,
+            nextKeys,
+            state.data.videoPublications,
+          )
+          : (state.data.activePipStreamKey ?? null);
+      useVoiceStore.setState({
+        joinState: {
+          ...state,
+          data: {
+            ...state.data,
+            watchedVideoStreamKeys: nextKeys,
+            activePipStreamKey: nextPip,
+          },
+        },
+      });
+    },
+  );
 
   useVoiceStore.setState({
     setScreenSharing: voiceStoreMocks.setScreenSharing,

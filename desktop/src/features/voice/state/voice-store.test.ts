@@ -563,4 +563,291 @@ describe("voice-store native sessions", () => {
     await useVoiceStore.getState().leaveCall();
     expect(bridgeMocks.leaveCall).toHaveBeenCalledWith("session-a");
   });
+
+  it("tracks watchedVideoStreamKeys, activePipStreamKey, and focusedUserId across native snapshots and clears them on leave/end/rejoin", async () => {
+    const initialJoin = nativeJoinResult("!voice:example.org", "session-1");
+    bridgeMocks.joinRoomVoice.mockResolvedValueOnce(initialJoin);
+    await useVoiceStore.getState().joinRoom("client-1", "!voice:example.org");
+
+    const aliceIdentity = "@alice:example.org:ALICE";
+    const bobIdentity = "@bob:example.org:BOB";
+    const baseSnapshot = initialJoin.media;
+    const remoteParticipant = (
+      id: string,
+      identity: string,
+      name: string,
+      trackId: string,
+      source: "screen_share" | "camera",
+      subscription: "unsubscribed" | "subscribed",
+    ) => ({
+      id,
+      identity,
+      name,
+      local: false,
+      state: "active" as const,
+      speaking: false,
+      connection_quality: "excellent" as const,
+      encrypted: true,
+      publications: [
+        {
+          id: trackId,
+          name: source,
+          kind: "video" as const,
+          source,
+          mime_type: "video/av1",
+          muted: false,
+          subscription,
+          encrypted: true,
+        },
+      ],
+    });
+
+    // Publish remote camera (Bob) and screen share (Alice) as unsubscribed.
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 2,
+      participants: [
+        ...baseSnapshot.participants,
+        remoteParticipant(
+          "remote-alice",
+          aliceIdentity,
+          "Alice",
+          "TR_ALICE_SCREEN",
+          "screen_share",
+          "unsubscribed",
+        ),
+        remoteParticipant(
+          "remote-bob",
+          bobIdentity,
+          "Bob",
+          "TR_BOB_CAM",
+          "camera",
+          "unsubscribed",
+        ),
+      ],
+    });
+
+    const aliceKey = `!voice:example.org:${aliceIdentity}:TR_ALICE_SCREEN`;
+    const bobKey = `!voice:example.org:${bobIdentity}:TR_BOB_CAM`;
+
+    // Optimistic watch updates watchedVideoStreamKeys + activePipStreamKey.
+    await useVoiceStore.getState().watchRemoteVideoTrack(bobIdentity, "TR_BOB_CAM");
+    await useVoiceStore.getState().watchRemoteVideoTrack(aliceIdentity, "TR_ALICE_SCREEN");
+    useVoiceStore.getState().setFocusedUserId("@alice:example.org");
+
+    let state = useVoiceStore.getState().joinState;
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([bobKey, aliceKey]);
+      expect(state.data.activePipStreamKey).toBe(aliceKey);
+      expect(state.data.focusedUserId).toBe("@alice:example.org");
+    }
+
+    // Stop watching Alice -> removes Alice, advances activePipStreamKey to Bob.
+    await useVoiceStore
+      .getState()
+      .stopWatchingRemoteVideoTrack(aliceIdentity, "TR_ALICE_SCREEN");
+    state = useVoiceStore.getState().joinState;
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([bobKey]);
+      expect(state.data.activePipStreamKey).toBe(bobKey);
+    }
+
+    // A stale snapshot arriving before Rust finishes unsubscribing Alice must NOT re-add Alice.
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 3,
+      participants: [
+        ...baseSnapshot.participants,
+        remoteParticipant(
+          "remote-alice",
+          aliceIdentity,
+          "Alice",
+          "TR_ALICE_SCREEN",
+          "screen_share",
+          "subscribed",
+        ),
+        remoteParticipant(
+          "remote-bob",
+          bobIdentity,
+          "Bob",
+          "TR_BOB_CAM",
+          "camera",
+          "subscribed",
+        ),
+      ],
+    });
+    state = useVoiceStore.getState().joinState;
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([bobKey]);
+      expect(state.data.activePipStreamKey).toBe(bobKey);
+    }
+
+    // Once Bob stops sharing, reconciliation prunes Bob and clears activePipStreamKey.
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 4,
+      participants: [...baseSnapshot.participants],
+    });
+    state = useVoiceStore.getState().joinState;
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([]);
+      expect(state.data.activePipStreamKey).toBeNull();
+    }
+
+    // Subscribed remote publication in snapshot (e.g. 1:1 DM auto-subscribe) is reconciled as watched.
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 5,
+      participants: [
+        ...baseSnapshot.participants,
+        remoteParticipant(
+          "remote-alice",
+          aliceIdentity,
+          "Alice",
+          "TR_ALICE_SCREEN",
+          "screen_share",
+          "subscribed",
+        ),
+      ],
+    });
+    state = useVoiceStore.getState().joinState;
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([aliceKey]);
+      expect(state.data.activePipStreamKey).toBe(aliceKey);
+    }
+
+    // applySessionEnded clears session & watched state.
+    useVoiceStore.getState().applySessionEnded("session-1");
+    expect(useVoiceStore.getState().joinState).toEqual({ status: "uninitialized" });
+
+    // Joining a new room starts with clean watched & focus state.
+    bridgeMocks.joinRoomVoice.mockResolvedValueOnce(
+      nativeJoinResult("!voice-2:example.org", "session-2"),
+    );
+    await useVoiceStore.getState().joinRoom("client-1", "!voice-2:example.org");
+    state = useVoiceStore.getState().joinState;
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([]);
+      expect(state.data.activePipStreamKey).toBeNull();
+      expect(state.data.focusedUserId).toBeNull();
+    }
+  });
+
+  it("rolls back optimistic watched state if watchRemoteVideoTrack IPC rejects", async () => {
+    bridgeMocks.joinRoomVoice.mockResolvedValueOnce(nativeJoinResult());
+    await useVoiceStore.getState().joinRoom("client-1", "!voice:example.org");
+    bridgeMocks.setRoomVoiceRemoteVideoWatched.mockRejectedValueOnce(
+      new Error("unencrypted track rejected"),
+    );
+
+    await expect(
+      useVoiceStore
+        .getState()
+        .watchRemoteVideoTrack("@alice:example.org:ALICE", "TR_UNENC"),
+    ).rejects.toThrow("unencrypted track rejected");
+
+    const state = useVoiceStore.getState().joinState;
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([]);
+      expect(state.data.activePipStreamKey).toBeNull();
+    }
+  });
+
+  it("rolls back watchedVideoStreamKeys, activePipStreamKey, and suppression if stopWatchingRemoteVideoTrack IPC rejects", async () => {
+    const initialJoin = nativeJoinResult("!voice:example.org", "session-1");
+    bridgeMocks.joinRoomVoice.mockResolvedValueOnce(initialJoin);
+    await useVoiceStore.getState().joinRoom("client-1", "!voice:example.org");
+
+    const aliceIdentity = "@alice:example.org:ALICE";
+    const aliceKey = `!voice:example.org:${aliceIdentity}:TR_ALICE_SCREEN`;
+    const baseSnapshot = initialJoin.media;
+
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 2,
+      participants: [
+        ...baseSnapshot.participants,
+        {
+          id: "remote-alice",
+          identity: aliceIdentity,
+          name: "Alice",
+          local: false,
+          state: "active",
+          speaking: false,
+          connection_quality: "excellent",
+          encrypted: true,
+          publications: [
+            {
+              id: "TR_ALICE_SCREEN",
+              name: "screen_share",
+              kind: "video",
+              source: "screen_share",
+              mime_type: "video/av1",
+              muted: false,
+              subscription: "subscribed",
+              encrypted: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    bridgeMocks.setRoomVoiceRemoteVideoWatched.mockRejectedValueOnce(
+      new Error("ipc unwatch failed"),
+    );
+
+    await expect(
+      useVoiceStore
+        .getState()
+        .stopWatchingRemoteVideoTrack(aliceIdentity, "TR_ALICE_SCREEN"),
+    ).rejects.toThrow("ipc unwatch failed");
+
+    // Must immediately restore watched/PiP state so no ghost audio can exist without UI controls.
+    let state = useVoiceStore.getState().joinState;
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([aliceKey]);
+      expect(state.data.activePipStreamKey).toBe(aliceKey);
+    }
+
+    // Subsequent snapshot must NOT be suppressed from reconciling the still-subscribed track.
+    useVoiceStore.getState().applyMediaSnapshot({
+      ...baseSnapshot,
+      revision: 3,
+      participants: [
+        ...baseSnapshot.participants,
+        {
+          id: "remote-alice",
+          identity: aliceIdentity,
+          name: "Alice",
+          local: false,
+          state: "active",
+          speaking: false,
+          connection_quality: "excellent",
+          encrypted: true,
+          publications: [
+            {
+              id: "TR_ALICE_SCREEN",
+              name: "screen_share",
+              kind: "video",
+              source: "screen_share",
+              mime_type: "video/av1",
+              muted: false,
+              subscription: "subscribed",
+              encrypted: true,
+            },
+          ],
+        },
+      ],
+    });
+    state = useVoiceStore.getState().joinState;
+    expect(state.status).toBe("success");
+    if (state.status === "success") {
+      expect(state.data.watchedVideoStreamKeys).toEqual([aliceKey]);
+      expect(state.data.activePipStreamKey).toBe(aliceKey);
+    }
+  });
 });

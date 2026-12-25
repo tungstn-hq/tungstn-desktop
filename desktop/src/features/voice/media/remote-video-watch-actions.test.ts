@@ -123,6 +123,7 @@ describe("voice remote video watch actions", () => {
       participantIdentity: "@alice:example.org:DEVICE",
       trackSid: "TR_VIDEO",
       watched: true,
+      isDeafened: false,
     });
     expect(publicationMocks.withMediaTrackState).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: "session-1" }),
@@ -191,6 +192,45 @@ describe("voice remote video watch actions", () => {
     expect(
       remoteVideoWatchMocks.setRemoteVideoTrackWatchState,
     ).not.toHaveBeenCalled();
+  });
+
+  it("forwards deafened state and suppressed stream keys during browser unwatch", async () => {
+    const suppressed = new Set(["!voice:example.org:@alice:example.org:DEVICE:TR_VIDEO"]);
+    let joinState: VoiceJoinState = {
+      status: "success",
+      data: voiceSession({ isDeafened: true }),
+    };
+    const room = { id: "room-1" } as unknown as Room;
+    const mediaRecovery = {} as VoiceParticipantMediaRecovery;
+    const actions = new VoiceRemoteVideoWatchActions({
+      mediaRecovery,
+      getRoom: () => room,
+      getJoinState: () => joinState,
+      setJoinState: (nextState) => {
+        joinState = nextState;
+      },
+      getSuppressedStreamKeys: () => suppressed,
+      setNativeRemoteVideoWatched: vi.fn(async () => undefined),
+    });
+
+    await actions.stopWatchingRemoteVideoTrack(
+      "@alice:example.org:DEVICE",
+      "TR_VIDEO",
+    );
+
+    expect(
+      remoteVideoWatchMocks.setRemoteVideoTrackWatchState,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        watched: false,
+        isDeafened: true,
+      }),
+    );
+    expect(publicationMocks.withMediaTrackState).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "session-1" }),
+      room,
+      suppressed,
+    );
   });
 
   it("ignores watch changes outside an active room session", async () => {

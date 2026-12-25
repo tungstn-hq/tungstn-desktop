@@ -1,10 +1,11 @@
-import type { Room } from "livekit-client";
+import { Track, type Room } from "livekit-client";
 import * as voipBridge from "@/core/bridge/voip";
 import { playCommonSoundEvent } from "@/features/notifications";
 import {
   applyLocalMicrophoneState,
   type VoiceLocalMicrophoneController,
 } from "./local-microphone";
+import { participantHasWatchedCaptureVideo } from "./remote-video-watch";
 import type { VoiceJoinState } from "../model/voice-types";
 
 interface VoiceLocalMicrophoneActionsOptions {
@@ -153,8 +154,23 @@ export class VoiceLocalMicrophoneActions {
     const room = this.options.getRoom();
     if (!room) return;
     for (const participant of room.remoteParticipants.values()) {
+      const hasWatchedCaptureVideo =
+        enabled
+        && participantHasWatchedCaptureVideo(
+          participant,
+          (videoPub) => videoPub.isSubscribed,
+        );
       for (const publication of participant.audioTrackPublications.values()) {
         publication.setEnabled(enabled);
+        if (publication.source === Track.Source.ScreenShareAudio) {
+          if (enabled) {
+            if (hasWatchedCaptureVideo && !publication.isSubscribed) {
+              publication.setSubscribed?.(true);
+            }
+          } else if (publication.isSubscribed) {
+            publication.setSubscribed?.(false);
+          }
+        }
       }
     }
   }

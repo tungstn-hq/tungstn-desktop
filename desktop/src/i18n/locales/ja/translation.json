@@ -3951,6 +3951,7 @@
       "leaveCall": "通話から退出",
       "mute": "ミュート",
       "muted": "ミュート中",
+      "returnToRoom": "",
       "screenShareOptions": "画面共有オプション",
       "shareScreen": "画面共有",
       "soundboard": "サウンドボード",
@@ -4035,6 +4036,16 @@
       "streamVolumeAdjust": "配信音量、{{value}}%、Enter キーで調整",
       "volume": "音量",
       "volumeAdjust": "音量、{{value}}%、Enter キーで調整"
+    },
+    "pip": {
+      "announcedEnded": "",
+      "announcedShown": "",
+      "announcedStopped": "",
+      "loadingStream": "",
+      "nextStream": "",
+      "previousStream": "",
+      "regionAria": "",
+      "stopWatching": ""
     },
     "preJoin": {
       "manyParticipants_other": "{{count}}人が通話に参加中",
@@ -4173,6 +4184,10 @@
       "stats": {
         "title": "詳細統計情報"
       }
+    },
+    "watchingStrip": {
+      "watching": "",
+      "watchingMultiple": ""
     }
   }
 }

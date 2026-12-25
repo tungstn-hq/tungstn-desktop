@@ -4087,6 +4087,7 @@
       "leaveCall": "Salir de la llamada de voz",
       "mute": "Silenciar",
       "muted": "Silenciado",
+      "returnToRoom": "",
       "screenShareOptions": "Opciones para compartir pantalla",
       "shareScreen": "Compartir pantalla",
       "soundboard": "Panel de sonidos",
@@ -4171,6 +4172,16 @@
       "streamVolumeAdjust": "Volumen de la transmisión, {{value}} %, pulsa Intro para ajustar",
       "volume": "Volumen",
       "volumeAdjust": "Volumen, {{value}} %, pulsa Intro para ajustar"
+    },
+    "pip": {
+      "announcedEnded": "",
+      "announcedShown": "",
+      "announcedStopped": "",
+      "loadingStream": "",
+      "nextStream": "",
+      "previousStream": "",
+      "regionAria": "",
+      "stopWatching": ""
     },
     "preJoin": {
       "manyParticipants_one": "{{count}} persona en la llamada",
@@ -4313,6 +4324,10 @@
       "stats": {
         "title": "Estadísticas para expertos"
       }
+    },
+    "watchingStrip": {
+      "watching": "",
+      "watchingMultiple": ""
     }
   }
 }

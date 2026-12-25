@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
     Lock,
+    MonitorPlay,
     PhoneOff,
+    Volume2,
+    VolumeX,
     Wifi,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import * as roomBridge from "@/core/bridge/rooms";
+import type { MemberInfo } from "@/core/types";
 import { Button } from "@/components/ui/button";
 import {
     Popover,
@@ -19,11 +24,21 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+    applyRemoteParticipantAudioPreference,
+    DEFAULT_REMOTE_PARTICIPANT_AUDIO_PREFERENCE,
+    pickDefaultActivePipStreamKey,
     resolveLocalVoiceAudioState,
+    selectRemoteParticipantCaptureAudioPreference,
+    selectWatchedRemoteStreams,
+    StopWatchingIcon,
+    useRemoteParticipantAudioPreferenceStore,
     useVoiceStore,
     type VoiceSession,
 } from "@/features/voice";
 import { cn } from "@/lib/utils";
+import { matchesMatrixUserIdentity } from "@/shared/matrix-participant-identity";
+import { localPart } from "@/shared/user-presentation";
+import { useClientStore } from "@/stores/client-store";
 import { VoiceSessionControls } from "./voice-session-controls";
 import {
     formatLiveKitServer,
@@ -253,7 +268,9 @@ interface LeftPanelVoiceSectionProps {
     pendingDeafened?: boolean;
     voiceRoomName: string;
     voiceSpaceName: string | null;
+    isViewingVoiceRoom?: boolean;
     showVoiceLatencyTooltip: boolean;
+    onReturnToVoiceRoom?: () => void;
     onOpenVoiceSettings: () => void;
     onRetry?: () => void;
 }
@@ -265,14 +282,88 @@ export function LeftPanelVoiceSection({
     pendingDeafened = false,
     voiceRoomName,
     voiceSpaceName,
+    isViewingVoiceRoom = false,
     showVoiceLatencyTooltip,
+    onReturnToVoiceRoom,
     onOpenVoiceSettings,
     onRetry = () => undefined,
 }: LeftPanelVoiceSectionProps) {
     const { t } = useTranslation();
     const leaveCall = useVoiceStore((s) => s.leaveCall);
+    const stopWatchingRemoteVideoTrack = useVoiceStore((s) => s.stopWatchingRemoteVideoTrack);
+    const setFocusedUserId = useVoiceStore((s) => s.setFocusedUserId);
+    const myUserId = useClientStore((s) => s.myProfile?.user_id ?? null);
+    const [members, setMembers] = useState<MemberInfo[]>([]);
     const isConnected = connectionState === "connected" && session !== null;
     const isConnecting = connectionState === "connecting";
+
+    const watchedRemoteStreams = useMemo(
+        () => selectWatchedRemoteStreams(session, myUserId),
+        [session, myUserId],
+    );
+    const activeWatchedStream = useMemo(() => {
+        if (!session || watchedRemoteStreams.length === 0) return null;
+        const requested = session.activePipStreamKey ?? null;
+        const matched = requested
+            ? watchedRemoteStreams.find((entry) => entry.streamKey === requested)
+            : undefined;
+        if (matched) return matched;
+        const fallbackKey = pickDefaultActivePipStreamKey(
+            session.roomId,
+            watchedRemoteStreams.map((entry) => entry.streamKey),
+            watchedRemoteStreams.map((entry) => entry.publication),
+        );
+        return watchedRemoteStreams.find((entry) => entry.streamKey === fallbackKey)
+            ?? watchedRemoteStreams[0]
+            ?? null;
+    }, [session, watchedRemoteStreams]);
+
+    const sessionClientId = session?.clientId ?? null;
+    const sessionRoomId = session?.roomId ?? null;
+    useEffect(() => {
+        if (!sessionClientId || !sessionRoomId || watchedRemoteStreams.length === 0) {
+            setMembers((prev) => (prev.length === 0 ? prev : []));
+            return;
+        }
+        let cancelled = false;
+        void roomBridge
+            .getRoomMembers(sessionClientId, sessionRoomId)
+            .then((nextMembers) => {
+                if (!cancelled) setMembers(nextMembers);
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [sessionClientId, sessionRoomId, watchedRemoteStreams.length]);
+
+    const watchedStreamerName = useMemo(() => {
+        if (!activeWatchedStream) return "";
+        const member = members.find((entry) =>
+            matchesMatrixUserIdentity(activeWatchedStream.userId, entry.user_id),
+        );
+        const rawName = member?.display_name?.trim();
+        return rawName || localPart(activeWatchedStream.userId);
+    }, [activeWatchedStream, members]);
+
+    const captureAudioPreference = useRemoteParticipantAudioPreferenceStore((state) =>
+        sessionClientId && activeWatchedStream?.userId
+            ? selectRemoteParticipantCaptureAudioPreference(
+                state,
+                sessionClientId,
+                activeWatchedStream.userId,
+            )
+            : DEFAULT_REMOTE_PARTICIPANT_AUDIO_PREFERENCE,
+    );
+    const setCaptureMuted = useRemoteParticipantAudioPreferenceStore((s) => s.setCaptureMuted);
+
+    const extraWatchedCount = Math.max(0, watchedRemoteStreams.length - 1);
+    const canReturnToVoiceRoom = Boolean(!isViewingVoiceRoom && onReturnToVoiceRoom);
+    const returnToVoiceTooltip = t("voice.controls.returnToRoom", {
+        roomName: voiceRoomName,
+        defaultValue: "Return to {{roomName}}",
+    });
+    const roomLocationText = `${voiceRoomName}${voiceSpaceName ? ` / ${voiceSpaceName}` : ""}`;
     let connectionLabel: string = t("voice.status.connectionFailed", {
         defaultValue: "Voice connection failed",
     });
@@ -351,10 +442,24 @@ export function LeftPanelVoiceSection({
                             />
                         )}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                        {voiceRoomName}
-                        {voiceSpaceName ? ` / ${voiceSpaceName}` : ""}
-                    </p>
+                    {canReturnToVoiceRoom ? (
+                        <SimpleTooltip content={returnToVoiceTooltip}>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={onReturnToVoiceRoom}
+                                aria-label={returnToVoiceTooltip}
+                                data-slot="voice-return-to-room-button"
+                                className="block h-auto max-w-full justify-start truncate rounded-xs p-0 text-left text-xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring"
+                            >
+                                {roomLocationText}
+                            </Button>
+                        </SimpleTooltip>
+                    ) : (
+                        <p className="truncate text-xs text-muted-foreground">
+                            {roomLocationText}
+                        </p>
+                    )}
                 </div>
                 <SimpleTooltip content={t("voice.controls.leaveCall", { defaultValue: "Leave voice call" })}>
                     <Button
@@ -369,6 +474,102 @@ export function LeftPanelVoiceSection({
                     </Button>
                 </SimpleTooltip>
             </div>
+
+            {session && activeWatchedStream && (
+                <div
+                    data-slot="voice-watching-strip"
+                    className="flex items-center gap-1.5 border-t border-border/60 bg-muted/35 px-2.5 py-1.5"
+                >
+                    <MonitorPlay
+                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                    />
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                            setFocusedUserId(activeWatchedStream.userId);
+                            onReturnToVoiceRoom?.();
+                        }}
+                        className="h-auto min-w-0 flex-1 justify-start truncate rounded-xs p-0 text-left text-xs font-medium text-foreground hover:bg-transparent hover:underline focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                        {extraWatchedCount > 0
+                            ? t("voice.watchingStrip.watchingMultiple", {
+                                name: watchedStreamerName,
+                                extraCount: extraWatchedCount,
+                                defaultValue: "Watching {{name}} +{{extraCount}}",
+                            })
+                            : t("voice.watchingStrip.watching", {
+                                name: watchedStreamerName,
+                                defaultValue: "Watching {{name}}",
+                            })}
+                    </Button>
+                    {activeWatchedStream.hasCaptureAudio && activeWatchedStream.userId && (
+                        <SimpleTooltip
+                            content={captureAudioPreference.muted
+                                ? t("voice.participants.actions.unmuteStream", { defaultValue: "Unmute stream" })
+                                : t("voice.participants.actions.muteStream", { defaultValue: "Mute stream" })}
+                        >
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={captureAudioPreference.muted
+                                    ? t("voice.participants.actions.unmuteStream", { defaultValue: "Unmute stream" })
+                                    : t("voice.participants.actions.muteStream", { defaultValue: "Mute stream" })}
+                                aria-pressed={captureAudioPreference.muted}
+                                onClick={() => {
+                                    setCaptureMuted(
+                                        session.clientId,
+                                        activeWatchedStream.userId,
+                                        !captureAudioPreference.muted,
+                                    );
+                                    applyRemoteParticipantAudioPreference(
+                                        session.clientId,
+                                        activeWatchedStream.userId,
+                                        [activeWatchedStream.publication.participantIdentity],
+                                    );
+                                }}
+                                className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                            >
+                                {captureAudioPreference.muted ? (
+                                    <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                            </Button>
+                        </SimpleTooltip>
+                    )}
+                    <SimpleTooltip
+                        content={t("voice.pip.stopWatching", {
+                            name: watchedStreamerName,
+                            defaultValue: "Stop watching {{name}}'s stream",
+                        })}
+                    >
+                        <Button
+                            type="button"
+                            variant="destructive-ghost"
+                            size="icon"
+                            aria-label={t("voice.pip.stopWatching", {
+                                name: watchedStreamerName,
+                                defaultValue: "Stop watching {{name}}'s stream",
+                            })}
+                            onClick={() => {
+                                void stopWatchingRemoteVideoTrack(
+                                    activeWatchedStream.publication.participantIdentity,
+                                    activeWatchedStream.publication.trackSid,
+                                ).catch(() => undefined);
+                            }}
+                            className="h-6 w-6 shrink-0"
+                        >
+                            <StopWatchingIcon
+                                stream={activeWatchedStream.publication}
+                                className="h-3.5 w-3.5"
+                            />
+                        </Button>
+                    </SimpleTooltip>
+                </div>
+            )}
 
             <VoiceSessionControls
                 session={controlsSession}

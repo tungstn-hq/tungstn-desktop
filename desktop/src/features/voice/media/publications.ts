@@ -12,6 +12,10 @@ import type {
   VoiceVideoTrack,
   VoiceVideoTrackSource,
 } from "../model/voice-types";
+import {
+  reconcileWatchedVideoState,
+  voiceVideoStreamKey,
+} from "../model/watched-streams";
 
 export function collectParticipants(room: Room): string[] {
   const ids: string[] = [room.localParticipant.identity];
@@ -143,17 +147,54 @@ export function collectAudioTracks(room: Room): VoiceAudioTrack[] {
   ];
 }
 
+export function collectSubscribedRemoteVideoStreamKeys(
+  room: Room,
+  roomId: string,
+): string[] {
+  const keys: string[] = [];
+  for (const participant of room.remoteParticipants.values()) {
+    for (const publication of participant.videoTrackPublications.values()) {
+      if (!isShareableVideoSource(publication.source)) continue;
+      if (publication.isMuted) continue;
+      if (!publication.isSubscribed || !publication.track) continue;
+      if (publication.track.kind !== Track.Kind.Video) continue;
+      keys.push(
+        voiceVideoStreamKey(roomId, {
+          participantIdentity: participant.identity,
+          trackSid: publication.trackSid,
+        }),
+      );
+    }
+  }
+  return keys;
+}
+
 export function withMediaTrackState(
   session: VoiceSession,
   room: Room,
+  suppressedStreamKeys?: ReadonlySet<string>,
 ): VoiceSession {
+  const videoPublications = collectVideoPublications(room);
+  const watchedState = reconcileWatchedVideoState({
+    roomId: session.roomId,
+    existingWatchedKeys: session.watchedVideoStreamKeys,
+    existingActivePipKey: session.activePipStreamKey,
+    videoPublications,
+    subscribedRemoteStreamKeys: collectSubscribedRemoteVideoStreamKeys(
+      room,
+      session.roomId,
+    ),
+    suppressedStreamKeys,
+  });
   return {
     ...session,
     isCameraSharing: room.localParticipant.isCameraEnabled,
     isScreenSharing: room.localParticipant.isScreenShareEnabled,
-    videoPublications: collectVideoPublications(room),
+    videoPublications,
     videoTracks: collectVideoTracks(room),
     audioPublications: collectAudioPublications(room),
     audioTracks: collectAudioTracks(room),
+    watchedVideoStreamKeys: watchedState.watchedVideoStreamKeys,
+    activePipStreamKey: watchedState.activePipStreamKey,
   };
 }

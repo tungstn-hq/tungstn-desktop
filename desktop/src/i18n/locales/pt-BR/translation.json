@@ -4087,6 +4087,7 @@
       "leaveCall": "Sair da chamada de voz",
       "mute": "Silenciar",
       "muted": "Silenciado",
+      "returnToRoom": "",
       "screenShareOptions": "Opções de compartilhamento de tela",
       "shareScreen": "Compartilhar tela",
       "soundboard": "Soundboard",
@@ -4171,6 +4172,16 @@
       "streamVolumeAdjust": "Volume da transmissão, {{value}}%, pressione Enter para ajustar",
       "volume": "Volume",
       "volumeAdjust": "Volume, {{value}}%, pressione Enter para ajustar"
+    },
+    "pip": {
+      "announcedEnded": "",
+      "announcedShown": "",
+      "announcedStopped": "",
+      "loadingStream": "",
+      "nextStream": "",
+      "previousStream": "",
+      "regionAria": "",
+      "stopWatching": ""
     },
     "preJoin": {
       "manyParticipants_one": "{{count}} pessoa na chamada",
@@ -4313,6 +4324,10 @@
       "stats": {
         "title": "Estatísticas para nerds"
       }
+    },
+    "watchingStrip": {
+      "watching": "",
+      "watchingMultiple": ""
     }
   }
 }

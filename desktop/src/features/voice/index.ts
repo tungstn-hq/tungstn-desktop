@@ -7,6 +7,23 @@ export {
 } from "./components/voice-control-menus";
 export { VoiceRoomView } from "./components/voice-room-view";
 export type { VoiceRoomViewProps } from "./components/voice-room-view";
+export {
+  WatchedStreamPip,
+  PIP_CORNER_STORAGE_KEY,
+  PIP_DRAG_THRESHOLD_PX,
+  clampPipDragPosition,
+  resolveNearestPipCorner,
+} from "./components/watched-stream-pip";
+export type { PipCorner, WatchedStreamPipProps } from "./components/watched-stream-pip";
+export { StopWatchingIcon } from "./components/voice-room-stream-icons";
+export {
+  isRemoteVideoPublication,
+  pickDefaultActivePipStreamKey,
+  reconcileWatchedVideoState,
+  selectWatchedRemoteStreams,
+  voiceVideoStreamKey,
+} from "./model/watched-streams";
+export type { WatchedRemoteStreamEntry } from "./model/watched-streams";
 export { canUseNativeScreenShare } from "./media/native-screen-share";
 export {
   detectAvailableVoiceVideoCodecs,
@@ -85,6 +102,7 @@ export {
 } from "./hooks/use-voice-participant-menu-context";
 export { applyRemoteParticipantAudioPreference } from "./media/remote-audio-playback";
 export {
+  DEFAULT_REMOTE_PARTICIPANT_AUDIO_PREFERENCE,
   selectRemoteParticipantAudioPreference,
   selectRemoteParticipantCaptureAudioPreference,
   useRemoteParticipantAudioPreferenceStore,

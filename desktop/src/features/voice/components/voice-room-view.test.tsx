@@ -676,4 +676,56 @@ describe("VoiceRoomView", () => {
       );
     });
   });
+
+  it("preserves watched stream and focused participant across unmount and remount without Watch Stream amnesia", async () => {
+    const room = baseRoom({});
+    const videoTrack = makeVideoTrack();
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id });
+    useVoiceStore.setState({
+      joinState: {
+        status: "success",
+        data: makeSession(room.room_id, videoTrack.value),
+      },
+    });
+
+    await renderVoiceRoomView(context, room.room_id);
+
+    // Watch Alice's stream and focus Alice.
+    await act(async () => {
+      findWatchStreamButton(context.container)?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    expect(findWatchStreamButton(context.container)).toBeNull();
+    expect(context.container.querySelector("video")).not.toBeNull();
+
+    await vi.waitFor(() => {
+      expect(
+        context.container.querySelector('[role="button"][aria-label="Alice"]'),
+      ).not.toBeNull();
+    });
+    await act(async () => {
+      context.container
+        .querySelector('[role="button"][aria-label="Alice"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(
+      context.container.querySelector('button[aria-label="Stop watching"]'),
+    ).not.toBeNull();
+
+    // Simulate navigating away (VoiceRoomView unmounts completely) then returning.
+    await act(async () => {
+      context.root.render(null);
+    });
+    expect(context.container.querySelector("video")).toBeNull();
+
+    await renderVoiceRoomView(context, room.room_id);
+
+    // Must resume directly in focus mode showing the video — never re-prompting "Watch Stream".
+    expect(findWatchStreamButton(context.container)).toBeNull();
+    expect(context.container.querySelector("video")).not.toBeNull();
+    expect(
+      context.container.querySelector('button[aria-label="Stop watching"]'),
+    ).not.toBeNull();
+  });
 });

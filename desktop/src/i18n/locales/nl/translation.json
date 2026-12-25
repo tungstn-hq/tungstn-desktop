@@ -4019,6 +4019,7 @@
       "leaveCall": "Spraakoproep verlaten",
       "mute": "Dempen",
       "muted": "Gedempt",
+      "returnToRoom": "",
       "screenShareOptions": "Opties voor schermdeling",
       "shareScreen": "Scherm delen",
       "soundboard": "Soundboard",
@@ -4103,6 +4104,16 @@
       "streamVolumeAdjust": "Streamvolume, {{value}}%, druk op Enter om aan te passen",
       "volume": "Volume",
       "volumeAdjust": "Volume, {{value}}%, druk op Enter om aan te passen"
+    },
+    "pip": {
+      "announcedEnded": "",
+      "announcedShown": "",
+      "announcedStopped": "",
+      "loadingStream": "",
+      "nextStream": "",
+      "previousStream": "",
+      "regionAria": "",
+      "stopWatching": ""
     },
     "preJoin": {
       "manyParticipants_one": "{{count}} persoon in het gesprek",
@@ -4243,6 +4254,10 @@
       "stats": {
         "title": "Statistieken voor nerds"
       }
+    },
+    "watchingStrip": {
+      "watching": "",
+      "watchingMultiple": ""
     }
   }
 }

@@ -3,7 +3,7 @@ import { RestartUpdateButton } from "./restart-update-button";
  * Main page — 3-pane desktop layout (sidebar + room list + chat view).
  */
 
-import { EventNavigationHost, NavigationHistoryControls, RoomJoinHost, useNavigationRestoration } from "@/features/navigation";
+import { EventNavigationHost, NavigationHistoryControls, openConversation, RoomJoinHost, useNavigationRestoration } from "@/features/navigation";
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useCoreEvents } from "@/hooks/use-core-events";
 import { useNotificationAudioService } from "@/core/events/notification-audio-service";
@@ -22,7 +22,7 @@ import { useCommandHandler } from "@/core/commands/use-command";
 import { AddRoomDialog } from "@/features/room-list";
 import { ContextActionHost } from "@/features/context-actions";
 import { openSecuritySetup, SecuritySetupHost, VerificationBanner, VerificationHost } from "@/features/verification";
-import { useVoiceStore } from "@/features/voice";
+import { useVoiceStore, WatchedStreamPip } from "@/features/voice";
 import { NewChatDialog } from "@/features/direct-messages";
 import { UserInfoPopoverProvider } from "@/features/user-info-popover";
 import type { RoomSummary, SpaceSummary } from "@/core/types";
@@ -158,6 +158,9 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
     const openNewChatDialog = useCallback(() => setNewChatOpen(true), []);
     const closeJoinDialog = useCallback(() => setJoinOpen(false), []);
     const closeNewChatDialog = useCallback(() => setNewChatOpen(false), []);
+    const returnToVoiceRoom = useCallback((clientId: string, roomId: string) => {
+        openConversation(clientId, roomId, undefined, "room");
+    }, []);
 
     const launchNotificationReady = useNotificationClickActions();
     useNavigationRestoration(launchNotificationReady);
@@ -241,6 +244,14 @@ export function MainPage({ sessionRestoreNotice }: { sessionRestoreNotice?: Reac
                                         onAddToSpaceClick={openAddToSpaceDialog}
                                         onOpenSpaceSettings={openActiveSpaceSettings}
                                         onJoinClick={openJoinOrCreateDialog}
+                                        renderOverlay={(presentedVoiceRoomId) => (
+                                            <WatchedStreamPip
+                                                activeRoomId={activeRoomId}
+                                                presentedVoiceRoomId={presentedVoiceRoomId}
+                                                hideWorkspaceBehindSettings={hideWorkspaceBehindSettings}
+                                                onReturnToRoom={returnToVoiceRoom}
+                                            />
+                                        )}
                                     />
                                 </main>
                             </NavigationSurface>

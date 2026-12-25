@@ -9,6 +9,7 @@ interface VoiceRemoteVideoWatchActionsOptions {
   getRoom: () => Room | null;
   getJoinState: () => VoiceJoinState;
   setJoinState: (joinState: VoiceJoinState) => void;
+  getSuppressedStreamKeys?: (sessionId: string) => ReadonlySet<string> | undefined;
   setNativeRemoteVideoWatched: (
     sessionId: string,
     participantIdentity: string,
@@ -60,15 +61,21 @@ export class VoiceRemoteVideoWatchActions {
       participantIdentity,
       trackSid,
       watched,
+      isDeafened: state.data.isDeafened,
     });
     if (!updated) return;
 
     const nextState = this.options.getJoinState();
     const nextRoom = this.options.getRoom();
     if (nextState.status !== "success" || !nextRoom) return;
+    const suppressedStreamKeys = this.options.getSuppressedStreamKeys?.(
+      nextState.data.sessionId,
+    );
     this.options.setJoinState({
       status: "success",
-      data: withMediaTrackState(nextState.data, nextRoom),
+      data: suppressedStreamKeys
+        ? withMediaTrackState(nextState.data, nextRoom, suppressedStreamKeys)
+        : withMediaTrackState(nextState.data, nextRoom),
     });
   }
 }

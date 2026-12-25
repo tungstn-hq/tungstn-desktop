@@ -78,6 +78,12 @@ export interface VoiceSession {
   audioTracks: VoiceAudioTrack[];
   /** Latest SDK-free state from the Rust-owned LiveKit session. */
   nativeMedia?: VoipMediaSessionSnapshot;
+  /** Ordered list (most recently watched last) of `${roomId}:${participantIdentity}:${trackSid}` keys. */
+  watchedVideoStreamKeys?: string[];
+  /** Currently displayed stream key in the in-app PiP overlay. */
+  activePipStreamKey?: string | null;
+  /** Session-scoped focused participant user ID in VoiceRoomView. */
+  focusedUserId?: string | null;
   /** Wall-clock timestamp (ms) when the local user finished connecting to this session. */
   joinedAtMs?: number;
 }
@@ -223,6 +229,8 @@ export interface VoiceState {
     participantIdentity: string,
     trackSid: string,
   ) => Promise<void>;
+  setFocusedUserId: (userId: string | null) => void;
+  setActivePipStreamKey: (streamKey: string | null) => void;
   setPushToTalkConfigured: (configured: boolean) => Promise<void>;
   setPushToTalkActive: (active: boolean) => Promise<void>;
   refreshVoiceConnectionStats: () => Promise<void>;

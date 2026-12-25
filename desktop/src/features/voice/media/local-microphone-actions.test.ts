@@ -1,4 +1,4 @@
-import type { Room } from "livekit-client";
+import { Track, type Room } from "livekit-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VoiceLocalMicrophoneActions } from "./local-microphone-actions";
 import { VoiceLocalMicrophoneController } from "./local-microphone";
@@ -255,5 +255,89 @@ describe("voice local microphone actions", () => {
       isPushToTalkActive: false,
       isTransmitting: false,
     });
+  });
+
+  it("re-subscribes ScreenShareAudio on undeafen only when remote video is watched and unsubscribes it on deafen", async () => {
+    let joinState: VoiceJoinState = {
+      status: "success",
+      data: voiceSession({ isDeafened: true, isMuted: true }),
+    };
+    const microphone = new VoiceLocalMicrophoneController();
+    const watchedScreenAudio = {
+      source: Track.Source.ScreenShareAudio,
+      isSubscribed: false,
+      setEnabled: vi.fn(),
+      setSubscribed: vi.fn((subscribed: boolean) => {
+        watchedScreenAudio.isSubscribed = subscribed;
+      }),
+    };
+    const unwatchedScreenAudio = {
+      source: Track.Source.ScreenShareAudio,
+      isSubscribed: false,
+      setEnabled: vi.fn(),
+      setSubscribed: vi.fn((subscribed: boolean) => {
+        unwatchedScreenAudio.isSubscribed = subscribed;
+      }),
+    };
+    const room = {
+      localParticipant: {
+        setMicrophoneEnabled: vi.fn(async () => undefined),
+      },
+      remoteParticipants: new Map([
+        [
+          "@alice:example.org:DEVICE",
+          {
+            videoTrackPublications: new Map([
+              [
+                "TR_ALICE_SCREEN",
+                {
+                  source: Track.Source.ScreenShare,
+                  isMuted: false,
+                  isSubscribed: true,
+                },
+              ],
+            ]),
+            audioTrackPublications: new Map([
+              ["TR_ALICE_AUDIO", watchedScreenAudio],
+            ]),
+          },
+        ],
+        [
+          "@bob:example.org:DEVICE",
+          {
+            videoTrackPublications: new Map([
+              [
+                "TR_BOB_SCREEN",
+                {
+                  source: Track.Source.ScreenShare,
+                  isMuted: false,
+                  isSubscribed: false,
+                },
+              ],
+            ]),
+            audioTrackPublications: new Map([
+              ["TR_BOB_AUDIO", unwatchedScreenAudio],
+            ]),
+          },
+        ],
+      ]),
+    } as unknown as Room;
+
+    const actions = new VoiceLocalMicrophoneActions({
+      microphone,
+      getRoom: () => room,
+      getJoinState: () => joinState,
+      setJoinState: (nextState) => {
+        joinState = nextState;
+      },
+    });
+
+    await actions.setDeafened(false);
+    expect(watchedScreenAudio.setSubscribed).toHaveBeenCalledWith(true);
+    expect(unwatchedScreenAudio.setSubscribed).not.toHaveBeenCalled();
+
+    await actions.setDeafened(true);
+    expect(watchedScreenAudio.setSubscribed).toHaveBeenLastCalledWith(false);
+    expect(unwatchedScreenAudio.setSubscribed).not.toHaveBeenCalled();
   });
 });

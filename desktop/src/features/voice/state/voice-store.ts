@@ -58,6 +58,10 @@ import {
   applyNativeParticipantMemberships,
 } from "../session/session";
 import type { PendingVoiceFocusConsent, VoiceState } from "../model/voice-types";
+import {
+  pickDefaultActivePipStreamKey,
+  voiceVideoStreamKey,
+} from "../model/watched-streams";
 import { useNativeMediaRuntimeStore } from "./native-media-runtime-store";
 import { useRemoteParticipantAudioPreferenceStore } from "./remote-participant-audio-preferences";
 import { useTrustedVoiceFocusStore } from "./trusted-voice-focus-store";
@@ -79,6 +83,10 @@ const _activeLiveKitSession = new ActiveLiveKitSession({
   localMicrophone: _localMicrophone,
   mediaRecovery: _participantMediaRecovery,
   releaseRemoteAudioElements,
+  isDeafened: () => {
+    const state = useVoiceStore.getState().joinState;
+    return state.status === "success" && state.data.isDeafened;
+  },
 });
 let _connectionStatsActions: VoiceConnectionStatsActions;
 let _localMicrophoneActions: VoiceLocalMicrophoneActions;
@@ -88,6 +96,7 @@ let _sessionJoinActions: VoiceSessionJoinActions;
 let _sessionLifecycleActions: VoiceSessionLifecycleActions;
 const _bufferedMediaSnapshotsBySessionId = new Map<string, VoipMediaSessionSnapshot>();
 const _declinedSubscriberFocusOriginsBySession = new Map<string, Set<string>>();
+const _recentlyUnwatchedStreamKeysBySessionId = new Map<string, Set<string>>();
 const _remoteMuteSyncByKey = new Map<string, { latestMuted: boolean }>();
 interface PendingUnresolvedJoinEntry {
   previousKeys: Set<string>;
@@ -105,6 +114,7 @@ function clearSubscriberFocusConsentState(sessionId?: string): void {
   if (sessionId) {
     _bufferedMediaSnapshotsBySessionId.delete(sessionId);
     _declinedSubscriberFocusOriginsBySession.delete(sessionId);
+    _recentlyUnwatchedStreamKeysBySessionId.delete(sessionId);
     _pendingUnresolvedJoinCueBySessionId.delete(sessionId);
     _subscriberConsentQueue = _subscriberConsentQueue.filter(
       (entry) => entry.sessionId !== sessionId,
@@ -117,6 +127,7 @@ function clearSubscriberFocusConsentState(sessionId?: string): void {
   }
   _bufferedMediaSnapshotsBySessionId.clear();
   _declinedSubscriberFocusOriginsBySession.clear();
+  _recentlyUnwatchedStreamKeysBySessionId.clear();
   _pendingUnresolvedJoinCueBySessionId.clear();
   _subscriberConsentQueue = [];
   if (useVoiceStore.getState().pendingFocusConsent?.kind === "subscriber") {
@@ -530,17 +541,223 @@ export const useVoiceStore = create<VoiceState>((_set, get) => ({
   setScreenSharing: (enabled, options) =>
     _localMediaActions.setScreenSharing(enabled, options),
 
-  watchRemoteVideoTrack: (participantIdentity, trackSid) =>
-    _remoteVideoWatchActions.watchRemoteVideoTrack(
-      participantIdentity,
-      trackSid,
-    ),
+  watchRemoteVideoTrack: async (participantIdentity, trackSid) => {
+    const state = get().joinState;
+    const optimisticSessionId =
+      state.status === "success" ? state.data.sessionId : null;
+    const optimisticKey =
+      state.status === "success"
+        ? voiceVideoStreamKey(state.data.roomId, {
+          participantIdentity,
+          trackSid,
+        })
+        : null;
+    const hadKeyBefore =
+      state.status === "success" && optimisticKey
+        ? (state.data.watchedVideoStreamKeys ?? []).includes(optimisticKey)
+        : false;
+    if (state.status === "success" && optimisticKey) {
+      _recentlyUnwatchedStreamKeysBySessionId
+        .get(state.data.sessionId)
+        ?.delete(optimisticKey);
+      const existingKeys = state.data.watchedVideoStreamKeys ?? [];
+      const nextWatchedKeys = [
+        ...existingKeys.filter((entry) => entry !== optimisticKey),
+        optimisticKey,
+      ];
+      useVoiceStore.setState({
+        joinState: {
+          ...state,
+          data: {
+            ...state.data,
+            watchedVideoStreamKeys: nextWatchedKeys,
+            activePipStreamKey: optimisticKey,
+          },
+        },
+      });
+    }
+    try {
+      await _remoteVideoWatchActions.watchRemoteVideoTrack(
+        participantIdentity,
+        trackSid,
+      );
+    } catch (error) {
+      const current = get().joinState;
+      if (
+        !hadKeyBefore
+        && optimisticSessionId
+        && optimisticKey
+        && current.status === "success"
+        && current.data.sessionId === optimisticSessionId
+      ) {
+        const rolledBackKeys = (current.data.watchedVideoStreamKeys ?? []).filter(
+          (entry) => entry !== optimisticKey,
+        );
+        const nextActivePip =
+          (current.data.activePipStreamKey ?? null) === optimisticKey
+            ? pickDefaultActivePipStreamKey(
+              current.data.roomId,
+              rolledBackKeys,
+              current.data.videoPublications,
+            )
+            : (current.data.activePipStreamKey ?? null);
+        useVoiceStore.setState({
+          joinState: {
+            ...current,
+            data: {
+              ...current.data,
+              watchedVideoStreamKeys: rolledBackKeys,
+              activePipStreamKey: nextActivePip,
+            },
+          },
+        });
+      }
+      throw error;
+    }
+  },
 
-  stopWatchingRemoteVideoTrack: (participantIdentity, trackSid) =>
-    _remoteVideoWatchActions.stopWatchingRemoteVideoTrack(
-      participantIdentity,
-      trackSid,
-    ),
+  stopWatchingRemoteVideoTrack: async (participantIdentity, trackSid) => {
+    const state = get().joinState;
+    const optimisticSessionId =
+      state.status === "success" ? state.data.sessionId : null;
+    const optimisticKey =
+      state.status === "success"
+        ? voiceVideoStreamKey(state.data.roomId, {
+          participantIdentity,
+          trackSid,
+        })
+        : null;
+    const hadKeyBefore =
+      state.status === "success" && optimisticKey
+        ? (state.data.watchedVideoStreamKeys ?? []).includes(optimisticKey)
+        : false;
+    const wasActivePipBefore =
+      state.status === "success" && optimisticKey
+        ? (state.data.activePipStreamKey ?? null) === optimisticKey
+        : false;
+    if (state.status === "success" && optimisticKey) {
+      let suppressed = _recentlyUnwatchedStreamKeysBySessionId.get(
+        state.data.sessionId,
+      );
+      if (!suppressed) {
+        suppressed = new Set<string>();
+        _recentlyUnwatchedStreamKeysBySessionId.set(
+          state.data.sessionId,
+          suppressed,
+        );
+      }
+      suppressed.add(optimisticKey);
+      const existingKeys = state.data.watchedVideoStreamKeys ?? [];
+      const nextWatchedKeys = existingKeys.filter(
+        (entry) => entry !== optimisticKey,
+      );
+      const currentActivePip = state.data.activePipStreamKey ?? null;
+      const nextActivePip =
+        currentActivePip === optimisticKey
+          ? pickDefaultActivePipStreamKey(
+            state.data.roomId,
+            nextWatchedKeys,
+            state.data.videoPublications,
+          )
+          : currentActivePip;
+      useVoiceStore.setState({
+        joinState: {
+          ...state,
+          data: {
+            ...state.data,
+            watchedVideoStreamKeys: nextWatchedKeys,
+            activePipStreamKey: nextActivePip,
+          },
+        },
+      });
+    }
+    try {
+      await _remoteVideoWatchActions.stopWatchingRemoteVideoTrack(
+        participantIdentity,
+        trackSid,
+      );
+    } catch (error) {
+      if (optimisticSessionId && optimisticKey) {
+        const suppressed =
+          _recentlyUnwatchedStreamKeysBySessionId.get(optimisticSessionId);
+        if (suppressed) {
+          suppressed.delete(optimisticKey);
+          if (suppressed.size === 0) {
+            _recentlyUnwatchedStreamKeysBySessionId.delete(optimisticSessionId);
+          }
+        }
+      }
+      const current = get().joinState;
+      if (
+        hadKeyBefore
+        && optimisticSessionId
+        && optimisticKey
+        && current.status === "success"
+        && current.data.sessionId === optimisticSessionId
+      ) {
+        const publicationStillActive = current.data.videoPublications.some(
+          (publication) =>
+            voiceVideoStreamKey(current.data.roomId, publication)
+            === optimisticKey,
+        );
+        if (publicationStillActive) {
+          const existingKeys = current.data.watchedVideoStreamKeys ?? [];
+          const restoredKeys = existingKeys.includes(optimisticKey)
+            ? existingKeys
+            : [...existingKeys, optimisticKey];
+          const restoredActivePip = wasActivePipBefore
+            ? optimisticKey
+            : (current.data.activePipStreamKey
+              ?? pickDefaultActivePipStreamKey(
+                current.data.roomId,
+                restoredKeys,
+                current.data.videoPublications,
+              ));
+          useVoiceStore.setState({
+            joinState: {
+              ...current,
+              data: {
+                ...current.data,
+                watchedVideoStreamKeys: restoredKeys,
+                activePipStreamKey: restoredActivePip,
+              },
+            },
+          });
+        }
+      }
+      throw error;
+    }
+  },
+
+  setFocusedUserId: (userId) => {
+    const state = get().joinState;
+    if (state.status !== "success") return;
+    if ((state.data.focusedUserId ?? null) === userId) return;
+    useVoiceStore.setState({
+      joinState: {
+        ...state,
+        data: {
+          ...state.data,
+          focusedUserId: userId,
+        },
+      },
+    });
+  },
+
+  setActivePipStreamKey: (streamKey) => {
+    const state = get().joinState;
+    if (state.status !== "success") return;
+    if ((state.data.activePipStreamKey ?? null) === streamKey) return;
+    useVoiceStore.setState({
+      joinState: {
+        ...state,
+        data: {
+          ...state.data,
+          activePipStreamKey: streamKey,
+        },
+      },
+    });
+  },
 
   setPushToTalkConfigured: (configured) =>
     _localMicrophoneActions.setPushToTalkConfigured(configured),
@@ -606,7 +823,42 @@ export const useVoiceStore = create<VoiceState>((_set, get) => ({
     ) {
       return;
     }
-    const nextSession = applyNativeMediaSnapshot(state.data, snapshot);
+    const suppressed = _recentlyUnwatchedStreamKeysBySessionId.get(
+      snapshot.session_id,
+    );
+    if (suppressed && suppressed.size > 0) {
+      const subscribedNow = new Set<string>();
+      for (const participant of snapshot.participants) {
+        if (participant.local) continue;
+        for (const publication of participant.publications) {
+          if (
+            publication.kind === "video"
+            && !publication.muted
+            && publication.subscription === "subscribed"
+          ) {
+            subscribedNow.add(
+              voiceVideoStreamKey(state.data.roomId, {
+                participantIdentity: participant.identity,
+                trackSid: publication.id,
+              }),
+            );
+          }
+        }
+      }
+      for (const key of [...suppressed]) {
+        if (!subscribedNow.has(key)) {
+          suppressed.delete(key);
+        }
+      }
+      if (suppressed.size === 0) {
+        _recentlyUnwatchedStreamKeysBySessionId.delete(snapshot.session_id);
+      }
+    }
+    const nextSession = applyNativeMediaSnapshot(
+      state.data,
+      snapshot,
+      _recentlyUnwatchedStreamKeysBySessionId.get(snapshot.session_id),
+    );
     useVoiceStore.setState({
       joinState: {
         ...state,
@@ -859,6 +1111,8 @@ _remoteVideoWatchActions = new VoiceRemoteVideoWatchActions({
   getRoom: () => _activeLiveKitSession.getRoom(),
   getJoinState: () => useVoiceStore.getState().joinState,
   setJoinState: (joinState) => useVoiceStore.setState({ joinState }),
+  getSuppressedStreamKeys: (sessionId) =>
+    _recentlyUnwatchedStreamKeysBySessionId.get(sessionId),
   setNativeRemoteVideoWatched: (
     sessionId,
     participantIdentity,

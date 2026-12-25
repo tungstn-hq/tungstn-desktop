@@ -14,8 +14,10 @@ import { cn } from "@/lib/utils";
 export interface StreamAudioControlsProps {
   muted: boolean;
   volumePercent: number;
+  inline?: boolean;
   avoidStageControlOverlay?: boolean;
   hasStageMediaError?: boolean;
+  onPopoverOpenChange?: (open: boolean) => void;
   onToggleMute: () => void;
   onVolumeChange: (volumePercent: number) => void;
 }
@@ -48,13 +50,20 @@ function stopKeyPropagation(event: KeyboardEvent<HTMLElement>) {
 export function StreamAudioControls({
   muted,
   volumePercent,
+  inline = false,
   avoidStageControlOverlay = false,
   hasStageMediaError = false,
+  onPopoverOpenChange,
   onToggleMute,
   onVolumeChange,
 }: StreamAudioControlsProps) {
   const { t } = useTranslation();
   const [volumeOpen, setVolumeOpen] = useState(false);
+
+  const handleVolumeOpenChange = (open: boolean) => {
+    setVolumeOpen(open);
+    onPopoverOpenChange?.(open);
+  };
 
   const muteTooltip = muted
     ? t("voice.participants.actions.unmuteStream", { defaultValue: "Unmute stream" })
@@ -76,17 +85,25 @@ export function StreamAudioControls({
       data-slot="stream-audio-controls"
       data-volume-popover-open={volumeOpen}
       onClick={stopClickPropagation}
+      onPointerDown={inline ? stopPointerPropagation : undefined}
       onKeyDown={stopKeyPropagation}
-      className={cn(
-        "pointer-events-none absolute left-1/2 z-10 -translate-x-1/2",
-        bottomOffsetClass,
-        "translate-y-1 opacity-0 transition-all duration-200",
-        "group-hover/tile:pointer-events-auto group-hover/tile:translate-y-0 group-hover/tile:opacity-100",
-        "group-focus-within/tile:pointer-events-auto group-focus-within/tile:translate-y-0 group-focus-within/tile:opacity-100",
-        volumeOpen && "pointer-events-auto translate-y-0 opacity-100",
-      )}
+      className={inline
+        ? "relative z-10 inline-flex items-center"
+        : cn(
+          "pointer-events-none absolute left-1/2 z-10 -translate-x-1/2",
+          bottomOffsetClass,
+          "translate-y-1 opacity-0 transition-all duration-200",
+          "group-hover/tile:pointer-events-auto group-hover/tile:translate-y-0 group-hover/tile:opacity-100",
+          "group-focus-within/tile:pointer-events-auto group-focus-within/tile:translate-y-0 group-focus-within/tile:opacity-100",
+          volumeOpen && "pointer-events-auto translate-y-0 opacity-100",
+        )}
     >
-      <div className="bg-card/95 text-card-foreground flex items-center rounded-full border border-border p-1 shadow-lg backdrop-blur-sm">
+      <div
+        className={cn(
+          "bg-card/95 text-card-foreground flex items-center rounded-full border border-border shadow-lg backdrop-blur-sm",
+          inline ? "p-0.5" : "p-1",
+        )}
+      >
         <div className="flex items-center gap-px overflow-hidden rounded-full">
           <SimpleTooltip content={muteTooltip}>
             <Button
@@ -100,12 +117,15 @@ export function StreamAudioControls({
               onKeyDown={stopKeyPropagation}
               aria-label={muteTooltip}
               aria-pressed={muted}
-              className="h-9 w-9 rounded-r-none focus-visible:ring-inset"
+              className={cn(
+                "rounded-r-none focus-visible:ring-inset",
+                inline ? "h-7 w-7" : "h-9 w-9",
+              )}
             >
               {renderStreamAudioIcon(muted, volumePercent)}
             </Button>
           </SimpleTooltip>
-          <Popover modal={false} open={volumeOpen} onOpenChange={setVolumeOpen}>
+          <Popover modal={false} open={volumeOpen} onOpenChange={handleVolumeOpenChange}>
             <PopoverTrigger asChild>
               <Button
                 type="button"
@@ -115,7 +135,10 @@ export function StreamAudioControls({
                 onKeyDown={stopKeyPropagation}
                 aria-label={adjustVolumeLabel}
                 aria-expanded={volumeOpen}
-                className="h-9 w-6 shrink-0 rounded-l-none rounded-r-full focus-visible:ring-inset"
+                className={cn(
+                  "shrink-0 rounded-l-none rounded-r-full focus-visible:ring-inset",
+                  inline ? "h-7 w-5" : "h-9 w-6",
+                )}
               >
                 <ChevronDown
                   className={cn(

@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo, type ReactNode } from "react";
 import type { RoomSummary } from "@/core/types";
 import { currentRoomSwitchIdentity } from "@/core/performance/room-switch-performance";
 import { RoomLoadingView } from "@/features/timeline";
@@ -17,6 +17,7 @@ interface ActiveContentCoordinatorProps {
     onOpenRoomSettings: (roomId: string) => void;
     onOpenSpaceSettings: () => void;
     onOpenVoiceSettings: () => void;
+    renderOverlay?: (presentedVoiceRoomId: string | null) => ReactNode;
     shouldShowVoiceRoom: boolean;
 }
 
@@ -30,6 +31,7 @@ export function ActiveContentCoordinator({
     onOpenRoomSettings,
     onOpenSpaceSettings,
     onOpenVoiceSettings,
+    renderOverlay,
     shouldShowVoiceRoom,
 }: ActiveContentCoordinatorProps) {
     const requestedPresentation = useMemo(() => ({
@@ -53,31 +55,35 @@ export function ActiveContentCoordinator({
     const presentedShouldShowVoiceRoom = roomPresentationPending
         ? presentedPresentation.shouldShowVoiceRoom
         : shouldShowVoiceRoom;
+    const presentedVoiceRoomId = presentedShouldShowVoiceRoom ? presentedRoomId : null;
 
     return (
-        <ActiveContentFrame
-            presentationPending={roomPresentationPending}
-            content={(
-                <ActiveMainContent
-                    activeRoomId={presentedRoomId}
-                    activeSpaceId={activeSpaceId}
-                    activeMetaSpace={activeMetaSpace}
-                    shouldShowVoiceRoom={presentedShouldShowVoiceRoom}
-                    presentationGeneration={presentationGeneration}
-                    onOpenRoomSettings={onOpenRoomSettings}
-                    onOpenVoiceSettings={onOpenVoiceSettings}
-                    onAddToSpaceClick={onAddToSpaceClick}
-                    onOpenSpaceSettings={onOpenSpaceSettings}
-                    onJoinClick={onJoinClick}
-                />
-            )}
-            loadingContent={roomPresentationPending && activeRoom ? (
-                <RoomLoadingView
-                    generation={requestedPresentation.generation}
-                    room={activeRoom}
-                    onOpenRoomSettings={onOpenRoomSettings}
-                />
-            ) : undefined}
-        />
+        <>
+            <ActiveContentFrame
+                presentationPending={roomPresentationPending}
+                content={(
+                    <ActiveMainContent
+                        activeRoomId={presentedRoomId}
+                        activeSpaceId={activeSpaceId}
+                        activeMetaSpace={activeMetaSpace}
+                        shouldShowVoiceRoom={presentedShouldShowVoiceRoom}
+                        presentationGeneration={presentationGeneration}
+                        onOpenRoomSettings={onOpenRoomSettings}
+                        onOpenVoiceSettings={onOpenVoiceSettings}
+                        onAddToSpaceClick={onAddToSpaceClick}
+                        onOpenSpaceSettings={onOpenSpaceSettings}
+                        onJoinClick={onJoinClick}
+                    />
+                )}
+                loadingContent={roomPresentationPending && activeRoom ? (
+                    <RoomLoadingView
+                        generation={requestedPresentation.generation}
+                        room={activeRoom}
+                        onOpenRoomSettings={onOpenRoomSettings}
+                    />
+                ) : undefined}
+            />
+            {renderOverlay?.(presentedVoiceRoomId)}
+        </>
     );
 }

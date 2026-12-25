@@ -4,6 +4,7 @@ import {
   type RemoteTrackPublication,
   type Room,
 } from "livekit-client";
+import { participantHasWatchedCaptureVideo } from "../media/remote-video-watch";
 
 const DEFAULT_PARTICIPANT_MEDIA_RECOVERY_DELAY_MS = 250;
 const DEFAULT_PARTICIPANT_MEDIA_RECOVERY_MAX_ATTEMPTS = 4;
@@ -67,6 +68,7 @@ interface RecoverRemoteParticipantMediaOptions {
   sessionId: string | null;
   activeSessionId: string | null;
   attempt?: number;
+  isDeafened?: boolean;
 }
 
 function remoteVideoSubscriptionKey(
@@ -140,6 +142,7 @@ export class VoiceParticipantMediaRecovery {
     sessionId,
     activeSessionId,
     attempt = 0,
+    isDeafened = false,
   }: RecoverRemoteParticipantMediaOptions): void {
     if (!room || !sessionId || sessionId !== activeSessionId) return;
     const timerKey = `${sessionId}:${participantIdentity}`;
@@ -168,6 +171,7 @@ export class VoiceParticipantMediaRecovery {
             sessionId,
             activeSessionId,
             attempt: attempt + 1,
+            isDeafened,
           });
         }, this.recoveryDelayMs);
         this.timers.set(timerKey, timer);
@@ -195,6 +199,29 @@ export class VoiceParticipantMediaRecovery {
         )
       ) {
         return false;
+      }
+      if (
+        publication.kind === Track.Kind.Audio &&
+        publication.source === Track.Source.ScreenShareAudio
+      ) {
+        if (isDeafened) {
+          return false;
+        }
+        const hasWatchedVideo = participantHasWatchedCaptureVideo(
+          participant,
+          (videoPub) =>
+            videoPub.isSubscribed
+            && !this.manuallyUnwatchedRemoteVideoTracks.has(
+              remoteVideoSubscriptionKey(
+                sessionId,
+                participant.identity,
+                videoPub.trackSid,
+              ),
+            ),
+        );
+        if (!hasWatchedVideo) {
+          return false;
+        }
       }
       return true;
     });

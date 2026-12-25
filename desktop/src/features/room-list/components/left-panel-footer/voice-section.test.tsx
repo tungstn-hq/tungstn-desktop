@@ -3,7 +3,17 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useVoiceStore, type VoiceSession } from "@/features/voice";
+import { Track } from "livekit-client";
+import {
+  selectRemoteParticipantCaptureAudioPreference,
+  useRemoteParticipantAudioPreferenceStore,
+  useVoiceStore,
+  voiceVideoStreamKey,
+  type VoiceSession,
+} from "@/features/voice";
+import * as roomBridge from "@/core/bridge/rooms";
+import { MemberPresence, MemberRole } from "@/core/types";
+import { useClientStore } from "@/stores/client-store";
 import { LeftPanelVoiceSection } from "./voice-section";
 import {
   formatVoiceEncryptionStatus,
@@ -332,5 +342,210 @@ describe("left panel voice status", () => {
     ).not.toBeNull();
     expect(refreshVoiceConnectionStats).toHaveBeenCalledTimes(2);
     expect(voiceSessionControlsRenderSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns the room/space header into a clickable return button only when away from the voice room", async () => {
+    const onReturnToVoiceRoom = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={voiceSession()}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName="Team Space"
+          isViewingVoiceRoom={false}
+          onReturnToVoiceRoom={onReturnToVoiceRoom}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    const returnBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="voice-return-to-room-button"]',
+    );
+    expect(returnBtn).not.toBeNull();
+    expect(returnBtn?.textContent).toBe("Voice Lounge / Team Space");
+    expect(returnBtn?.getAttribute("aria-label")).toBe("Return to Voice Lounge");
+
+    await act(async () => {
+      returnBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onReturnToVoiceRoom).toHaveBeenCalledTimes(1);
+
+    // When already viewing the voice room, render static text instead of a button.
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={voiceSession()}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName="Team Space"
+          isViewingVoiceRoom
+          onReturnToVoiceRoom={onReturnToVoiceRoom}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      container.querySelector('[data-slot="voice-return-to-room-button"]'),
+    ).toBeNull();
+    expect(container.textContent).toContain("Voice Lounge / Team Space");
+  });
+
+  it("renders a compact Watching strip with mute and stop-watching controls when watching remote streams", async () => {
+    const getRoomMembersSpy = vi
+      .spyOn(roomBridge, "getRoomMembers")
+      .mockResolvedValue([
+        {
+          user_id: "@alice:example.org",
+          display_name: "Alice",
+          avatar_url: null,
+          role: MemberRole.Member,
+          presence: MemberPresence.Online,
+          power_level: 0,
+          is_creator: false,
+        },
+        {
+          user_id: "@bob:example.org",
+          display_name: "Bob",
+          avatar_url: null,
+          role: MemberRole.Member,
+          presence: MemberPresence.Online,
+          power_level: 0,
+          is_creator: false,
+        },
+      ]);
+    const stopWatchingSpy = vi.fn(async () => undefined);
+    const setFocusedUserIdSpy = vi.fn();
+    const onReturnToVoiceRoom = vi.fn();
+    const originalStopWatching = useVoiceStore.getState().stopWatchingRemoteVideoTrack;
+    const originalSetFocused = useVoiceStore.getState().setFocusedUserId;
+
+    useClientStore.setState({
+      myProfile: {
+        user_id: "@me:example.org",
+        device_id: "ME",
+        display_name: "Me",
+        avatar_url: null,
+        profile_status: null,
+        profile_bio: null,
+        username_style: null,
+        username_style_state: "absent",
+        banner_url: null,
+        member_card_background: null,
+        member_card_background_state: "absent",
+      },
+    });
+    useRemoteParticipantAudioPreferenceStore.setState({
+      preferencesByAccount: {},
+      capturePreferencesByAccount: {},
+    });
+    useVoiceStore.setState({
+      stopWatchingRemoteVideoTrack: stopWatchingSpy,
+      setFocusedUserId: setFocusedUserIdSpy,
+    });
+
+    const aliceKey = voiceVideoStreamKey("!voice:example.org", {
+      participantIdentity: "@alice:example.org:ALICE",
+      trackSid: "TR_ALICE",
+    });
+    const bobKey = voiceVideoStreamKey("!voice:example.org", {
+      participantIdentity: "@bob:example.org:BOB",
+      trackSid: "TR_BOB",
+    });
+
+    const watchingSession: VoiceSession = {
+      ...voiceSession(),
+      participants: [
+        "@me:example.org",
+        "@alice:example.org:ALICE",
+        "@bob:example.org:BOB",
+      ],
+      participantUserIds: {
+        "@me:example.org": "@me:example.org",
+        "@alice:example.org:ALICE": "@alice:example.org",
+        "@bob:example.org:BOB": "@bob:example.org",
+      },
+      videoPublications: [
+        {
+          participantIdentity: "@alice:example.org:ALICE",
+          trackSid: "TR_ALICE",
+          source: Track.Source.ScreenShare,
+        },
+        {
+          participantIdentity: "@bob:example.org:BOB",
+          trackSid: "TR_BOB",
+          source: Track.Source.Camera,
+        },
+      ],
+      audioPublications: [
+        {
+          participantIdentity: "@alice:example.org:ALICE",
+          trackSid: "TR_ALICE_AUDIO",
+          source: Track.Source.ScreenShareAudio,
+        },
+      ],
+      watchedVideoStreamKeys: [aliceKey, bobKey],
+      activePipStreamKey: aliceKey,
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          <LeftPanelVoiceSection
+            session={watchingSession}
+            voiceRoomName="Voice Lounge"
+            voiceSpaceName={null}
+            isViewingVoiceRoom={false}
+            onReturnToVoiceRoom={onReturnToVoiceRoom}
+            showVoiceLatencyTooltip
+            onOpenVoiceSettings={() => undefined}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      const strip = container.querySelector('[data-slot="voice-watching-strip"]');
+      expect(strip).not.toBeNull();
+      expect(strip?.textContent).toContain("Watching Alice +1");
+
+      // Inline mute stream toggles capture audio preference.
+      const muteBtn = strip?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Mute stream"]',
+      );
+      expect(muteBtn).not.toBeNull();
+      await act(async () => {
+        muteBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(
+        selectRemoteParticipantCaptureAudioPreference(
+          useRemoteParticipantAudioPreferenceStore.getState(),
+          "client-1",
+          "@alice:example.org",
+        ).muted,
+      ).toBe(true);
+
+      // Stop watching button calls stopWatchingRemoteVideoTrack.
+      const stopBtn = strip?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Stop watching Alice\'s stream"]',
+      );
+      expect(stopBtn).not.toBeNull();
+      await act(async () => {
+        stopBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(stopWatchingSpy).toHaveBeenCalledWith(
+        "@alice:example.org:ALICE",
+        "TR_ALICE",
+      );
+    } finally {
+      getRoomMembersSpy.mockRestore();
+      useVoiceStore.setState({
+        stopWatchingRemoteVideoTrack: originalStopWatching,
+        setFocusedUserId: originalSetFocused,
+      });
+      useClientStore.setState({ myProfile: null });
+    }
   });
 });

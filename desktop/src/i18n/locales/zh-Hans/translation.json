@@ -3951,6 +3951,7 @@
       "leaveCall": "离开语音通话",
       "mute": "静音",
       "muted": "已静音",
+      "returnToRoom": "",
       "screenShareOptions": "屏幕共享选项",
       "shareScreen": "共享屏幕",
       "soundboard": "音效板",
@@ -4035,6 +4036,16 @@
       "streamVolumeAdjust": "直播音量，{{value}}%，按 Enter 调整",
       "volume": "音量",
       "volumeAdjust": "音量，{{value}}%，按 Enter 调整"
+    },
+    "pip": {
+      "announcedEnded": "",
+      "announcedShown": "",
+      "announcedStopped": "",
+      "loadingStream": "",
+      "nextStream": "",
+      "previousStream": "",
+      "regionAria": "",
+      "stopWatching": ""
     },
     "preJoin": {
       "manyParticipants_other": "{{count}} 人正在语音通话中",
@@ -4173,6 +4184,10 @@
       "stats": {
         "title": "详细统计信息"
       }
+    },
+    "watchingStrip": {
+      "watching": "",
+      "watchingMultiple": ""
     }
   }
 }

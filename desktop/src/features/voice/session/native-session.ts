@@ -12,6 +12,10 @@ import type {
   VoiceAudioTrackSource,
   VoiceSession,
 } from "../model/voice-types";
+import {
+  reconcileWatchedVideoState,
+  voiceVideoStreamKey,
+} from "../model/watched-streams";
 import type { VoiceSessionSnapshot } from "./session";
 
 interface CreateNativeVoiceSessionSnapshotOptions {
@@ -81,6 +85,32 @@ function nativeVideoPublications(
       }];
     }),
   );
+}
+
+function nativeSubscribedRemoteVideoStreamKeys(
+  roomId: string,
+  media: VoipMediaSessionSnapshot,
+): string[] {
+  return media.participants.flatMap((participant) => {
+    if (participant.local) return [];
+    return participant.publications.flatMap((publication) => {
+      if (
+        publication.kind !== "video"
+        || publication.muted
+        || publication.subscription !== "subscribed"
+      ) {
+        return [];
+      }
+      const source = nativeVideoSource(publication.source);
+      if (!source) return [];
+      return [
+        voiceVideoStreamKey(roomId, {
+          participantIdentity: participant.identity,
+          trackSid: publication.id,
+        }),
+      ];
+    });
+  });
 }
 
 function nativeVideoTracks(
@@ -250,6 +280,12 @@ export function createNativeVoiceSessionSnapshot({
 }: CreateNativeVoiceSessionSnapshotOptions): VoiceSessionSnapshot {
   const participants = media.participants.map(({ identity }) => identity);
   const localVideo = localVideoPublicationState(media);
+  const videoPublications = nativeVideoPublications(media);
+  const watchedState = reconcileWatchedVideoState({
+    roomId,
+    videoPublications,
+    subscribedRemoteStreamKeys: nativeSubscribedRemoteVideoStreamKeys(roomId, media),
+  });
   return {
     sessionId,
     roomId,
@@ -276,11 +312,14 @@ export function createNativeVoiceSessionSnapshot({
     isScreenSharing: localVideo.screenShare,
     isScreenSharingPending: false,
     mediaError: media.lifecycle === "failed" ? "Native media session failed" : null,
-    videoPublications: nativeVideoPublications(media),
+    videoPublications,
     videoTracks: nativeVideoTracks(media),
     audioPublications: nativeAudioPublications(media),
     audioTracks: [],
     nativeMedia: media,
+    watchedVideoStreamKeys: watchedState.watchedVideoStreamKeys,
+    activePipStreamKey: watchedState.activePipStreamKey,
+    focusedUserId: null,
   };
 }
 
@@ -316,6 +355,7 @@ export function applyNativeParticipantMemberships(
 export function applyNativeMediaSnapshot(
   session: VoiceSession,
   media: VoipMediaSessionSnapshot,
+  suppressedStreamKeys?: ReadonlySet<string>,
 ): VoiceSession {
   const participants = retainArray(
     session.participants,
@@ -349,6 +389,17 @@ export function applyNativeMediaSnapshot(
     nativeAudioPublications(media),
     sameAudioPublication,
   );
+  const watchedState = reconcileWatchedVideoState({
+    roomId: session.roomId,
+    existingWatchedKeys: session.watchedVideoStreamKeys,
+    existingActivePipKey: session.activePipStreamKey,
+    videoPublications,
+    subscribedRemoteStreamKeys: nativeSubscribedRemoteVideoStreamKeys(
+      session.roomId,
+      media,
+    ),
+    suppressedStreamKeys,
+  });
   return {
     ...session,
     isMuted: media.audio.microphone_muted || media.audio.deafened,
@@ -368,5 +419,7 @@ export function applyNativeMediaSnapshot(
     audioPublications,
     audioTracks: session.audioTracks.length === 0 ? session.audioTracks : [],
     nativeMedia: media,
+    watchedVideoStreamKeys: watchedState.watchedVideoStreamKeys,
+    activePipStreamKey: watchedState.activePipStreamKey,
   };
 }

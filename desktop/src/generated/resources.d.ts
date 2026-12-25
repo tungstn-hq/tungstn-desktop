@@ -4021,6 +4021,7 @@ export default interface Resources {
         "leaveCall": "Leave voice call",
         "mute": "Mute",
         "muted": "Muted",
+        "returnToRoom": "Return to {{roomName}}",
         "screenShareOptions": "Screen share options",
         "shareScreen": "Share screen",
         "soundboard": "Soundboard",
@@ -4105,6 +4106,16 @@ export default interface Resources {
         "streamVolumeAdjust": "Stream volume, {{value}}%, press Enter to adjust",
         "volume": "Volume",
         "volumeAdjust": "Volume, {{value}}%, press Enter to adjust"
+      },
+      "pip": {
+        "announcedEnded": "{{name}}'s stream ended.",
+        "announcedShown": "Showing picture-in-picture stream from {{name}}.",
+        "announcedStopped": "Stopped watching {{name}}'s stream.",
+        "loadingStream": "Loading stream...",
+        "nextStream": "Next watched stream",
+        "previousStream": "Previous watched stream",
+        "regionAria": "Picture-in-picture stream from {{name}}",
+        "stopWatching": "Stop watching {{name}}'s stream"
       },
       "preJoin": {
         "manyParticipants_one": "{{count}} people in voice",
@@ -4245,6 +4256,10 @@ export default interface Resources {
         "stats": {
           "title": "Stats for nerds"
         }
+      },
+      "watchingStrip": {
+        "watching": "Watching {{name}}",
+        "watchingMultiple": "Watching {{name}} +{{extraCount}}"
       }
     }
   }

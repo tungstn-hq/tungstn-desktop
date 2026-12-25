@@ -10,6 +10,7 @@ import { RoomEvent, Track } from "livekit-client";
 import type { VoipRoomParticipant } from "@/core/types";
 import {
   collectParticipants,
+  collectSubscribedRemoteVideoStreamKeys,
   isShareableVideoSource,
   withMediaTrackState,
 } from "../media/publications";
@@ -61,6 +62,7 @@ interface VoiceRoomEventHandlersOptions {
     participantIdentity: string,
     sessionId: string,
   ) => void;
+  getSuppressedStreamKeys?: (sessionId: string) => Set<string> | undefined;
   onRoomDisconnected: () => void;
 }
 
@@ -77,16 +79,36 @@ export function registerVoiceRoomEventHandlers({
   hasBufferedParticipantKey,
   applyParticipantKey,
   recoverParticipantMedia,
+  getSuppressedStreamKeys,
   onRoomDisconnected,
 }: VoiceRoomEventHandlersOptions): void {
   let participantIdentityRefreshGeneration = 0;
 
+  const resolveActiveSuppressedStreamKeys = (
+    targetRoomId: string,
+  ): ReadonlySet<string> | undefined => {
+    const suppressed = getSuppressedStreamKeys?.(sessionId);
+    if (!suppressed || suppressed.size === 0) return undefined;
+    const subscribedNow = new Set(
+      collectSubscribedRemoteVideoStreamKeys(room, targetRoomId),
+    );
+    for (const key of [...suppressed]) {
+      if (!subscribedNow.has(key)) {
+        suppressed.delete(key);
+      }
+    }
+    return suppressed.size > 0 ? suppressed : undefined;
+  };
+
   const syncMediaTracks = () => {
     const state = getJoinState();
     if (state.status !== "success") return;
+    const suppressed = resolveActiveSuppressedStreamKeys(state.data.roomId);
     setJoinState({
       status: "success",
-      data: withMediaTrackState(state.data, room),
+      data: suppressed
+        ? withMediaTrackState(state.data, room, suppressed)
+        : withMediaTrackState(state.data, room),
     });
   };
 
@@ -100,12 +122,16 @@ export function registerVoiceRoomEventHandlers({
     });
     const state = getJoinState();
     if (state.status !== "success") return;
+    const suppressed = resolveActiveSuppressedStreamKeys(state.data.roomId);
+    const nextSession = {
+      ...state.data,
+      participants: collectParticipants(room),
+    };
     setJoinState({
       status: "success",
-      data: withMediaTrackState(
-        { ...state.data, participants: collectParticipants(room) },
-        room,
-      ),
+      data: suppressed
+        ? withMediaTrackState(nextSession, room, suppressed)
+        : withMediaTrackState(nextSession, room),
     });
   };
 

@@ -14,7 +14,7 @@
  * dependency between features/voice and features/timeline.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -76,6 +76,7 @@ const EMPTY_VIDEO_PUBLICATIONS: VoiceVideoPublication[] = [];
 const EMPTY_VIDEO_TRACKS: VoiceVideoTrack[] = [];
 const EMPTY_AUDIO_PUBLICATIONS: VoiceAudioPublication[] = [];
 const EMPTY_AUDIO_TRACKS: VoiceAudioTrack[] = [];
+const EMPTY_WATCHED_STREAM_KEYS: string[] = [];
 
 export function selectVoiceRoomPresentationState(
     state: Pick<VoiceState, "joinState">,
@@ -121,6 +122,9 @@ export function selectVoiceRoomPresentationState(
         videoTracks: session?.videoTracks ?? EMPTY_VIDEO_TRACKS,
         audioPublications: session?.audioPublications ?? EMPTY_AUDIO_PUBLICATIONS,
         audioTracks: session?.audioTracks ?? EMPTY_AUDIO_TRACKS,
+        watchedVideoStreamKeys: session?.watchedVideoStreamKeys ?? EMPTY_WATCHED_STREAM_KEYS,
+        hasExplicitWatchedState: session?.watchedVideoStreamKeys !== undefined,
+        focusedUserId: session?.focusedUserId ?? null,
         nativeMedia: session?.nativeMedia,
         isLoading,
         pendingManualMuted: joinState.status === "loading" ? joinState.manualMuted : false,
@@ -168,6 +172,7 @@ export function VoiceRoomView({
     const setScreenSharing = useVoiceStore((s) => s.setScreenSharing);
     const watchRemoteVideoTrack = useVoiceStore((s) => s.watchRemoteVideoTrack);
     const stopWatchingRemoteVideoTrack = useVoiceStore((s) => s.stopWatchingRemoteVideoTrack);
+    const setFocusedUserId = useVoiceStore((s) => s.setFocusedUserId);
     const myProfile = useClientStore((s) => s.myProfile);
     const myUserId = myProfile?.user_id ?? null;
     const developerMode = usePreference<boolean>(preferenceKeys.developerMode, false);
@@ -178,9 +183,7 @@ export function VoiceRoomView({
 
     const [members, setMembers] = useState<MemberInfo[]>([]);
     const [showChat, setShowChat] = useState(false);
-    const [focusedUserId, setFocusedUserId] = useState<string | null>(null);
     const [screenShareDialogOpen, setScreenShareDialogOpen] = useState(false);
-    const [watchedStreamKeys, setWatchedStreamKeys] = useState<Set<string>>(() => new Set());
     const { ref: voicePaneRef, size: voicePaneSize } = useObservedElementSize<HTMLDivElement>();
 
     const refreshMembers = useCallback(() => {
@@ -200,13 +203,6 @@ export function VoiceRoomView({
         enabled: !voice.sessionId && !voice.isLoading && Boolean(clientId),
         onMissingMember: refreshMembers,
     });
-
-    // Clear focus when the session ends
-    const prevSessionIdRef = useRef(voice.sessionId);
-    useEffect(() => {
-        if (prevSessionIdRef.current && !voice.sessionId) setFocusedUserId(null);
-        prevSessionIdRef.current = voice.sessionId;
-    }, [voice.sessionId]);
 
     const pendingParticipants = voice.isLoading && myUserId ? [myUserId] : EMPTY_PARTICIPANTS;
     const pendingParticipantUserIds = voice.isLoading && myUserId
@@ -260,26 +256,8 @@ export function VoiceRoomView({
     const shouldPromptBeforeWatchingStreams = room
         ? !(room.is_direct && room.member_count === 2)
         : true;
-
-    useEffect(() => {
-        setWatchedStreamKeys(new Set());
-    }, [roomId]);
-
-    useEffect(() => {
-        const activeKeys = new Set(videoPublications.map((publication) => videoStreamKey(roomId, publication)));
-        setWatchedStreamKeys((previous) => {
-            let changed = false;
-            const next = new Set<string>();
-            for (const key of previous) {
-                if (activeKeys.has(key)) {
-                    next.add(key);
-                } else {
-                    changed = true;
-                }
-            }
-            return changed ? next : previous;
-        });
-    }, [roomId, videoPublications]);
+    const watchedVideoStreamKeys = voice.watchedVideoStreamKeys;
+    const focusedUserId = voice.focusedUserId;
 
     const { cols, rows } = computeGrid(visibleParticipants.length, voicePaneSize);
 
@@ -337,11 +315,33 @@ export function VoiceRoomView({
             ?? identities[0]
             ?? matrixUserId;
         const streamKey = videoPublication ? videoStreamKey(roomId, videoPublication) : null;
+        const isNativePublicationSubscribed = Boolean(
+            voice.nativeMedia
+            && videoPublication
+            && voice.nativeMedia.participants.some(
+                (entry) =>
+                    !entry.local
+                    && entry.identity === videoPublication.participantIdentity
+                    && entry.publications.some(
+                        (pub) =>
+                            pub.id === videoPublication.trackSid
+                            && pub.kind === "video"
+                            && !pub.muted
+                            && pub.subscription === "subscribed",
+                    ),
+            ),
+        );
+        const isWatched = Boolean(
+            streamKey
+            && (
+                watchedVideoStreamKeys.includes(streamKey)
+                || (!voice.hasExplicitWatchedState && isNativePublicationSubscribed)
+            ),
+        );
         const shouldAskToWatchStream = Boolean(
             videoPublication
             && !isLocal
-            && streamKey
-            && !watchedStreamKeys.has(streamKey)
+            && !isWatched
             && (shouldPromptBeforeWatchingStreams || !videoTrack),
         );
         const canStopWatchingStream = Boolean(
@@ -372,17 +372,11 @@ export function VoiceRoomView({
             shouldAskToWatchStream,
             canStopWatchingStream,
             onWatchStream: () => {
-                if (!streamKey || !videoPublication) return;
+                if (!videoPublication) return;
                 void watchRemoteVideoTrack(
                     videoPublication.participantIdentity,
                     videoPublication.trackSid,
-                );
-                setWatchedStreamKeys((previous) => {
-                    if (previous.has(streamKey)) return previous;
-                    const next = new Set(previous);
-                    next.add(streamKey);
-                    return next;
-                });
+                ).catch(() => undefined);
             },
             onStopWatchingStream: () => {
                 if (!videoPublication) return;
@@ -392,7 +386,7 @@ export function VoiceRoomView({
     }
 
     function handleTileClick(userId: string) {
-        setFocusedUserId((prev) => (prev === userId ? null : userId));
+        setFocusedUserId(focusedUserId === userId ? null : userId);
     }
 
     // Focused user must still be a participant; fall back to grid if they left
@@ -415,14 +409,7 @@ export function VoiceRoomView({
         void stopWatchingRemoteVideoTrack(
             stream.participantIdentity,
             stream.trackSid,
-        );
-        const streamKey = videoStreamKey(roomId, stream);
-        setWatchedStreamKeys((previous) => {
-            if (!previous.has(streamKey)) return previous;
-            const next = new Set(previous);
-            next.delete(streamKey);
-            return next;
-        });
+        ).catch(() => undefined);
         if (options.clearFocus) setFocusedUserId(null);
     }
 
