@@ -535,4 +535,59 @@ describe("ReadReceiptGroup", () => {
     expect(document.activeElement).toBe(composerInput);
     expect(document.activeElement).not.toBe(trigger);
   });
+
+  it("closes popover without stealing focus when an ancestor timeline container scrolls, but stays open when scrolling the popover list", async () => {
+    useTimelineReadReceiptsStore.getState().seedView(roomView, 1, {
+      [eventId]: {
+        readers: [
+          reader("@alice:example.org", "Alice"),
+          reader("@bob:example.org", "Bob"),
+        ],
+        totalCount: 2,
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          { "data-timeline-scroller": "" },
+          createElement(ReadReceiptGroup, {
+            clientId,
+            roomId,
+            remoteEventId: eventId,
+            senderId: "@sender:example.org",
+          }),
+        ),
+      );
+    });
+
+    const scroller = container.querySelector<HTMLDivElement>("[data-timeline-scroller]")!;
+    const trigger = container.querySelector<HTMLButtonElement>("[data-read-receipt-trigger]")!;
+
+    await act(async () => {
+      trigger.click();
+    });
+
+    const popover = document.body.querySelector<HTMLElement>("[data-read-receipt-popover]")!;
+    expect(popover).not.toBeNull();
+    const popoverList = popover.querySelector<HTMLElement>(".overflow-y-auto")!;
+    expect(popoverList).not.toBeNull();
+
+    // Scrolling inside the popover's own reader list MUST NOT close the popover.
+    await act(async () => {
+      popoverList.dispatchEvent(new Event("scroll", { bubbles: false }));
+      vi.runOnlyPendingTimers();
+    });
+    expect(document.body.querySelector("[data-read-receipt-popover]")).not.toBeNull();
+
+    // Scrolling an ancestor timeline container closes the popover without stealing focus back to trigger.
+    await act(async () => {
+      scroller.dispatchEvent(new Event("scroll", { bubbles: false }));
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(document.body.querySelector("[data-read-receipt-popover]")).toBeNull();
+    expect(document.activeElement).not.toBe(trigger);
+  });
 });

@@ -304,6 +304,31 @@ function ReadReceiptGroupComponent({
     void loadPage(0, true);
   }, [loadPage, needsRemotePagination, popoverOpen, remoteEventId, viewGeneration, viewKey]);
 
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const handleScroll = (event: Event) => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const target = event.target;
+      const scrolledAncestor =
+        target === document
+        || target === document.documentElement
+        || (target instanceof Node && target.contains(trigger));
+      if (!scrolledAncestor) return;
+      suppressCloseFocusRef.current = true;
+      setTooltipOpen(false);
+      setPopoverOpen(false);
+      fetchRequestIdRef.current += 1;
+      setHasLoadedRemote(false);
+      setPageState(INITIAL_PAGE_STATE);
+    };
+
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll, { capture: true });
+    };
+  }, [popoverOpen]);
+
   const handlePopoverOpenChange = useCallback((nextOpen: boolean) => {
     setTooltipOpen(false);
     setPopoverOpen(nextOpen);
