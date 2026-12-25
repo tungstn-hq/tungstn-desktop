@@ -1200,4 +1200,32 @@ describe("MembersSettings (Rooms & Spaces)", () => {
       expect(document.activeElement?.getAttribute("aria-label")).toBe("View profile for Casey");
     });
   });
+
+  it("gives virtualized VList a definite inline height when member rows exceed the virtualization threshold", async () => {
+    const manyMembers: MemberInfo[] = Array.from({ length: 12 }, (_, index) =>
+      makeMember({
+        user_id: `@member${index + 1}:example.org`,
+        display_name: `Member ${index + 1}`,
+        role: index === 0 ? MemberRole.Administrator : MemberRole.Member,
+        power_level: index === 0 ? 100 : 0,
+      }),
+    );
+    roomBridgeMocks.getRoomMembers.mockResolvedValue(manyMembers);
+
+    await renderMembers();
+
+    expect(container.querySelector('ul[role="list"]')).toBeNull();
+    const virtualList = container.querySelector<HTMLElement>(
+      'div[role="list"][aria-label="Members"][data-scroll-instant]',
+    );
+    expect(virtualList).not.toBeNull();
+    // virtua applies inline `contain: strict` and defaults to `height: 100%`, which collapses
+    // to 0px inside an auto-height card unless overridden with a definite inline height.
+    expect(virtualList!.style.contain).toBe("strict");
+    expect(virtualList!.style.height).toBe("34rem");
+    expect(virtualList!.style.maxHeight).toBe("56vh");
+    expect(virtualList!.style.height).not.toBe("100%");
+    expect(virtualList!.style.overscrollBehavior).toBe("contain");
+    expect(container.textContent).toContain("Showing 12 of 12 members");
+  });
 });

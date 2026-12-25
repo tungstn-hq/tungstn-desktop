@@ -1131,8 +1131,8 @@ export function MembersSettings({
           <VList
             data={virtualRows}
             data-scroll-instant=""
-            style={{ overscrollBehavior: "contain" }}
-            className="h-[min(56vh,34rem)] w-full"
+            style={{ height: "34rem", maxHeight: "56vh", overscrollBehavior: "contain" }}
+            className="w-full"
             role="list"
             aria-label={t("roomSettings.tabs.members", { defaultValue: "Members" })}
           >
