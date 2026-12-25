@@ -52,6 +52,34 @@ pub(in crate::commands::rooms::routing) struct SendTimelineReadReceiptRequest {
     pub receipt_type: tungstn_ipc_types::TimelineReceiptType,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::commands::rooms::routing) struct GetEventReadReceiptsRequest {
+    pub view: tungstn_ipc_types::TimelineView,
+    pub generation: u64,
+    pub event_id: String,
+    #[serde(default)]
+    pub offset: Option<u32>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::commands::rooms::routing) struct MarkRoomAsReadRequest {
+    pub client_id: String,
+    pub room_id: String,
+    pub receipt_type: tungstn_ipc_types::TimelineReceiptType,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::commands::rooms::routing) struct SetRoomMarkedUnreadRequest {
+    pub client_id: String,
+    pub room_id: String,
+    pub unread: bool,
+}
+
 mod open_room_timeline_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -229,8 +257,49 @@ impl<'de, T: serde::de::DeserializeOwned> serde::Deserialize<'de> for LegacyRece
     }
 }
 
+pub(in crate::commands::rooms::routing) struct SendFullyReadMarkerPayload {
+    pub client_id: String,
+    pub room_id: String,
+    pub event_id: String,
+    pub mode: tungstn_ipc_types::FullyReadMarkerMode,
+}
+
+impl<'de> serde::Deserialize<'de> for SendFullyReadMarkerPayload {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct ObjectPayload {
+            client_id: String,
+            room_id: String,
+            event_id: String,
+            #[serde(default)]
+            mode: Option<tungstn_ipc_types::FullyReadMarkerMode>,
+        }
+
+        let value = serde_json::Value::deserialize(decoder)?;
+        if value.is_object() {
+            let payload = ObjectPayload::deserialize(value).map_err(serde::de::Error::custom)?;
+            Ok(Self {
+                client_id: payload.client_id,
+                room_id: payload.room_id,
+                event_id: payload.event_id,
+                mode: payload.mode.unwrap_or_default(),
+            })
+        } else {
+            let base = super::ClientRoomEventRequest::deserialize(&value)
+                .map_err(serde::de::Error::custom)?;
+            Ok(Self {
+                client_id: base.client_id,
+                room_id: base.room_id,
+                event_id: base.event_id,
+                mode: tungstn_ipc_types::FullyReadMarkerMode::default(),
+            })
+        }
+    }
+}
+
 pub(in crate::commands::rooms::routing) type SendFullyReadMarkerRequest =
-    LegacyReceiptRequest<super::ClientRoomEventRequest>;
+    LegacyReceiptRequest<SendFullyReadMarkerPayload>;
 
 #[cfg(test)]
 mod tests {
@@ -384,6 +453,81 @@ mod tests {
     }
 
     #[test]
+    fn get_event_read_receipts_request_enforces_strict_contract_and_defaults() {
+        let minimal = json!({
+            "view": { "clientId": "a", "roomId": "!r:example.org", "scope": { "kind": "room" } },
+            "generation": 4,
+            "eventId": "$ev:example.org"
+        });
+        let decoded: super::GetEventReadReceiptsRequest = serde_json::from_value(minimal.clone())
+            .expect("decode minimal get_event_read_receipts");
+        assert_eq!(decoded.generation, 4);
+        assert_eq!(decoded.event_id, "$ev:example.org");
+        assert_eq!(decoded.offset, None);
+        assert_eq!(decoded.limit, None);
+
+        let paged = json!({
+            "view": {
+                "clientId": "a",
+                "roomId": "!r:example.org",
+                "scope": { "kind": "thread", "root_event_id": "$root:example.org" }
+            },
+            "generation": 9,
+            "eventId": "$reply:example.org",
+            "offset": 8,
+            "limit": 25
+        });
+        let decoded_paged: super::GetEventReadReceiptsRequest =
+            serde_json::from_value(paged).expect("decode paged get_event_read_receipts");
+        assert_eq!(decoded_paged.offset, Some(8));
+        assert_eq!(decoded_paged.limit, Some(25));
+        assert_eq!(
+            decoded_paged.view.scope,
+            tungstn_ipc_types::TimelineScope::Thread {
+                root_event_id: "$root:example.org".into()
+            }
+        );
+
+        let explicit_nulls = json!({
+            "view": { "clientId": "a", "roomId": "!r:example.org", "scope": { "kind": "room" } },
+            "generation": 4,
+            "eventId": "$ev:example.org",
+            "offset": null,
+            "limit": null
+        });
+        let decoded_nulls: super::GetEventReadReceiptsRequest =
+            serde_json::from_value(explicit_nulls).expect("decode explicit nulls");
+        assert_eq!(decoded_nulls.offset, None);
+        assert_eq!(decoded_nulls.limit, None);
+
+        for missing_field in ["view", "generation", "eventId"] {
+            let mut invalid = minimal.clone();
+            invalid
+                .as_object_mut()
+                .expect("object")
+                .remove(missing_field);
+            assert!(
+                serde_json::from_value::<super::GetEventReadReceiptsRequest>(invalid).is_err(),
+                "missing required field `{missing_field}` must fail"
+            );
+        }
+
+        let mut with_unknown = minimal.clone();
+        with_unknown["extra"] = json!(true);
+        assert!(
+            serde_json::from_value::<super::GetEventReadReceiptsRequest>(with_unknown).is_err(),
+            "unknown JSON field must be rejected by deny_unknown_fields"
+        );
+
+        let mut negative_offset = minimal;
+        negative_offset["offset"] = json!(-1);
+        assert!(
+            serde_json::from_value::<super::GetEventReadReceiptsRequest>(negative_offset).is_err(),
+            "negative offset must be rejected"
+        );
+    }
+
+    #[test]
     fn fully_read_marker_rejects_scoped_arguments() {
         for (key, value) in [
             ("scope", json!({"kind":"thread","root_event_id":"$a"})),
@@ -397,6 +541,93 @@ mod tests {
         ] {
             let args = json!({"clientId":"a","roomId":"!r:test","eventId":"$e",(key):value});
             assert!(serde_json::from_value::<SendFullyReadMarkerRequest>(args).is_err());
+        }
+    }
+
+    #[test]
+    fn fully_read_marker_supports_optional_mode_and_legacy_forms() {
+        use tungstn_ipc_types::FullyReadMarkerMode;
+
+        let default_obj: SendFullyReadMarkerRequest = serde_json::from_value(json!({
+            "clientId": "a", "roomId": "!r:test", "eventId": "$e"
+        }))
+        .expect("default object form");
+        assert_eq!(default_obj.0.mode, FullyReadMarkerMode::AdvanceOnly);
+
+        let null_mode: SendFullyReadMarkerRequest = serde_json::from_value(json!({
+            "clientId": "a", "roomId": "!r:test", "eventId": "$e", "mode": null
+        }))
+        .expect("null mode defaults to advance_only");
+        assert_eq!(null_mode.0.mode, FullyReadMarkerMode::AdvanceOnly);
+
+        let explicit: SendFullyReadMarkerRequest = serde_json::from_value(json!({
+            "clientId": "a", "roomId": "!r:test", "eventId": "$e", "mode": "explicit_reposition"
+        }))
+        .expect("explicit_reposition mode");
+        assert_eq!(explicit.0.mode, FullyReadMarkerMode::ExplicitReposition);
+
+        let positional: SendFullyReadMarkerRequest =
+            serde_json::from_value(json!(["a", "!r:test", "$e"])).expect("legacy positional form");
+        assert_eq!(positional.0.mode, FullyReadMarkerMode::AdvanceOnly);
+
+        assert!(
+            serde_json::from_value::<SendFullyReadMarkerRequest>(json!({
+                "clientId": "a", "roomId": "!r:test", "eventId": "$e", "mode": "bogus"
+            }))
+            .is_err()
+        );
+
+        assert!(
+            serde_json::from_value::<SendFullyReadMarkerRequest>(json!({
+                "clientId": "a", "roomId": "!r:test", "eventId": "$e", "extra": true
+            }))
+            .is_err(),
+            "unknown JSON fields on send_fully_read_marker object payload must be rejected"
+        );
+    }
+
+    #[test]
+    fn mark_room_as_read_and_set_room_marked_unread_enforce_strict_contracts() {
+        use tungstn_ipc_types::TimelineReceiptType;
+
+        let private: MarkRoomAsReadRequest = serde_json::from_value(json!({
+            "clientId": "a",
+            "roomId": "!r:test",
+            "receiptType": "m.read.private"
+        }))
+        .expect("private mark_room_as_read request");
+        assert_eq!(private.receipt_type, TimelineReceiptType::Private);
+
+        let public: MarkRoomAsReadRequest = serde_json::from_value(json!({
+            "clientId": "a",
+            "roomId": "!r:test",
+            "receiptType": "m.read"
+        }))
+        .expect("public mark_room_as_read request");
+        assert_eq!(public.receipt_type, TimelineReceiptType::Public);
+
+        // Missing receiptType, invalid receiptType, or unknown fields must fail.
+        for invalid in [
+            json!({ "clientId": "a", "roomId": "!r:test" }),
+            json!({ "clientId": "a", "roomId": "!r:test", "receiptType": "m.fully_read" }),
+            json!({ "clientId": "a", "roomId": "!r:test", "receiptType": "m.read.private", "extra": true }),
+        ] {
+            assert!(serde_json::from_value::<MarkRoomAsReadRequest>(invalid).is_err());
+        }
+
+        let unread: SetRoomMarkedUnreadRequest = serde_json::from_value(json!({
+            "clientId": "a",
+            "roomId": "!r:test",
+            "unread": true
+        }))
+        .expect("set_room_marked_unread request");
+        assert!(unread.unread);
+
+        for invalid in [
+            json!({ "clientId": "a", "roomId": "!r:test" }),
+            json!({ "clientId": "a", "roomId": "!r:test", "unread": true, "extra": 1 }),
+        ] {
+            assert!(serde_json::from_value::<SetRoomMarkedUnreadRequest>(invalid).is_err());
         }
     }
 

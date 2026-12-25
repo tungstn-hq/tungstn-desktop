@@ -299,6 +299,24 @@ impl TimelineUpdateSink {
         });
     }
 
+    /// Emit incremental public read-receipt deltas on the dedicated side channel
+    /// without touching the search index or `TimelineUpdate` diff stream.
+    pub(super) fn publish_read_receipts(
+        &self,
+        updates: Vec<tungstn_ipc_types::TimelineReadReceiptDelta>,
+    ) {
+        if updates.is_empty() {
+            return;
+        }
+        self.activity.run_if_active(|| {
+            self.events.emit(AppEvent::TimelineReadReceiptsUpdated {
+                view: (*self.context.key).clone(),
+                generation: self.context.generation.value(),
+                updates,
+            });
+        });
+    }
+
     #[cfg(test)]
     pub(super) fn publish(&self, diffs: Vec<TimelineDiff>) {
         self.publish_with_edits(diffs, None);

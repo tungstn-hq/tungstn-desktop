@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ClientSyncStatus, MemberPresence, NotificationDeliveryItem, RoomSummary, RtcCallIntent,
-    SpaceRailBadgeSnapshot, SpaceRailSnapshot, SpaceSummary, TimelineDiff, TimelineScope,
-    TimelineView, VerificationSession, VoipE2eeStatus, VoipMediaSessionSnapshot,
-    VoipScreenShareRuntime,
+    SpaceRailBadgeSnapshot, SpaceRailSnapshot, SpaceSummary, TimelineDiff,
+    TimelineReadReceiptDelta, TimelineScope, TimelineView, VerificationSession, VoipE2eeStatus,
+    VoipMediaSessionSnapshot, VoipScreenShareRuntime,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -209,6 +209,13 @@ pub enum AppEvent {
         diffs: Vec<TimelineDiff>,
     },
 
+    /// Incremental public read-receipt deltas for an open room or thread timeline.
+    TimelineReadReceiptsUpdated {
+        view: TimelineView,
+        generation: u64,
+        updates: Vec<TimelineReadReceiptDelta>,
+    },
+
     /// The ordered, empty-key pin state was replaced, including clearing all pins.
     RoomPinsChanged {
         client_id: String,
@@ -247,6 +254,13 @@ pub enum AppEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(extend("default" = null))]
         root_id: Option<String>,
+        event_id: String,
+    },
+
+    /// Room `m.fully_read` account-data marker updated via sync.
+    RoomReadMarkerUpdated {
+        client_id: String,
+        room_id: String,
         event_id: String,
     },
 

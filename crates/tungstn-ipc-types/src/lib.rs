@@ -89,15 +89,17 @@ pub use space::{
 };
 pub use sync::{ClientSyncStatus, RoomListStatus, SyncLifecycle};
 pub use timeline::{
-    DecryptionFailureCause, EventContent, EventStatus, LocalSendAffectedDevices,
-    LocalSendFailureAction, LocalSendFailureDescriptor, LocalSendFailureReason,
-    LocalSendFailureResolutionResult, LocalSendFailureScope, LocalSendState, MessageReaction,
-    MessageReactionPage, ReactionGroup, ResolvedEventNavigation, RoomThreadCard, RoomThreadPage,
-    RoomThreadReply, RoomThreadSender, RoomThreadSummary, RtcActiveCallInfo, ThreadReplyAction,
-    ThreadSubmissionState, TimelineDiff, TimelineEventData, TimelineItemData,
+    DecryptionFailureCause, EventContent, EventStatus, FullyReadMarkerMode,
+    LocalSendAffectedDevices, LocalSendFailureAction, LocalSendFailureDescriptor,
+    LocalSendFailureReason, LocalSendFailureResolutionResult, LocalSendFailureScope,
+    LocalSendState, MessageReaction, MessageReactionPage, ReactionGroup, ResolvedEventNavigation,
+    RoomThreadCard, RoomThreadPage, RoomThreadReply, RoomThreadSender, RoomThreadSummary,
+    RtcActiveCallInfo, ThreadReplyAction, ThreadSubmissionState, TimelineDiff, TimelineEventData,
+    TimelineEventReadReceipts, TimelineEventReadReceiptsPage, TimelineItemData,
     TimelinePaginationDirection, TimelinePaginationOptions, TimelinePaginationReason,
-    TimelinePaginationResult, TimelineReceiptType, TimelineReplyDetails, TimelineReplyEventData,
-    TimelineScope, TimelineSubscription, TimelineView,
+    TimelinePaginationResult, TimelineReadReceiptDelta, TimelineReadReceiptEntry,
+    TimelineReceiptType, TimelineReplyDetails, TimelineReplyEventData, TimelineScope,
+    TimelineSubscription, TimelineView,
 };
 pub use verification::{
     CrossSigningAuthError, CrossSigningAuthFlow, CrossSigningAuthRequired,

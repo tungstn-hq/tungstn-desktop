@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::verification::VerificationFlowRef;
@@ -131,6 +133,63 @@ pub enum TimelineReceiptType {
     Public,
     #[serde(rename = "m.read.private")]
     Private,
+}
+
+/// How `m.fully_read` should be updated relative to the currently persisted marker.
+#[derive(
+    Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FullyReadMarkerMode {
+    /// Only advance `m.fully_read` forward (or set it when absent). Older or equal targets are no-ops.
+    #[default]
+    AdvanceOnly,
+    /// Explicitly reposition `m.fully_read` (e.g. manual backwards placement). Identical IDs still deduplicate.
+    ExplicitReposition,
+}
+
+/// One user's public read receipt on a remote timeline event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineReadReceiptEntry {
+    pub user_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub timestamp_ms: Option<u64>,
+}
+
+/// Bounded inline summary of public read receipts for one remote timeline event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEventReadReceipts {
+    /// Up to 8 deterministically sorted eligible readers for inline display.
+    pub readers: Vec<TimelineReadReceiptEntry>,
+    /// Total eligible readers on this event (may exceed `readers.len()`).
+    pub total_count: u32,
+}
+
+/// Incremental public read-receipt update for a single remote timeline event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineReadReceiptDelta {
+    pub event_id: String,
+    /// `None` (`null` on the wire) when all eligible receipts moved off this event.
+    pub receipts: Option<TimelineEventReadReceipts>,
+}
+
+/// Paginated public read-receipt list returned by `get_event_read_receipts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEventReadReceiptsPage {
+    pub readers: Vec<TimelineReadReceiptEntry>,
+    pub total_count: u32,
+    pub has_more: bool,
 }
 
 /// Remote actions qualified on a reply in an open thread.
@@ -599,6 +658,16 @@ pub struct TimelineSubscription {
     pub initial_events: Option<Vec<TimelineEventData>>,
     #[serde(default)]
     pub hit_start: bool,
+    /// Persisted `m.fully_read` event ID for room-scoped timelines (`null` for threads or when unset).
+    #[serde(default)]
+    pub fully_read_event_id: Option<String>,
+    /// Persisted `m.marked_unread` room flag for room-scoped timelines (`false` for threads).
+    #[serde(default)]
+    pub is_marked_unread: bool,
+    /// Public read receipts keyed by remote event ID (`$...`) for the initial snapshot.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[schemars(extend("default" = {}))]
+    pub read_receipts: HashMap<String, TimelineEventReadReceipts>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]

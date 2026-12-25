@@ -5,9 +5,10 @@ use std::sync::Arc;
 use tungstn_ipc_types::{MemberInfo, TimelinePaginationResult, TimelineSubscription};
 
 use super::super::requests::{
-    ClientRoomEventKeyRequest, ClientRoomRequest, FetchReplyDetailsRequest,
+    ClientRoomEventKeyRequest, ClientRoomRequest, FetchReplyDetailsRequest, MarkRoomAsReadRequest,
     OpenRoomTimelineAroundEventRequest, OpenRoomTimelineRequest, SendFullyReadMarkerRequest,
-    SendTypingNoticeRequest, TimelinePaginationRequest, UnsubscribeRequest,
+    SendTypingNoticeRequest, SetRoomMarkedUnreadRequest, TimelinePaginationRequest,
+    UnsubscribeRequest,
 };
 use crate::error::Result;
 use crate::state::AppState;
@@ -287,6 +288,28 @@ pub(in crate::commands::rooms::routing) async fn handle_send_timeline_read_recei
     ))
 }
 
+pub(in crate::commands::rooms::routing) async fn handle_get_event_read_receipts(
+    state: &Arc<AppState>,
+    request: super::super::requests::GetEventReadReceiptsRequest,
+) -> Result<tungstn_ipc_types::TimelineEventReadReceiptsPage> {
+    let _handle = crate::commands::helpers::find_visible_non_space_room_handle(
+        state,
+        &request.view.client_id,
+        &request.view.room_id,
+    )?;
+    Box::pin(state.app.timelines().get_event_read_receipts(
+        &request.view,
+        request.generation,
+        &request.event_id,
+        request.offset.unwrap_or(0),
+        request.limit,
+    ))
+    .await
+    .map_err(crate::commands::error_projection::sanitize_err(
+        "Failed to load read receipts",
+    ))
+}
+
 pub(in crate::commands::rooms::routing) async fn handle_send_fully_read_marker(
     state: &Arc<AppState>,
     request: SendFullyReadMarkerRequest,
@@ -297,6 +320,33 @@ pub(in crate::commands::rooms::routing) async fn handle_send_fully_read_marker(
         request.client_id,
         request.room_id,
         request.event_id,
+        request.mode,
+    )
+    .await
+}
+
+pub(in crate::commands::rooms::routing) async fn handle_mark_room_as_read(
+    state: &Arc<AppState>,
+    request: MarkRoomAsReadRequest,
+) -> Result<()> {
+    crate::commands::rooms::timeline::mark_room_as_read(
+        state,
+        request.client_id,
+        request.room_id,
+        request.receipt_type,
+    )
+    .await
+}
+
+pub(in crate::commands::rooms::routing) async fn handle_set_room_marked_unread(
+    state: &Arc<AppState>,
+    request: SetRoomMarkedUnreadRequest,
+) -> Result<()> {
+    crate::commands::rooms::timeline::set_room_marked_unread(
+        state,
+        request.client_id,
+        request.room_id,
+        request.unread,
     )
     .await
 }

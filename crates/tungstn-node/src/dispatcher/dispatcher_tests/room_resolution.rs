@@ -386,3 +386,62 @@ async fn access_setting_commands_preserve_known_room_validation_errors() {
 
     fixture.cleanup();
 }
+
+#[tokio::test]
+async fn get_event_read_receipts_rejects_spaces_non_visible_rooms_and_unopened_timelines() {
+    let fixture = RoomResolutionFixture::new().await;
+
+    // Spaces and non-visible rooms (left/knocked/unknown) must be rejected by
+    // `find_visible_non_space_room_handle` before reaching `TimelineManager`.
+    for rejected_room_id in [
+        JOINED_SPACE_ID,
+        LEFT_SPACE_ID,
+        LEFT_ROOM_ID,
+        KNOCKED_ROOM_ID,
+        UNKNOWN_ROOM_ID,
+    ] {
+        assert_error(
+            dispatch(
+                &fixture.state,
+                "get_event_read_receipts",
+                json!({
+                    "view": {
+                        "clientId": fixture.primary_client_id,
+                        "roomId": rejected_room_id,
+                        "scope": { "kind": "room" }
+                    },
+                    "generation": 1,
+                    "eventId": "$ev:example.org"
+                }),
+            )
+            .await,
+            "RoomNotFound",
+            "Room not found",
+        );
+    }
+
+    // A visible joined room passes the room-visibility guard and hits TimelineManager's
+    // active-session and synthetic `$local:*` guards (sanitized to `Other`).
+    for event_id in ["$ev:example.org", "$local:txn-1"] {
+        assert_error(
+            dispatch(
+                &fixture.state,
+                "get_event_read_receipts",
+                json!({
+                    "view": {
+                        "clientId": fixture.primary_client_id,
+                        "roomId": JOINED_ROOM_ID,
+                        "scope": { "kind": "room" }
+                    },
+                    "generation": 1,
+                    "eventId": event_id
+                }),
+            )
+            .await,
+            "Other",
+            "Failed to load read receipts",
+        );
+    }
+
+    fixture.cleanup();
+}

@@ -17,8 +17,9 @@ pub use tungstn_ipc_types::{
     DecryptionFailureCause, EventContent, EventStatus, LocalSendAffectedDevices,
     LocalSendFailureAction, LocalSendFailureDescriptor, LocalSendFailureReason,
     LocalSendFailureResolutionResult, LocalSendFailureScope, LocalSendState, ReactionGroup,
-    RtcActiveCallInfo, TimelineDiff, TimelineEventData, TimelineItemData, TimelineReplyDetails,
-    TimelineReplyEventData,
+    RtcActiveCallInfo, TimelineDiff, TimelineEventData, TimelineEventReadReceipts,
+    TimelineEventReadReceiptsPage, TimelineItemData, TimelineReadReceiptDelta,
+    TimelineReadReceiptEntry, TimelineReplyDetails, TimelineReplyEventData,
 };
 
 pub(crate) const MATRIX_RTC_CALL_MEMBER_EVENT_TYPES: &[&str] = &[

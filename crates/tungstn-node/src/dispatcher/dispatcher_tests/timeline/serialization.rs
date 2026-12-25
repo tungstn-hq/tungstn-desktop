@@ -227,6 +227,9 @@ fn timeline_subscription_preserves_camel_case_envelope_and_tagged_items() {
         ],
         initial_events: Some(vec![event]),
         hit_start: true,
+        fully_read_event_id: Some("$event:example.org".to_owned()),
+        is_marked_unread: false,
+        read_receipts: Default::default(),
     };
 
     assert_eq!(
@@ -236,6 +239,8 @@ fn timeline_subscription_preserves_camel_case_envelope_and_tagged_items() {
             "view": {"clientId":"client","roomId":"!room:example.org","scope":{"kind":"room"}},
             "subscriptionId": "2f1c1b60-1370-4a4a-8cc6-dfe3b4c0bb72",
             "hitStart": true,
+            "fullyReadEventId": "$event:example.org",
+            "isMarkedUnread": false,
             "initialItems": [
                 { "type": "Event", "event": expected },
                 {

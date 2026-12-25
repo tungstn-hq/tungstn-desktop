@@ -24,6 +24,34 @@ async fn visible_room_lookup_precedes_client_and_identifier_validation() {
             }),
         ),
         (
+            "mark_room_as_read",
+            json!({
+                "clientId": "missing-client",
+                "roomId": "not-a-room-id",
+                "receiptType": "m.read.private"
+            }),
+        ),
+        (
+            "set_room_marked_unread",
+            json!({
+                "clientId": "missing-client",
+                "roomId": "not-a-room-id",
+                "unread": true
+            }),
+        ),
+        (
+            "get_event_read_receipts",
+            json!({
+                "view": {
+                    "clientId": "missing-client",
+                    "roomId": "not-a-room-id",
+                    "scope": { "kind": "room" }
+                },
+                "generation": 1,
+                "eventId": "not-an-event-id"
+            }),
+        ),
+        (
             GET_ROOM_MEMBERS,
             json!({ "clientId": "missing-client", "roomId": "not-a-room-id" }),
         ),
@@ -156,6 +184,59 @@ async fn best_effort_lifecycle_commands_preserve_their_legacy_success_policy() {
         &invalid,
     )
     .await;
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn get_event_read_receipts_rejects_unknown_fields_and_invalid_payloads() {
+    use super::dispatch;
+    use tungstn_ipc_types::ErrorKind;
+
+    let (state, data_dir) = test_state("timeline-get-event-read-receipts-contract");
+
+    for invalid_args in [
+        // Unknown top-level JSON field must be rejected (`deny_unknown_fields`).
+        json!({
+            "view": {
+                "clientId": "missing-client",
+                "roomId": "!room:example.org",
+                "scope": { "kind": "room" }
+            },
+            "generation": 1,
+            "eventId": "$ev:example.org",
+            "extraField": true
+        }),
+        // Missing required `generation`.
+        json!({
+            "view": {
+                "clientId": "missing-client",
+                "roomId": "!room:example.org",
+                "scope": { "kind": "room" }
+            },
+            "eventId": "$ev:example.org"
+        }),
+        // Negative offset rejected at deserialization.
+        json!({
+            "view": {
+                "clientId": "missing-client",
+                "roomId": "!room:example.org",
+                "scope": { "kind": "room" }
+            },
+            "generation": 1,
+            "eventId": "$ev:example.org",
+            "offset": -1
+        }),
+    ] {
+        let err = dispatch(&state, "get_event_read_receipts", invalid_args)
+            .await
+            .expect_err("invalid get_event_read_receipts payload must fail");
+        assert!(
+            matches!(err.kind, ErrorKind::InvalidArguments),
+            "expected InvalidArguments, got {err:?}"
+        );
+    }
 
     drop(state);
     let _ = std::fs::remove_dir_all(data_dir);

@@ -88,6 +88,7 @@ mod tests {
             can_invite: true,
             unread_count: 4,
             highlight_count: 1,
+            is_marked_unread: false,
             last_event_timestamp: Some(42),
             last_event_preview: Some("latest".to_owned()),
             push_rule: PushRule::Notify,
@@ -336,6 +337,7 @@ mod tests {
                         "can_invite": true,
                         "unread_count": 4,
                         "highlight_count": 1,
+                        "is_marked_unread": false,
                         "last_event_timestamp": 42,
                         "last_event_preview": "latest",
                         "push_rule": "Notify",
@@ -430,6 +432,91 @@ mod tests {
                 "payload": {
                     "client_id": "client-a",
                     "space_id": "!space:example.org",
+                },
+            }),
+        );
+    }
+
+    #[test]
+    fn room_read_marker_updated_serializes_event_id_for_frontend() {
+        let event = AppEvent::RoomReadMarkerUpdated {
+            client_id: "client-a".to_owned(),
+            room_id: "!room:example.org".to_owned(),
+            event_id: "$marker:example.org".to_owned(),
+        };
+
+        assert_eq!(
+            serde_json::to_value(event).expect("serialize room read marker update"),
+            json!({
+                "domain": "RoomReadMarkerUpdated",
+                "payload": {
+                    "client_id": "client-a",
+                    "room_id": "!room:example.org",
+                    "event_id": "$marker:example.org",
+                },
+            }),
+        );
+    }
+
+    #[test]
+    fn timeline_read_receipts_updated_serializes_deltas_for_frontend() {
+        use tungstn_ipc_types::{
+            TimelineEventReadReceipts, TimelineReadReceiptDelta, TimelineReadReceiptEntry,
+            TimelineView,
+        };
+
+        let event = AppEvent::TimelineReadReceiptsUpdated {
+            view: TimelineView::new("client-a", "!room:example.org"),
+            generation: 7,
+            updates: vec![
+                TimelineReadReceiptDelta {
+                    event_id: "$old:example.org".to_owned(),
+                    receipts: None,
+                },
+                TimelineReadReceiptDelta {
+                    event_id: "$new:example.org".to_owned(),
+                    receipts: Some(TimelineEventReadReceipts {
+                        readers: vec![TimelineReadReceiptEntry {
+                            user_id: "@bob:example.org".to_owned(),
+                            display_name: Some("Bob".to_owned()),
+                            avatar_url: Some("mxc://example.org/bob".to_owned()),
+                            timestamp_ms: Some(1_730_000_000_000),
+                        }],
+                        total_count: 1,
+                    }),
+                },
+            ],
+        };
+
+        assert_eq!(
+            serde_json::to_value(event).expect("serialize timeline read receipts update"),
+            json!({
+                "domain": "TimelineReadReceiptsUpdated",
+                "payload": {
+                    "view": {
+                        "clientId": "client-a",
+                        "roomId": "!room:example.org",
+                        "scope": { "kind": "room" },
+                    },
+                    "generation": 7,
+                    "updates": [
+                        {
+                            "eventId": "$old:example.org",
+                            "receipts": null,
+                        },
+                        {
+                            "eventId": "$new:example.org",
+                            "receipts": {
+                                "readers": [{
+                                    "userId": "@bob:example.org",
+                                    "displayName": "Bob",
+                                    "avatarUrl": "mxc://example.org/bob",
+                                    "timestampMs": 1_730_000_000_000_u64,
+                                }],
+                                "totalCount": 1,
+                            },
+                        },
+                    ],
                 },
             }),
         );

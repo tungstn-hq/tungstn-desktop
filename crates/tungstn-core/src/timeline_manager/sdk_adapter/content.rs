@@ -294,7 +294,7 @@ fn convert_embedded_reply_event(
     }
 }
 
-pub(super) fn should_hide_sdk_content(content: &TimelineItemContent) -> bool {
+pub(in crate::timeline_manager) fn should_hide_sdk_content(content: &TimelineItemContent) -> bool {
     match content {
         TimelineItemContent::OtherState(state) => {
             should_hide_state_event(state.content().event_type().to_string().as_str())

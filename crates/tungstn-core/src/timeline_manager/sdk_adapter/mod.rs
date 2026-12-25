@@ -20,12 +20,12 @@ pub(super) use thread_redactions::{ThreadRelations, redact_thread_row};
 #[cfg(test)]
 mod tests;
 
-pub(in crate::timeline_manager) use content::timeline_event_filter;
 use content::{
     ConvertedContent, LOCAL_ECHO_STALE_ERROR_MESSAGE, SenderProfileMap, build_reaction_groups,
     convert_reply_details, convert_sdk_content, is_chat_visible_sdk_content,
-    local_echo_has_timed_out, resolve_sender_profile, should_hide_sdk_content,
+    local_echo_has_timed_out, resolve_sender_profile,
 };
+pub(in crate::timeline_manager) use content::{should_hide_sdk_content, timeline_event_filter};
 pub(super) use mirror::SdkTimelineMirror;
 
 #[cfg(test)]

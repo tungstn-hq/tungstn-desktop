@@ -28,6 +28,9 @@ impl SyncEventHandlers {
         let mut handlers = vec![
             service.register_typing_handler(),
             service.register_receipt_handler(),
+            service.register_fully_read_handler(),
+            service.register_marked_unread_handler(),
+            service.register_unstable_marked_unread_handler(),
             service.register_power_levels_handler(),
             service.register_power_level_tags_handler(),
             service.register_member_handler(),
@@ -318,6 +321,7 @@ impl RoomListObserver {
                     }
                     let own_user_id = room.own_user_id();
                     let mut updates: HashMap<Option<String>, (u64, String)> = HashMap::new();
+                    let mut saw_own_room_receipt = false;
                     for (event_id, by_type) in &event.content.0 {
                         for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
                             let Some(receipt) = by_type.get(&kind).and_then(|u| u.get(own_user_id))
@@ -326,7 +330,14 @@ impl RoomListObserver {
                             };
                             let key = match &receipt.thread {
                                 ReceiptThread::Thread(root) => Some(root.to_string()),
-                                ReceiptThread::Unthreaded => None,
+                                ReceiptThread::Unthreaded => {
+                                    saw_own_room_receipt = true;
+                                    None
+                                }
+                                ReceiptThread::Main => {
+                                    saw_own_room_receipt = true;
+                                    continue;
+                                }
                                 _ => continue,
                             };
                             let ts = receipt.ts.map_or(0, |value| u64::from(value.0));
@@ -347,6 +358,86 @@ impl RoomListObserver {
                             event_id,
                         });
                     }
+                    if saw_own_room_receipt && !room.is_space() {
+                        let room_id = room.room_id().to_owned();
+                        let summary = crate::room::RoomHandle::from_matrix_room(&client_id, room)
+                            .local_summary()
+                            .await;
+                        if !session.is_hidden_vault_room(&room_id) {
+                            events.emit(AppEvent::RoomListEntryUpdated { room: summary });
+                        }
+                    }
+                }
+            },
+        );
+        self.event_handler_drop_guard(handle)
+    }
+
+    fn register_fully_read_handler(&self) -> EventHandlerDropGuard {
+        use matrix_sdk::ruma::events::{RoomAccountDataEvent, fully_read::FullyReadEventContent};
+
+        let session = self.session.clone();
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        let handle = self.session.client.add_event_handler(
+            move |event: RoomAccountDataEvent<FullyReadEventContent>, room: matrix_sdk::Room| {
+                let session = session.clone();
+                let client_id = client_id.clone();
+                let events = events.clone();
+                async move {
+                    if session.is_hidden_vault_room(room.room_id())
+                        || room.state() != matrix_sdk::RoomState::Joined
+                    {
+                        return;
+                    }
+                    events.emit(AppEvent::RoomReadMarkerUpdated {
+                        client_id,
+                        room_id: room.room_id().to_string(),
+                        event_id: event.content.event_id.to_string(),
+                    });
+                }
+            },
+        );
+        self.event_handler_drop_guard(handle)
+    }
+
+    fn register_marked_unread_handler(&self) -> EventHandlerDropGuard {
+        use matrix_sdk::ruma::events::{
+            RoomAccountDataEvent, marked_unread::MarkedUnreadEventContent,
+        };
+
+        let session = self.session.clone();
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        let handle = self.session.client.add_event_handler(
+            move |_: RoomAccountDataEvent<MarkedUnreadEventContent>, room: matrix_sdk::Room| {
+                let session = session.clone();
+                let client_id = client_id.clone();
+                let events = events.clone();
+                async move {
+                    emit_room_summary_if_visible(&session, &client_id, &events, room).await;
+                }
+            },
+        );
+        self.event_handler_drop_guard(handle)
+    }
+
+    fn register_unstable_marked_unread_handler(&self) -> EventHandlerDropGuard {
+        use matrix_sdk::ruma::events::{
+            RoomAccountDataEvent, marked_unread::UnstableMarkedUnreadEventContent,
+        };
+
+        let session = self.session.clone();
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        let handle = self.session.client.add_event_handler(
+            move |_: RoomAccountDataEvent<UnstableMarkedUnreadEventContent>,
+                  room: matrix_sdk::Room| {
+                let session = session.clone();
+                let client_id = client_id.clone();
+                let events = events.clone();
+                async move {
+                    emit_room_summary_if_visible(&session, &client_id, &events, room).await;
                 }
             },
         );
@@ -439,4 +530,26 @@ impl RoomListObserver {
             }
         })
     }
+}
+
+async fn emit_room_summary_if_visible(
+    session: &crate::client::ClientSession,
+    client_id: &str,
+    events: &crate::event_bus::EventBus,
+    room: matrix_sdk::Room,
+) {
+    let room_id = room.room_id().to_owned();
+    if session.is_hidden_vault_room(&room_id)
+        || room.state() != matrix_sdk::RoomState::Joined
+        || room.is_space()
+    {
+        return;
+    }
+    let summary = crate::room::RoomHandle::from_matrix_room(client_id, room)
+        .local_summary()
+        .await;
+    if session.is_hidden_vault_room(&room_id) {
+        return;
+    }
+    events.emit(AppEvent::RoomListEntryUpdated { room: summary });
 }

@@ -699,9 +699,33 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async sendFullyReadMarker(clientId: string, roomId: string, eventId: string): Promise<Result<null, CommandError>> {
+    async getEventReadReceipts(view: TimelineView, generation: number, eventId: string, offset?: number | null, limit?: number | null): Promise<Result<TimelineEventReadReceiptsPage, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("send_fully_read_marker", { clientId, roomId, eventId }) };
+            return { status: "ok", data: await invoke("get_event_read_receipts", { view, generation, eventId, offset, limit }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async sendFullyReadMarker(clientId: string, roomId: string, eventId: string, mode?: FullyReadMarkerMode): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("send_fully_read_marker", { clientId, roomId, eventId, mode }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async markRoomAsRead(clientId: string, roomId: string, receiptType: TimelineReceiptType): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("mark_room_as_read", { clientId, roomId, receiptType }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async setRoomMarkedUnread(clientId: string, roomId: string, unread: boolean): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_room_marked_unread", { clientId, roomId, unread }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2382,6 +2406,10 @@ export type AppEvent =
  */
 { domain: "TimelineUpdate"; payload: { client_id: string; diffs: TimelineDiff[]; generation: number; room_id: string; scope?: TimelineScope } } |
 /**
+ * Incremental public read-receipt deltas for an open room or thread timeline.
+ */
+{ domain: "TimelineReadReceiptsUpdated"; payload: { generation: number; updates: TimelineReadReceiptDelta[]; view: TimelineView } } |
+/**
  * The ordered, empty-key pin state was replaced, including clearing all pins.
  */
 { domain: "RoomPinsChanged"; payload: { client_id: string; event_ids: string[]; room_id: string } } |
@@ -2398,6 +2426,10 @@ export type AppEvent =
  * or an unthreaded room receipt synced that can satisfy older threads.
  */
 { domain: "ThreadReadReceiptUpdated"; payload: { client_id: string; event_id: string; room_id: string; root_id?: string | null } } |
+/**
+ * Room `m.fully_read` account-data marker updated via sync.
+ */
+{ domain: "RoomReadMarkerUpdated"; payload: { client_id: string; event_id: string; room_id: string } } |
 /**
  * An accepted sync redaction also applies to previews outside the current timeline.
  */
@@ -2611,6 +2643,19 @@ type: "Encrypted";
  * Send status of an event.
  */
 export type EventStatus = "Sending" | "Sent" | "Synced" | { Error: { message: string } }
+
+/**
+ * How `m.fully_read` should be updated relative to the currently persisted marker.
+ */
+export type FullyReadMarkerMode =
+/**
+ * Only advance `m.fully_read` forward (or set it when absent). Older or equal targets are no-ops.
+ */
+"advance_only" |
+/**
+ * Explicitly reposition `m.fully_read` (e.g. manual backwards placement). Identical IDs still deduplicate.
+ */
+"explicit_reposition"
 
 /**
  * Effective authentication mode used for a GIF search request.
@@ -3160,7 +3205,7 @@ export type RoomSoundboardState = { can_edit: boolean; can_edit_policy: boolean;
 /**
  * Lightweight room summary for the room list (crosses FFI boundary).
  */
-export type RoomSummary = { avatar_url: string | null; can_invite: boolean; client_id: string; display_name: string; highlight_count: number; invite_sender_id: string | null; is_direct: boolean; is_encrypted: boolean; last_event_preview: string | null; last_event_timestamp: number | null; member_count: number; membership: RoomMembership; permalink: string | null; push_rule: PushRule; room_id: string; room_type: RoomType; room_version: string | null; topic: string | null; unread_count: number; upgrade: RoomUpgradeRelation }
+export type RoomSummary = { avatar_url: string | null; can_invite: boolean; client_id: string; display_name: string; highlight_count: number; invite_sender_id: string | null; is_direct: boolean; is_encrypted: boolean; is_marked_unread?: boolean; last_event_preview: string | null; last_event_timestamp: number | null; member_count: number; membership: RoomMembership; permalink: string | null; push_rule: PushRule; room_id: string; room_type: RoomType; room_version: string | null; topic: string | null; unread_count: number; upgrade: RoomUpgradeRelation }
 
 /**
  * A fresh aggregate for a root whose room timeline is parked in history.
@@ -3671,6 +3716,25 @@ transaction_id: string | null;
 }
 
 /**
+ * Bounded inline summary of public read receipts for one remote timeline event.
+ */
+export type TimelineEventReadReceipts = {
+/**
+ * Up to 8 deterministically sorted eligible readers for inline display.
+ */
+readers: TimelineReadReceiptEntry[];
+/**
+ * Total eligible readers on this event (may exceed `readers.len()`).
+ */
+totalCount: number;
+}
+
+/**
+ * Paginated public read-receipt list returned by `get_event_read_receipts`.
+ */
+export type TimelineEventReadReceiptsPage = { hasMore: boolean; readers: TimelineReadReceiptEntry[]; totalCount: number }
+
+/**
  * A frontend timeline row that mirrors matrix-sdk-ui timeline item concepts.
  */
 export type TimelineItemData = { event: TimelineEventData; type: "Event" } | {
@@ -3706,6 +3770,22 @@ export type TimelinePaginationReason = "Wheel" | "ScrollbarRelease" | "Scrollbar
 export type TimelinePaginationResult = { direction: TimelinePaginationDirection; firstItemIdAfter: string | null; firstItemIdBefore: string | null; generation: number; hitBoundary: boolean; itemCountAfter: number; itemCountBefore: number; lastItemIdAfter: string | null; lastItemIdBefore: string | null; requestId: string; requestedLimit: number; scanBudgetExhausted?: boolean; view: TimelineView; visibleItemsAdded?: number }
 
 /**
+ * Incremental public read-receipt update for a single remote timeline event.
+ */
+export type TimelineReadReceiptDelta = {
+eventId: string;
+/**
+ * `None` (`null` on the wire) when all eligible receipts moved off this event.
+ */
+receipts: TimelineEventReadReceipts | null;
+}
+
+/**
+ * One user's public read receipt on a remote timeline event.
+ */
+export type TimelineReadReceiptEntry = { avatarUrl?: string | null; displayName?: string | null; timestampMs?: number | null; userId: string }
+
+/**
  * The user-selected visibility of a read receipt. Fully-read markers are room-wide.
  */
 export type TimelineReceiptType = "m.read" | "m.read.private"
@@ -3726,6 +3806,10 @@ export type TimelineReplyEventData = { content: EventContent; is_edited: boolean
 export type TimelineScope = { kind: "room" } | { kind: "thread"; root_event_id: string }
 
 export type TimelineSubscription = {
+/**
+ * Persisted `m.fully_read` event ID for room-scoped timelines (`null` for threads or when unset).
+ */
+fullyReadEventId?: string | null;
 generation: number;
 hitStart?: boolean;
 /**
@@ -3733,6 +3817,14 @@ hitStart?: boolean;
  */
 initialEvents?: TimelineEventData[] | null;
 initialItems: TimelineItemData[];
+/**
+ * Persisted `m.marked_unread` room flag for room-scoped timelines (`false` for threads).
+ */
+isMarkedUnread?: boolean;
+/**
+ * Public read receipts keyed by remote event ID (`$...`) for the initial snapshot.
+ */
+readReceipts?: Partial<{ [key in string]: TimelineEventReadReceipts }>;
 subscriptionId: string;
 view: TimelineView;
 }

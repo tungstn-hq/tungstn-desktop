@@ -3,9 +3,9 @@ use tungstn_core::timeline_manager::{
     TimelinePaginationRequestOptions,
 };
 use tungstn_ipc_types::{
-    LocalSendFailureAction, LocalSendFailureResolutionResult, LocalSendFailureScope,
-    TimelinePaginationDirection, TimelinePaginationOptions, TimelinePaginationReason,
-    TimelinePaginationResult,
+    FullyReadMarkerMode, LocalSendFailureAction, LocalSendFailureResolutionResult,
+    LocalSendFailureScope, TimelinePaginationDirection, TimelinePaginationOptions,
+    TimelinePaginationReason, TimelinePaginationResult, TimelineReceiptType,
 };
 
 use crate::commands::error_projection::{log_command_warn, map_command_error};
@@ -260,13 +260,14 @@ pub(super) async fn send_fully_read_marker(
     client_id: String,
     room_id: String,
     event_id: String,
+    mode: FullyReadMarkerMode,
 ) -> Result<()> {
     with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
         let timeline = handle.timeline();
         state
             .app
             .timelines()
-            .send_fully_read_marker(&timeline, &event_id)
+            .send_fully_read_marker_with_mode(&timeline, &event_id, mode)
             .await
             .map_err(|e| {
                 map_command_error(
@@ -275,6 +276,49 @@ pub(super) async fn send_fully_read_marker(
                     "Failed to send fully-read marker",
                 )
             })
+    })
+    .await
+}
+
+pub(super) async fn mark_room_as_read(
+    state: &AppState,
+    client_id: String,
+    room_id: String,
+    receipt_type: TimelineReceiptType,
+) -> Result<()> {
+    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+        let timeline = handle.timeline();
+        state
+            .app
+            .timelines()
+            .mark_room_as_read(&timeline, receipt_type)
+            .await
+            .map_err(|e| {
+                map_command_error(
+                    e,
+                    "Failed to mark room as read",
+                    "Failed to mark room as read",
+                )
+            })
+    })
+    .await
+}
+
+pub(super) async fn set_room_marked_unread(
+    state: &AppState,
+    client_id: String,
+    room_id: String,
+    unread: bool,
+) -> Result<()> {
+    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+        let timeline = handle.timeline();
+        timeline.set_marked_unread(unread).await.map_err(|e| {
+            map_command_error(
+                e,
+                "Failed to update room unread state",
+                "Failed to update room unread state",
+            )
+        })
     })
     .await
 }

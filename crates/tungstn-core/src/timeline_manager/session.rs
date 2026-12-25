@@ -7,6 +7,7 @@ use std::sync::{
 
 use futures_util::{Stream, StreamExt};
 use matrix_sdk::Room as MatrixRoom;
+use parking_lot::Mutex;
 use tokio::{
     runtime::Handle,
     sync::{mpsc, oneshot, watch},
@@ -17,7 +18,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::Result;
 
-use super::{generation_registry::TimelineGeneration, receipts::ScopedReadProgress};
+use super::{
+    generation_registry::TimelineGeneration, read_receipts::ReceiptProfileCache,
+    receipts::ScopedReadProgress,
+};
 
 pub(super) enum ProjectionControl {
     Flush,
@@ -113,6 +117,7 @@ pub(super) struct TimelineSessionHandle {
     pub(super) retirement: CancellationToken,
     pub(super) is_live: bool,
     pub(super) subscribed_item_count: Arc<AtomicUsize>,
+    pub(super) receipt_profiles: Arc<Mutex<ReceiptProfileCache>>,
 }
 
 /// Owns the SDK timeline and its exact live-stream driver.
@@ -125,6 +130,7 @@ pub(super) struct TimelineSession {
     retirement: CancellationToken,
     is_live: bool,
     subscribed_item_count: Arc<AtomicUsize>,
+    receipt_profiles: Arc<Mutex<ReceiptProfileCache>>,
     pub(super) read_progress: Arc<ScopedReadProgress>,
     live_task: TimelineLiveTask,
 }
@@ -146,6 +152,7 @@ impl TimelineSession {
             CancellationToken::new(),
             false,
             Arc::new(AtomicUsize::new(0)),
+            Arc::new(Mutex::new(ReceiptProfileCache::default())),
         )
     }
 
@@ -162,6 +169,7 @@ impl TimelineSession {
         retirement: CancellationToken,
         is_live: bool,
         subscribed_item_count: Arc<AtomicUsize>,
+        receipt_profiles: Arc<Mutex<ReceiptProfileCache>>,
     ) -> Self {
         Self {
             timeline,
@@ -173,6 +181,7 @@ impl TimelineSession {
             retirement,
             is_live,
             subscribed_item_count,
+            receipt_profiles,
             live_task: TimelineLiveTask::default(),
         }
     }
@@ -187,6 +196,7 @@ impl TimelineSession {
             retirement: self.retirement.clone(),
             is_live: self.is_live,
             subscribed_item_count: self.subscribed_item_count.clone(),
+            receipt_profiles: self.receipt_profiles.clone(),
         }
     }
 

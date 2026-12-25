@@ -86,10 +86,25 @@ crate::command_registry::declare_mixed_commands! {
         visibility: Public, id: "send_timeline_read_receipt", request: requests::SendTimelineReadReceiptRequest,
         response: (), handler: Async(handlers::handle_send_timeline_read_receipt)
     },
+    GET_EVENT_READ_RECEIPTS {
+        visibility: Public, id: "get_event_read_receipts", request: requests::GetEventReadReceiptsRequest,
+        response: tungstn_ipc_types::TimelineEventReadReceiptsPage,
+        handler: Async(handlers::handle_get_event_read_receipts)
+    },
     SEND_FULLY_READ_MARKER {
         visibility: Public, id: "send_fully_read_marker",
         request: requests::SendFullyReadMarkerRequest, response: (),
         handler: Async(handlers::handle_send_fully_read_marker)
+    },
+    MARK_ROOM_AS_READ {
+        visibility: Public, id: "mark_room_as_read",
+        request: requests::MarkRoomAsReadRequest, response: (),
+        handler: Async(handlers::handle_mark_room_as_read)
+    },
+    SET_ROOM_MARKED_UNREAD {
+        visibility: Public, id: "set_room_marked_unread",
+        request: requests::SetRoomMarkedUnreadRequest, response: (),
+        handler: Async(handlers::handle_set_room_marked_unread)
     },
     GET_ROOM_MEMBERS {
         visibility: Public, id: "get_room_members", request: requests::ClientRoomRequest,

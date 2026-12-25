@@ -4,7 +4,7 @@
 //! fully-resolved diff updates to the frontend via `AppEvent::TimelineUpdate`.
 //! This replaces raw `room.messages()` pulls for rooms actively open in the UI.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -27,7 +27,7 @@ use crate::search::SearchIndexService;
 use crate::subscription::{Subscription, SubscriptionShutdown};
 use crate::timeline::{
     LocalSendFailureAction, LocalSendFailureResolutionResult, LocalSendFailureScope,
-    TimelineEventData, TimelineItemData,
+    TimelineEventData, TimelineEventReadReceipts, TimelineItemData,
 };
 
 mod client_boundary;
@@ -39,8 +39,11 @@ mod keyed_locks;
 mod lifecycle_tests;
 mod live_handover;
 mod projection;
+mod read_receipts;
 mod receipts;
-pub(crate) use receipts::cached_order as cached_event_order;
+pub(crate) use receipts::{
+    cached_order as cached_event_order, mark_room_as_read_for_room, send_fully_read_marker_for_room,
+};
 #[cfg(test)]
 mod regression_tests;
 mod reply_details;
@@ -81,6 +84,9 @@ pub struct TimelineOpen {
     pub initial_items: Vec<TimelineItemData>,
     pub initial_events: Vec<TimelineEventData>,
     pub hit_start: bool,
+    pub fully_read_event_id: Option<String>,
+    pub is_marked_unread: bool,
+    pub read_receipts: HashMap<String, TimelineEventReadReceipts>,
     pub generation: u64,
     pub subscription: Subscription,
 }
@@ -438,9 +444,30 @@ impl TimelineManager {
             ));
         }
         let member_map = members::build_member_map_for_room(&room).await;
+        let receipt_profiles = Arc::new(parking_lot::Mutex::new(
+            read_receipts::ReceiptProfileCache::from_member_map(&member_map),
+        ));
 
         // Convert the exact subscribed snapshot into chronological bridge items.
         let mut sdk_mirror = SdkTimelineMirror::new(sdk_initial_items);
+        {
+            let mut cache = receipt_profiles.lock();
+            for item in sdk_mirror.items() {
+                cache.observe_timeline_item(item, false);
+            }
+        }
+        let ignored_users_stream = room.client().subscribe_to_ignore_user_list_changes();
+        let mut ignored_users = read_receipts::load_ignored_users_no_sync(&room).await;
+        let initial_read_receipts = read_receipts::project_timeline_read_receipts(
+            sdk_mirror.events(),
+            &room,
+            &own_user_id,
+            &ignored_users,
+            &receipt_profiles,
+        )
+        .await;
+        let mut last_emitted_receipts = initial_read_receipts.clone();
+
         let mut projection = {
             let sdk_item_mapper =
                 SdkTimelineItemMapper::new(&timeline_item_id_scope, &own_user_id, &member_map);
@@ -463,6 +490,16 @@ impl TimelineManager {
                         _,
                     ))
                 ));
+        let (fully_read_event_id, is_marked_unread) = if key.scope.is_room() {
+            let fully_read = receipts::load_persisted_fully_read_event_id(&room)
+                .await
+                .ok()
+                .flatten()
+                .map(|event_id| event_id.to_string());
+            (fully_read, room.is_marked_unread())
+        } else {
+            (None, false)
+        };
         let update_sink = self
             .index_worker
             .update_sink_for_room(self.events.clone(), &key, generation, activity, &room)
@@ -476,6 +513,8 @@ impl TimelineManager {
         let driver_projection_barrier = projection_barrier.clone();
         let subscribed_item_count = Arc::new(AtomicUsize::new(sdk_mirror.len()));
         let driver_subscribed_item_count = subscribed_item_count.clone();
+        let driver_room = room.clone();
+        let driver_receipt_profiles = receipt_profiles.clone();
         let session = TimelineSession::prepared_with_projection_barrier(
             timeline,
             room,
@@ -485,6 +524,7 @@ impl TimelineManager {
             retirement,
             is_live,
             subscribed_item_count,
+            receipt_profiles,
         );
         let (active_token, retired_sessions) = claim
             .install(session)
@@ -507,18 +547,20 @@ impl TimelineManager {
         let mut live_driver = Some(async move {
             let sdk_item_mapper =
                 SdkTimelineItemMapper::new(&task_timeline_item_id_scope, &uid, &member_map);
-            let updates = stream.map(Either::Left);
-            let updates = match room_updates {
+            let base_updates = stream.map(Either::Left);
+            let base_updates = match room_updates {
                 Some(room_updates) => stream::select_with_strategy(
                     room_updates.map(Either::Right),
-                    updates,
+                    base_updates,
                     |_: &mut ()| stream::PollNext::Left,
                 )
                 .left_stream(),
-                None => updates.right_stream(),
+                None => base_updates.right_stream(),
             };
+            let updates = merge_ignored_user_updates(Box::pin(base_updates), ignored_users_stream);
             let mut updates = Box::pin(projection_updates(updates, projection_barrier_requests));
-            let mut dirty = false;
+            let mut items_dirty = false;
+            let mut receipts_dirty = false;
             let mut barriers = Vec::new();
             while let Some(first_event) = updates.next().await {
                 let mut pending = Some(first_event);
@@ -526,18 +568,28 @@ impl TimelineManager {
                 let mut drained = 0usize;
                 while let Some(event) = pending.take() {
                     match event {
-                        ProjectionDriverEvent::Update(Either::Left(diffs)) => {
+                        ProjectionDriverEvent::Update(Either::Left(Either::Left(diffs))) => {
+                            driver_receipt_profiles.lock().observe_sdk_diffs(&diffs);
                             sdk_mirror.apply_batch(diffs);
                             driver_subscribed_item_count.store(sdk_mirror.len(), Ordering::Release);
-                            dirty = true;
+                            items_dirty = true;
+                            receipts_dirty = true;
                         }
-                        ProjectionDriverEvent::Update(Either::Right(changes)) => {
+                        ProjectionDriverEvent::Update(Either::Left(Either::Right(changes))) => {
                             update_sink.index_redactions(changes.redactions.clone());
                             if let Some(change) = changes.root {
                                 update_sink.thread_root_changed(change);
                             }
                             relations.update(changes);
-                            dirty = true;
+                            items_dirty = true;
+                            receipts_dirty = true;
+                        }
+                        ProjectionDriverEvent::Update(Either::Right(next_ignored_users)) => {
+                            ignored_users = next_ignored_users
+                                .into_iter()
+                                .map(|user_id| user_id.to_string())
+                                .collect();
+                            receipts_dirty = true;
                         }
                         ProjectionDriverEvent::Flush => {}
                         ProjectionDriverEvent::Barrier(acknowledge) => {
@@ -560,12 +612,31 @@ impl TimelineManager {
                     }
                 }
                 if !driver_projection_barrier.is_batching() {
-                    if dirty {
+                    if items_dirty {
                         let mut items = sdk_mirror.converted_items(&sdk_item_mapper);
                         relations.apply(&mut items, &sdk_mirror).await;
                         let projected_diffs = projection.update(items);
                         update_sink.publish_with_edits(projected_diffs, Some(&sdk_mirror));
-                        dirty = false;
+                        items_dirty = false;
+                    }
+                    if receipts_dirty {
+                        let next_receipts = read_receipts::project_timeline_read_receipts(
+                            sdk_mirror.events(),
+                            &driver_room,
+                            &uid,
+                            &ignored_users,
+                            &driver_receipt_profiles,
+                        )
+                        .await;
+                        let receipt_deltas = read_receipts::diff_read_receipts(
+                            &last_emitted_receipts,
+                            &next_receipts,
+                        );
+                        if !receipt_deltas.is_empty() {
+                            update_sink.publish_read_receipts(receipt_deltas);
+                            last_emitted_receipts = next_receipts;
+                        }
+                        receipts_dirty = false;
                     }
                     for acknowledge in barriers.drain(..) {
                         let _ = acknowledge.send(());
@@ -601,6 +672,9 @@ impl TimelineManager {
             initial_items,
             initial_events,
             hit_start,
+            fully_read_event_id,
+            is_marked_unread,
+            read_receipts: initial_read_receipts,
             generation: generation.value(),
             subscription,
         })
@@ -1330,6 +1404,42 @@ async fn paginate_thread_backwards_batched(
             return Ok(false);
         }
     }
+}
+
+fn merge_ignored_user_updates<S, I, T>(
+    base_updates: S,
+    ignored_users: I,
+) -> impl futures_util::Stream<Item = Either<T, Vec<matrix_sdk::ruma::OwnedUserId>>>
+where
+    S: futures_util::Stream<Item = T> + Unpin,
+    I: futures_util::Stream<Item = Vec<matrix_sdk::ruma::OwnedUserId>> + Unpin,
+{
+    stream::unfold(
+        (base_updates, ignored_users, true),
+        |(mut base_updates, mut ignored_users, mut ignored_open)| async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    update = base_updates.next() => {
+                        return update.map(|item| {
+                            (Either::Left(item), (base_updates, ignored_users, ignored_open))
+                        });
+                    }
+                    changed = ignored_users.next(), if ignored_open => {
+                        match changed {
+                            Some(user_ids) => {
+                                return Some((
+                                    Either::Right(user_ids),
+                                    (base_updates, ignored_users, ignored_open),
+                                ));
+                            }
+                            None => ignored_open = false,
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 fn saturating_u32(value: usize) -> u32 {

@@ -195,6 +195,7 @@ async fn build_room_summary_inner(handle: &RoomHandle, sync_members: bool) -> Ro
         can_invite,
         unread_count,
         highlight_count,
+        is_marked_unread: handle.inner.is_marked_unread(),
         last_event_timestamp,
         last_event_preview,
         push_rule,

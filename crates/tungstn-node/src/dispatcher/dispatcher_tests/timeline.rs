@@ -153,13 +153,24 @@ async fn commands_preserve_object_positional_unknown_and_handler_outcomes() {
             .expect("fixture should be an object")
             .clone();
         with_unknown.insert("unknownField".to_owned(), json!(true));
-        assert_outcome(
-            &state,
-            case.command,
-            Value::Object(with_unknown),
-            &case.outcome,
-        )
-        .await;
+        if case.command == SEND_FULLY_READ_MARKER {
+            let err = dispatch(&state, case.command, Value::Object(with_unknown))
+                .await
+                .expect_err("send_fully_read_marker must reject unknown object fields");
+            assert!(
+                matches!(err.kind, ErrorKind::InvalidArguments),
+                "{}: {err:?}",
+                case.command
+            );
+        } else {
+            assert_outcome(
+                &state,
+                case.command,
+                Value::Object(with_unknown),
+                &case.outcome,
+            )
+            .await;
+        }
     }
 
     drop(state);

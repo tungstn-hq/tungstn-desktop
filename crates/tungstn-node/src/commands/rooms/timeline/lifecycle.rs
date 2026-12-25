@@ -148,6 +148,9 @@ async fn open_room_timeline_inner(
         initial_items: opened.initial_items,
         initial_events: (!items_only).then_some(opened.initial_events),
         hit_start: opened.hit_start,
+        fully_read_event_id: opened.fully_read_event_id,
+        is_marked_unread: opened.is_marked_unread,
+        read_receipts: opened.read_receipts,
     })
 }
 

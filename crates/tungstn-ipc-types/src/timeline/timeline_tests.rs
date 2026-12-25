@@ -195,3 +195,197 @@ fn remediation_scope_and_verification_result_use_stable_wire_tags() {
         })
     );
 }
+
+#[test]
+fn fully_read_marker_mode_uses_stable_snake_case_wire_values() {
+    use super::FullyReadMarkerMode;
+
+    assert_eq!(
+        FullyReadMarkerMode::default(),
+        FullyReadMarkerMode::AdvanceOnly
+    );
+    for (mode, wire) in [
+        (FullyReadMarkerMode::AdvanceOnly, json!("advance_only")),
+        (
+            FullyReadMarkerMode::ExplicitReposition,
+            json!("explicit_reposition"),
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_value(mode).expect("serialize FullyReadMarkerMode"),
+            wire
+        );
+        assert_eq!(
+            serde_json::from_value::<FullyReadMarkerMode>(wire)
+                .expect("deserialize FullyReadMarkerMode"),
+            mode
+        );
+    }
+}
+
+#[test]
+fn timeline_subscription_serializes_authoritative_read_state() {
+    use std::collections::HashMap;
+
+    use super::{
+        TimelineEventReadReceipts, TimelineReadReceiptEntry, TimelineSubscription, TimelineView,
+    };
+
+    let sub = TimelineSubscription {
+        view: TimelineView::new("client-a", "!room:example.org"),
+        generation: 3,
+        subscription_id: "sub-1".to_owned(),
+        initial_items: vec![],
+        initial_events: None,
+        hit_start: false,
+        fully_read_event_id: Some("$marker:example.org".to_owned()),
+        is_marked_unread: true,
+        read_receipts: HashMap::new(),
+    };
+
+    assert_eq!(
+        serde_json::to_value(sub).expect("serialize TimelineSubscription"),
+        json!({
+            "view": {
+                "clientId": "client-a",
+                "roomId": "!room:example.org",
+                "scope": { "kind": "room" }
+            },
+            "generation": 3,
+            "subscriptionId": "sub-1",
+            "initialItems": [],
+            "hitStart": false,
+            "fullyReadEventId": "$marker:example.org",
+            "isMarkedUnread": true
+        })
+    );
+
+    let mut read_receipts = HashMap::new();
+    read_receipts.insert(
+        "$event:example.org".to_owned(),
+        TimelineEventReadReceipts {
+            readers: vec![TimelineReadReceiptEntry {
+                user_id: "@bob:example.org".to_owned(),
+                display_name: Some("Bob".to_owned()),
+                avatar_url: None,
+                timestamp_ms: Some(1_730_000_000_000),
+            }],
+            total_count: 1,
+        },
+    );
+    let sub_with_receipts = TimelineSubscription {
+        view: TimelineView::new("client-a", "!room:example.org"),
+        generation: 4,
+        subscription_id: "sub-2".to_owned(),
+        initial_items: vec![],
+        initial_events: None,
+        hit_start: true,
+        fully_read_event_id: None,
+        is_marked_unread: false,
+        read_receipts,
+    };
+    assert_eq!(
+        serde_json::to_value(sub_with_receipts).expect("serialize TimelineSubscription"),
+        json!({
+            "view": {
+                "clientId": "client-a",
+                "roomId": "!room:example.org",
+                "scope": { "kind": "room" }
+            },
+            "generation": 4,
+            "subscriptionId": "sub-2",
+            "initialItems": [],
+            "hitStart": true,
+            "fullyReadEventId": null,
+            "isMarkedUnread": false,
+            "readReceipts": {
+                "$event:example.org": {
+                    "readers": [{
+                        "userId": "@bob:example.org",
+                        "displayName": "Bob",
+                        "timestampMs": 1_730_000_000_000_u64
+                    }],
+                    "totalCount": 1
+                }
+            }
+        })
+    );
+}
+
+#[test]
+fn timeline_read_receipt_wire_types_use_stable_camel_case_contract() {
+    use super::{
+        TimelineEventReadReceipts, TimelineEventReadReceiptsPage, TimelineReadReceiptDelta,
+        TimelineReadReceiptEntry,
+    };
+
+    let minimal_entry = TimelineReadReceiptEntry {
+        user_id: "@carol:example.org".to_owned(),
+        display_name: None,
+        avatar_url: None,
+        timestamp_ms: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&minimal_entry).expect("serialize minimal entry"),
+        json!({ "userId": "@carol:example.org" })
+    );
+    assert_eq!(
+        serde_json::from_value::<TimelineReadReceiptEntry>(json!({
+            "userId": "@carol:example.org"
+        }))
+        .expect("deserialize minimal entry"),
+        minimal_entry
+    );
+
+    let cleared_delta = TimelineReadReceiptDelta {
+        event_id: "$old:example.org".to_owned(),
+        receipts: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&cleared_delta).expect("serialize cleared delta"),
+        json!({ "eventId": "$old:example.org", "receipts": null })
+    );
+
+    let page = TimelineEventReadReceiptsPage {
+        readers: vec![TimelineReadReceiptEntry {
+            user_id: "@alice:example.org".to_owned(),
+            display_name: Some("Alice".to_owned()),
+            avatar_url: Some("mxc://example.org/alice".to_owned()),
+            timestamp_ms: Some(42),
+        }],
+        total_count: 12,
+        has_more: true,
+    };
+    assert_eq!(
+        serde_json::to_value(&page).expect("serialize receipts page"),
+        json!({
+            "readers": [{
+                "userId": "@alice:example.org",
+                "displayName": "Alice",
+                "avatarUrl": "mxc://example.org/alice",
+                "timestampMs": 42
+            }],
+            "totalCount": 12,
+            "hasMore": true
+        })
+    );
+    assert_eq!(
+        serde_json::from_value::<TimelineEventReadReceiptsPage>(
+            serde_json::to_value(&page).expect("serialize")
+        )
+        .expect("round-trip page"),
+        page
+    );
+
+    let summary = TimelineEventReadReceipts {
+        readers: vec![minimal_entry],
+        total_count: 1,
+    };
+    assert_eq!(
+        serde_json::to_value(&summary).expect("serialize summary"),
+        json!({
+            "readers": [{ "userId": "@carol:example.org" }],
+            "totalCount": 1
+        })
+    );
+}

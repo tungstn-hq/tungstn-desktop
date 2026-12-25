@@ -419,10 +419,10 @@ mod tests {
     };
     use tungstn_ipc_types::{
         AccountSoundboardState, ClientSyncStatus, CommandError, CreateRoomRequest,
-        DirectCallEligibility, ErrorKind, GlobalNotificationState, HomeserverInfo, IceCandidate,
-        IgnoredUserEntry, IgnoredUsersState, KnockRequestSummary, LoginResult, LogoutOutcome,
-        MediaUploadConfig, MemberInfo, MemberPresence, MemberRole, MessageReaction,
-        MessageReactionPage, MyProfile, PasswordResetEmailResult, Permissions,
+        DirectCallEligibility, ErrorKind, FullyReadMarkerMode, GlobalNotificationState,
+        HomeserverInfo, IceCandidate, IgnoredUserEntry, IgnoredUsersState, KnockRequestSummary,
+        LoginResult, LogoutOutcome, MediaUploadConfig, MemberInfo, MemberPresence, MemberRole,
+        MessageReaction, MessageReactionPage, MyProfile, PasswordResetEmailResult, Permissions,
         PersonalSoundboardVaultStatus, PowerLevelTag, PowerLevelTagIcon, PowerLevelTagInput,
         PowerLevelTagSource, PreferenceValue, ProfileFieldSupport, PushRule, RailUnreadCounts,
         ResolvedEventNavigation, RoomAccessPreview, RoomAccessSettingsState, RoomAttachmentUpload,
@@ -449,19 +449,20 @@ mod tests {
         SpaceNotificationState, SpaceRailBadgeSnapshot, SpaceRailBadges, SpaceRailGroup,
         SpaceRailSnapshot, SpaceRoomFilter, SpaceSettingsState, SpaceSummary, SsoFlow,
         SubscribedSoundboardPackRef, SyncLifecycle, ThreadReplyAction, ThreadSubmissionState,
-        TimelineDiff, TimelinePaginationDirection, TimelinePaginationOptions,
-        TimelinePaginationReason, TimelinePaginationResult, TimelineReceiptType, TimelineScope,
-        TimelineSubscription, TimelineView, UrlPreview, UserProfile, VoipAudioDeviceInfo,
-        VoipAudioDeviceKind, VoipAudioProcessingConfig, VoipAudioSessionConfig, VoipE2eeAuthority,
-        VoipE2eeStatus, VoipJitterBufferMinimumDelayState, VoipJoinResult,
-        VoipMediaConnectionQuality, VoipMediaParticipant, VoipMediaParticipantState,
-        VoipMediaPublication, VoipMediaPublicationKind, VoipMediaPublicationSource,
-        VoipMediaSessionLifecycle, VoipMediaSessionSnapshot, VoipMediaSubscriptionState,
-        VoipRoomParticipant, VoipScreenAudioCandidate, VoipScreenAudioSourceKind,
-        VoipScreenCaptureBackend, VoipScreenCaptureMemoryPath, VoipScreenCaptureSourceKind,
-        VoipScreenShareCapabilities, VoipScreenShareConfig, VoipScreenShareRuntime,
-        VoipVideoAcceleration, VoipVideoCodec, VoipVideoStreamDirection, VoipVideoStreamStats,
-        VoipVoiceConnectionStats,
+        TimelineDiff, TimelineEventReadReceipts, TimelineEventReadReceiptsPage,
+        TimelinePaginationDirection, TimelinePaginationOptions, TimelinePaginationReason,
+        TimelinePaginationResult, TimelineReadReceiptDelta, TimelineReadReceiptEntry,
+        TimelineReceiptType, TimelineScope, TimelineSubscription, TimelineView, UrlPreview,
+        UserProfile, VoipAudioDeviceInfo, VoipAudioDeviceKind, VoipAudioProcessingConfig,
+        VoipAudioSessionConfig, VoipE2eeAuthority, VoipE2eeStatus,
+        VoipJitterBufferMinimumDelayState, VoipJoinResult, VoipMediaConnectionQuality,
+        VoipMediaParticipant, VoipMediaParticipantState, VoipMediaPublication,
+        VoipMediaPublicationKind, VoipMediaPublicationSource, VoipMediaSessionLifecycle,
+        VoipMediaSessionSnapshot, VoipMediaSubscriptionState, VoipRoomParticipant,
+        VoipScreenAudioCandidate, VoipScreenAudioSourceKind, VoipScreenCaptureBackend,
+        VoipScreenCaptureMemoryPath, VoipScreenCaptureSourceKind, VoipScreenShareCapabilities,
+        VoipScreenShareConfig, VoipScreenShareRuntime, VoipVideoAcceleration, VoipVideoCodec,
+        VoipVideoStreamDirection, VoipVideoStreamStats, VoipVoiceConnectionStats,
     };
 
     /// Command stubs for the Electron bridge.
@@ -1174,9 +1175,33 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async sendFullyReadMarker(clientId: string, roomId: string, eventId: string): Promise<Result<null, CommandError>> {
+    async getEventReadReceipts(view: TimelineView, generation: number, eventId: string, offset?: number | null, limit?: number | null): Promise<Result<TimelineEventReadReceiptsPage, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("send_fully_read_marker", { clientId, roomId, eventId }) };
+            return { status: "ok", data: await invoke("get_event_read_receipts", { view, generation, eventId, offset, limit }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async sendFullyReadMarker(clientId: string, roomId: string, eventId: string, mode?: FullyReadMarkerMode): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("send_fully_read_marker", { clientId, roomId, eventId, mode }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async markRoomAsRead(clientId: string, roomId: string, receiptType: TimelineReceiptType): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("mark_room_as_read", { clientId, roomId, receiptType }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async setRoomMarkedUnread(clientId: string, roomId: string, unread: boolean): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_room_marked_unread", { clientId, roomId, unread }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2923,6 +2948,11 @@ export type Result<T, E> =
             .register::<TimelineEventData>()
             .register::<TimelineItemData>()
             .register::<TimelineReceiptType>()
+            .register::<FullyReadMarkerMode>()
+            .register::<TimelineReadReceiptEntry>()
+            .register::<TimelineEventReadReceipts>()
+            .register::<TimelineReadReceiptDelta>()
+            .register::<TimelineEventReadReceiptsPage>()
             .register::<ThreadReplyAction>()
             .register::<ThreadSubmissionState>()
             .register::<TimelineScope>()
@@ -3055,6 +3085,30 @@ export type Result<T, E> =
     #[test]
     fn generated_wire_artifacts_match_checked_in_snapshots() {
         crate::binding_export::assert_current(&bindings_typescript(), COMMANDS, CORE_COMMAND_IDS);
+    }
+    #[test]
+    fn bindings_typescript_renders_read_marker_contracts() {
+        let rendered = bindings_typescript();
+        assert!(rendered.contains("export type FullyReadMarkerMode ="));
+        assert!(rendered.contains("\"advance_only\""));
+        assert!(rendered.contains("\"explicit_reposition\""));
+        assert!(rendered.contains("domain: \"RoomReadMarkerUpdated\""));
+        assert!(rendered.contains("fullyReadEventId?: string | null;"));
+        assert!(rendered.contains("isMarkedUnread?: boolean;"));
+        assert!(rendered.contains("is_marked_unread?: boolean"));
+        assert!(rendered.contains("await invoke(\"mark_room_as_read\""));
+        assert!(rendered.contains("await invoke(\"set_room_marked_unread\""));
+    }
+    #[test]
+    fn bindings_typescript_renders_read_receipt_contracts() {
+        let rendered = bindings_typescript();
+        assert!(rendered.contains("export type TimelineReadReceiptEntry ="));
+        assert!(rendered.contains("export type TimelineEventReadReceipts ="));
+        assert!(rendered.contains("export type TimelineReadReceiptDelta ="));
+        assert!(rendered.contains("export type TimelineEventReadReceiptsPage ="));
+        assert!(rendered.contains("domain: \"TimelineReadReceiptsUpdated\""));
+        assert!(rendered.contains("readReceipts?:"));
+        assert!(rendered.contains("await invoke(\"get_event_read_receipts\""));
     }
     #[test]
     fn export_bindings() {

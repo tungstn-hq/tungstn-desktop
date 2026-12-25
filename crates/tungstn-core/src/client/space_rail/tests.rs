@@ -243,3 +243,64 @@ fn hidden_vault_rooms_are_removed_from_other_rooms_and_unread_badges() {
     assert!(!updated.badges.has_other_rooms);
     assert_eq!(updated.badges.other_rooms, RailUnreadCounts::default());
 }
+
+#[tokio::test]
+async fn marked_unread_flag_contributes_to_space_rail_unread_indicator() {
+    use matrix_sdk::{
+        ruma::{events::AnyRoomAccountDataEvent, room_id, serde::Raw},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::JoinedRoomBuilder;
+    use serde_json::json;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!marked-unread-rail:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let hidden = super::HiddenVaultRooms::default();
+
+    let super::Entry::Room(before) = super::entry("client", Some(room.clone()), &hidden).await
+    else {
+        panic!("expected ordinary room entry");
+    };
+    assert_eq!(before.counts, RailUnreadCounts::default());
+
+    let marked_true: Raw<AnyRoomAccountDataEvent> = serde_json::from_value(json!({
+        "type": "m.marked_unread",
+        "content": { "unread": true }
+    }))
+    .expect("serialize m.marked_unread true");
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(rid).add_account_data(marked_true),
+        )
+        .await;
+    let super::Entry::Room(after_true) = super::entry("client", Some(room.clone()), &hidden).await
+    else {
+        panic!("expected ordinary room entry");
+    };
+    assert_eq!(
+        after_true.counts,
+        RailUnreadCounts {
+            unread: 1,
+            highlights: 0,
+        }
+    );
+
+    let marked_false: Raw<AnyRoomAccountDataEvent> = serde_json::from_value(json!({
+        "type": "m.marked_unread",
+        "content": { "unread": false }
+    }))
+    .expect("serialize m.marked_unread false");
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(rid).add_account_data(marked_false),
+        )
+        .await;
+    let super::Entry::Room(after_false) = super::entry("client", Some(room), &hidden).await else {
+        panic!("expected ordinary room entry");
+    };
+    assert_eq!(after_false.counts, RailUnreadCounts::default());
+}

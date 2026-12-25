@@ -1120,3 +1120,167 @@ async fn member_events_emit_room_updated_and_suppress_hidden_vault_rooms() -> cr
     service.stop_event_handlers().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn room_account_data_handlers_emit_read_marker_and_marked_unread_and_skip_hidden_vaults()
+-> crate::Result<()> {
+    use matrix_sdk::ruma::{events::AnyRoomAccountDataEvent, serde::Raw};
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let visible_room = room_id!("!visible-account-data:example.org");
+    let hidden_vault = room_id!("!hidden-vault-account-data:example.org");
+    let _ = server.sync_joined_room(&client, visible_room).await;
+    let _ = server.sync_joined_room(&client, hidden_vault).await;
+
+    let (service, events) = test_service(client.clone()).await?;
+    service
+        .session
+        .replace_hidden_vault_rooms([hidden_vault.to_owned()].into_iter().collect());
+    let mut receiver = events.subscribe();
+    service.register_event_handlers();
+
+    let marker_id = event_id!("$synced-fully-read:example.org");
+    let fully_read: Raw<AnyRoomAccountDataEvent> = serde_json::from_value(json!({
+        "type": "m.fully_read",
+        "content": { "event_id": marker_id }
+    }))
+    .expect("serialize m.fully_read");
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(visible_room).add_account_data(fully_read.clone()),
+        )
+        .await;
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let AppEvent::RoomReadMarkerUpdated {
+                client_id,
+                room_id,
+                event_id,
+            } = receiver.recv().await.expect("observer active")
+                && room_id == visible_room.as_str()
+            {
+                assert_eq!(client_id, TEST_CLIENT_ID);
+                assert_eq!(event_id, marker_id.as_str());
+                break;
+            }
+        }
+    })
+    .await
+    .expect("m.fully_read sync emits RoomReadMarkerUpdated");
+
+    let marked_unread_true: Raw<AnyRoomAccountDataEvent> = serde_json::from_value(json!({
+        "type": "m.marked_unread",
+        "content": { "unread": true }
+    }))
+    .expect("serialize m.marked_unread true");
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(visible_room).add_account_data(marked_unread_true.clone()),
+        )
+        .await;
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let AppEvent::RoomListEntryUpdated { room } =
+                receiver.recv().await.expect("observer active")
+                && room.room_id == visible_room.as_str()
+            {
+                assert_eq!(room.client_id, TEST_CLIENT_ID);
+                assert!(room.is_marked_unread);
+                break;
+            }
+        }
+    })
+    .await
+    .expect("m.marked_unread sync emits RoomListEntryUpdated with is_marked_unread=true");
+
+    // Hidden vault room must emit neither RoomReadMarkerUpdated nor RoomListEntryUpdated.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(hidden_vault)
+                .add_account_data(fully_read)
+                .add_account_data(marked_unread_true),
+        )
+        .await;
+
+    let unexpected = tokio::time::timeout(Duration::from_millis(150), async {
+        loop {
+            match receiver.recv().await {
+                Ok(AppEvent::RoomReadMarkerUpdated { room_id, .. })
+                    if room_id == hidden_vault.as_str() =>
+                {
+                    return true;
+                }
+                Ok(AppEvent::RoomListEntryUpdated { room })
+                    if room.room_id == hidden_vault.as_str() =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await;
+    assert!(
+        unexpected.is_err(),
+        "hidden vault room account data must not emit read marker or room list updates"
+    );
+
+    service.stop_event_handlers().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn own_main_timeline_receipt_refreshes_room_summary_without_clearing_threads()
+-> crate::Result<()> {
+    use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!main-receipt-summary:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let own = room.own_user_id().to_owned();
+
+    let (service, events) = test_service(client.clone()).await?;
+    let mut receiver = events.subscribe();
+    service.register_event_handlers();
+
+    let main_ev = event_id!("$main-baseline:example.org");
+    let receipt = EventFactory::new()
+        .room(rid)
+        .read_receipts()
+        .add(main_ev, &own, ReceiptType::Read, ReceiptThread::Main)
+        .into_event();
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(rid).add_receipt(receipt))
+        .await;
+
+    let mut saw_summary = false;
+    let _ = tokio::time::timeout(Duration::from_millis(300), async {
+        while let Ok(event) = receiver.recv().await {
+            assert!(
+                !matches!(event, AppEvent::ThreadReadReceiptUpdated { .. }),
+                "ReceiptThread::Main must not emit ThreadReadReceiptUpdated: {event:?}"
+            );
+            if let AppEvent::RoomListEntryUpdated { room } = event
+                && room.room_id == rid.as_str()
+            {
+                saw_summary = true;
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(
+        saw_summary,
+        "own ReceiptThread::Main receipt should refresh room summary via RoomListEntryUpdated"
+    );
+
+    service.stop_event_handlers().await;
+    Ok(())
+}

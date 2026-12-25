@@ -275,6 +275,8 @@ pub struct RoomSummary {
     pub can_invite: bool,
     pub unread_count: u64,
     pub highlight_count: u64,
+    #[serde(default)]
+    pub is_marked_unread: bool,
     pub last_event_timestamp: Option<u64>,
     pub last_event_preview: Option<String>,
     pub push_rule: crate::PushRule,
@@ -452,5 +454,44 @@ mod wire_contract_tests {
         for wire in [json!("Public"), json!("Private"), json!("Restricted")] {
             assert_round_trip::<RoomVisibility>(wire);
         }
+    }
+
+    #[test]
+    fn room_summary_round_trips_and_defaults_is_marked_unread() {
+        let mut wire = json!({
+            "client_id": "client-a",
+            "room_id": "!room:example.org",
+            "display_name": "General",
+            "avatar_url": null,
+            "topic": null,
+            "permalink": null,
+            "room_version": "11",
+            "upgrade": {
+                "predecessor_room_id": null,
+                "successor_room_id": null,
+                "successor_reason": null
+            },
+            "room_type": "Default",
+            "membership": "Joined",
+            "is_encrypted": false,
+            "is_direct": false,
+            "invite_sender_id": null,
+            "can_invite": true,
+            "unread_count": 0,
+            "highlight_count": 0,
+            "is_marked_unread": true,
+            "last_event_timestamp": null,
+            "last_event_preview": null,
+            "push_rule": "Notify",
+            "member_count": 2
+        });
+        assert_round_trip::<super::RoomSummary>(wire.clone());
+
+        wire.as_object_mut()
+            .expect("room summary is JSON object")
+            .remove("is_marked_unread");
+        let legacy: super::RoomSummary =
+            serde_json::from_value(wire).expect("legacy room summary without is_marked_unread");
+        assert!(!legacy.is_marked_unread);
     }
 }

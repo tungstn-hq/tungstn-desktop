@@ -40,6 +40,10 @@ impl SdkTimelineMirror {
             .collect()
     }
 
+    pub(in crate::timeline_manager) fn items(&self) -> impl Iterator<Item = &Arc<TimelineItem>> {
+        self.items.iter()
+    }
+
     pub(in crate::timeline_manager) fn events(
         &self,
     ) -> impl Iterator<Item = &matrix_sdk_ui::timeline::EventTimelineItem> {

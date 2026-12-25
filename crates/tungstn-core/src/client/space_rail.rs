@@ -112,7 +112,13 @@ async fn entry(client_id: &str, room: Option<Room>, hidden: &HiddenVaultRooms) -
     }
     let successor = room.successor_room().map(|r| r.room_id.to_string());
     let direct = room.is_direct().await.unwrap_or(false);
+    let is_marked_unread = room.is_marked_unread();
     let (unread, highlights) = RoomHandle::from_matrix_room(client_id, room).unread_counts();
+    let unread = if is_marked_unread {
+        unread.max(1)
+    } else {
+        unread
+    };
     Entry::Room(BadgeRoom {
         direct,
         successor,
