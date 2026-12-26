@@ -22,6 +22,7 @@ import { UserContextMenuContext } from "@/components/user-context-menu";
 import { useUserInfoPopover } from "@/features/user-info-popover";
 import { openExternalUrl } from "@/core/platform/external";
 import { openMatrixEventLink } from "@/features/navigation";
+import { cn } from "@/lib/utils";
 import { buildOriginalMediaCacheUrl } from "@/shared/media-thumbnail-cache-url";
 import { EMOJI_ONLY_MESSAGE_CLASS } from "./native-emoji-text";
 import { useChatLinkContextMenu } from "./chat-link-context-menu";
@@ -30,7 +31,7 @@ import { resolveUrlCleanupPolicy } from "../../model/url-cleanup/use-url-cleanup
 import { useRichTextCodeBlocks } from "./rich-text-code-blocks";
 
 const CUSTOM_EMOJI_CLASS = "custom-emoji";
-const INLINE_CUSTOM_EMOJI_WRAPPER_CLASSNAMES = `${CUSTOM_EMOJI_CLASS} inline-flex size-6 items-center justify-center align-middle`;
+const INLINE_CUSTOM_EMOJI_WRAPPER_CLASSNAMES = `${CUSTOM_EMOJI_CLASS} inline-flex size-6 items-center justify-center align-[calc(0.5cap-0.75rem)]`;
 const INLINE_CUSTOM_EMOJI_IMAGE_CLASSNAMES = "block size-full object-contain";
 const LARGE_CUSTOM_EMOJI_WRAPPER_CLASSNAMES = `${CUSTOM_EMOJI_CLASS} inline-flex size-12 items-center justify-center align-middle`;
 const LARGE_CUSTOM_EMOJI_IMAGE_CLASSNAMES = "block size-full object-contain";
@@ -227,9 +228,16 @@ export const RichTextContent = memo(function RichTextContent({
         clientId,
         roomId,
     });
-    const renderedClassName = preparedRichText.html.includes(NATIVE_INLINE_EMOJI_CLASS)
-        ? `${className} ${RICH_TEXT_LIST_CLASSNAMES} ${RICH_TEXT_PRE_CLASSNAMES} ${NATIVE_INLINE_EMOJI_LINE_CLASSNAMES}`
-        : `${className} ${RICH_TEXT_LIST_CLASSNAMES} ${RICH_TEXT_PRE_CLASSNAMES}`;
+    const hasNativeInlineEmoji = !isLargeEmoji && preparedRichText.html.includes(NATIVE_INLINE_EMOJI_CLASS);
+    const hasInlineCustomEmoji = !isLargeEmoji && preparedRichText.emojis.length > 0;
+    const renderedClassName = cn(
+        className,
+        RICH_TEXT_LIST_CLASSNAMES,
+        RICH_TEXT_PRE_CLASSNAMES,
+        hasNativeInlineEmoji && NATIVE_INLINE_EMOJI_LINE_CLASSNAMES,
+        !hasNativeInlineEmoji && hasInlineCustomEmoji && "leading-6",
+        "isolate [contain:layout_paint_style]",
+    );
 
     const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
         const target = e.target as HTMLElement;
@@ -262,7 +270,7 @@ export const RichTextContent = memo(function RichTextContent({
             {contextMenu}
             <div
                 ref={containerRef}
-                className={`${renderedClassName} isolate [contain:layout_paint_style]`}
+                className={renderedClassName}
                 dangerouslySetInnerHTML={innerHtml}
                 onClick={handleClick}
                 onAuxClick={(event) => {

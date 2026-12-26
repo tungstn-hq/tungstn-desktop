@@ -3,7 +3,8 @@ import { isCustomEmojiImageElement } from "./custom-emoji-html";
 export const NATIVE_INLINE_EMOJI_CLASS = "native-inline-emoji";
 export const NATIVE_INLINE_EMOJI_LINE_CLASS = "native-inline-emoji-line";
 export const NATIVE_LARGE_EMOJI_CLASS = "native-large-emoji";
-export const NATIVE_INLINE_EMOJI_CLASSNAMES = `${NATIVE_INLINE_EMOJI_CLASS} inline-flex size-6 items-center justify-center align-middle text-xl leading-none`;
+export const NATIVE_INLINE_EMOJI_CLASSNAMES = `${NATIVE_INLINE_EMOJI_CLASS} relative inline-block size-6 align-[calc(0.5cap-0.75rem)]`;
+export const NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES = "absolute inset-0 place-self-center whitespace-nowrap text-[1.125rem] leading-none [text-box:trim-both_cap_alphabetic]";
 export const NATIVE_INLINE_EMOJI_LINE_CLASSNAMES = `${NATIVE_INLINE_EMOJI_LINE_CLASS} leading-6`;
 export const NATIVE_LARGE_EMOJI_INNER_CLASSNAMES = "inline-flex size-full items-center justify-center overflow-hidden text-emoji-lg leading-none";
 export const NATIVE_LARGE_EMOJI_CLASSNAMES = `${NATIVE_LARGE_EMOJI_CLASS} inline-flex size-12 items-center justify-center align-middle`;
@@ -104,10 +105,15 @@ function wrapNativeEmojiInHtml(
 
 export function wrapNativeInlineEmojiInHtml(html: string): string {
   return wrapNativeEmojiInHtml(html, (value, document) => {
-    const span = document.createElement("span");
-    span.className = NATIVE_INLINE_EMOJI_CLASSNAMES;
-    span.textContent = value;
-    return span;
+    const outer = document.createElement("span");
+    outer.className = NATIVE_INLINE_EMOJI_CLASSNAMES;
+
+    const inner = document.createElement("span");
+    inner.className = NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES;
+    inner.textContent = value;
+    outer.append(inner);
+
+    return outer;
   });
 }
 

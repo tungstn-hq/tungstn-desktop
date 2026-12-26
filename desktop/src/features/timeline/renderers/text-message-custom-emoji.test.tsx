@@ -64,10 +64,13 @@ describe("TextMessage custom emoji rendering", () => {
     const wrapper = image?.parentElement;
     expect(wrapper?.classList.contains("custom-emoji")).toBe(true);
     expect(wrapper?.classList.contains("size-6")).toBe(true);
-    expect(wrapper?.classList.contains("align-middle")).toBe(true);
+    expect(wrapper?.classList.contains("align-[calc(0.5cap-0.75rem)]")).toBe(true);
     expect(wrapper?.className).not.toContain("rounded");
     expect(image?.classList.contains("size-full")).toBe(true);
     expect(image?.className).not.toContain("rounded");
+    const richText = testRoot.container.querySelector<HTMLDivElement>(".rich-text");
+    expect(richText?.classList.contains("leading-6")).toBe(true);
+    expect(richText?.classList.contains("leading-relaxed")).toBe(false);
 
     const src = image?.getAttribute("src") ?? "";
     const parsed = new URL(src);

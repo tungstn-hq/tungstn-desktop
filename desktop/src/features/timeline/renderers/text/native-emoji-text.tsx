@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
     LARGE_EMOJI_MAX_COUNT,
     NATIVE_INLINE_EMOJI_CLASSNAMES,
+    NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES,
     NATIVE_LARGE_EMOJI_CLASSNAMES,
     NATIVE_LARGE_EMOJI_INNER_CLASSNAMES,
     splitNativeEmojiGraphemes,
@@ -29,7 +30,11 @@ export function renderNativeInlineEmojiText(text: string): ReactNode {
 
         splitNativeEmojiGraphemes(part.value).forEach((emoji) => {
             emojiIndex += 1;
-            nodes.push(<span key={`emoji-${partIndex}-${emojiIndex}`} className={NATIVE_INLINE_EMOJI_CLASSNAMES}>{emoji}</span>);
+            nodes.push(
+                <span key={`emoji-${partIndex}-${emojiIndex}`} className={NATIVE_INLINE_EMOJI_CLASSNAMES}>
+                    <span className={NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES}>{emoji}</span>
+                </span>,
+            );
         });
     });
 

@@ -6,6 +6,7 @@ import {
   isEmojiOnlyHtml,
   LARGE_EMOJI_MAX_COUNT,
   NATIVE_INLINE_EMOJI_CLASSNAMES,
+  NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES,
   NATIVE_LARGE_EMOJI_CLASSNAMES,
   NATIVE_LARGE_EMOJI_INNER_CLASSNAMES,
   splitNativeEmojiText,
@@ -91,15 +92,20 @@ describe("splitNativeEmojiText", () => {
 });
 
 describe("wrapNativeInlineEmojiInHtml", () => {
-  it("wraps native emoji in rich text nodes", () => {
-    expect(wrapNativeInlineEmojiInHtml("<p>live love laugh 😀</p>")).toBe(
-      `<p>live love laugh <span class="${NATIVE_INLINE_EMOJI_CLASSNAMES}">😀</span></p>`,
+  it("wraps native emoji in rich text nodes with a 2-span structure preserving exact textContent", () => {
+    const wrapped = wrapNativeInlineEmojiInHtml("<p>troep 😀</p>");
+    expect(wrapped).toBe(
+      `<p>troep <span class="${NATIVE_INLINE_EMOJI_CLASSNAMES}"><span class="${NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES}">😀</span></span></p>`,
     );
+
+    const template = document.createElement("template");
+    template.innerHTML = wrapped;
+    expect(template.content.textContent).toBe("troep 😀");
   });
 
   it("does not wrap emoji inside code blocks", () => {
     expect(wrapNativeInlineEmojiInHtml("<p>ok 😀 <code>keep 😀</code></p>")).toBe(
-      `<p>ok <span class="${NATIVE_INLINE_EMOJI_CLASSNAMES}">😀</span> <code>keep 😀</code></p>`,
+      `<p>ok <span class="${NATIVE_INLINE_EMOJI_CLASSNAMES}"><span class="${NATIVE_INLINE_EMOJI_GLYPH_CLASSNAMES}">😀</span></span> <code>keep 😀</code></p>`,
     );
   });
 });

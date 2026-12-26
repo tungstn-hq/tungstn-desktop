@@ -8,6 +8,7 @@ import {
     NATIVE_INLINE_EMOJI_LINE_CLASSNAMES,
 } from "../rich-text/emoji";
 import type { MentionContext } from "../rich-text/process-mentions";
+import { cn } from "@/lib/utils";
 import { useClientStore } from "@/stores/client-store";
 import { extractFirstSupportedOEmbedUrlFromHtml } from "./url-preview-utils";
 import { LinkPreview } from "./text/link-preview";
@@ -139,7 +140,14 @@ export const TextMessage = memo(function TextMessage({
 
     return (
         <div>
-            <p className={`break-words whitespace-pre-wrap ${textSizeClassName} ${undelivered ? "text-destructive" : "text-foreground"} ${hasNativeInlineEmoji ? NATIVE_INLINE_EMOJI_LINE_CLASSNAMES : ""}`}>
+            <p
+                className={cn(
+                    "break-words whitespace-pre-wrap",
+                    textSizeClassName,
+                    undelivered ? "text-destructive" : "text-foreground",
+                    hasNativeInlineEmoji && NATIVE_INLINE_EMOJI_LINE_CLASSNAMES,
+                )}
+            >
                 {largeEmoji ? renderNativeLargeEmojiText(renderedBody.body) : renderNativeInlineEmojiText(renderedBody.body)}
             </p>
         </div>
@@ -223,7 +231,13 @@ export const NoticeMessage = memo(function NoticeMessage({
     }
 
     return (
-        <p className={`break-words whitespace-pre-wrap ${textStyleClassName} ${hasNativeInlineEmoji ? NATIVE_INLINE_EMOJI_LINE_CLASSNAMES : ""}`}>
+        <p
+            className={cn(
+                "break-words whitespace-pre-wrap",
+                textStyleClassName,
+                hasNativeInlineEmoji && NATIVE_INLINE_EMOJI_LINE_CLASSNAMES,
+            )}
+        >
             {largeEmoji ? renderNativeLargeEmojiText(renderedBody.body) : renderNativeInlineEmojiText(renderedBody.body)}
         </p>
     );
@@ -284,8 +298,15 @@ export const EmoteMessage = memo(function EmoteMessage({
     if (renderedBody.kind === "rich") {
         const tone = undelivered ? "text-destructive" : "text-muted-foreground";
         const linkTone = undelivered ? "[&_a]:text-destructive" : "[&_a]:text-primary";
+        const hasInlineEmojiLine = hasNativeInlineEmojiText(body) || renderedBody.html.includes("<img");
         return (
-            <div className={`rich-text break-words text-sm italic leading-relaxed ${tone}`}>
+            <div
+                className={cn(
+                    "rich-text break-words text-sm italic leading-relaxed",
+                    tone,
+                    hasInlineEmojiLine && "leading-6",
+                )}
+            >
                 <span className="font-medium not-italic text-foreground">{senderName}</span>{" "}
                 <RichTextContent
                     clientId={clientId}
@@ -302,7 +323,13 @@ export const EmoteMessage = memo(function EmoteMessage({
     const hasNativeInlineEmoji = hasNativeInlineEmojiText(body);
 
     return (
-        <p className={`break-words text-sm italic leading-relaxed ${undelivered ? "text-destructive" : "text-muted-foreground"} ${hasNativeInlineEmoji ? NATIVE_INLINE_EMOJI_LINE_CLASSNAMES : ""}`}>
+        <p
+            className={cn(
+                "break-words text-sm italic leading-relaxed",
+                undelivered ? "text-destructive" : "text-muted-foreground",
+                hasNativeInlineEmoji && NATIVE_INLINE_EMOJI_LINE_CLASSNAMES,
+            )}
+        >
             <span className="font-medium not-italic text-foreground">{senderName}</span> {renderNativeInlineEmojiText(renderedBody.body)}
         </p>
     );
