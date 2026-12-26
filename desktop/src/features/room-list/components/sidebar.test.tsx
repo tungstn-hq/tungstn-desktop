@@ -408,6 +408,12 @@ describe("Space rail sidebar", () => {
         '[data-slot="space-rail-folder-preview-avatar"]',
       ) ?? [],
     );
+    expect(collapsedContent?.className).toContain("inset-x-0");
+    expect(collapsedContent?.className).toContain("top-0");
+    expect(collapsedContent?.className).toContain("flex");
+    expect(collapsedContent?.className).toContain("h-14");
+    expect(collapsedContent?.className).toContain("items-center");
+    expect(collapsedContent?.className).not.toContain("py-1");
     expect(collapsedTrigger?.className).toContain("size-11");
     expect(collapsedTrigger?.className).toContain("p-0");
     expect(collapsedTrigger?.className).toContain("gap-1");
@@ -417,7 +423,9 @@ describe("Space rail sidebar", () => {
     expect(
       previewAvatars.every((avatar) =>
         avatar.className.includes("flex")
-        && avatar.className.includes("size-4.75"),
+        && avatar.className.includes("size-full")
+        && avatar.className.includes("min-h-0")
+        && avatar.className.includes("min-w-0"),
       ),
     ).toBe(true);
     expect(previewAvatars.map((avatar) =>

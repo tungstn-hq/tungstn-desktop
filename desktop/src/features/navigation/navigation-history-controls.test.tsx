@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sidebarItemHoverClassName } from "@/components/ui/sidebar-item-styles";
 import { NavigationHistoryControls } from "./navigation-history-controls";
 import { useNavigationStore } from "./navigation-store";
 
@@ -58,5 +59,29 @@ describe("NavigationHistoryControls", () => {
     expect(forwardButton?.type).toBe("button");
     expect(backButton?.disabled).toBe(false);
     expect(forwardButton?.disabled).toBe(true);
+  });
+
+  it("matches the shared sidebar hover styling used by global navigation while keeping disabled controls un-hovered", async () => {
+    await act(async () => {
+      root.render(<NavigationHistoryControls />);
+    });
+
+    const backButton = container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!;
+    const forwardButton = container.querySelector<HTMLButtonElement>('button[aria-label="Forward"]')!;
+    const expectedHoverTokens = sidebarItemHoverClassName.split(/\s+/);
+
+    for (const button of [backButton, forwardButton]) {
+      const tokens = button.className.split(/\s+/);
+      for (const token of expectedHoverTokens) {
+        expect(tokens).toContain(token);
+      }
+      expect(tokens).not.toContain("hover:bg-accent");
+      expect(tokens).not.toContain("hover:text-accent-foreground");
+      expect(tokens).toContain("disabled:pointer-events-none");
+      expect(tokens).toContain("disabled:opacity-50");
+      expect(tokens).toContain("disabled:text-muted-foreground");
+      expect(tokens).toContain("disabled:hover:bg-transparent");
+      expect(tokens).toContain("disabled:hover:text-muted-foreground");
+    }
   });
 });

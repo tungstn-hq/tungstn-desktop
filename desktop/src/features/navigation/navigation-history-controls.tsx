@@ -3,8 +3,12 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SimpleTooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { traverseHistory, useEventNavigation } from "./event-navigation";
 import { useNavigationStore } from "./navigation-store";
+
+const HISTORY_BUTTON_CLASS_NAME =
+  "text-primary disabled:text-muted-foreground disabled:hover:bg-transparent disabled:hover:text-muted-foreground focus-visible:ring-inset";
 
 export function NavigationHistoryControls() {
   const { t } = useTranslation();
@@ -24,10 +28,10 @@ export function NavigationHistoryControls() {
         <Button
           ref={back}
           type="button"
-          variant="ghost"
+          variant="sidebar"
           size="icon-sm"
           aria-label={backLabel}
-          className="rounded-l-full rounded-r-none text-primary disabled:text-muted-foreground focus-visible:ring-inset"
+          className={cn("rounded-l-full rounded-r-none", HISTORY_BUTTON_CLASS_NAME)}
           disabled={!canBack}
           onClick={() => traverseHistory(-1)}
         >
@@ -37,10 +41,10 @@ export function NavigationHistoryControls() {
       <SimpleTooltip content={forwardLabel}>
         <Button
           type="button"
-          variant="ghost"
+          variant="sidebar"
           size="icon-sm"
           aria-label={forwardLabel}
-          className="rounded-l-none rounded-r-full text-primary disabled:text-muted-foreground focus-visible:ring-inset"
+          className={cn("rounded-l-none rounded-r-full", HISTORY_BUTTON_CLASS_NAME)}
           disabled={!canForward}
           onClick={() => traverseHistory(1)}
         >

@@ -45,7 +45,7 @@ function MiniSpaceAvatar({
     <span
       data-slot="space-rail-folder-preview-avatar"
       data-space-id={space.space_id}
-      className="flex size-4.75"
+      className="flex size-full min-h-0 min-w-0"
     >
       <Avatar
         appearance="space-rail"
@@ -83,7 +83,7 @@ function CollapsedSpaceRailFolder({
   const previewSpaces = [parent, ...children].slice(0, 4);
 
   return (
-    <div className="group/rail-item relative flex w-full items-center justify-center">
+    <div className="group/rail-item relative flex h-full w-full items-center justify-center">
       <RailStateIndicator isActive={isActive} hasUnread={hasUnread} />
       <RailTooltip label={parent.display_name}>
         <Button
@@ -159,8 +159,7 @@ export function SpaceRailFolder({
         aria-hidden={isExpanded}
         inert={isExpanded ? true : undefined}
         className={cn(
-          "absolute inset-0 z-20 transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.33,1,0.68,1)] motion-reduce:transition-none",
-          SPACE_RAIL_PADDING_CLASS,
+          "absolute inset-x-0 top-0 z-20 flex h-14 items-center transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.33,1,0.68,1)] motion-reduce:transition-none",
           isExpanded
             ? "pointer-events-none scale-95 opacity-0"
             : "scale-100 opacity-100",
