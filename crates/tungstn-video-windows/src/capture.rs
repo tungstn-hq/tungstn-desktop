@@ -6,6 +6,7 @@
 )]
 use crate::{
     WindowsCaptureOptions, WindowsVideoError,
+    display_color::{DisplayColorMode, DisplayColorResolver},
     encoder::Encoder,
     fit_resolution,
     gpu::{Converter, Gpu},
@@ -35,11 +36,16 @@ use windows::{
             GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession,
         },
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
+        SizeInt32,
     },
     Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus,
     Win32::{
         Foundation::{E_NOINTERFACE, HWND},
-        Graphics::{Direct3D11::ID3D11Texture2D, Dxgi::IDXGIDevice, Gdi::HMONITOR},
+        Graphics::{
+            Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Texture2D},
+            Dxgi::IDXGIDevice,
+            Gdi::HMONITOR,
+        },
         System::WinRT::{
             Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
             Graphics::Capture::IGraphicsCaptureItemInterop,
@@ -70,6 +76,11 @@ pub struct WindowsCaptureSnapshot {
     pub encoder_submit: ScreenShareStageTiming,
     pub encoder_poll: ScreenShareStageTiming,
     pub source_age: ScreenShareStageTiming,
+    /// Whether the captured source is currently hosted in an HDR display color mode.
+    pub hdr_active: bool,
+    /// Number of display color-mode transitions that either recreated the WGC frame pool
+    /// (BGRA8 <-> FP16) or toggled `hdr_active` (including `WideColorSdr` <-> `Hdr`).
+    pub hdr_transitions: u64,
     pub stopped: bool,
     pub error: Option<WindowsVideoError>,
 }
@@ -143,6 +154,7 @@ impl Drop for WindowsCaptureSession {
 }
 
 struct Capture {
+    d3d_device: IDirect3DDevice,
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
     item: GraphicsCaptureItem,
@@ -171,7 +183,11 @@ impl Drop for Capture {
     }
 }
 impl Capture {
-    fn new(gpu: &Gpu, options: WindowsCaptureOptions) -> Result<Self, WindowsVideoError> {
+    fn new(
+        gpu: &Gpu,
+        options: WindowsCaptureOptions,
+        initial_mode: DisplayColorMode,
+    ) -> Result<Self, WindowsVideoError> {
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             return Err(WindowsVideoError::UnsupportedSystem);
         }
@@ -201,11 +217,11 @@ impl Capture {
         }
         let dxgi: IDXGIDevice = gpu.device.cast()?;
         // SAFETY: native COM device and WinRT wrapper refer to the same owned device.
-        let device: IDirect3DDevice =
+        let d3d_device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-            &device,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            &d3d_device,
+            initial_mode.wgc_pixel_format(),
             2,
             size,
         )?;
@@ -248,6 +264,7 @@ impl Capture {
             Ok(())
         }))?;
         let capture = Self {
+            d3d_device,
             session,
             pool,
             item,
@@ -261,11 +278,132 @@ impl Capture {
         Ok(capture)
     }
 
+    fn recreate_pool(
+        &self,
+        format: DirectXPixelFormat,
+        size: SizeInt32,
+    ) -> Result<(), WindowsVideoError> {
+        self.pool.Recreate(&self.d3d_device, format, 2, size)?;
+        Ok(())
+    }
+
     fn apply_borderless_access(&self) {
         if self.borderless_access_granted.swap(false, Ordering::AcqRel) {
             // This optional preference must not fail an otherwise valid capture.
             let _ = self.session.SetIsBorderRequired(false);
         }
+    }
+}
+
+const MODESET_RETRY_INTERVAL: Duration = Duration::from_millis(50);
+const MODESET_UNRESOLVED_TIMEOUT: Duration = Duration::from_secs(2);
+
+struct DisplayColorMonitor {
+    resolver: DisplayColorResolver,
+    mode: DisplayColorMode,
+    unresolved_since: Option<Instant>,
+    next_retry_at: Option<Instant>,
+}
+
+impl DisplayColorMonitor {
+    fn new(source: ScreenShareSource) -> Result<Self, WindowsVideoError> {
+        sources::revalidate(source)?;
+        let mut resolver = DisplayColorResolver::new()?;
+        let mode = resolver
+            .query(source)?
+            .ok_or(WindowsVideoError::SourceUnavailable)?;
+        tracing::info!(?mode, "Windows capture initial display color mode resolved");
+        Ok(Self {
+            resolver,
+            mode,
+            unresolved_since: None,
+            next_retry_at: None,
+        })
+    }
+
+    fn mode(&self) -> DisplayColorMode {
+        self.mode
+    }
+
+    fn poll(
+        &mut self,
+        now: Instant,
+        periodic_due: bool,
+        source: ScreenShareSource,
+        snapshot: &mut WindowsCaptureSnapshot,
+        max_fps: u16,
+    ) -> Result<Option<(DisplayColorMode, DisplayColorMode)>, WindowsVideoError> {
+        let should_query = if let Some(retry_at) = self.next_retry_at {
+            now >= retry_at
+        } else {
+            periodic_due || !self.resolver.is_current()
+        };
+        if !should_query {
+            return Ok(None);
+        }
+        let display_started = Instant::now();
+        let queried = self.resolver.query(source)?;
+        record_timing(
+            &mut snapshot.display_check,
+            display_started.elapsed(),
+            max_fps,
+        );
+        match queried {
+            Some(next_mode) => {
+                self.unresolved_since = None;
+                self.next_retry_at = None;
+                if next_mode != self.mode {
+                    let previous = self.mode;
+                    self.mode = next_mode;
+                    Ok(Some((previous, next_mode)))
+                } else {
+                    Ok(None)
+                }
+            }
+            None => {
+                sources::revalidate(source)?;
+                let since = *self.unresolved_since.get_or_insert(now);
+                if now.duration_since(since) >= MODESET_UNRESOLVED_TIMEOUT {
+                    return Err(WindowsVideoError::SourceUnavailable);
+                }
+                self.next_retry_at = Some(now + MODESET_RETRY_INTERVAL);
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ColorModeTransition {
+    recreate_pool: bool,
+    clear_retained: bool,
+    count_hdr_transition: bool,
+}
+
+impl ColorModeTransition {
+    fn plan(previous: DisplayColorMode, next: DisplayColorMode, current_hdr_active: bool) -> Self {
+        let recreate_pool = next.uses_fp16() != previous.uses_fp16();
+        let next_hdr_active = next.is_hdr();
+        Self {
+            recreate_pool,
+            clear_retained: next != previous,
+            count_hdr_transition: recreate_pool || next_hdr_active != current_hdr_active,
+        }
+    }
+
+    fn apply<T>(
+        self,
+        next: DisplayColorMode,
+        snapshot: &mut WindowsCaptureSnapshot,
+        retained: &mut Option<T>,
+    ) {
+        if self.clear_retained {
+            *retained = None;
+        }
+        if self.count_hdr_transition {
+            snapshot.hdr_transitions = snapshot.hdr_transitions.saturating_add(1);
+        }
+        snapshot.hdr_active = next.is_hdr();
     }
 }
 
@@ -279,8 +417,8 @@ fn run(
     // Declared first, dropped last: no COM/WinRT objects outlive apartment/MF shutdown.
     let _runtime = Runtime::new()?;
     let gpu = Gpu::new()?;
-    gpu.require_sdr()?;
-    let capture = Capture::new(&gpu, options)?;
+    let mut color_monitor = DisplayColorMonitor::new(options.source)?;
+    let capture = Capture::new(&gpu, options, color_monitor.mode())?;
     let size = capture.item.Size()?;
     let source_size = VideoResolution::new(size.Width as u32, size.Height as u32)
         .map_err(|_| WindowsVideoError::SourceUnavailable)?;
@@ -290,7 +428,8 @@ fn run(
         options.max_resolution,
         options.codec,
     )?;
-    let converter = Converter::new(&gpu, source_size, resolution)?;
+    let mut converter = Converter::new(&gpu, source_size, resolution)?;
+    converter.set_mode(&gpu, color_monitor.mode())?;
     let mut encoder = Encoder::new(
         &gpu,
         EncoderConfig {
@@ -303,6 +442,7 @@ fn run(
     )?;
     snapshot.encoder_id = Some(encoder.implementation_id().to_owned());
     snapshot.resolution = Some(resolution);
+    snapshot.hdr_active = color_monitor.mode().is_hdr();
     snapshot.default_min_update_interval_us =
         capture.min_update_interval_us.map(|interval| interval.0);
     snapshot.applied_min_update_interval_us =
@@ -339,7 +479,8 @@ fn run(
         if output.frames.take_keyframe_request() {
             output.force_keyframe.store(true, Ordering::Release);
         }
-        if now.duration_since(sampled) >= Duration::from_millis(500) {
+        let periodic_due = now.duration_since(sampled) >= Duration::from_millis(500);
+        if periodic_due {
             let check_started = Instant::now();
             sources::revalidate(options.source)?;
             sources::require_interactive(options.source)?;
@@ -348,13 +489,25 @@ fn run(
                 check_started.elapsed(),
                 options.max_fps,
             );
-            let display_started = Instant::now();
-            gpu.require_sdr()?;
-            record_timing(
-                &mut snapshot.display_check,
-                display_started.elapsed(),
-                options.max_fps,
+        }
+        if let Some((previous, next_mode)) =
+            color_monitor.poll(now, periodic_due, options.source, snapshot, options.max_fps)?
+        {
+            let transition = ColorModeTransition::plan(previous, next_mode, snapshot.hdr_active);
+            if transition.recreate_pool {
+                capture.recreate_pool(next_mode.wgc_pixel_format(), size)?;
+                converter.set_mode(&gpu, next_mode)?;
+            }
+            transition.apply(next_mode, snapshot, &mut retained);
+            tracing::info!(
+                ?previous,
+                next = ?next_mode,
+                hdr_transitions = snapshot.hdr_transitions,
+                "Windows display color mode changed"
             );
+            snapshots.send_replace(snapshot.clone());
+        }
+        if periodic_due {
             update_output_stats(snapshot, output);
             snapshot.actual_fps_millihertz = ((snapshot.encoded - last_count) * 1_000_000_000
                 / now.duration_since(sampled).as_micros().max(1) as u64)
@@ -371,6 +524,20 @@ fn run(
                 if content != size {
                     return Err(WindowsVideoError::SourceUnavailable);
                 }
+                let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+                // SAFETY: the capture frame owns this texture through format check and GPU conversion/wait.
+                let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
+                let mut tex_desc = D3D11_TEXTURE2D_DESC::default();
+                // SAFETY: owned D3D11 texture with valid output descriptor pointer.
+                unsafe {
+                    texture.GetDesc(&mut tex_desc);
+                }
+                let current_mode = color_monitor.mode();
+                // Skip stale pre-Recreate transitional frames before mutating SourceFrameAdmission
+                // or counting admission_skips / conversions / last_submitted.
+                if tex_desc.Format != current_mode.expected_dxgi_format() {
+                    continue;
+                }
                 let pts = u64::try_from(frame.SystemRelativeTime()?.Duration)
                     .map_err(|_| WindowsVideoError::InvalidConfiguration)?
                     / 10;
@@ -382,11 +549,12 @@ fn run(
                 let selected =
                     admission.select(pts, last_submitted, encoder.config().fps_millihertz);
                 if selected && encoder.can_admit() {
-                    let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
-                    // SAFETY: the capture frame owns this texture through GPU conversion/wait.
-                    let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
                     let conversion_started = Instant::now();
-                    let converted = converter.convert(&gpu, &texture)?;
+                    let Some(converted) =
+                        converter.convert_frame(&gpu, &texture, options.source, current_mode)?
+                    else {
+                        continue;
+                    };
                     record_timing(
                         &mut snapshot.gpu_conversion,
                         conversion_started.elapsed(),
@@ -432,7 +600,11 @@ fn run(
                             output.force_keyframe.store(false, Ordering::Release);
                         }
                     }
-                } else if now.duration_since(start) > Duration::from_secs(5) {
+                } else if last_submitted.is_none()
+                    && now.duration_since(start) > Duration::from_secs(5)
+                {
+                    // Only enforce the 5 s startup timeout before the first submitted frame;
+                    // `retained` is intentionally cleared across display color-mode transitions.
                     return Err(WindowsVideoError::Timeout);
                 }
                 std::thread::sleep(Duration::from_millis(2));
@@ -465,4 +637,159 @@ fn record_timing(timing: &mut ScreenShareStageTiming, elapsed: Duration, fps: u1
     timing.total_us = timing.total_us.saturating_add(micros);
     timing.max_us = timing.max_us.max(micros);
     timing.over_budget += u64::from(micros > 1_000_000 / u64::from(fps));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HDR_200: DisplayColorMode = DisplayColorMode::Hdr {
+        sdr_white_level_milli: 2_500,
+        max_luminance_nits: 1_000,
+    };
+    const HDR_320: DisplayColorMode = DisplayColorMode::Hdr {
+        sdr_white_level_milli: 4_000,
+        max_luminance_nits: 1_000,
+    };
+
+    #[test]
+    fn hdr_sdr_transition_recreates_pool_clears_retained_and_counts_transition() {
+        let mut snapshot = WindowsCaptureSnapshot {
+            hdr_active: true,
+            ..Default::default()
+        };
+        let mut retained = Some("stale-hdr-frame");
+
+        let to_sdr = ColorModeTransition::plan(HDR_200, DisplayColorMode::Sdr, snapshot.hdr_active);
+        assert_eq!(
+            to_sdr,
+            ColorModeTransition {
+                recreate_pool: true,
+                clear_retained: true,
+                count_hdr_transition: true,
+            }
+        );
+        to_sdr.apply(DisplayColorMode::Sdr, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(!snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 1);
+
+        retained = Some("sdr-frame");
+        let to_hdr = ColorModeTransition::plan(DisplayColorMode::Sdr, HDR_200, snapshot.hdr_active);
+        assert_eq!(
+            to_hdr,
+            ColorModeTransition {
+                recreate_pool: true,
+                clear_retained: true,
+                count_hdr_transition: true,
+            }
+        );
+        to_hdr.apply(HDR_200, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 2);
+    }
+
+    #[test]
+    fn wide_color_sdr_transitions_update_retained_and_hdr_transitions_accurately() {
+        let mut snapshot = WindowsCaptureSnapshot {
+            hdr_active: false,
+            ..Default::default()
+        };
+        let mut retained = Some("sdr-frame");
+
+        // SDR -> WideColorSdr recreates pool (BGRA8 -> FP16) while hdr_active stays false.
+        let to_wcg = ColorModeTransition::plan(
+            DisplayColorMode::Sdr,
+            DisplayColorMode::WideColorSdr,
+            snapshot.hdr_active,
+        );
+        assert_eq!(
+            to_wcg,
+            ColorModeTransition {
+                recreate_pool: true,
+                clear_retained: true,
+                count_hdr_transition: true,
+            }
+        );
+        to_wcg.apply(DisplayColorMode::WideColorSdr, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(!snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 1);
+
+        // WideColorSdr -> Hdr keeps the FP16 pool but toggles hdr_active and tone-mapping scale.
+        retained = Some("wcg-frame");
+        let to_hdr =
+            ColorModeTransition::plan(DisplayColorMode::WideColorSdr, HDR_200, snapshot.hdr_active);
+        assert_eq!(
+            to_hdr,
+            ColorModeTransition {
+                recreate_pool: false,
+                clear_retained: true,
+                count_hdr_transition: true,
+            }
+        );
+        to_hdr.apply(HDR_200, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 2);
+
+        // Hdr -> WideColorSdr keeps FP16, clears retained, and counts the hdr_active toggle.
+        retained = Some("hdr-frame");
+        let back_to_wcg =
+            ColorModeTransition::plan(HDR_200, DisplayColorMode::WideColorSdr, snapshot.hdr_active);
+        assert_eq!(
+            back_to_wcg,
+            ColorModeTransition {
+                recreate_pool: false,
+                clear_retained: true,
+                count_hdr_transition: true,
+            }
+        );
+        back_to_wcg.apply(DisplayColorMode::WideColorSdr, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(!snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 3);
+    }
+
+    #[test]
+    fn hdr_scale_change_clears_retained_without_pool_recreation_or_noop_clearing() {
+        let mut snapshot = WindowsCaptureSnapshot {
+            hdr_active: true,
+            ..Default::default()
+        };
+        let mut retained = Some("hdr-200-frame");
+
+        // Changing HDR white level invalidates retained scale without recreating the pool or
+        // toggling hdr_active.
+        let white_level_change = ColorModeTransition::plan(HDR_200, HDR_320, snapshot.hdr_active);
+        assert_eq!(
+            white_level_change,
+            ColorModeTransition {
+                recreate_pool: false,
+                clear_retained: true,
+                count_hdr_transition: false,
+            }
+        );
+        white_level_change.apply(HDR_320, &mut snapshot, &mut retained);
+        assert_eq!(retained, None);
+        assert!(snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 0);
+
+        // Identical mode preserves retained and leaves counters untouched.
+        retained = Some("hdr-320-frame");
+        let noop = ColorModeTransition::plan(HDR_320, HDR_320, snapshot.hdr_active);
+        assert_eq!(
+            noop,
+            ColorModeTransition {
+                recreate_pool: false,
+                clear_retained: false,
+                count_hdr_transition: false,
+            }
+        );
+        noop.apply(HDR_320, &mut snapshot, &mut retained);
+        assert_eq!(retained, Some("hdr-320-frame"));
+        assert!(snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 0);
+    }
 }

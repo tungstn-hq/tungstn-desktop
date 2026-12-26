@@ -8,6 +8,8 @@ mod capabilities;
 mod capture;
 #[cfg(target_os = "windows")]
 pub mod decoder;
+#[cfg(any(target_os = "windows", test))]
+mod display_color;
 #[cfg(target_os = "windows")]
 mod encoder;
 #[cfg(target_os = "windows")]
@@ -20,6 +22,8 @@ pub mod qualification;
 mod runtime;
 #[cfg(target_os = "windows")]
 pub mod sources;
+#[cfg(any(target_os = "windows", test))]
+mod tonemap;
 #[cfg(target_os = "windows")]
 pub use capabilities::{WindowsEncoderCapabilities, probe_encoder_capabilities};
 #[cfg(target_os = "windows")]
@@ -104,7 +108,7 @@ pub enum WindowsVideoError {
     PermissionDenied,
     #[error("no locally qualified hardware encoder supports this configuration")]
     EncoderUnavailable,
-    #[error("HDR capture has not been qualified for SDR publication")]
+    #[error("unsupported HDR or wide-color format")]
     UnsupportedHdr,
     #[error("invalid Windows video configuration")]
     InvalidConfiguration,

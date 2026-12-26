@@ -89,7 +89,7 @@ fn process_started(pid: u32) -> Option<NonZeroU64> {
     result.ok()?;
     NonZeroU64::new((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
-fn monitor_name(monitor: HMONITOR) -> Option<(String, u64)> {
+pub(crate) fn monitor_name(monitor: HMONITOR) -> Option<(String, u64)> {
     let mut info = MONITORINFOEXW {
         monitorInfo: MONITORINFO {
             cbSize: size_of::<MONITORINFOEXW>() as u32,

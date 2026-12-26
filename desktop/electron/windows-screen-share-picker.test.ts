@@ -224,7 +224,22 @@ describe("WindowsScreenSharePicker pure helpers", () => {
     expect(formatQualitySummary({ max_width: 3840, max_height: 2160, max_fps: 30 })).toBe("4K \u00B7 30 fps");
     expect(formatQualitySummary({ max_width: 16384, max_height: 16384, max_fps: 60 })).toBe("Source \u00B7 60 fps");
 
-    expect(mapWindowsScreenShareError(new Error("HDR capture has not been qualified")).message).toMatch(/HDR/i);
+    const captureFailed = mapWindowsScreenShareError(
+      new Error("Native screen capture failed. Select the source again; voice remains connected."),
+    );
+    expect(captureFailed.variant).toBe("error");
+    expect(captureFailed.message).toMatch(/select the source again/i);
+    expect(captureFailed.message).not.toMatch(/HDR/i);
+
+    const genericHdrMention = mapWindowsScreenShareError(
+      new Error("Unexpected failure while capturing HDR display"),
+    );
+    expect(genericHdrMention).toEqual({
+      variant: "error",
+      message: "Could not start screen sharing. Select a source and try again.",
+    });
+    expect(genericHdrMention.message).not.toMatch(/HDR/i);
+
     expect(mapWindowsScreenShareError(new Error("Screen capture permission was denied"))).toMatchObject({
       variant: "error",
       action: "view-screens",
@@ -232,6 +247,11 @@ describe("WindowsScreenSharePicker pure helpers", () => {
     expect(mapWindowsScreenShareError(new Error("SourceUnavailable: window closed")).variant).toBe("warning");
     expect(mapWindowsScreenShareError(new Error("SourceExpired: audio source expired")).variant).toBe("warning");
     expect(mapWindowsScreenShareError(new Error("EncoderUnavailable: busy")).message).toMatch(/Hardware video encoding/i);
+    expect(
+      mapWindowsScreenShareError(
+        new Error("Hardware encoding is unavailable or busy for this codec and configuration."),
+      ).message,
+    ).toMatch(/Hardware video encoding/i);
     expect(mapWindowsScreenShareError(new Error("DeviceLost: graphics device was lost")).message).toMatch(/interrupted or timed out/i);
   });
 });
@@ -788,7 +808,7 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
     h.showAndInteract();
     h.sidecarInvoke.mockImplementation(async (command: string) => {
       if (command === "start_room_voice_screen_share") {
-        throw new Error("HDR capture has not been qualified");
+        throw new Error("Native screen capture failed. Select the source again; voice remains connected.");
       }
       return undefined;
     });
@@ -801,7 +821,9 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
     expect(h.listNativeAudioCandidates).toHaveBeenCalledTimes(4);
     const latestState = h.latestView().states.at(-1)!;
     expect(latestState.mode).toBe("start");
-    expect(latestState.status?.message).toMatch(/HDR/i);
+    expect(latestState.status?.variant).toBe("error");
+    expect(latestState.status?.message).toMatch(/select the source again/i);
+    expect(latestState.status?.message).not.toMatch(/HDR/i);
 
     await h.invokePicker("screen-share-picker-cancel");
     await expect(switchFail).rejects.toThrow(SCREEN_SHARING_STOPPED_MESSAGE);
@@ -1090,7 +1112,7 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
 
     h.sidecarInvoke.mockImplementation(async (command: string) => {
       if (command === "start_room_voice_screen_share") {
-        throw new Error("HDR capture has not been qualified");
+        throw new Error("Hardware encoding is unavailable or busy for this codec and configuration.");
       }
       return undefined;
     });
@@ -1102,6 +1124,7 @@ describe("WindowsScreenSharePickerService WebContentsView lifecycle & security",
       audioKey: "none",
     });
     expect(h.service.isOpen()).toBe(true);
+    expect(h.latestView().states.at(-1)?.status?.message).toMatch(/Hardware video encoding/i);
     h.service.cancelActive();
     await expect(switchAttempt).rejects.toThrow(SCREEN_SHARING_STOPPED_MESSAGE);
   });

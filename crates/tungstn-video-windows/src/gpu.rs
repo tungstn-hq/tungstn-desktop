@@ -1,14 +1,19 @@
-//! D3D11 device and SDR video-processor conversion. All context calls stay on one owner.
+//! D3D11 device and SDR/HDR video conversion. All context calls stay on one owner.
 #![allow(
     unsafe_code,
     reason = "audited D3D11 COM calls with owned textures and bounded query waits"
 )]
-use crate::WindowsVideoError;
+use crate::{
+    WindowsVideoError,
+    display_color::DisplayColorMode,
+    tonemap::{HdrToneMapper, ToneMapConfig},
+};
 use std::{
+    cell::RefCell,
     mem::ManuallyDrop,
     time::{Duration, Instant},
 };
-use tungstn_media::VideoResolution;
+use tungstn_media::{ScreenShareSource, VideoResolution};
 use windows::{
     Win32::{
         Foundation::{HMODULE, RECT},
@@ -25,41 +30,9 @@ pub(crate) struct Gpu {
     pub device: ID3D11Device,
     pub context: ID3D11DeviceContext,
     pub luid: String,
+    event_query: RefCell<Option<ID3D11Query>>,
 }
 impl Gpu {
-    pub fn require_sdr(&self) -> Result<(), WindowsVideoError> {
-        use windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory1, DXGI_ERROR_NOT_FOUND, IDXGIFactory1, IDXGIOutput6,
-        };
-        // Windows can span displays on other adapters. Until HDR-to-SDR conversion is
-        // qualified, conservatively reject any attached HDR output, including hybrid GPUs.
-        // SAFETY: enumeration returns owned COM references; no borrowed output survives.
-        unsafe {
-            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
-            for adapter_index in 0..64 {
-                let adapter = match factory.EnumAdapters1(adapter_index) {
-                    Ok(adapter) => adapter,
-                    Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => return Ok(()),
-                    Err(error) => return Err(error.into()),
-                };
-                for output_index in 0..64 {
-                    let output = match adapter.EnumOutputs(output_index) {
-                        Ok(output) => output,
-                        Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
-                        Err(error) => return Err(error.into()),
-                    };
-                    let description = output.cast::<IDXGIOutput6>()?.GetDesc1()?;
-                    if description.AttachedToDesktop.as_bool()
-                        && description.ColorSpace != DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
-                    {
-                        return Err(WindowsVideoError::UnsupportedHdr);
-                    }
-                }
-            }
-        }
-        Err(WindowsVideoError::UnsupportedSystem)
-    }
-
     pub fn new() -> Result<Self, WindowsVideoError> {
         let (mut device, mut context) = (None, None);
         // SAFETY: valid out pointers, hardware-only device, native device/context COM owners.
@@ -94,6 +67,7 @@ impl Gpu {
             device,
             context,
             luid,
+            event_query: RefCell::new(None),
         })
     }
 
@@ -126,18 +100,22 @@ impl Gpu {
     }
 
     pub fn wait(&self) -> Result<(), WindowsVideoError> {
-        let mut query = None;
-        // SAFETY: query object remains alive until completion/failure; no input is reused here.
-        unsafe {
-            self.device.CreateQuery(
-                &D3D11_QUERY_DESC {
-                    Query: D3D11_QUERY_EVENT,
-                    MiscFlags: 0,
-                },
-                Some(&mut query),
-            )?;
-        }
-        let query = query.ok_or(WindowsVideoError::EncoderUnavailable)?;
+        let query = if let Some(reused) = self.event_query.borrow_mut().take() {
+            reused
+        } else {
+            let mut created = None;
+            // SAFETY: query object remains alive until completion/failure; no input is reused here.
+            unsafe {
+                self.device.CreateQuery(
+                    &D3D11_QUERY_DESC {
+                        Query: D3D11_QUERY_EVENT,
+                        MiscFlags: 0,
+                    },
+                    Some(&mut created),
+                )?;
+            }
+            created.ok_or(WindowsVideoError::EncoderUnavailable)?
+        };
         // SAFETY: serialized immediate context. Query fences every preceding write.
         unsafe {
             self.context.End(&query);
@@ -152,9 +130,11 @@ impl Gpu {
                     .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)?;
             }
             if done != 0 {
+                *self.event_query.borrow_mut() = Some(query);
                 return Ok(());
             }
             if Instant::now() >= deadline {
+                // Leave event_query empty so an unfinished query is never reused.
                 return Err(WindowsVideoError::Timeout);
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -162,14 +142,15 @@ impl Gpu {
     }
 }
 
-pub(crate) struct Converter {
+struct VideoProcessor {
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
     input_size: VideoResolution,
     output_size: VideoResolution,
 }
-impl Converter {
-    pub fn new(
+
+impl VideoProcessor {
+    fn new(
         gpu: &Gpu,
         input_size: VideoResolution,
         output_size: VideoResolution,
@@ -203,30 +184,14 @@ impl Converter {
             output_size,
         })
     }
-    pub fn convert(
-        &self,
-        gpu: &Gpu,
-        input: &ID3D11Texture2D,
-    ) -> Result<ID3D11Texture2D, WindowsVideoError> {
-        let output = gpu.texture(self.output_size, DXGI_FORMAT_NV12)?;
-        self.blit(
-            gpu,
-            input,
-            0,
-            &output,
-            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
-            DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
-        )?;
-        Ok(output)
-    }
-    pub fn blit(
+
+    fn blit(
         &self,
         gpu: &Gpu,
         input: &ID3D11Texture2D,
         slice: u32,
         output: &ID3D11Texture2D,
-        input_color: DXGI_COLOR_SPACE_TYPE,
-        output_color: DXGI_COLOR_SPACE_TYPE,
+        colors: (DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_TYPE),
     ) -> Result<(), WindowsVideoError> {
         let video: ID3D11VideoDevice = gpu.device.cast()?;
         let context: ID3D11VideoContext1 = gpu.context.cast()?;
@@ -284,8 +249,8 @@ impl Converter {
             context.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&input_rect));
             context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&output_rect));
             context.VideoProcessorSetOutputTargetRect(&self.processor, true, Some(&output_rect));
-            context.VideoProcessorSetStreamColorSpace1(&self.processor, 0, input_color);
-            context.VideoProcessorSetOutputColorSpace1(&self.processor, output_color);
+            context.VideoProcessorSetStreamColorSpace1(&self.processor, 0, colors.0);
+            context.VideoProcessorSetOutputColorSpace1(&self.processor, colors.1);
             context.VideoProcessorBlt(
                 &self.processor,
                 &output_view,
@@ -300,5 +265,128 @@ impl Converter {
         result?;
         gpu.wait()?;
         Ok(())
+    }
+}
+
+pub(crate) struct Converter {
+    sdr_vp: VideoProcessor,
+    tonemapper: Option<HdrToneMapper>,
+    hdr_vp: Option<VideoProcessor>,
+}
+impl Converter {
+    pub fn new(
+        gpu: &Gpu,
+        input_size: VideoResolution,
+        output_size: VideoResolution,
+    ) -> Result<Self, WindowsVideoError> {
+        let sdr_vp = VideoProcessor::new(gpu, input_size, output_size)?;
+        Ok(Self {
+            sdr_vp,
+            tonemapper: None,
+            hdr_vp: None,
+        })
+    }
+
+    pub(crate) fn set_mode(
+        &mut self,
+        gpu: &Gpu,
+        mode: DisplayColorMode,
+    ) -> Result<(), WindowsVideoError> {
+        if mode.uses_fp16() {
+            let output_size = self.sdr_vp.output_size;
+            let tonemapper = match self.tonemapper.take() {
+                Some(existing) => existing,
+                None => HdrToneMapper::new(gpu, output_size)?,
+            };
+            let hdr_vp = if self.sdr_vp.input_size != output_size {
+                match self.hdr_vp.take() {
+                    Some(existing) => Some(existing),
+                    None => Some(VideoProcessor::new(gpu, output_size, output_size)?),
+                }
+            } else {
+                None
+            };
+            self.tonemapper = Some(tonemapper);
+            self.hdr_vp = hdr_vp;
+        } else {
+            self.tonemapper = None;
+            self.hdr_vp = None;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn convert_frame(
+        &mut self,
+        gpu: &Gpu,
+        input: &ID3D11Texture2D,
+        source: ScreenShareSource,
+        mode: DisplayColorMode,
+    ) -> Result<Option<ID3D11Texture2D>, WindowsVideoError> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: owned D3D11 texture with valid output descriptor pointer.
+        unsafe {
+            input.GetDesc(&mut desc);
+        }
+        if desc.Format != mode.expected_dxgi_format() {
+            return Ok(None);
+        }
+        if !mode.uses_fp16() {
+            return self.convert(gpu, input).map(Some);
+        }
+        let config = ToneMapConfig::from_source_mode(source, mode)
+            .ok_or(WindowsVideoError::InvalidConfiguration)?;
+        if self.tonemapper.is_none() {
+            self.set_mode(gpu, mode)?;
+        }
+        // Stage 1: FP16 scRGB -> BGRA8 sRGB render target (no intermediate GPU wait).
+        let tonemapped = self
+            .tonemapper
+            .as_mut()
+            .ok_or(WindowsVideoError::InvalidConfiguration)?
+            .render(gpu, input, config)?;
+        // Stage 2: 1:1 BGRA8 sRGB -> limited-range BT.709 NV12 with one single gpu.wait().
+        let output = gpu.texture(self.sdr_vp.output_size, DXGI_FORMAT_NV12)?;
+        let vp = self.hdr_vp.as_ref().unwrap_or(&self.sdr_vp);
+        vp.blit(
+            gpu,
+            tonemapped,
+            0,
+            &output,
+            (
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+            ),
+        )?;
+        Ok(Some(output))
+    }
+
+    pub fn convert(
+        &self,
+        gpu: &Gpu,
+        input: &ID3D11Texture2D,
+    ) -> Result<ID3D11Texture2D, WindowsVideoError> {
+        let output = gpu.texture(self.sdr_vp.output_size, DXGI_FORMAT_NV12)?;
+        self.blit(
+            gpu,
+            input,
+            0,
+            &output,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+            DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+        )?;
+        Ok(output)
+    }
+
+    pub fn blit(
+        &self,
+        gpu: &Gpu,
+        input: &ID3D11Texture2D,
+        slice: u32,
+        output: &ID3D11Texture2D,
+        input_color: DXGI_COLOR_SPACE_TYPE,
+        output_color: DXGI_COLOR_SPACE_TYPE,
+    ) -> Result<(), WindowsVideoError> {
+        self.sdr_vp
+            .blit(gpu, input, slice, output, (input_color, output_color))
     }
 }

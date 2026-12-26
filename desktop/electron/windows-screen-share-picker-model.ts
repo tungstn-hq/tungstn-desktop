@@ -543,12 +543,6 @@ export function mapWindowsScreenShareError(error: unknown): PickerStatusMessage 
   const rawMessage = error instanceof Error ? error.message : String(error ?? "");
   const lower = rawMessage.toLowerCase();
 
-  if (lower.includes("unsupportedhdr") || lower.includes("hdr capture") || lower.includes("hdr")) {
-    return {
-      variant: "error",
-      message: "This display has HDR enabled. Disable HDR in Windows Display Settings or share a standard SDR display.",
-    };
-  }
   if (
     lower.includes("permissiondenied")
     || lower.includes("permission was denied")
@@ -608,6 +602,12 @@ export function mapWindowsScreenShareError(error: unknown): PickerStatusMessage 
     return {
       variant: "warning",
       message: "Audio capture failed for the selected source. Try sharing with Video only or System audio.",
+    };
+  }
+  if (lower.includes("native screen capture failed")) {
+    return {
+      variant: "error",
+      message: "Screen capture failed to start for this source. Select the source again or choose another screen or window.",
     };
   }
   return {
