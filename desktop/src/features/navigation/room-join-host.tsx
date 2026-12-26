@@ -113,6 +113,7 @@ function RunningJobBanner({
       <StatusPanel
         layout="banner"
         variant="info"
+        className="border-b-0"
         action={(
           <Button
             type="button"
@@ -187,6 +188,7 @@ function SucceededJobBanner({
       <StatusPanel
         layout="banner"
         variant="success"
+        className="border-b-0"
         action={(
           <>
             {!isKnock && (
@@ -251,6 +253,7 @@ function ErrorJobBanner({
       <StatusPanel
         layout="banner"
         variant="error"
+        className="border-b-0"
         action={(
           <>
             <Button

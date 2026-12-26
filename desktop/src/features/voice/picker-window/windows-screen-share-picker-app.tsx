@@ -972,8 +972,9 @@ export function WindowsScreenSharePickerApp({
                 {missingHelpOpen && (
                   <StatusPanel
                     variant="info"
+                    size="compact"
                     data-slot="missing-window-panel"
-                    className="mb-3 rounded-lg"
+                    className="mb-3"
                   >
                     {strings.missingWindowHelp}
                   </StatusPanel>
@@ -1042,14 +1043,15 @@ export function WindowsScreenSharePickerApp({
           <div data-slot="status-slot" className="px-6 pb-3">
             <StatusPanel
               variant={activeStatus.variant}
-              className="rounded-lg"
+              size="compact"
               action={
                 activeStatus.action === "view-screens" ? (
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     data-slot="status-action-btn"
+                    className="bg-card/80 shadow-none"
                     onClick={handleViewScreens}
                   >
                     {strings.viewScreensAction}

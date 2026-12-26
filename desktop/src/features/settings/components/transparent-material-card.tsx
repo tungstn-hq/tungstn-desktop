@@ -132,7 +132,7 @@ export function TransparentMaterialCard({
       />
 
       {accessibilityPaused && (
-        <StatusPanel variant="info" className="rounded-lg">
+        <StatusPanel variant="info">
           {t("settings.appearance.theme.transparentMaterial.accessibilityPaused", {
             defaultValue:
               "Paused while your system's Reduce Transparency or High Contrast setting is enabled.",
@@ -143,7 +143,6 @@ export function TransparentMaterialCard({
       {showRestartNotice && (
         <StatusPanel
           variant="info"
-          className="rounded-lg"
           action={
             <Button
               type="button"
@@ -166,7 +165,7 @@ export function TransparentMaterialCard({
       )}
 
       {activeRestartFeedback === "active-transfers" && (
-        <StatusPanel variant="warning" className="rounded-lg">
+        <StatusPanel variant="warning">
           {t("settings.appearance.theme.transparentMaterial.restartBlockedTransfers", {
             defaultValue: "Wait for active downloads or uploads to finish before restarting.",
           })}
@@ -174,7 +173,7 @@ export function TransparentMaterialCard({
       )}
 
       {activeRestartFeedback === "manual" && (
-        <StatusPanel variant="info" className="rounded-lg">
+        <StatusPanel variant="info">
           {t("settings.appearance.theme.transparentMaterial.restartManually", {
             defaultValue: "Quit and relaunch Tungstn to apply this change.",
           })}

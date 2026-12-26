@@ -400,7 +400,7 @@ export function SpaceJoinPreviewDialog({
           {!canSubmit && accessStatus !== null ? (
             <StatusPanel
               variant={readOnlyNoticeVariant}
-              className="mt-4 rounded-xl"
+              className="mt-4"
             >
               {readOnlyStatusNotice(accessStatus, isSpace, t)}
             </StatusPanel>

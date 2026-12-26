@@ -294,11 +294,10 @@ function ModeSwitchConfirmBanner({
   return (
     <StatusPanel
       variant="warning"
-      layout="banner"
+      size="compact"
       data-slot="gif-search-auth-confirm-banner"
-      className="rounded-md"
       action={(
-        <>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             type="button"
             variant="destructive"
@@ -323,10 +322,10 @@ function ModeSwitchConfirmBanner({
           >
             {t("common.cancel", { defaultValue: "Cancel" })}
           </Button>
-        </>
+        </div>
       )}
     >
-      <p className="text-xs text-foreground">{confirmBody}</p>
+      {confirmBody}
     </StatusPanel>
   );
 }
@@ -380,22 +379,20 @@ function MatrixAuthDetails({
       {!hasValidHttpsUrl && (
         <StatusPanel
           variant="warning"
+          size="compact"
           data-slot="gif-search-matrix-https-warning"
-          className="rounded-md"
         >
-          <p className="text-xs text-foreground">
-            {t("settings.general.thirdParty.gifSearchMatrixAuth.httpsRequiredHint", {
-              defaultValue:
-                "Matrix authentication requires a public https:// GIF search URL and will not send tokens over http://.",
-            })}
-          </p>
+          {t("settings.general.thirdParty.gifSearchMatrixAuth.httpsRequiredHint", {
+            defaultValue:
+              "Matrix authentication requires a public https:// GIF search URL and will not send tokens over http://.",
+          })}
         </StatusPanel>
       )}
       {showLegacyUnusedKey && (
         <StatusPanel
           variant="warning"
+          size="compact"
           data-slot="gif-search-legacy-key-banner"
-          className="rounded-md"
           action={(
             <Button
               type="button"
@@ -414,7 +411,7 @@ function MatrixAuthDetails({
             </Button>
           )}
         >
-          <p className="text-xs text-foreground">{legacyBody}</p>
+          {legacyBody}
         </StatusPanel>
       )}
     </div>
@@ -538,11 +535,11 @@ function ConfiguredApiKeySection({
   return (
     <StatusPanel
       variant="warning"
+      size="compact"
       data-slot="gif-search-url-mismatch-panel"
-      className="rounded-md"
       action={actions}
     >
-      <p className="text-xs text-foreground">{mismatchBody}</p>
+      {mismatchBody}
     </StatusPanel>
   );
 }
@@ -1234,8 +1231,8 @@ export function GifSearchAuthPanel({
       return (
         <StatusPanel
           variant="error"
+          size="compact"
           data-slot="gif-search-auth-load-error"
-          className="rounded-md"
           action={(
             <Button
               type="button"
@@ -1248,7 +1245,7 @@ export function GifSearchAuthPanel({
             </Button>
           )}
         >
-          <p className="text-xs text-foreground">{statusLoadError}</p>
+          {statusLoadError}
         </StatusPanel>
       );
     }
