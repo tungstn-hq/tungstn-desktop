@@ -82,7 +82,7 @@ Notable directly bundled or patched third-party components include:
   (recorded in [third-party-npm.json](LICENSES/third-party-npm.json)).
 - **Patched LiveKit Rust SDK & WebRTC:** the vendored `livekit` `0.13.0` facade
   in [patches/livekit-0.13.0/](patches/livekit-0.13.0/TUNGSTN.md) (from
-  `polyv0x/rust-sdks` commit `98afd398cfa5a1d27a587e21f8ab7e82732a4ee4`) retains
+  `polyv0x/rust-sdks` commit `e7d888792285478465b23e2745f95e0ba2f24014`) retains
   its Apache-2.0 license and copyright notices (bundled summary in
   [LICENSES/livekit-rust/NOTICE.txt](LICENSES/livekit-rust/NOTICE.txt)).
   Native WebRTC archives (`webrtc-a6e44487` / Chromium `152.0.7977.54`, plus the

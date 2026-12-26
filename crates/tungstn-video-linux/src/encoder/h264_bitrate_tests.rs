@@ -5,6 +5,16 @@ use std::{borrow::Borrow, time::Instant};
 #[test]
 #[ignore = "requires a VA-API encoder; exercises bitrate changes with synthetic 4K frames"]
 fn hardware_bitrate_limits_preserve_every_frame() {
+    check_bitrate_limits(false);
+}
+
+#[test]
+#[ignore = "requires a VA-API encoder; exercises abrupt synthetic 4K scene changes"]
+fn hardware_scene_changes_respect_bitrate_limits() {
+    check_bitrate_limits(true);
+}
+
+fn check_bitrate_limits(scene_changes: bool) {
     let report = crate::probe_vaapi_encoder_capabilities();
     let selection = report
         .preferred_h264_encoder()
@@ -40,7 +50,7 @@ fn hardware_bitrate_limits_preserve_every_frame() {
         )
         .expect("rate-control capabilities");
     eprintln!(
-        "device={} bitrate attributes={attributes:?}",
+        "device={} scene_changes={scene_changes} bitrate attributes={attributes:?}",
         selection.render_node().display()
     );
 
@@ -77,9 +87,11 @@ fn hardware_bitrate_limits_preserve_every_frame() {
             let offset = image.image().offsets[0] as usize;
             let data = image.as_mut();
             data.fill(128);
-            for y in 0..2160 {
-                data[offset + y * pitch..offset + y * pitch + 3840]
-                    .copy_from_slice(&patterns[i % patterns.len()][y * 3840..(y + 1) * 3840]);
+            if !scene_changes || i % 120 >= 30 {
+                for y in 0..2160 {
+                    data[offset + y * pitch..offset + y * pitch + 3840]
+                        .copy_from_slice(&patterns[i % patterns.len()][y * 3840..(y + 1) * 3840]);
+                }
             }
         }
         let timestamp = i as u64 * 1_000_000_000 / 60;
@@ -125,6 +137,11 @@ fn hardware_bitrate_limits_preserve_every_frame() {
         );
     }
     if let Some(path) = std::env::var_os("TUNGSTN_H264_BITRATE_TEST_DUMP") {
+        let path = std::path::PathBuf::from(path).with_extension(if scene_changes {
+            "scene.h264"
+        } else {
+            "noise.h264"
+        });
         std::fs::write(path, stream).expect("write synthetic elementary stream");
     }
 }

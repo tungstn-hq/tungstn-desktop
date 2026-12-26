@@ -20,7 +20,7 @@ tungstn-media = { path = "../tungstn-media" }
 tungstn-media-worker-protocol = { path = "../tungstn-media-worker-protocol" }
 livekit.workspace = true
 # Match the LiveKit SDK fork so its process-wide transport registry is shared.
-livekit-net = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
+livekit-net = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
 async-trait = "0.1"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 matrix-sdk.workspace = true

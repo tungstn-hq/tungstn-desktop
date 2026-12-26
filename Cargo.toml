@@ -151,8 +151,8 @@ reqwest = { path = "patches/reqwest-0.13.5" }
 # Linux x64 release builds verify the WebRTC archive that destroys the video sender transform queue in Reset().
 # The vendored facade routes remote tracks and data to reclaimable participant key rings.
 livekit = { path = "patches/livekit-0.13.0" }
-libwebrtc = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
-webrtc-sys = { git = "https://github.com/polyv0x/rust-sdks", rev = "98afd398cfa5a1d27a587e21f8ab7e82732a4ee4" }
+libwebrtc = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
+webrtc-sys = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
 # cros-codecs 0.0.5 names cros-libva 0.0.13 as a crates.io dependency. Patch that exact package
 # to Discord's matching fork so native-surface borrowing and dlopen fixes stay in lockstep.
 cros-libva = { git = "https://github.com/discord/cros-libva", rev = "896a248e003caae7a7120812f7eaa423c93a920d" }

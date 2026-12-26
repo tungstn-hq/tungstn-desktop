@@ -1,10 +1,10 @@
 LiveKit Rust Client SDK 0.13.0 (locally vendored & patched)
 Upstream project: https://github.com/livekit/rust-sdks
-Tungstn fork pin: https://github.com/polyv0x/rust-sdks/tree/98afd398cfa5a1d27a587e21f8ab7e82732a4ee4/livekit
+Tungstn fork pin: https://github.com/polyv0x/rust-sdks/tree/e7d888792285478465b23e2745f95e0ba2f24014/livekit
 Vendored path:    patches/livekit-0.13.0/
 License:          Apache-2.0 (full text in LICENSES/Apache-2.0.txt and patches/livekit-0.13.0/LICENSE)
 
-Sibling crates pinned to the same fork revision (98afd398cfa5a1d27a587e21f8ab7e82732a4ee4):
+Sibling crates pinned to the same fork revision (e7d888792285478465b23e2745f95e0ba2f24014):
   - device-info 0.1.1
   - libwebrtc 0.5.0
   - livekit-common 0.2.2
@@ -29,5 +29,9 @@ Summary of local Tungstn changes (from patches/livekit-0.13.0/TUNGSTN.md):
     participant resolution to AEAD-authenticated participant_identity
     (src/room/mod.rs).
   - Receiver timing/playout control, encrypted AV1 receive support,
-    application-owned native decoders, and VideoToolbox decoder acceleration
-    (via sibling fork crates).
+    application-owned native decoders, VideoToolbox decoder acceleration,
+    screenshare BWE/ALR probing field trials, and pre-encoded passthrough
+    screencast metadata (via sibling fork crates).
+  - Publisher Call-level 200 Mbps max-bitrate initialization, bounded
+    screen-share x-google-start-bitrate munging on sending video sections,
+    and receiving-audio-only stereo=1 munging (src/rtc_engine/peer_transport.rs).

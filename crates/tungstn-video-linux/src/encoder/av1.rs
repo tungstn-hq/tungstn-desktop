@@ -104,11 +104,21 @@ impl VaapiAv1EncoderConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AppliedAv1Tuning {
+    bitrate_bps: u64,
+    framerate: u32,
+    min_qindex: u32,
+    rc_buffer_size: Option<u32>,
+    max_frame_size: Option<u32>,
+}
+
 /// Low-delay AV1 Profile 0 encoder over encoder-owned NV12 VA surfaces.
 pub struct VaapiAv1EncoderSession {
     display: Arc<Display>,
     encoder: Av1Encoder,
     rate_control: Av1RateControl,
+    applied_tuning: AppliedAv1Tuning,
     input_pool: Option<VaapiInputSurfacePool>,
     frame_layout: FrameLayout,
     parser: Parser,
@@ -169,7 +179,20 @@ impl VaapiAv1EncoderSession {
             framerate: config.framerate,
             bitrate_bps: config.bitrate_bps,
         })?;
-        let rate_control = Av1RateControl::new(config.bitrate_bps, config.framerate);
+        let rate_control = Av1RateControl::new(
+            config.width,
+            config.height,
+            config.bitrate_bps,
+            config.framerate,
+        );
+        let initial_tunings = rate_control.tunings_for_frame(false);
+        let applied_tuning = AppliedAv1Tuning {
+            bitrate_bps: config.bitrate_bps,
+            framerate: config.framerate,
+            min_qindex: initial_tunings.min_quality,
+            rc_buffer_size: initial_tunings.rc_buffer_size,
+            max_frame_size: initial_tunings.max_frame_size,
+        };
         let encoder_config = EncoderConfig {
             profile: Profile::Profile0,
             bit_depth: BitDepth::Depth8,
@@ -177,7 +200,7 @@ impl VaapiAv1EncoderSession {
             pred_structure: PredictionStructure::LowDelay {
                 limit: keyframe_interval_frames(config.framerate),
             },
-            initial_tunings: rate_control.tunings(),
+            initial_tunings,
         };
         let encoder = Av1Encoder::new_native_vaapi(
             Arc::clone(&display),
@@ -208,6 +231,7 @@ impl VaapiAv1EncoderSession {
                 display,
                 encoder,
                 rate_control,
+                applied_tuning,
                 input_pool: None,
                 frame_layout,
                 parser: Parser::default(),
@@ -235,12 +259,7 @@ impl VaapiAv1EncoderSession {
         timestamp_ns: u64,
         force_keyframe: bool,
     ) -> Result<(), VaapiAv1EncoderError> {
-        self.encoder
-            .tune(self.rate_control.tunings())
-            .map_err(|error| VaapiAv1EncoderError::Operation {
-                operation: "AV1 compression tuning",
-                detail: error.to_string(),
-            })?;
+        self.apply_tunings_if_changed(force_keyframe, "AV1 compression tuning")?;
         self.encoder
             .encode(
                 FrameMetadata {
@@ -255,7 +274,7 @@ impl VaapiAv1EncoderSession {
                 operation: "AV1 frame submission",
                 detail: error.to_string(),
             })?;
-        self.rate_control.submitted(timestamp_ns);
+        self.rate_control.submitted(timestamp_ns, force_keyframe);
         Ok(())
     }
 
@@ -308,8 +327,12 @@ impl VaapiAv1EncoderSession {
             self.validated_stream_contract = true;
         }
 
-        self.rate_control
-            .encoded(output.metadata.timestamp, bitstream.len());
+        self.rate_control.encoded(
+            output.metadata.timestamp,
+            bitstream.len(),
+            inspection.is_keyframe,
+            inspection.base_q_idx,
+        );
         Ok(Some(VaapiAv1Output {
             timestamp_ns: output.metadata.timestamp,
             width: self.width,
@@ -326,13 +349,33 @@ impl VaapiAv1EncoderSession {
         if framerate == 0 {
             return Err(VaapiAv1EncoderError::InvalidFramerate);
         }
+        self.rate_control.set_rate(bitrate_bps, framerate);
+        self.apply_tunings_if_changed(false, "AV1 encoder tuning")
+    }
+
+    fn apply_tunings_if_changed(
+        &mut self,
+        force_keyframe: bool,
+        operation: &'static str,
+    ) -> Result<(), VaapiAv1EncoderError> {
+        let tunings = self.rate_control.tunings_for_frame(force_keyframe);
+        let desired = AppliedAv1Tuning {
+            bitrate_bps: self.rate_control.bitrate_bps(),
+            framerate: self.rate_control.framerate(),
+            min_qindex: tunings.min_quality,
+            rc_buffer_size: tunings.rc_buffer_size,
+            max_frame_size: tunings.max_frame_size,
+        };
+        if desired == self.applied_tuning {
+            return Ok(());
+        }
         self.encoder
-            .tune(self.rate_control.tunings_for(bitrate_bps, framerate))
+            .tune(tunings)
             .map_err(|error| VaapiAv1EncoderError::Operation {
-                operation: "AV1 encoder tuning",
+                operation,
                 detail: error.to_string(),
             })?;
-        self.rate_control.set_rate(bitrate_bps, framerate);
+        self.applied_tuning = desired;
         Ok(())
     }
 }
@@ -348,6 +391,7 @@ pub struct VaapiAv1Output {
 
 struct AccessUnitInspection {
     is_keyframe: bool,
+    base_q_idx: u8,
     has_sequence_header: bool,
     temporal_delimiter_end: usize,
     sequence_obu: Option<Box<[u8]>>,
@@ -443,6 +487,7 @@ fn inspect_access_unit(
     }
     Ok(AccessUnitInspection {
         is_keyframe: header.frame_type == FrameType::KeyFrame,
+        base_q_idx: u8::try_from(header.quantization_params.base_q_idx).unwrap_or(u8::MAX),
         has_sequence_header: sequence_obu.is_some(),
         temporal_delimiter_end,
         sequence_obu,

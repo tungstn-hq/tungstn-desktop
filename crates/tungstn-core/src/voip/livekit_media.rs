@@ -32,12 +32,22 @@ pub struct LiveKitEncodedVideoSource {
 }
 
 impl LiveKitEncodedVideoSource {
-    /// Construct a source using LiveKit's encoded-only path.
+    /// Construct a screen-share source using LiveKit's encoded-only path.
     ///
-    /// Unlike the raw native source, this path does not synthesize black keepalive frames.
+    /// Unlike the raw native source, this path does not synthesize black keepalive frames, and
+    /// sets `is_screencast = true` so libwebrtc activates screenshare ALR probing and marks
+    /// forwarded frames with `VideoContentType::SCREENSHARE`.
     pub fn new(initial_resolution: VideoResolution) -> Self {
+        Self::new_with_options(initial_resolution, true)
+    }
+
+    /// Construct a pre-encoded source with an explicit `is_screencast` hint.
+    pub fn new_with_options(initial_resolution: VideoResolution, is_screencast: bool) -> Self {
         Self {
-            source: NativeVideoSource::new_encoded(to_livekit_resolution(initial_resolution)),
+            source: NativeVideoSource::new_encoded_with_options(
+                to_livekit_resolution(initial_resolution),
+                is_screencast,
+            ),
             subscription_keyframe_request: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -154,8 +164,10 @@ mod tests {
     fn constructs_livekit_encoded_only_source_without_pending_controls() {
         let resolution = VideoResolution::new(1920, 1080).expect("valid dimensions");
         let source = LiveKitEncodedVideoSource::new(resolution);
+        let non_screencast = LiveKitEncodedVideoSource::new_with_options(resolution, false);
 
         assert!(source.take_control_requests().is_empty());
+        assert!(non_screencast.take_control_requests().is_empty());
     }
 
     #[test]

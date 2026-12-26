@@ -59,6 +59,15 @@ const PREVIEW_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 const SCREEN_AUDIO_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const AV_OFFSET_TELEMETRY_LOG_INTERVAL_FRAMES: u64 = 500;
 const INITIAL_SILENT_ZERO_OBSERVATION_FRAMES: u64 = 300;
+const RATE_DROP_LARGE_PERSISTENCE: Duration = Duration::from_millis(50);
+const RATE_DROP_MEDIUM_COOLDOWN: Duration = Duration::from_millis(100);
+const RATE_INCREASE_LARGE_COOLDOWN: Duration = Duration::from_millis(75);
+const RATE_INCREASE_MEDIUM_COOLDOWN: Duration = Duration::from_millis(200);
+const RATE_CEILING_FLUSH_MAX_DELAY: Duration = Duration::from_millis(250);
+const RATE_MICRO_JITTER_HOLD: Duration = Duration::from_millis(1_000);
+const RATE_DROP_MEDIUM_ABS_BPS: u64 = 250_000;
+const RATE_INCREASE_MEDIUM_ABS_BPS: u64 = 500_000;
+const KEYFRAME_COALESCE_INTERVAL: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PublisherRateState {
@@ -98,18 +107,193 @@ impl PublisherRateState {
     }
 }
 
+/// Cross-platform rate adaptation filter that masks transient WebRTC probe blips and
+/// micro-jitter while preserving fast congestion backoff, fast bandwidth recovery, and
+/// immediate FPS updates.
+#[derive(Debug)]
+struct RateAdaptationFilter {
+    configured_max_bitrate_bps: u64,
+    applied_bitrate_bps: u64,
+    applied_fps_millihertz: u32,
+    last_forwarded_at: Instant,
+    pending_target: Option<(u64, u32)>,
+    pending_drop_since: Option<Instant>,
+    last_jitter_target_since: Option<Instant>,
+}
+
+impl RateAdaptationFilter {
+    fn new(configured_max_bitrate_bps: u64, initial_fps_millihertz: u32, now: Instant) -> Self {
+        let configured_max_bitrate_bps = configured_max_bitrate_bps.max(1);
+        Self {
+            configured_max_bitrate_bps,
+            applied_bitrate_bps: configured_max_bitrate_bps,
+            applied_fps_millihertz: initial_fps_millihertz,
+            last_forwarded_at: now,
+            pending_target: None,
+            pending_drop_since: None,
+            last_jitter_target_since: None,
+        }
+    }
+
+    fn evaluate(&mut self, incoming: Option<(u64, u32)>, now: Instant) -> Option<(u64, u32)> {
+        if let Some((target_bps, target_fps_mhz)) = incoming {
+            let target_bps = target_bps.clamp(1, self.configured_max_bitrate_bps);
+            if (target_bps, target_fps_mhz)
+                == (self.applied_bitrate_bps, self.applied_fps_millihertz)
+            {
+                self.pending_target = None;
+                self.pending_drop_since = None;
+                self.last_jitter_target_since = None;
+                return None;
+            }
+            self.pending_target = Some((target_bps, target_fps_mhz));
+        }
+
+        let (target_bps, target_fps_mhz) = self.pending_target?;
+        if (target_bps, target_fps_mhz) == (self.applied_bitrate_bps, self.applied_fps_millihertz) {
+            self.pending_target = None;
+            self.pending_drop_since = None;
+            self.last_jitter_target_since = None;
+            return None;
+        }
+
+        if target_fps_mhz != self.applied_fps_millihertz {
+            return Some((target_bps, target_fps_mhz));
+        }
+
+        let applied = self.applied_bitrate_bps.max(1);
+        let since_last_forward = now.saturating_duration_since(self.last_forwarded_at);
+
+        if target_bps < applied {
+            let drop_bps = applied - target_bps;
+            let is_large_drop =
+                u128::from(drop_bps).saturating_mul(100) >= u128::from(applied).saturating_mul(10);
+            if is_large_drop {
+                self.last_jitter_target_since = None;
+                let since = *self.pending_drop_since.get_or_insert(now);
+                return (now.saturating_duration_since(since) >= RATE_DROP_LARGE_PERSISTENCE)
+                    .then_some((target_bps, target_fps_mhz));
+            }
+            self.pending_drop_since = None;
+
+            let is_medium_drop = u128::from(drop_bps).saturating_mul(100)
+                >= u128::from(applied).saturating_mul(5)
+                || drop_bps >= RATE_DROP_MEDIUM_ABS_BPS;
+            if is_medium_drop {
+                self.last_jitter_target_since = None;
+                return (since_last_forward >= RATE_DROP_MEDIUM_COOLDOWN)
+                    .then_some((target_bps, target_fps_mhz));
+            }
+        } else {
+            self.pending_drop_since = None;
+            let inc_bps = target_bps - applied;
+            let is_large_increase =
+                u128::from(inc_bps).saturating_mul(100) >= u128::from(applied).saturating_mul(20);
+            if is_large_increase {
+                self.last_jitter_target_since = None;
+                return (since_last_forward >= RATE_INCREASE_LARGE_COOLDOWN)
+                    .then_some((target_bps, target_fps_mhz));
+            }
+
+            let is_medium_increase = u128::from(inc_bps).saturating_mul(100)
+                >= u128::from(applied).saturating_mul(5)
+                || inc_bps >= RATE_INCREASE_MEDIUM_ABS_BPS;
+            if is_medium_increase {
+                self.last_jitter_target_since = None;
+                return (since_last_forward >= RATE_INCREASE_MEDIUM_COOLDOWN)
+                    .then_some((target_bps, target_fps_mhz));
+            }
+
+            if target_bps == self.configured_max_bitrate_bps {
+                self.last_jitter_target_since = None;
+                return (since_last_forward >= RATE_CEILING_FLUSH_MAX_DELAY)
+                    .then_some((target_bps, target_fps_mhz));
+            }
+        }
+
+        let since = *self.last_jitter_target_since.get_or_insert(now);
+        if now.saturating_duration_since(since) >= RATE_MICRO_JITTER_HOLD {
+            let drift_bps = applied.abs_diff(target_bps);
+            if u128::from(drift_bps).saturating_mul(100) >= u128::from(applied).saturating_mul(2) {
+                return Some((target_bps, target_fps_mhz));
+            }
+        }
+        None
+    }
+
+    fn record_forwarded(&mut self, bitrate_bps: u64, fps_millihertz: u32, now: Instant) {
+        self.applied_bitrate_bps = bitrate_bps;
+        self.applied_fps_millihertz = fps_millihertz;
+        self.last_forwarded_at = now;
+        self.pending_target = None;
+        self.pending_drop_since = None;
+        self.last_jitter_target_since = None;
+    }
+
+    #[cfg(test)]
+    fn step(&mut self, incoming: Option<(u64, u32)>, now: Instant) -> Option<(u64, u32)> {
+        let forwarded = self.evaluate(incoming, now)?;
+        self.record_forwarded(forwarded.0, forwarded.1, now);
+        Some(forwarded)
+    }
+}
+
+#[derive(Debug, Default)]
+struct KeyframeCoalescer {
+    last_forwarded_at: Option<Instant>,
+    pending: bool,
+}
+
+impl KeyframeCoalescer {
+    const fn new() -> Self {
+        Self {
+            last_forwarded_at: None,
+            pending: false,
+        }
+    }
+
+    fn take_due(&mut self, now: Instant, requested: bool) -> bool {
+        if requested {
+            self.pending = true;
+        }
+        if !self.pending {
+            return false;
+        }
+        let cooldown_elapsed = self
+            .last_forwarded_at
+            .is_none_or(|last| now.saturating_duration_since(last) >= KEYFRAME_COALESCE_INTERVAL);
+        if cooldown_elapsed {
+            self.pending = false;
+            self.last_forwarded_at = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 struct ActiveVideoPublisher {
     request: ScreenShareRequest,
     source: LiveKitEncodedVideoSource,
     rate: PublisherRateState,
+    rate_filter: RateAdaptationFilter,
+    keyframe_coalescer: KeyframeCoalescer,
 }
 
 impl ActiveVideoPublisher {
     fn new(request: ScreenShareRequest, source: LiveKitEncodedVideoSource) -> Self {
+        let rate = PublisherRateState::initial(request);
+        let rate_filter = RateAdaptationFilter::new(
+            request.target_bitrate_bps(),
+            rate.effective_fps_millihertz,
+            Instant::now(),
+        );
         Self {
             request,
             source,
-            rate: PublisherRateState::initial(request),
+            rate,
+            rate_filter,
+            keyframe_coalescer: KeyframeCoalescer::new(),
         }
     }
 }
@@ -1497,44 +1681,78 @@ async fn forward_publisher_controls(
     worker: &VideoWorkerClient,
     publisher: &mut ActiveVideoPublisher,
 ) -> Result<bool, NativeScreenShareError> {
+    forward_publisher_controls_at(worker, publisher, Instant::now()).await
+}
+
+async fn forward_publisher_controls_at(
+    worker: &VideoWorkerClient,
+    publisher: &mut ActiveVideoPublisher,
+    now: Instant,
+) -> Result<bool, NativeScreenShareError> {
     let capture_id = publisher.request.capture_id();
     let controls = publisher.source.take_control_requests();
-    if controls.force_keyframe() {
+    let mut forwarded_keyframe = false;
+    if publisher
+        .keyframe_coalescer
+        .take_due(now, controls.force_keyframe())
+    {
         tracing::debug!(
             ?capture_id,
             "honoring LiveKit screen-share keyframe request"
         );
         worker.request_keyframe(capture_id).await?;
+        forwarded_keyframe = true;
+    } else if controls.force_keyframe() {
+        tracing::debug!(
+            ?capture_id,
+            coalesce_ms = KEYFRAME_COALESCE_INTERVAL.as_millis(),
+            "deferring LiveKit screen-share keyframe request until cooldown elapses"
+        );
     }
-    if let Some(rate) = controls.rate_control() {
+    let incoming_target = if let Some(rate) = controls.rate_control() {
         let adapted = PublisherRateState::adapted(
             publisher.request,
             rate.target_bitrate_bps(),
             rate.target_framerate_fps(),
         )?;
-        let encoder_rate_changed = adapted.effective_bitrate_bps
-            != publisher.rate.effective_bitrate_bps
-            || adapted.effective_fps_millihertz != publisher.rate.effective_fps_millihertz;
+        publisher.rate.requested_bitrate_bps = adapted.requested_bitrate_bps;
+        publisher.rate.requested_fps_millihertz = adapted.requested_fps_millihertz;
         tracing::debug!(
             ?capture_id,
             requested_bitrate_bps = rate.target_bitrate_bps(),
             requested_framerate_fps = rate.target_framerate_fps(),
-            effective_bitrate_bps = adapted.effective_bitrate_bps,
+            clamped_target_bitrate_bps = adapted.effective_bitrate_bps,
+            applied_bitrate_bps = publisher.rate.effective_bitrate_bps,
             effective_framerate_fps = f64::from(adapted.effective_fps_millihertz) / 1_000.0,
             "received LiveKit screen-share rate signal"
         );
-        publisher.rate = adapted;
-        if encoder_rate_changed {
-            worker
-                .set_rate(
-                    capture_id,
-                    adapted.effective_bitrate_bps,
-                    adapted.effective_fps_millihertz,
-                )
-                .await?;
-        }
+        Some((
+            adapted.effective_bitrate_bps,
+            adapted.effective_fps_millihertz,
+        ))
+    } else {
+        None
+    };
+
+    if let Some((applied_bitrate_bps, applied_fps_millihertz)) =
+        publisher.rate_filter.evaluate(incoming_target, now)
+    {
+        worker
+            .set_rate(capture_id, applied_bitrate_bps, applied_fps_millihertz)
+            .await?;
+        publisher
+            .rate_filter
+            .record_forwarded(applied_bitrate_bps, applied_fps_millihertz, now);
+        publisher.rate.effective_bitrate_bps = applied_bitrate_bps;
+        publisher.rate.effective_fps_millihertz = applied_fps_millihertz;
+        tracing::debug!(
+            ?capture_id,
+            applied_bitrate_bps,
+            applied_framerate_fps = f64::from(applied_fps_millihertz) / 1_000.0,
+            "forwarded adapted screen-share rate to video worker"
+        );
     }
-    Ok(controls.force_keyframe())
+    Ok(forwarded_keyframe)
 }
 
 async fn cleanup_pipeline(
@@ -1762,7 +1980,7 @@ mod tests {
             Arc,
             atomic::{AtomicBool, AtomicUsize, Ordering},
         },
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -1786,12 +2004,12 @@ mod tests {
 
     use super::{
         AV_OFFSET_TELEMETRY_LOG_INTERVAL_FRAMES, ActiveVideoPublisher, AvOffsetReport,
-        AvOffsetTelemetry, ControllerState, InitialSilenceObserver, LatestVideoPtsUs,
-        NativeScreenShareController, NativeScreenShareError, PublisherRateState,
-        ScreenAudioContinuity, ScreenAudioPumpExit, ScreenAudioPumpHandle, ScreenAudioSink,
-        ScreenSharePhase, ScreenSharePump, combine_pipeline_and_cleanup, fps_to_millihertz,
-        join_pipeline_with_failsafe_cleanup, resolve_video_worker_sibling, wait_screen_audio_exit,
-        worker_snapshot_error,
+        AvOffsetTelemetry, ControllerState, InitialSilenceObserver, KeyframeCoalescer,
+        LatestVideoPtsUs, NativeScreenShareController, NativeScreenShareError, PublisherRateState,
+        RateAdaptationFilter, ScreenAudioContinuity, ScreenAudioPumpExit, ScreenAudioPumpHandle,
+        ScreenAudioSink, ScreenSharePhase, ScreenSharePump, combine_pipeline_and_cleanup,
+        fps_to_millihertz, join_pipeline_with_failsafe_cleanup, resolve_video_worker_sibling,
+        wait_screen_audio_exit, worker_snapshot_error,
     };
     use crate::voip::{
         livekit_media::LiveKitEncodedVideoSource,
@@ -2698,5 +2916,182 @@ mod tests {
             Err(NativeScreenShareError::Cancelled)
         );
         media.shutdown().await.expect("media shutdown");
+    }
+
+    #[test]
+    fn rate_adaptation_filter_masks_brief_drop_blips_and_forwards_persisted_drops() {
+        let t0 = Instant::now();
+        let mut filter = RateAdaptationFilter::new(50_000_000, 60_000, t0);
+
+        // Stale-probe blip: 40% drop arrives, lasts 25 ms, then recovers before 50 ms -> masked.
+        let t1 = t0 + Duration::from_secs(2);
+        assert_eq!(filter.step(Some((30_000_000, 60_000)), t1), None);
+        assert_eq!(filter.step(None, t1 + Duration::from_millis(25)), None);
+        assert_eq!(
+            filter.step(Some((50_000_000, 60_000)), t1 + Duration::from_millis(40)),
+            None
+        );
+        assert_eq!(filter.step(None, t1 + Duration::from_millis(100)), None);
+
+        // Real congestion drop (>= 10%): persists 50 ms across None polls -> forwarded.
+        let t2 = t1 + Duration::from_secs(1);
+        assert_eq!(filter.step(Some((40_000_000, 60_000)), t2), None);
+        assert_eq!(filter.step(None, t2 + Duration::from_millis(25)), None);
+        assert_eq!(
+            filter.step(None, t2 + Duration::from_millis(50)),
+            Some((40_000_000, 60_000))
+        );
+        assert_eq!(filter.applied_bitrate_bps, 40_000_000);
+    }
+
+    #[test]
+    fn rate_adaptation_filter_enforces_drop_and_increase_cooldowns_and_ceiling_flush() {
+        let t0 = Instant::now();
+        let mut filter = RateAdaptationFilter::new(50_000_000, 60_000, t0);
+
+        // Medium drop (5%..10% or >= 250 kbps): 100 ms cooldown from last_forwarded_at.
+        assert_eq!(
+            filter.step(Some((46_500_000, 60_000)), t0 + Duration::from_millis(50)),
+            None
+        );
+        assert_eq!(filter.step(None, t0 + Duration::from_millis(75)), None);
+        assert_eq!(
+            filter.step(None, t0 + Duration::from_millis(100)),
+            Some((46_500_000, 60_000))
+        );
+
+        // Large drop to 20 Mbps (persisted 50 ms).
+        let t_drop = t0 + Duration::from_millis(125);
+        assert_eq!(filter.step(Some((20_000_000, 60_000)), t_drop), None);
+        assert_eq!(
+            filter.step(None, t_drop + Duration::from_millis(50)),
+            Some((20_000_000, 60_000))
+        );
+        let t_at_20m = t_drop + Duration::from_millis(50);
+
+        // >= 20% increase: 75 ms fast-path cooldown.
+        assert_eq!(
+            filter.step(
+                Some((30_000_000, 60_000)),
+                t_at_20m + Duration::from_millis(50)
+            ),
+            None
+        );
+        assert_eq!(
+            filter.step(None, t_at_20m + Duration::from_millis(75)),
+            Some((30_000_000, 60_000))
+        );
+        let t_at_30m = t_at_20m + Duration::from_millis(75);
+
+        // 5%..20% increase (or >= 500 kbps): 200 ms cooldown.
+        assert_eq!(
+            filter.step(
+                Some((33_000_000, 60_000)),
+                t_at_30m + Duration::from_millis(100)
+            ),
+            None
+        );
+        assert_eq!(
+            filter.step(None, t_at_30m + Duration::from_millis(175)),
+            None
+        );
+        assert_eq!(
+            filter.step(None, t_at_30m + Duration::from_millis(200)),
+            Some((33_000_000, 60_000))
+        );
+
+        // Ceiling flush: target == configured_max with small delta (< 5% and < 500 kbps)
+        // flushes within 250 ms instead of stalling in micro-jitter suppression.
+        let t_near_max = t_at_30m + Duration::from_secs(1);
+        assert_eq!(
+            filter.step(Some((49_700_000, 60_000)), t_near_max),
+            Some((49_700_000, 60_000))
+        );
+        assert_eq!(
+            filter.step(
+                Some((50_000_000, 60_000)),
+                t_near_max + Duration::from_millis(100)
+            ),
+            None
+        );
+        assert_eq!(
+            filter.step(None, t_near_max + Duration::from_millis(225)),
+            None
+        );
+        assert_eq!(
+            filter.step(None, t_near_max + Duration::from_millis(250)),
+            Some((50_000_000, 60_000))
+        );
+    }
+
+    #[test]
+    fn rate_adaptation_filter_suppresses_micro_jitter_and_forwards_fps_immediately() {
+        let t0 = Instant::now();
+        let mut filter = RateAdaptationFilter::new(10_000_000, 60_000, t0);
+
+        // < 2% drift (< 250 kbps drop) stays suppressed even past 1000 ms.
+        let t1 = t0 + Duration::from_secs(2);
+        assert_eq!(filter.step(Some((9_900_000, 60_000)), t1), None);
+        assert_eq!(filter.step(None, t1 + Duration::from_millis(1_500)), None);
+
+        // Return to applied clears the jitter timer.
+        assert_eq!(
+            filter.step(
+                Some((10_000_000, 60_000)),
+                t1 + Duration::from_millis(1_600)
+            ),
+            None
+        );
+
+        // 2%..5% drift (< 250 kbps drop, e.g. -220 kbps = -2.2% at 10 Mbps):
+        // suppressed for 1000 ms, then flushed once at 1000 ms.
+        let t2 = t1 + Duration::from_secs(2);
+        assert_eq!(filter.step(Some((9_780_000, 60_000)), t2), None);
+        assert_eq!(filter.step(None, t2 + Duration::from_millis(975)), None);
+        assert_eq!(
+            filter.step(None, t2 + Duration::from_millis(1_000)),
+            Some((9_780_000, 60_000))
+        );
+        assert_eq!(filter.step(None, t2 + Duration::from_millis(1_025)), None);
+
+        // FPS change forwards immediately with zero cooldown wait.
+        let t3 = t2 + Duration::from_millis(1_010);
+        assert_eq!(
+            filter.step(Some((9_780_000, 30_000)), t3),
+            Some((9_780_000, 30_000))
+        );
+    }
+
+    #[test]
+    fn keyframe_coalescer_forwards_first_request_and_defers_trailing_edge_within_400ms() {
+        let t0 = Instant::now();
+        let mut coalescer = KeyframeCoalescer::new();
+
+        // Idle polls with no request do nothing.
+        assert!(!coalescer.take_due(t0, false));
+
+        // First request forwards immediately on the leading edge.
+        assert!(coalescer.take_due(t0, true));
+        assert!(!coalescer.take_due(t0 + Duration::from_millis(25), false));
+
+        // Request at t = 100 ms (e.g. late subscriber join) is suppressed during cooldown
+        // and recorded as pending; additional requests within 400 ms coalesce into it.
+        assert!(!coalescer.take_due(t0 + Duration::from_millis(100), true));
+        assert!(!coalescer.take_due(t0 + Duration::from_millis(200), true));
+        assert!(!coalescer.take_due(t0 + Duration::from_millis(399), false));
+
+        // At t = 400 ms the single coalesced trailing-edge request flushes automatically
+        // even with no new incoming force_keyframe signal.
+        let t1 = t0 + Duration::from_millis(400);
+        assert!(coalescer.take_due(t1, false));
+        // Subsequent idle polls do not refire.
+        assert!(!coalescer.take_due(t1 + Duration::from_millis(25), false));
+        assert!(!coalescer.take_due(t1 + Duration::from_millis(500), false));
+
+        // A new request after cooldown has elapsed forwards immediately again.
+        let t2 = t1 + Duration::from_millis(500);
+        assert!(coalescer.take_due(t2, true));
+        assert!(!coalescer.take_due(t2 + Duration::from_millis(100), true));
+        assert!(coalescer.take_due(t2 + Duration::from_millis(400), false));
     }
 }
