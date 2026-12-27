@@ -6455,6 +6455,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tungstn-nvenc"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "libc",
+ "thiserror 2.0.21",
+ "tracing",
+ "tungstn-media",
+ "windows",
+]
+
+[[package]]
 name = "tungstn-shortcuts"
 version = "0.1.0"
 dependencies = [
@@ -6501,12 +6513,14 @@ dependencies = [
  "gbm",
  "glow",
  "khronos-egl",
+ "libc",
  "libspa",
  "pipewire",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "tungstn-media",
+ "tungstn-nvenc",
 ]
 
 [[package]]
@@ -6546,6 +6560,7 @@ dependencies = [
  "tracing",
  "tungstn-media",
  "tungstn-media-presentation-protocol",
+ "tungstn-nvenc",
  "uuid",
  "windows",
  "windows-core",

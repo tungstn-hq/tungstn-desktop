@@ -2,6 +2,11 @@ FFmpeg nv-codec-headers
 https://github.com/FFmpeg/nv-codec-headers
 Commit: 7c8e7fc751f803c672b42c37d9199c8a4f98b327
 License: MIT
+Usage in Tungstn: Applies to both Linux FFmpeg builds and Tungstn's clean-room
+native Linux/Windows NVENC FFI bindings (crates/tungstn-nvenc and Linux dynamic
+CUDA interop in crates/tungstn-video-linux), targeting Video Codec SDK 12.0.16 /
+NVENC API 12.1. Driver libraries are loaded dynamically at runtime; no NVIDIA
+drivers, CUDA toolkit, or NVIDIA Video Codec SDK sample code are bundled.
 
 --- Upstream README ---
 FFmpeg version of headers required to interface with Nvidias codec APIs.

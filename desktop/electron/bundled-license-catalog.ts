@@ -219,7 +219,7 @@ export const STATIC_NOTICES: readonly StaticNoticeDefinition[] = [
     category: "native-media",
     license: "MIT",
     path: "LICENSES/ffmpeg/nv-codec-headers-NOTICE.txt",
-    summary: "MIT header license notices for NVIDIA Video Codec SDK 12.0.16 interface headers used when building Linux FFmpeg (no GPU drivers bundled).",
+    summary: "MIT header license notices for NVIDIA Video Codec SDK 12.0.16 (NVENC API 12.1) interface headers used by Linux FFmpeg and Tungstn's native Linux/Windows NVENC encoding bindings (dynamically loaded at runtime; no GPU drivers or SDK sample code bundled).",
     resolveCandidates: repoOrLicenses(
       ["LICENSES", "ffmpeg", "nv-codec-headers-NOTICE.txt"],
       ["LICENSES", "ffmpeg", "nv-codec-headers-NOTICE.txt"],

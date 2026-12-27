@@ -4,16 +4,18 @@
 mod bitstream;
 #[cfg(target_os = "windows")]
 mod capabilities;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 mod capture;
 #[cfg(target_os = "windows")]
 pub mod decoder;
 #[cfg(any(target_os = "windows", test))]
 mod display_color;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 mod encoder;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 mod gpu;
+#[cfg(target_os = "windows")]
+mod nvenc;
 #[cfg(target_os = "windows")]
 pub mod presentation;
 #[cfg(all(target_os = "windows", feature = "qualification"))]

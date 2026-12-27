@@ -32,13 +32,25 @@ def main():
         assert (libraries / "notices/Vulkan-Headers" / notice).is_file()
     assert hashlib.sha256((libraries / "sources/build-linux-ffmpeg.py").read_bytes()).hexdigest() == manifest["recipe_sha256"]
     dependencies = {}
-    for name in ["tungstn-video-decode-worker", "tungstn-node", "tungstn-media-presenter.node"]:
+    for name in [
+        "tungstn-video-worker",
+        "tungstn-video-decode-worker",
+        "tungstn-node",
+        "tungstn-media-presenter.node",
+    ]:
         binary = directory / name
         dynamic = subprocess.check_output(["readelf", "-d", binary], text=True)
         dependencies[name] = re.findall(r"Shared library: \[(.*?)\]", dynamic)
-        codec_abis = [name for name in dependencies[name] if re.match(r"lib(avcodec|avutil|swscale)\.so", name)]
+        codec_abis = [dep for dep in dependencies[name] if re.match(r"lib(avcodec|avutil|swscale)\.so", dep)]
         assert bool(codec_abis) == (name == "tungstn-video-decode-worker"), f"unexpected codec ABI in {name}"
-        assert not any(re.match(r"lib(cuda|nvcuvid|nvidia|npp)", dep) for dep in dependencies[name]), "driver/stub library linked into package"
+        forbidden_drivers = (
+            r"lib(cuda|nvcuvid|nvidia|npp|vulkan)"
+            if name == "tungstn-video-worker"
+            else r"lib(cuda|nvcuvid|nvidia|npp)"
+        )
+        assert not any(
+            re.match(forbidden_drivers, dep) for dep in dependencies[name]
+        ), f"driver/stub/loader library linked into {name}"
     shared = sorted((libraries / "lib").glob("*.so"))
     assert {library.name for library in shared} == {"libavcodec.so", "libavutil.so", "libswscale.so"}
     for library in (libraries / "lib").glob("*.so*"):

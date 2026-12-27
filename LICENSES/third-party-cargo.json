@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "ecosystem": "cargo",
   "generator": "desktop/scripts/generate-third-party-notices.mjs",
-  "cargoLockSha256": "1961f89304b898a68660b06bc9439817bda2d4cdebf2cf50a189fbd5bf7a55aa",
+  "cargoLockSha256": "bd2d8e808836f8aadf7aeff1c238921a15c8684db31b975f4b117aa15c1d4e0d",
   "packagesSha256": "c9ac3355890d10a9d7c6d5855564bb4ba22f52a2c691a6f823774c3f9fa590e1",
   "packageCount": 665,
   "directCount": 73,

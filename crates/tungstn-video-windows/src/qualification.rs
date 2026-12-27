@@ -5,8 +5,8 @@
 )]
 use crate::{
     WindowsVideoError,
-    encoder::Encoder,
-    gpu::{Converter, Gpu},
+    encoder::{Encoder, WindowsEncoderPreference, windows_encoder_preference},
+    gpu::{Converter, Gpu, enumerate_hardware_adapters, select_nvidia_adapter},
     runtime::Runtime,
 };
 use std::{
@@ -18,6 +18,7 @@ use tungstn_media::{
     codec::{EncoderConfig, EncoderOutput, EncoderSession},
     encoded_frame_channel,
 };
+use tungstn_nvenc::{NvencLibrary, av1_opt_in_enabled};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 #[derive(Debug, serde::Serialize)]
@@ -31,6 +32,7 @@ pub struct RatePeriod {
     encode_p95_us: u128,
     h264_last_qp: Option<i16>,
 }
+
 #[derive(Debug, serde::Serialize)]
 pub struct RateReport {
     implementation: String,
@@ -39,6 +41,54 @@ pub struct RateReport {
     pattern_block_size: u32,
     periods: Vec<RatePeriod>,
 }
+
+fn open_gpu_and_encoder(
+    codec: VideoCodec,
+    resolution: VideoResolution,
+    output: Arc<EncoderOutput<WindowsVideoError>>,
+) -> Result<(Gpu, Encoder), WindowsVideoError> {
+    let config = EncoderConfig {
+        codec,
+        resolution,
+        bitrate_bps: 50_000_000,
+        fps_millihertz: 60_000,
+    };
+    let preference = windows_encoder_preference();
+    let nvenc_allowed = preference != WindowsEncoderPreference::MediaFoundation
+        && (codec != VideoCodec::Av1 || av1_opt_in_enabled());
+
+    if nvenc_allowed && NvencLibrary::load().is_ok() {
+        let adapters = enumerate_hardware_adapters().unwrap_or_default();
+        if let Some(nv_adapter) = select_nvidia_adapter(&adapters, None) {
+            match Gpu::new_for_luid(nv_adapter.luid).and_then(|gpu| {
+                Encoder::new_nvenc(&gpu, config, output.clone()).map(|enc| (gpu, enc))
+            }) {
+                Ok(pair) => return Ok(pair),
+                Err(error) => {
+                    if preference == WindowsEncoderPreference::Nvenc {
+                        return Err(error);
+                    }
+                    tracing::warn!(
+                        luid = %nv_adapter.luid.to_hex(),
+                        adapter = %nv_adapter.description,
+                        codec = ?codec,
+                        error = %error,
+                        "NVENC rate qualification open failed; falling back to Media Foundation"
+                    );
+                }
+            }
+        } else if preference == WindowsEncoderPreference::Nvenc {
+            return Err(WindowsVideoError::EncoderUnavailable);
+        }
+    } else if preference == WindowsEncoderPreference::Nvenc {
+        return Err(WindowsVideoError::EncoderUnavailable);
+    }
+
+    let gpu = Gpu::new()?;
+    let encoder = Encoder::new_mf(&gpu, config, output)?;
+    Ok((gpu, encoder))
+}
+
 pub fn probe_rate(
     codec: VideoCodec,
     resolution: VideoResolution,
@@ -47,25 +97,16 @@ pub fn probe_rate(
 ) -> Result<RateReport, WindowsVideoError> {
     if !matches!(
         (resolution.width(), resolution.height()),
-        (1920, 1080) | (3840, 2160)
+        (1920, 1080) | (2560, 1440) | (3840, 2160)
     ) {
         return Err(WindowsVideoError::InvalidConfiguration);
     }
     let _runtime = Runtime::new()?;
-    let gpu = Gpu::new()?;
-    let converter = Converter::new(&gpu, resolution, resolution)?;
     let (sender, mut receiver) =
         encoded_frame_channel(3).map_err(|_| WindowsVideoError::InvalidConfiguration)?;
-    let mut encoder = Encoder::new(
-        &gpu,
-        EncoderConfig {
-            codec,
-            resolution,
-            bitrate_bps: 50_000_000,
-            fps_millihertz: 60_000,
-        },
-        Arc::new(EncoderOutput::new(sender)),
-    )?;
+    let (gpu, mut encoder) =
+        open_gpu_and_encoder(codec, resolution, Arc::new(EncoderOutput::new(sender)))?;
+    let converter = Converter::new(&gpu, resolution, resolution)?;
     // Three immutable, deterministic patterns put sustained pressure on the encoder.
     // These are synthetic sources; admitted NV12 samples use the production three-slot budget.
     let mut sources = Vec::new();
@@ -73,7 +114,7 @@ pub fn probe_rate(
     let block = if pixel_noise {
         1
     } else {
-        8 * (resolution.width() / 1920)
+        8 * (resolution.width() / 1920).max(1)
     };
     for _ in 0..3 {
         let noise: Vec<_> = (0..resolution.width() * resolution.height() / (block * block))
@@ -148,6 +189,7 @@ pub fn probe_rate(
             let deadline = begin + Duration::from_secs(2);
             while !encoder.encode(&texture, timestamp, index == 0)? {
                 if Instant::now() > deadline {
+                    encoder.mark_poisoned();
                     return Err(WindowsVideoError::Timeout);
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -168,6 +210,7 @@ pub fn probe_rate(
                     break;
                 }
                 if Instant::now() > deadline {
+                    encoder.mark_poisoned();
                     return Err(WindowsVideoError::Timeout);
                 }
                 std::thread::sleep(Duration::from_millis(1));

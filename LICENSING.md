@@ -105,6 +105,22 @@ Notable directly bundled or patched third-party components include:
   `nv-codec-headers` (`MIT`) and `Vulkan-Headers` `1.4.369` (`Apache-2.0 OR MIT`);
   see [LICENSES/ffmpeg/README.txt](LICENSES/ffmpeg/README.txt) and the FFmpeg
   policy section below.
+- **Native NVIDIA NVENC bindings (`crates/tungstn-nvenc`):** Tungstn's native
+  Linux and Windows NVENC hardware encoder crate (`crates/tungstn-nvenc`) and
+  Linux dynamic CUDA interop (`crates/tungstn-video-linux`) use clean-room Rust
+  FFI declarations derived exclusively from the pinned MIT-licensed
+  `FFmpeg/nv-codec-headers` commit `7c8e7fc751f803c672b42c37d9199c8a4f98b327`
+  (NVIDIA Video Codec SDK `12.0.16` / NVENC API `12.1`; see
+  [LICENSES/ffmpeg/nv-codec-headers-NOTICE.txt](LICENSES/ffmpeg/nv-codec-headers-NOTICE.txt)
+  and `nv-codec-headers-7c8e7fc7.tar.gz` in
+  [desktop/scripts/desktop-source-inputs.json](desktop/scripts/desktop-source-inputs.json)).
+  All NVIDIA and Vulkan driver libraries are loaded dynamically at runtime
+  (`dlopen("libnvidia-encode.so.1")` / `dlopen("libcuda.so.1")` /
+  `dlopen("libvulkan.so.1")` on Linux; `LoadLibraryExW("nvEncodeAPI64.dll",
+  LOAD_LIBRARY_SEARCH_SYSTEM32)` on Windows) with zero static or dynamic
+  link-time dependencies (`DT_NEEDED` / PE import table entries). Zero NVIDIA
+  Video Codec SDK sample code is copied, and zero NVIDIA drivers or CUDA
+  toolkit components are bundled or redistributed.
 - **Electron & Chromium runtime:** packaged releases ship with
   `LICENSE.electron.txt` (`MIT`) and `LICENSES.chromium.html` alongside the
   Electron runtime (`45.8.0`).

@@ -42,6 +42,7 @@ pub(super) enum FormatNegotiation {
 pub(super) enum FormatMemoryPolicy {
     SharedMemoryOnly,
     DmaBufOnly,
+    DmaBufPreferredWithShmFallback,
 }
 
 pub(super) fn parse_negotiated_format(
@@ -108,43 +109,49 @@ pub(super) fn enum_formats(
     dma_buf: Option<&DmaBufModifierReport>,
     memory_policy: FormatMemoryPolicy,
 ) -> Result<Vec<Vec<u8>>, PipeWireCaptureError> {
-    let default_size = portal_size
-        .filter(|(width, height)| *width <= options.max_width() && *height <= options.max_height())
-        .unwrap_or((
-            options.max_width().min(1_920),
-            options.max_height().min(1_080),
-        ));
-    let hardware_format_count = match memory_policy {
-        FormatMemoryPolicy::DmaBufOnly => dma_buf.map_or(0, |report| report.formats().len()),
-        FormatMemoryPolicy::SharedMemoryOnly => 0,
+    let default_size = resolved_default_size(options, portal_size);
+    let include_dma_buf = matches!(
+        memory_policy,
+        FormatMemoryPolicy::DmaBufOnly | FormatMemoryPolicy::DmaBufPreferredWithShmFallback
+    );
+    let include_shm = matches!(
+        memory_policy,
+        FormatMemoryPolicy::SharedMemoryOnly | FormatMemoryPolicy::DmaBufPreferredWithShmFallback
+    );
+    let hardware_format_count = if include_dma_buf {
+        dma_buf.map_or(0, |report| report.formats().len())
+    } else {
+        0
     };
-    let shared_memory_format_count = match memory_policy {
-        FormatMemoryPolicy::SharedMemoryOnly => RawPixelFormat::ALL.len(),
-        FormatMemoryPolicy::DmaBufOnly => 0,
+    let shared_memory_format_count = if include_shm {
+        RawPixelFormat::ALL.len()
+    } else {
+        0
     };
     let mut serialized = Vec::with_capacity(hardware_format_count + shared_memory_format_count);
-    if memory_policy == FormatMemoryPolicy::DmaBufOnly
-        && let Some(report) = dma_buf
-    {
+    if include_dma_buf && let Some(report) = dma_buf {
         for format in report.formats() {
-            if format.modifiers().is_empty() {
+            let pod_modifiers: Vec<i64> = format
+                .modifiers()
+                .iter()
+                .filter(|modifier| {
+                    memory_policy == FormatMemoryPolicy::DmaBufOnly
+                        || modifier.value() != super::DRM_FORMAT_MOD_INVALID
+                })
+                .map(|modifier| drm_modifier_pod_value(modifier.value()))
+                .collect();
+            if pod_modifiers.is_empty() {
                 continue;
             }
             serialized.push(serialize_format(
                 options,
                 default_size,
                 format.format(),
-                Some(
-                    &format
-                        .modifiers()
-                        .iter()
-                        .map(|modifier| drm_modifier_pod_value(modifier.value()))
-                        .collect::<Vec<_>>(),
-                ),
+                Some(&pod_modifiers),
             )?);
         }
     }
-    if memory_policy == FormatMemoryPolicy::SharedMemoryOnly {
+    if include_shm {
         for format in RawPixelFormat::ALL {
             serialized.push(serialize_format(options, default_size, format, None)?);
         }
@@ -156,6 +163,94 @@ pub(super) fn enum_formats(
         ));
     }
     Ok(serialized)
+}
+
+/// Build `EnumFormat` pods using explicit `(RawPixelFormat, modifiers)` pairs discovered outside
+/// EGL/GBM (e.g., Vulkan `VK_EXT_image_drm_format_modifier`), filtering out
+/// [`super::DRM_FORMAT_MOD_INVALID`].
+pub(super) fn enum_formats_with_explicit_modifiers(
+    options: PipeWireCaptureOptions,
+    portal_size: Option<(u32, u32)>,
+    explicit_formats: &[(RawPixelFormat, Vec<u64>)],
+    memory_policy: FormatMemoryPolicy,
+) -> Result<Vec<Vec<u8>>, PipeWireCaptureError> {
+    let default_size = resolved_default_size(options, portal_size);
+    let include_dma_buf = matches!(
+        memory_policy,
+        FormatMemoryPolicy::DmaBufOnly | FormatMemoryPolicy::DmaBufPreferredWithShmFallback
+    );
+    let include_shm = matches!(
+        memory_policy,
+        FormatMemoryPolicy::SharedMemoryOnly | FormatMemoryPolicy::DmaBufPreferredWithShmFallback
+    );
+    let mut serialized = Vec::with_capacity(
+        if include_dma_buf {
+            explicit_formats.len()
+        } else {
+            0
+        } + if include_shm {
+            RawPixelFormat::ALL.len()
+        } else {
+            0
+        },
+    );
+    if include_dma_buf {
+        for (format, modifiers) in explicit_formats {
+            let pod_modifiers: Vec<i64> = modifiers
+                .iter()
+                .copied()
+                .filter(|&modifier| modifier != super::DRM_FORMAT_MOD_INVALID)
+                .map(drm_modifier_pod_value)
+                .collect();
+            if pod_modifiers.is_empty() {
+                continue;
+            }
+            serialized.push(serialize_format(
+                options,
+                default_size,
+                *format,
+                Some(&pod_modifiers),
+            )?);
+        }
+    }
+    if include_shm {
+        for format in RawPixelFormat::ALL {
+            serialized.push(serialize_format(options, default_size, format, None)?);
+        }
+    }
+    if serialized.is_empty() {
+        return Err(PipeWireCaptureError::detail(
+            "format enumeration",
+            "capture memory policy has no supported PipeWire formats",
+        ));
+    }
+    Ok(serialized)
+}
+
+/// Build SHM-only `EnumFormat` pods for live `stream.update_params` renegotiation (zero portal
+/// re-prompt) when cross-GPU DMA-BUF import is rejected at runtime.
+pub(super) fn enum_shared_memory_formats(
+    options: PipeWireCaptureOptions,
+    portal_size: Option<(u32, u32)>,
+) -> Result<Vec<Vec<u8>>, PipeWireCaptureError> {
+    enum_formats(
+        options,
+        portal_size,
+        None,
+        FormatMemoryPolicy::SharedMemoryOnly,
+    )
+}
+
+fn resolved_default_size(
+    options: PipeWireCaptureOptions,
+    portal_size: Option<(u32, u32)>,
+) -> (u32, u32) {
+    portal_size
+        .filter(|(width, height)| *width <= options.max_width() && *height <= options.max_height())
+        .unwrap_or((
+            options.max_width().min(1_920),
+            options.max_height().min(1_080),
+        ))
 }
 
 fn serialize_format(
@@ -606,5 +701,99 @@ mod tests {
         assert!(keys.contains(&spa::sys::SPA_PARAM_BUFFERS_size));
         assert!(keys.contains(&spa::sys::SPA_PARAM_BUFFERS_stride));
         assert!(keys.contains(&spa::sys::SPA_PARAM_BUFFERS_dataType));
+    }
+
+    #[test]
+    fn dma_buf_preferred_advertises_explicit_modifiers_first_then_shm_without_invalid_sentinel() {
+        let nvidia_tiled = 0x0300_0000_0060_6014_u64;
+        let explicit = vec![
+            (
+                RawPixelFormat::Bgra,
+                vec![nvidia_tiled, 0, super::super::DRM_FORMAT_MOD_INVALID],
+            ),
+            (RawPixelFormat::Rgba, vec![0]),
+        ];
+        let pods = enum_formats_with_explicit_modifiers(
+            PipeWireCaptureOptions::default(),
+            Some((2_560, 1_440)),
+            &explicit,
+            FormatMemoryPolicy::DmaBufPreferredWithShmFallback,
+        )
+        .expect("hybrid pods should serialize");
+
+        assert_eq!(pods.len(), 2 + RawPixelFormat::ALL.len());
+        let invalid_pod_value = drm_modifier_pod_value(super::super::DRM_FORMAT_MOD_INVALID);
+
+        for (index, bytes) in pods.iter().enumerate() {
+            let (_, Value::Object(format)) =
+                spa::pod::deserialize::PodDeserializer::deserialize_from::<Value>(bytes)
+                    .expect("pod should deserialize")
+            else {
+                panic!("expected format object pod");
+            };
+            let modifier_prop = format
+                .properties
+                .iter()
+                .find(|property| property.key == FormatProperties::VideoModifier.as_raw());
+            if index < 2 {
+                let prop = modifier_prop.expect("leading hybrid pods must carry VideoModifier");
+                let Value::Choice(ChoiceValue::Long(Choice(
+                    _,
+                    ChoiceEnum::Enum { alternatives, .. },
+                ))) = &prop.value
+                else {
+                    panic!("expected modifier enum choice");
+                };
+                assert!(
+                    !alternatives.contains(&invalid_pod_value),
+                    "DRM_FORMAT_MOD_INVALID must never be emitted on NVENC hybrid offers"
+                );
+            } else {
+                assert!(
+                    modifier_prop.is_none(),
+                    "trailing SHM fallback pods must omit VideoModifier"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dma_buf_preferred_falls_back_to_shm_only_when_modifiers_are_empty() {
+        let pods = enum_formats_with_explicit_modifiers(
+            PipeWireCaptureOptions::default(),
+            Some((1_920, 1_080)),
+            &[(
+                RawPixelFormat::Bgra,
+                vec![super::super::DRM_FORMAT_MOD_INVALID],
+            )],
+            FormatMemoryPolicy::DmaBufPreferredWithShmFallback,
+        )
+        .expect("empty modifier offer must fall back cleanly to SHM pods");
+
+        assert_eq!(pods.len(), RawPixelFormat::ALL.len());
+        for bytes in &pods {
+            let (_, Value::Object(format)) =
+                spa::pod::deserialize::PodDeserializer::deserialize_from::<Value>(bytes)
+                    .expect("pod should deserialize")
+            else {
+                panic!("expected format object pod");
+            };
+            assert!(
+                format
+                    .properties
+                    .iter()
+                    .all(|property| property.key != FormatProperties::VideoModifier.as_raw()),
+                "SHM-only fallback pods must not carry VideoModifier"
+            );
+        }
+    }
+
+    #[test]
+    fn shared_memory_renegotiation_pods_omit_modifiers() {
+        let pods =
+            enum_shared_memory_formats(PipeWireCaptureOptions::default(), Some((2_560, 1_440)))
+                .expect("SHM renegotiation pods should serialize");
+        assert_eq!(pods.len(), RawPixelFormat::ALL.len());
+        assert!(pods.iter().all(|bytes| Pod::from_bytes(bytes).is_some()));
     }
 }

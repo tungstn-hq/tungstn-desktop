@@ -279,6 +279,11 @@
     "webrtcPlatform": "linux"
   },
   {
+    "name": "nv-codec-headers-7c8e7fc7.tar.gz",
+    "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/7c8e7fc751f803c672b42c37d9199c8a4f98b327",
+    "sha256": "cadb3affdbe9121e411ad5407b686f58deafe3b9b03a3d86af354453a23ebf07"
+  },
+  {
     "name": "rust-src-1.97.0.tar.xz",
     "url": "https://static.rust-lang.org/dist/2026-07-09/rust-src-1.97.0.tar.xz",
     "sha256": "f2530acd6b4da25a21151e3560d908b31f082edd6968f96d2682c8c2c15c66b7"

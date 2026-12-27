@@ -20,12 +20,21 @@ use spa::{param::ParamType, pod::Pod, utils::Direction};
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
+use tungstn_media::EncodedAccessUnit;
 
-use crate::{PortalCaptureError, PortalCaptureRequest, PortalCaptureSession, PortalStream};
+use crate::{
+    PortalCaptureError, PortalCaptureRequest, PortalCaptureSession, PortalStream,
+    encoder::nvenc::{
+        LinuxNvencEncoderError, LinuxNvencEncoderSession,
+        cuda::CudaLibrary,
+        vulkan_bridge::{VulkanDmaBufInventory, probe_vulkan_dma_buf_modifiers},
+    },
+};
 
 mod frame;
 mod lease;
 mod modifiers;
+mod nvenc;
 mod params;
 #[path = "pipewire/h264.rs"]
 mod vaapi;
@@ -39,9 +48,11 @@ pub use modifiers::{
     DRM_FORMAT_MOD_INVALID, DmaBufFormatModifiers, DmaBufModifier, DmaBufModifierProbeError,
     DmaBufModifierReport, probe_dma_buf_modifiers,
 };
+pub use nvenc::PipeWireNvencVideoConfig;
+use nvenc::{NvencCaptureSink, NvencSinkOutcome};
 use params::{
     FormatMemoryPolicy, FormatNegotiation, NegotiatedFormat, buffer_parameters, enum_formats,
-    parse_negotiated_format,
+    enum_formats_with_explicit_modifiers, enum_shared_memory_formats, parse_negotiated_format,
 };
 pub use vaapi::{
     PipeWireVaapiAv1Config, PipeWireVaapiH264Config, PipeWireVaapiVideoConfig, PipeWireVideoFrame,
@@ -324,6 +335,8 @@ pub enum PipeWireCaptureError {
         operation: &'static str,
         detail: String,
     },
+    #[error("Linux NVENC capture startup requires fallback to VA-API: {detail}")]
+    NvencFallbackRequired { detail: String },
     #[error("PipeWire {operation} failed: {detail}")]
     Operation {
         operation: &'static str,
@@ -332,6 +345,11 @@ pub enum PipeWireCaptureError {
 }
 
 impl PipeWireCaptureError {
+    /// Returns `true` when this NVENC startup error should trigger automatic fallback to VA-API.
+    pub const fn is_nvenc_fallback_eligible(&self) -> bool {
+        matches!(self, Self::NvencFallbackRequired { .. })
+    }
+
     fn operation(operation: &'static str, error: impl fmt::Debug) -> Self {
         Self::Operation {
             operation,
@@ -350,7 +368,14 @@ impl PipeWireCaptureError {
 enum CaptureCommand {
     Stop,
     RequestKeyframe,
-    SetRate { bitrate_bps: u64, framerate: u32 },
+    SetRate {
+        bitrate_bps: u64,
+        framerate: u32,
+    },
+    SetRateMillihertz {
+        bitrate_bps: u64,
+        framerate_millihertz: u32,
+    },
 }
 
 /// Owns one portal session, restricted PipeWire connection, and bounded CPU frame receiver.
@@ -467,7 +492,13 @@ impl PipeWireVideoCaptureSession {
             frame_tx,
             counters: Arc::new(VideoPipelineCounters::default()),
         };
-        let core = PipeWireSessionCore::start(portal, options, sink, Some(modifiers)).await?;
+        let core = PipeWireSessionCore::start(
+            portal,
+            options,
+            sink,
+            Some(CaptureModifiers::Vaapi(modifiers)),
+        )
+        .await?;
         Ok(Self { core, frame_rx })
     }
 
@@ -532,11 +563,212 @@ impl fmt::Debug for PipeWireVideoCaptureSession {
     }
 }
 
+/// Error returned by [`PipeWireNvencVideoCaptureSession::try_from_portal`], preserving the active
+/// [`PortalCaptureSession`] when NVENC startup hits a fallback-eligible driver condition
+/// (`SessionLimitOrOom`, `DeviceLost`, or `InvalidApiVersion`) so VA-API can start without a
+/// second portal picker prompt.
+pub enum NvencPortalStartError {
+    FallbackToVaapi {
+        portal: PortalCaptureSession,
+        error: PipeWireCaptureError,
+    },
+    Fatal(PipeWireCaptureError),
+}
+
+impl fmt::Debug for NvencPortalStartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FallbackToVaapi { error, .. } => f
+                .debug_struct("FallbackToVaapi")
+                .field("error", error)
+                .finish_non_exhaustive(),
+            Self::Fatal(error) => f.debug_tuple("Fatal").field(error).finish(),
+        }
+    }
+}
+
+/// Hybrid zero-copy PipeWire-to-NVENC capture session emitting normalized [`EncodedAccessUnit`]s.
+///
+/// Prefers explicit Vulkan-verified DMA-BUF modifiers (never advertising `DRM_FORMAT_MOD_INVALID`)
+/// and transparently falls back to shared memory via one-shot `stream.update_params` renegotiation
+/// (zero portal re-prompt) on `nvidia-drm.modeset=0` or cross-GPU hybrid DMA-BUF rejection.
+pub struct PipeWireNvencVideoCaptureSession {
+    core: PipeWireSessionCore,
+    frame_rx: mpsc::Receiver<EncodedAccessUnit>,
+}
+
+impl PipeWireNvencVideoCaptureSession {
+    /// Preflight NVENC session availability, discover Vulkan DMA-BUF modifiers (non-fatally), open
+    /// the XDG ScreenCast portal, and start PipeWire-to-NVENC capture.
+    pub async fn open(
+        request: PortalCaptureRequest,
+        options: PipeWireCaptureOptions,
+        config: PipeWireNvencVideoConfig,
+    ) -> Result<Self, PipeWireCaptureError> {
+        let modifiers =
+            tokio::task::spawn_blocking(move || preflight_nvenc_and_discover_modifiers(config))
+                .await
+                .map_err(PipeWireCaptureError::StartupTask)??;
+        let portal = PortalCaptureSession::open(request).await?;
+        Self::from_portal_with_modifiers(portal, options, config, modifiers).await
+    }
+
+    /// Start PipeWire-to-NVENC capture on an already-opened [`PortalCaptureSession`].
+    ///
+    /// Checks NVENC session availability before taking the restricted PipeWire remote; on
+    /// `SessionLimitOrOom`, `DeviceLost`, or `InvalidApiVersion`, returns the untouched `portal`
+    /// inside [`NvencPortalStartError::FallbackToVaapi`] so the caller can switch straight to
+    /// VA-API without re-prompting the user.
+    pub async fn try_from_portal(
+        portal: PortalCaptureSession,
+        options: PipeWireCaptureOptions,
+        config: PipeWireNvencVideoConfig,
+    ) -> Result<Self, NvencPortalStartError> {
+        let preflight =
+            tokio::task::spawn_blocking(move || preflight_nvenc_and_discover_modifiers(config))
+                .await
+                .map_err(PipeWireCaptureError::StartupTask);
+        let modifiers = match preflight {
+            Ok(Ok(modifiers)) => modifiers,
+            Ok(Err(error)) if error.is_nvenc_fallback_eligible() => {
+                return Err(NvencPortalStartError::FallbackToVaapi { portal, error });
+            }
+            Ok(Err(error)) | Err(error) => {
+                let mut portal = portal;
+                let _ = portal.close().await;
+                return Err(NvencPortalStartError::Fatal(error));
+            }
+        };
+        Self::from_portal_with_modifiers(portal, options, config, modifiers)
+            .await
+            .map_err(NvencPortalStartError::Fatal)
+    }
+
+    async fn from_portal_with_modifiers(
+        portal: PortalCaptureSession,
+        options: PipeWireCaptureOptions,
+        config: PipeWireNvencVideoConfig,
+        modifiers: VulkanDmaBufInventory,
+    ) -> Result<Self, PipeWireCaptureError> {
+        let options = options.with_native_source_dimensions();
+        let (frame_tx, frame_rx) = mpsc::channel(options.frame_queue_capacity());
+        let sink = CaptureSinkConfig::Nvenc {
+            config,
+            frame_tx,
+            counters: Arc::new(VideoPipelineCounters::default()),
+        };
+        let core = PipeWireSessionCore::start(
+            portal,
+            options,
+            sink,
+            Some(CaptureModifiers::Nvenc(modifiers)),
+        )
+        .await?;
+        Ok(Self { core, frame_rx })
+    }
+
+    pub fn source(&self) -> &PortalStream {
+        self.core.source()
+    }
+
+    pub fn status(&self) -> PipeWireCaptureStatus {
+        self.core.status()
+    }
+
+    pub fn subscribe_status(&self) -> watch::Receiver<PipeWireCaptureStatus> {
+        self.core.subscribe_status()
+    }
+
+    pub fn pipeline_metrics(&self) -> PipeWireVideoPipelineMetrics {
+        self.core.video_pipeline_metrics()
+    }
+
+    pub async fn recv_frame(&mut self) -> Option<EncodedAccessUnit> {
+        self.frame_rx.recv().await
+    }
+
+    pub fn try_recv_frame(&mut self) -> Result<EncodedAccessUnit, mpsc::error::TryRecvError> {
+        self.frame_rx.try_recv()
+    }
+
+    pub fn request_keyframe(&self) {
+        self.core.send_command(CaptureCommand::RequestKeyframe);
+    }
+
+    pub fn set_rate(
+        &self,
+        bitrate_bps: u64,
+        framerate_millihertz: u32,
+    ) -> Result<(), PipeWireCaptureError> {
+        if bitrate_bps == 0 {
+            return Err(PipeWireCaptureError::detail(
+                "NVENC video tuning",
+                "bitrate must be non-zero",
+            ));
+        }
+        let fps_ceil = framerate_millihertz.div_ceil(1_000);
+        if !(MIN_CAPTURE_FPS..=MAX_CAPTURE_FPS).contains(&fps_ceil) {
+            return Err(PipeWireCaptureError::InvalidCaptureFps {
+                fps: fps_ceil,
+                maximum: MAX_CAPTURE_FPS,
+            });
+        }
+        self.core.send_command(CaptureCommand::SetRateMillihertz {
+            bitrate_bps,
+            framerate_millihertz,
+        });
+        Ok(())
+    }
+
+    pub async fn shutdown(&mut self) -> Result<(), PipeWireCaptureError> {
+        self.core.shutdown().await
+    }
+}
+
+impl fmt::Debug for PipeWireNvencVideoCaptureSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PipeWireNvencVideoCaptureSession")
+            .field("core", &self.core)
+            .finish_non_exhaustive()
+    }
+}
+
+fn preflight_nvenc_and_discover_modifiers(
+    config: PipeWireNvencVideoConfig,
+) -> Result<VulkanDmaBufInventory, PipeWireCaptureError> {
+    LinuxNvencEncoderSession::preflight_session_available(config.codec(), config.cuda_ordinal())
+        .map_err(map_nvenc_startup_error)?;
+    let cuda = CudaLibrary::load()
+        .map_err(|error| PipeWireCaptureError::operation("CUDA library load", error))?;
+    let ctx = cuda
+        .retain_primary_context(config.cuda_ordinal())
+        .map_err(|error| PipeWireCaptureError::operation("CUDA context retain", error))?;
+    // Non-fatal: returns empty inventory if `nvidia-drm.modeset=0` or Vulkan DMA-BUF extensions
+    // are absent, letting PipeWire negotiate SHM cleanly.
+    Ok(probe_vulkan_dma_buf_modifiers(ctx.uuid()))
+}
+
+fn map_nvenc_startup_error(error: LinuxNvencEncoderError) -> PipeWireCaptureError {
+    if error.is_vaapi_fallback_eligible() {
+        PipeWireCaptureError::NvencFallbackRequired {
+            detail: error.to_string(),
+        }
+    } else {
+        PipeWireCaptureError::operation("Linux NVENC startup", error)
+    }
+}
+
+enum CaptureModifiers {
+    Vaapi(DmaBufModifierReport),
+    Nvenc(VulkanDmaBufInventory),
+}
+
 enum CaptureSink {
     Cpu {
         frame_tx: mpsc::Sender<CpuVideoFrame>,
     },
     Vaapi(Box<VaapiCaptureSink>),
+    Nvenc(Box<NvencCaptureSink>),
 }
 
 enum CaptureSinkConfig {
@@ -548,13 +780,20 @@ enum CaptureSinkConfig {
         frame_tx: mpsc::Sender<PipeWireVideoFrame>,
         counters: Arc<VideoPipelineCounters>,
     },
+    Nvenc {
+        config: PipeWireNvencVideoConfig,
+        frame_tx: mpsc::Sender<EncodedAccessUnit>,
+        counters: Arc<VideoPipelineCounters>,
+    },
 }
 
 impl CaptureSinkConfig {
     fn video_pipeline_counters(&self) -> Option<Arc<VideoPipelineCounters>> {
         match self {
             Self::Cpu { .. } => None,
-            Self::Vaapi { counters, .. } => Some(Arc::clone(counters)),
+            Self::Vaapi { counters, .. } | Self::Nvenc { counters, .. } => {
+                Some(Arc::clone(counters))
+            }
         }
     }
 
@@ -568,6 +807,13 @@ impl CaptureSinkConfig {
             } => CaptureSink::Vaapi(Box::new(VaapiCaptureSink::new(
                 config, options, frame_tx, counters,
             ))),
+            Self::Nvenc {
+                config,
+                frame_tx,
+                counters,
+            } => CaptureSink::Nvenc(Box::new(NvencCaptureSink::new(
+                config, options, frame_tx, counters,
+            ))),
         }
     }
 }
@@ -577,7 +823,7 @@ impl PipeWireSessionCore {
         mut portal: PortalCaptureSession,
         options: PipeWireCaptureOptions,
         sink: CaptureSinkConfig,
-        modifiers: Option<DmaBufModifierReport>,
+        modifiers: Option<CaptureModifiers>,
     ) -> Result<Self, PipeWireCaptureError> {
         options.validate()?;
         let video_pipeline_counters = sink.video_pipeline_counters();
@@ -726,7 +972,7 @@ struct CaptureThreadLaunch {
     options: PipeWireCaptureOptions,
     command_rx: pw::channel::Receiver<CaptureCommand>,
     sink_config: CaptureSinkConfig,
-    modifiers: Option<DmaBufModifierReport>,
+    modifiers: Option<CaptureModifiers>,
     status_tx: watch::Sender<PipeWireCaptureStatus>,
     startup_tx: std_mpsc::Sender<Result<(), PipeWireCaptureError>>,
 }
@@ -767,7 +1013,7 @@ fn run_capture_thread(
     options: PipeWireCaptureOptions,
     command_rx: pw::channel::Receiver<CaptureCommand>,
     sink: CaptureSink,
-    modifiers: Option<DmaBufModifierReport>,
+    modifiers: Option<CaptureModifiers>,
     signals: &CaptureThreadSignals,
 ) -> Result<(), PipeWireCaptureError> {
     let status_tx = &signals.status_tx;
@@ -800,6 +1046,12 @@ fn run_capture_thread(
             bitrate_bps,
             framerate,
         } => pending_controls.rate.set(Some((bitrate_bps, framerate))),
+        CaptureCommand::SetRateMillihertz {
+            bitrate_bps,
+            framerate_millihertz,
+        } => pending_controls
+            .rate_millihertz
+            .set(Some((bitrate_bps, framerate_millihertz))),
     });
 
     let registry = core
@@ -930,18 +1182,29 @@ fn run_capture_thread(
     let stream = pw::stream::StreamBox::new(&core, "tungstn-screen-capture", properties)
         .map_err(|error| PipeWireCaptureError::operation("stream creation", error))?;
 
-    let format_bytes = enum_formats(
-        options,
-        source.size(),
-        modifiers.as_ref(),
-        sink.format_memory_policy(),
-    )?;
+    let format_bytes = match modifiers.as_ref() {
+        Some(CaptureModifiers::Vaapi(report)) => enum_formats(
+            options,
+            source.size(),
+            Some(report),
+            sink.format_memory_policy(),
+        )?,
+        Some(CaptureModifiers::Nvenc(inventory)) => enum_formats_with_explicit_modifiers(
+            options,
+            source.size(),
+            &inventory.to_explicit_format_offers(),
+            sink.format_memory_policy(),
+        )?,
+        None => enum_formats(options, source.size(), None, sink.format_memory_policy())?,
+    };
 
     let cadence_interval = sink.cadence_interval(options.max_fps());
     let user_data = Rc::new(RefCell::new(CaptureThreadData {
         options,
+        source_size: source.size(),
         negotiated: None,
         modifiers,
+        shm_renegotiated: false,
         sink,
         status_tx: status_tx.clone(),
         dropped_frames: 0,
@@ -1094,8 +1357,10 @@ fn run_capture_thread(
 
 struct CaptureThreadData {
     options: PipeWireCaptureOptions,
+    source_size: Option<(u32, u32)>,
     negotiated: Option<NegotiatedFormat>,
-    modifiers: Option<DmaBufModifierReport>,
+    modifiers: Option<CaptureModifiers>,
+    shm_renegotiated: bool,
     sink: CaptureSink,
     status_tx: watch::Sender<PipeWireCaptureStatus>,
     dropped_frames: u64,
@@ -1106,6 +1371,7 @@ struct CaptureThreadData {
 struct PendingCaptureControls {
     request_keyframe: Cell<bool>,
     rate: Cell<Option<(u64, u32)>>,
+    rate_millihertz: Cell<Option<(u64, u32)>>,
 }
 
 fn negotiate_format(
@@ -1189,30 +1455,37 @@ fn update_buffer_parameters(
 
 fn resolve_negotiated_layout(
     mut negotiated: NegotiatedFormat,
-    modifiers: Option<&DmaBufModifierReport>,
+    modifiers: Option<&CaptureModifiers>,
 ) -> Result<NegotiatedFormat, PipeWireCaptureError> {
     let Some(modifier) = negotiated.modifier else {
         negotiated.plane_count = 1;
         return Ok(negotiated);
     };
-    let candidate = modifiers
-        .and_then(|report| report.modifiers_for(negotiated.format))
-        .and_then(|candidates| {
-            candidates
-                .iter()
-                .find(|candidate| candidate.value() == modifier)
-        })
-        .ok_or_else(|| {
-            PipeWireCaptureError::detail(
-                "DMA-BUF modifier negotiation",
-                format!(
-                    "producer selected unoffered modifier 0x{modifier:016x} for {:?}",
-                    negotiated.format
-                ),
-            )
-        })?;
+    let plane_count = match modifiers {
+        Some(CaptureModifiers::Vaapi(report)) => report
+            .modifiers_for(negotiated.format)
+            .and_then(|candidates| {
+                candidates
+                    .iter()
+                    .find(|candidate| candidate.value() == modifier)
+            })
+            .map(|candidate| candidate.plane_count()),
+        Some(CaptureModifiers::Nvenc(inventory)) => {
+            inventory.plane_count_for(negotiated.format, modifier)
+        }
+        None => None,
+    }
+    .ok_or_else(|| {
+        PipeWireCaptureError::detail(
+            "DMA-BUF modifier negotiation",
+            format!(
+                "producer selected unoffered modifier 0x{modifier:016x} for {:?}",
+                negotiated.format
+            ),
+        )
+    })?;
 
-    negotiated.plane_count = candidate.plane_count();
+    negotiated.plane_count = plane_count;
     Ok(negotiated)
 }
 
@@ -1275,7 +1548,58 @@ fn process_next_frame(
         Ok(outcome) => outcome,
         Err(error) => return ProcessOutcome::Fatal(error),
     };
+    if matches!(outcome, DispatchOutcome::RenegotiateSharedMemory) {
+        return renegotiate_shared_memory_on_stream(stream, data);
+    }
     apply_sink_outcome(data, outcome)
+}
+
+fn renegotiate_shared_memory_on_stream(
+    stream: &pw::stream::Stream,
+    data: &mut CaptureThreadData,
+) -> ProcessOutcome {
+    if data.shm_renegotiated {
+        return ProcessOutcome::Fatal(PipeWireCaptureError::detail(
+            "shared-memory renegotiation",
+            "DMA-BUF import was rejected again after shared-memory fallback was already requested",
+        ));
+    }
+    data.shm_renegotiated = true;
+    data.negotiated = None;
+    data.modifiers = None;
+
+    let shm_bytes = match enum_shared_memory_formats(data.options, data.source_size) {
+        Ok(bytes) => bytes,
+        Err(error) => return ProcessOutcome::Fatal(error),
+    };
+    let mut shm_pods = match shm_bytes
+        .iter()
+        .map(|bytes| {
+            Pod::from_bytes(bytes).ok_or_else(|| {
+                PipeWireCaptureError::detail("SHM renegotiation", "invalid SPA EnumFormat pod")
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(pods) => pods,
+        Err(error) => return ProcessOutcome::Fatal(error),
+    };
+
+    if let Err(error) = stream.update_params(&mut shm_pods) {
+        return ProcessOutcome::Fatal(PipeWireCaptureError::operation(
+            "SHM format renegotiation",
+            error,
+        ));
+    }
+    data.status_tx.send_modify(|status| {
+        status.state = PipeWireCaptureState::Negotiating;
+        status.drm_modifier = None;
+        status.memory_type = None;
+    });
+    info!(
+        "requested in-place PipeWire shared-memory renegotiation via stream.update_params (zero portal re-prompt)"
+    );
+    ProcessOutcome::Continue
 }
 
 fn process_cadence_tick(
@@ -1302,37 +1626,80 @@ fn apply_pending_capture_controls(
     if let Some((bitrate_bps, framerate)) = controls.rate.take() {
         sink.tune(bitrate_bps, framerate)?;
     }
+    if let Some((bitrate_bps, framerate_millihertz)) = controls.rate_millihertz.take() {
+        sink.tune_millihertz(bitrate_bps, framerate_millihertz)?;
+    }
     Ok(())
 }
 
-fn apply_sink_outcome(data: &mut CaptureThreadData, outcome: SinkOutcome) -> ProcessOutcome {
+enum DispatchOutcome {
+    Processed(CaptureMemoryType),
+    Skipped,
+    Dropped,
+    RenegotiateSharedMemory,
+    ConsumerClosed,
+}
+
+impl From<SinkOutcome> for DispatchOutcome {
+    fn from(value: SinkOutcome) -> Self {
+        match value {
+            SinkOutcome::Processed(memory_type) => Self::Processed(memory_type),
+            SinkOutcome::Skipped => Self::Skipped,
+            SinkOutcome::Dropped => Self::Dropped,
+            SinkOutcome::ConsumerClosed => Self::ConsumerClosed,
+        }
+    }
+}
+
+impl From<NvencSinkOutcome> for DispatchOutcome {
+    fn from(value: NvencSinkOutcome) -> Self {
+        match value {
+            NvencSinkOutcome::Processed(memory_type) => Self::Processed(memory_type),
+            NvencSinkOutcome::Skipped => Self::Skipped,
+            NvencSinkOutcome::Dropped => Self::Dropped,
+            NvencSinkOutcome::RenegotiateSharedMemory => Self::RenegotiateSharedMemory,
+            NvencSinkOutcome::ConsumerClosed => Self::ConsumerClosed,
+        }
+    }
+}
+
+fn apply_sink_outcome(data: &mut CaptureThreadData, outcome: DispatchOutcome) -> ProcessOutcome {
     match outcome {
-        SinkOutcome::Processed(memory_type) => {
+        DispatchOutcome::Processed(memory_type) => {
             data.status_tx.send_modify(|status| {
                 status.memory_type = Some(memory_type);
             });
             ProcessOutcome::Continue
         }
-        SinkOutcome::Dropped => {
+        DispatchOutcome::Dropped => {
             record_dropped_frames(data, 1);
             ProcessOutcome::Continue
         }
-        SinkOutcome::Skipped => ProcessOutcome::Continue,
-        SinkOutcome::ConsumerClosed => ProcessOutcome::ConsumerClosed,
+        DispatchOutcome::Skipped | DispatchOutcome::RenegotiateSharedMemory => {
+            ProcessOutcome::Continue
+        }
+        DispatchOutcome::ConsumerClosed => ProcessOutcome::ConsumerClosed,
     }
 }
 
 impl CaptureSink {
     fn cadence_interval(&self, maximum_framerate: u32) -> Option<Duration> {
-        matches!(self, Self::Vaapi(_)).then(|| {
-            Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(maximum_framerate.max(1))))
-        })
+        match self {
+            Self::Cpu { .. } => None,
+            Self::Vaapi(_) => Some(Duration::from_nanos(
+                1_000_000_000_u64.div_ceil(u64::from(maximum_framerate.max(1))),
+            )),
+            // Lightweight health/control poll for NVENC so static-screen worker faults or
+            // receiver closures propagate promptly without adding any capture-to-encode delay.
+            Self::Nvenc(_) => Some(Duration::from_millis(50)),
+        }
     }
 
     const fn format_memory_policy(&self) -> FormatMemoryPolicy {
         match self {
             Self::Cpu { .. } => FormatMemoryPolicy::SharedMemoryOnly,
             Self::Vaapi(_) => FormatMemoryPolicy::DmaBufOnly,
+            Self::Nvenc(_) => FormatMemoryPolicy::DmaBufPreferredWithShmFallback,
         }
     }
 
@@ -1344,6 +1711,7 @@ impl CaptureSink {
             )),
             Self::Cpu { .. } => Ok(()),
             Self::Vaapi(sink) => sink.configure(negotiated),
+            Self::Nvenc(sink) => sink.configure(negotiated),
         }
     }
 
@@ -1351,23 +1719,27 @@ impl CaptureSink {
         &mut self,
         lease: CapturedFrameLease<'_>,
         negotiated: NegotiatedFormat,
-    ) -> Result<SinkOutcome, PipeWireCaptureError> {
+    ) -> Result<DispatchOutcome, PipeWireCaptureError> {
         match self {
-            Self::Cpu { frame_tx } => process_cpu_sink(frame_tx, lease, negotiated),
-            Self::Vaapi(sink) => sink.process(lease, negotiated),
+            Self::Cpu { frame_tx } => process_cpu_sink(frame_tx, lease, negotiated).map(Into::into),
+            Self::Vaapi(sink) => sink.process(lease, negotiated).map(Into::into),
+            Self::Nvenc(sink) => sink.process(lease, negotiated).map(Into::into),
         }
     }
 
-    fn tick(&mut self) -> Result<SinkOutcome, PipeWireCaptureError> {
+    fn tick(&mut self) -> Result<DispatchOutcome, PipeWireCaptureError> {
         match self {
-            Self::Cpu { .. } => Ok(SinkOutcome::Skipped),
-            Self::Vaapi(sink) => sink.tick(),
+            Self::Cpu { .. } => Ok(DispatchOutcome::Skipped),
+            Self::Vaapi(sink) => sink.tick().map(Into::into),
+            Self::Nvenc(sink) => sink.tick().map(Into::into),
         }
     }
 
     fn request_keyframe(&mut self) {
-        if let Self::Vaapi(sink) = self {
-            sink.request_keyframe();
+        match self {
+            Self::Cpu { .. } => {}
+            Self::Vaapi(sink) => sink.request_keyframe(),
+            Self::Nvenc(sink) => sink.request_keyframe(),
         }
     }
 
@@ -1375,6 +1747,19 @@ impl CaptureSink {
         match self {
             Self::Cpu { .. } => Ok(()),
             Self::Vaapi(sink) => sink.tune(bitrate_bps, framerate),
+            Self::Nvenc(sink) => sink.tune_millihertz(bitrate_bps, framerate.saturating_mul(1_000)),
+        }
+    }
+
+    fn tune_millihertz(
+        &mut self,
+        bitrate_bps: u64,
+        framerate_millihertz: u32,
+    ) -> Result<(), PipeWireCaptureError> {
+        match self {
+            Self::Cpu { .. } => Ok(()),
+            Self::Vaapi(sink) => sink.tune(bitrate_bps, framerate_millihertz.div_ceil(1_000)),
+            Self::Nvenc(sink) => sink.tune_millihertz(bitrate_bps, framerate_millihertz),
         }
     }
 }

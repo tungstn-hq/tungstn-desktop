@@ -19,6 +19,7 @@ required-features = ["qualification"]
 [dependencies]
 cros-codecs = { workspace = true, optional = true }
 tungstn-media = { path = "../tungstn-media", features = ["av1-parser"] }
+tungstn-nvenc = { path = "../tungstn-nvenc" }
 thiserror.workspace = true
 tracing.workspace = true
 bytes.workspace = true

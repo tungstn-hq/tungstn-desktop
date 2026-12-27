@@ -15,10 +15,12 @@ cros-codecs = { workspace = true, features = ["av1", "vaapi"] }
 gbm.workspace = true
 glow.workspace = true
 khronos-egl.workspace = true
+libc = "0.2"
 libva.workspace = true
 libspa = { workspace = true, features = ["v0_3_75"] }
 pipewire = { workspace = true, features = ["v0_3_44"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
-tungstn-media = { path = "../tungstn-media" }
+tungstn-media = { path = "../tungstn-media", features = ["av1-parser"] }
+tungstn-nvenc = { path = "../tungstn-nvenc" }

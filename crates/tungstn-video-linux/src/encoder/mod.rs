@@ -5,6 +5,7 @@ mod capabilities;
 mod gl_bridge;
 mod h264;
 mod input_surface;
+pub(crate) mod nvenc;
 mod rate_control;
 mod va_export;
 mod vpp_bridge;
@@ -24,4 +25,9 @@ pub use capabilities::{
 };
 pub use h264::{
     VaapiH264EncoderConfig, VaapiH264EncoderError, VaapiH264EncoderSession, VaapiH264Output,
+};
+pub use nvenc::{
+    LinuxNvencDeviceCapabilities, LinuxNvencEncoderConfig, LinuxNvencEncoderError,
+    LinuxNvencEncoderSession, LinuxNvencInputPath, LinuxNvencProbeIssue, LinuxNvencProbeReport,
+    nvenc_av1_opt_in_enabled, probe_linux_nvenc_capabilities,
 };

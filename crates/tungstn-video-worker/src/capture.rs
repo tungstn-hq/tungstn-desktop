@@ -31,12 +31,14 @@ use tungstn_media::{
 };
 #[cfg(target_os = "linux")]
 use tungstn_video_linux::{
-    CaptureMemoryType, PipeWireCaptureError, PipeWireCaptureOptions, PipeWireCaptureState,
-    PipeWireCaptureStatus, PipeWireVaapiAv1Config, PipeWireVaapiH264Config,
+    CaptureMemoryType, NvencPortalStartError, PipeWireCaptureError, PipeWireCaptureOptions,
+    PipeWireCaptureState, PipeWireCaptureStatus, PipeWireNvencVideoCaptureSession,
+    PipeWireNvencVideoConfig, PipeWireVaapiAv1Config, PipeWireVaapiH264Config,
     PipeWireVaapiVideoConfig, PipeWireVideoCaptureSession, PipeWireVideoFrame,
     PipeWireVideoPipelineMetrics, PortalCapabilities, PortalCaptureError, PortalCaptureRequest,
-    PortalCursorMode, PortalSourceKind, VaapiAv1EncoderConfig, VaapiAv1EncoderSession,
-    VaapiProbeReport, probe_vaapi_encoder_capabilities,
+    PortalCaptureSession, PortalCursorMode, PortalSourceKind, VaapiAv1EncoderConfig,
+    VaapiAv1EncoderSession, VaapiProbeReport, nvenc_av1_opt_in_enabled, probe_dma_buf_modifiers,
+    probe_linux_nvenc_capabilities, probe_vaapi_encoder_capabilities,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,14 +113,81 @@ impl CapturePlatform for NativeCapturePlatform {
 }
 
 #[cfg(target_os = "linux")]
+const LINUX_ENCODER_ENV: &str = "TUNGSTN_LINUX_ENCODER";
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinuxEncoderPreference {
+    Auto,
+    Nvenc,
+    Vaapi,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl LinuxEncoderPreference {
+    fn from_str_or_auto(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Self::Auto),
+            "nvenc" => Some(Self::Nvenc),
+            "vaapi" => Some(Self::Vaapi),
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn from_env() -> Self {
+        let Ok(raw) = std::env::var(LINUX_ENCODER_ENV) else {
+            return Self::Auto;
+        };
+        if let Some(pref) = Self::from_str_or_auto(&raw) {
+            return pref;
+        }
+        tracing::warn!(
+            value = %raw,
+            env = LINUX_ENCODER_ENV,
+            "ignoring unknown Linux encoder override; defaulting to auto (NVENC > VA-API)"
+        );
+        Self::Auto
+    }
+
+    #[cfg(target_os = "linux")]
+    const fn allows_nvenc(self) -> bool {
+        matches!(self, Self::Auto | Self::Nvenc)
+    }
+
+    #[cfg(target_os = "linux")]
+    const fn allows_vaapi(self) -> bool {
+        matches!(self, Self::Auto | Self::Vaapi)
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) async fn probe_native_media_capabilities() -> WorkerMediaCapabilities {
-    let (portal, vaapi) = tokio::join!(
+    let preference = LinuxEncoderPreference::from_env();
+    let (portal, nvenc, vaapi) = tokio::join!(
         PortalCapabilities::probe(),
-        tokio::task::spawn_blocking(|| {
-            let report = probe_vaapi_encoder_capabilities();
-            let av1_publishable = probe_av1_publication(&report);
-            (report, av1_publishable)
-        }),
+        async {
+            if preference.allows_nvenc() {
+                tokio::task::spawn_blocking(probe_linux_nvenc_capabilities)
+                    .await
+                    .ok()
+            } else {
+                None
+            }
+        },
+        async {
+            if preference.allows_vaapi() {
+                tokio::task::spawn_blocking(|| {
+                    let report = probe_vaapi_encoder_capabilities();
+                    let av1_publishable = probe_av1_publication(&report);
+                    (report, av1_publishable)
+                })
+                .await
+                .ok()
+            } else {
+                None
+            }
+        },
     );
     let (portal_interface_version, source_types) = portal.map_or((None, None), |capabilities| {
         let mut bits = 0_u8;
@@ -133,19 +202,37 @@ pub(crate) async fn probe_native_media_capabilities() -> WorkerMediaCapabilities
             CaptureSourceTypes::from_bits(bits).ok(),
         )
     });
-    let (vaapi, av1_publishable) = vaapi.unwrap_or_default();
+
     let mut detected_hardware_codecs = VideoCodecSet::EMPTY;
-    for codec in [VideoCodec::H264, VideoCodec::Av1] {
-        if vaapi.supports_codec(codec) {
-            detected_hardware_codecs = detected_hardware_codecs.with(codec);
+    let mut publishable_hardware_codecs = VideoCodecSet::EMPTY;
+
+    if let Some(nvenc) = nvenc {
+        let av1_opt_in = nvenc_av1_opt_in_enabled();
+        for codec in [VideoCodec::H264, VideoCodec::Av1] {
+            if codec == VideoCodec::Av1 && !av1_opt_in {
+                continue;
+            }
+            if nvenc.supports_codec(codec) {
+                detected_hardware_codecs = detected_hardware_codecs.with(codec);
+            }
+            if nvenc.can_publish_codec(codec) {
+                publishable_hardware_codecs = publishable_hardware_codecs.with(codec);
+            }
         }
     }
-    let mut publishable_hardware_codecs = VideoCodecSet::EMPTY;
-    if vaapi.preferred_h264_encoder().is_some() {
-        publishable_hardware_codecs = publishable_hardware_codecs.with(VideoCodec::H264);
-    }
-    if av1_publishable {
-        publishable_hardware_codecs = publishable_hardware_codecs.with(VideoCodec::Av1);
+
+    if let Some((vaapi, av1_publishable)) = vaapi {
+        for codec in [VideoCodec::H264, VideoCodec::Av1] {
+            if vaapi.supports_codec(codec) {
+                detected_hardware_codecs = detected_hardware_codecs.with(codec);
+            }
+        }
+        if vaapi.preferred_h264_encoder().is_some() {
+            publishable_hardware_codecs = publishable_hardware_codecs.with(VideoCodec::H264);
+        }
+        if av1_publishable {
+            publishable_hardware_codecs = publishable_hardware_codecs.with(VideoCodec::Av1);
+        }
     }
 
     WorkerMediaCapabilities::new(
@@ -406,7 +493,7 @@ async fn run_native_capture(
         return;
     }
 
-    let preparation = match prepare_linux_capture(&request) {
+    let preparation = match prepare_linux_capture(&request).await {
         Ok(preparation) => preparation,
         Err(code) => {
             let _ = context.fault(code).await;
@@ -422,13 +509,13 @@ async fn run_native_capture(
         return;
     }
 
-    // This pipeline has opened a concrete VA-API encoder, not a software fallback.
+    let implementation = session.encoder_implementation_name(request.codec());
     let encoder = tungstn_media_worker_protocol::CaptureEncoderInfo::new(
-        "vaapi",
+        implementation,
         request.codec(),
         tungstn_media::VideoAccelerationKind::Hardware,
     )
-    .expect("static VA-API implementation identifier is valid");
+    .expect("static Linux hardware encoder implementation identifier is valid");
     if !emit(
         &context.event_tx,
         generation,
@@ -444,6 +531,72 @@ async fn run_native_capture(
     }
 
     run_linux_capture_loop(&context, &cancellation, &mut control_rx, &mut session).await;
+}
+
+#[cfg(target_os = "linux")]
+enum LinuxVideoCaptureSession {
+    Nvenc(PipeWireNvencVideoCaptureSession),
+    Vaapi(PipeWireVideoCaptureSession),
+}
+
+#[cfg(target_os = "linux")]
+impl LinuxVideoCaptureSession {
+    fn encoder_implementation_name(&self, codec: VideoCodec) -> &'static str {
+        match (self, codec) {
+            (Self::Nvenc(_), VideoCodec::H264) => "nvenc-h264",
+            (Self::Nvenc(_), VideoCodec::Av1) => "nvenc-av1",
+            (Self::Nvenc(_), _) => "nvenc",
+            (Self::Vaapi(_), _) => "vaapi",
+        }
+    }
+
+    fn status(&self) -> PipeWireCaptureStatus {
+        match self {
+            Self::Nvenc(session) => session.status(),
+            Self::Vaapi(session) => session.status(),
+        }
+    }
+
+    fn pipeline_metrics(&self) -> PipeWireVideoPipelineMetrics {
+        match self {
+            Self::Nvenc(session) => session.pipeline_metrics(),
+            Self::Vaapi(session) => session.pipeline_metrics(),
+        }
+    }
+
+    async fn recv_access_unit(&mut self) -> Option<Result<EncodedAccessUnit, WorkerFaultCode>> {
+        match self {
+            Self::Nvenc(session) => session.recv_frame().await.map(Ok),
+            Self::Vaapi(session) => session.recv_frame().await.map(native_access_unit),
+        }
+    }
+
+    fn request_keyframe(&self) {
+        match self {
+            Self::Nvenc(session) => session.request_keyframe(),
+            Self::Vaapi(session) => session.request_keyframe(),
+        }
+    }
+
+    fn set_rate(
+        &self,
+        bitrate_bps: u64,
+        framerate_millihertz: u32,
+    ) -> Result<(), PipeWireCaptureError> {
+        match self {
+            Self::Nvenc(session) => session.set_rate(bitrate_bps, framerate_millihertz),
+            Self::Vaapi(session) => {
+                session.set_rate(bitrate_bps, linux_framerate_fps(framerate_millihertz))
+            }
+        }
+    }
+
+    async fn shutdown(&mut self) -> Result<(), PipeWireCaptureError> {
+        match self {
+            Self::Nvenc(session) => session.shutdown().await,
+            Self::Vaapi(session) => session.shutdown().await,
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -492,49 +645,80 @@ impl LinuxCaptureContext {
 struct LinuxCapturePreparation {
     portal_request: PortalCaptureRequest,
     options: PipeWireCaptureOptions,
-    encoder_config: PipeWireVaapiVideoConfig,
+    primary_nvenc: Option<PipeWireNvencVideoConfig>,
+    fallback_vaapi: Option<PipeWireVaapiVideoConfig>,
 }
 
 #[cfg(target_os = "linux")]
-fn prepare_linux_capture(
+async fn prepare_linux_capture(
     request: &ScreenShareRequest,
 ) -> Result<LinuxCapturePreparation, WorkerFaultCode> {
     if request.source() != tungstn_media::ScreenShareSource::SystemPicker {
         return Err(WorkerFaultCode::CaptureFailed);
     }
-    let capabilities = probe_vaapi_encoder_capabilities();
-    let encoder_config = match request.codec() {
-        VideoCodec::H264 => {
-            let selection = capabilities
-                .preferred_h264_encoder()
-                .ok_or(WorkerFaultCode::EncoderUnavailable)?;
+    let preference = LinuxEncoderPreference::from_env();
+    let codec = request.codec();
+    let bitrate_bps = request.target_bitrate_bps();
+    let max_resolution = request.max_resolution();
+
+    let (nvenc_report, vaapi_report) = tokio::join!(
+        async {
+            if preference.allows_nvenc() {
+                tokio::task::spawn_blocking(probe_linux_nvenc_capabilities)
+                    .await
+                    .ok()
+            } else {
+                None
+            }
+        },
+        async {
+            if preference.allows_vaapi() {
+                tokio::task::spawn_blocking(probe_vaapi_encoder_capabilities)
+                    .await
+                    .ok()
+            } else {
+                None
+            }
+        },
+    );
+
+    let primary_nvenc = nvenc_report
+        .as_ref()
+        .and_then(|report| report.preferred_device_for(codec))
+        .and_then(|device| {
+            PipeWireNvencVideoConfig::new(codec, device.cuda_ordinal(), bitrate_bps, max_resolution)
+                .ok()
+        });
+
+    let fallback_vaapi = vaapi_report.as_ref().and_then(|capabilities| match codec {
+        VideoCodec::H264 => capabilities.preferred_h264_encoder().and_then(|selection| {
             PipeWireVaapiH264Config::new(
                 selection.render_node(),
                 selection.entrypoint(),
                 selection.profile(),
-                request.target_bitrate_bps(),
-                request.max_resolution(),
+                bitrate_bps,
+                max_resolution,
             )
             .map(PipeWireVaapiVideoConfig::from)
-        }
-        VideoCodec::Av1 => {
-            let selection = capabilities
-                .preferred_av1_encoder()
-                .ok_or(WorkerFaultCode::EncoderUnavailable)?;
+            .ok()
+        }),
+        VideoCodec::Av1 => capabilities.preferred_av1_encoder().and_then(|selection| {
             PipeWireVaapiAv1Config::new(
                 selection.render_node(),
                 selection.entrypoint(),
                 selection.profile(),
-                request.target_bitrate_bps(),
-                request.max_resolution(),
+                bitrate_bps,
+                max_resolution,
             )
             .map(PipeWireVaapiVideoConfig::from)
-        }
-        VideoCodec::H265 | VideoCodec::Vp8 | VideoCodec::Vp9 => {
-            return Err(WorkerFaultCode::EncoderUnavailable);
-        }
+            .ok()
+        }),
+        VideoCodec::H265 | VideoCodec::Vp8 | VideoCodec::Vp9 => None,
+    });
+
+    if primary_nvenc.is_none() && fallback_vaapi.is_none() {
+        return Err(WorkerFaultCode::EncoderUnavailable);
     }
-    .map_err(|_| WorkerFaultCode::EncoderUnavailable)?;
 
     let mut source_kinds = Vec::with_capacity(2);
     if request.source_types().includes_monitor() {
@@ -550,10 +734,9 @@ fn prepare_linux_capture(
     };
     let portal_request = PortalCaptureRequest::new(source_kinds, cursor_mode)
         .map_err(|_| WorkerFaultCode::CaptureFailed)?;
-    let resolution = request.max_resolution();
     let options = PipeWireCaptureOptions::new(
-        resolution.width(),
-        resolution.height(),
+        max_resolution.width(),
+        max_resolution.height(),
         u32::from(request.max_fps()),
         3,
     )
@@ -562,7 +745,8 @@ fn prepare_linux_capture(
     Ok(LinuxCapturePreparation {
         portal_request,
         options,
-        encoder_config,
+        primary_nvenc,
+        fallback_vaapi,
     })
 }
 
@@ -571,12 +755,8 @@ async fn open_linux_capture(
     context: &LinuxCaptureContext,
     cancellation: &CancellationToken,
     preparation: LinuxCapturePreparation,
-) -> Option<PipeWireVideoCaptureSession> {
-    let open = PipeWireVideoCaptureSession::open(
-        preparation.portal_request,
-        preparation.options,
-        preparation.encoder_config,
-    );
+) -> Option<LinuxVideoCaptureSession> {
+    let open = open_linux_capture_inner(preparation);
     tokio::pin!(open);
     tokio::select! {
         () = cancellation.cancelled() => {
@@ -602,6 +782,66 @@ async fn open_linux_capture(
 }
 
 #[cfg(target_os = "linux")]
+async fn open_linux_capture_inner(
+    preparation: LinuxCapturePreparation,
+) -> Result<LinuxVideoCaptureSession, PipeWireCaptureError> {
+    match (preparation.primary_nvenc, preparation.fallback_vaapi) {
+        (Some(nvenc_config), Some(vaapi_config)) => {
+            let portal = PortalCaptureSession::open(preparation.portal_request).await?;
+            match PipeWireNvencVideoCaptureSession::try_from_portal(
+                portal,
+                preparation.options,
+                nvenc_config,
+            )
+            .await
+            {
+                Ok(session) => Ok(LinuxVideoCaptureSession::Nvenc(session)),
+                Err(NvencPortalStartError::FallbackToVaapi { portal, error }) => {
+                    tracing::warn!(
+                        %error,
+                        codec = ?nvenc_config.codec(),
+                        "Linux NVENC capture startup unavailable; falling back automatically to VA-API without re-prompting portal"
+                    );
+                    let render_node = vaapi_config.render_node().to_path_buf();
+                    let modifiers =
+                        tokio::task::spawn_blocking(move || probe_dma_buf_modifiers(&render_node))
+                            .await
+                            .map_err(PipeWireCaptureError::StartupTask)?
+                            .map_err(|probe_err| PipeWireCaptureError::Operation {
+                                operation: "VA-API fallback modifier probe",
+                                detail: probe_err.to_string(),
+                            })?;
+                    PipeWireVideoCaptureSession::from_portal(
+                        portal,
+                        preparation.options,
+                        vaapi_config,
+                        modifiers,
+                    )
+                    .await
+                    .map(LinuxVideoCaptureSession::Vaapi)
+                }
+                Err(NvencPortalStartError::Fatal(error)) => Err(error),
+            }
+        }
+        (Some(nvenc_config), None) => PipeWireNvencVideoCaptureSession::open(
+            preparation.portal_request,
+            preparation.options,
+            nvenc_config,
+        )
+        .await
+        .map(LinuxVideoCaptureSession::Nvenc),
+        (None, Some(vaapi_config)) => PipeWireVideoCaptureSession::open(
+            preparation.portal_request,
+            preparation.options,
+            vaapi_config,
+        )
+        .await
+        .map(LinuxVideoCaptureSession::Vaapi),
+        (None, None) => unreachable!("prepare_linux_capture requires at least one backend"),
+    }
+}
+
+#[cfg(target_os = "linux")]
 const fn capture_open_fault(error: &PipeWireCaptureError) -> WorkerFaultCode {
     match error {
         PipeWireCaptureError::Portal(PortalCaptureError::Cancelled) => {
@@ -616,6 +856,7 @@ const fn capture_open_fault(error: &PipeWireCaptureError) -> WorkerFaultCode {
             | PortalCaptureError::UnsupportedCursorMode(_),
         ) => WorkerFaultCode::PortalUnavailable,
         PipeWireCaptureError::SourceNodeUnavailable(_) => WorkerFaultCode::SourceEnded,
+        PipeWireCaptureError::NvencFallbackRequired { .. } => WorkerFaultCode::EncoderUnavailable,
         _ => WorkerFaultCode::CaptureFailed,
     }
 }
@@ -632,7 +873,7 @@ async fn run_linux_capture_loop(
     context: &LinuxCaptureContext,
     cancellation: &CancellationToken,
     control_rx: &mut mpsc::Receiver<CaptureControl>,
-    session: &mut PipeWireVideoCaptureSession,
+    session: &mut LinuxVideoCaptureSession,
 ) {
     let mut announced_capture = false;
     let mut metrics = LinuxCaptureMetrics::new();
@@ -645,7 +886,7 @@ async fn run_linux_capture_loop(
             control = control_rx.recv() => {
                 apply_linux_capture_control(context, session, control).await
             }
-            frame = session.recv_frame() => {
+            frame = session.recv_access_unit() => {
                 forward_linux_capture_frame(
                     context,
                     session,
@@ -792,7 +1033,7 @@ fn measured_fps_millihertz(frames: u64, elapsed: Duration) -> u32 {
 #[cfg(target_os = "linux")]
 async fn stop_linux_capture(
     context: &LinuxCaptureContext,
-    session: &mut PipeWireVideoCaptureSession,
+    session: &mut LinuxVideoCaptureSession,
 ) -> CaptureLoopDirective {
     if session.shutdown().await.is_err() {
         let _ = context.fault(WorkerFaultCode::CaptureFailed).await;
@@ -804,7 +1045,7 @@ async fn stop_linux_capture(
 #[cfg(target_os = "linux")]
 async fn apply_linux_capture_control(
     context: &LinuxCaptureContext,
-    session: &mut PipeWireVideoCaptureSession,
+    session: &mut LinuxVideoCaptureSession,
     control: Option<CaptureControl>,
 ) -> CaptureLoopDirective {
     let Some(control) = control else {
@@ -819,7 +1060,7 @@ async fn apply_linux_capture_control(
         CaptureControl::SetRate {
             bitrate_bps,
             framerate_millihertz,
-        } => session.set_rate(bitrate_bps, linux_framerate_fps(framerate_millihertz)),
+        } => session.set_rate(bitrate_bps, framerate_millihertz),
     };
     match result {
         Ok(()) => return CaptureLoopDirective::Continue,
@@ -839,8 +1080,8 @@ async fn apply_linux_capture_control(
 #[cfg(target_os = "linux")]
 async fn forward_linux_capture_frame(
     context: &LinuxCaptureContext,
-    session: &mut PipeWireVideoCaptureSession,
-    frame: Option<PipeWireVideoFrame>,
+    session: &mut LinuxVideoCaptureSession,
+    frame: Option<Result<EncodedAccessUnit, WorkerFaultCode>>,
     announced_capture: &mut bool,
     metrics: &mut LinuxCaptureMetrics,
 ) -> CaptureLoopDirective {
@@ -864,7 +1105,7 @@ async fn forward_linux_capture_frame(
         }
         return CaptureLoopDirective::Stop;
     };
-    let access_unit = match native_access_unit(frame) {
+    let access_unit = match frame {
         Ok(access_unit) => access_unit,
         Err(code) => {
             let _ = context.fault(code).await;
@@ -979,7 +1220,7 @@ fn linux_framerate_fps(framerate_millihertz: u32) -> u32 {
 
 #[cfg(test)]
 mod control_tests {
-    use super::linux_framerate_fps;
+    use super::{LinuxEncoderPreference, linux_framerate_fps};
 
     #[test]
     fn linux_rate_conversion_preserves_whole_fps_and_fractional_ceiling() {
@@ -995,6 +1236,27 @@ mod control_tests {
         ] {
             assert_eq!(linux_framerate_fps(millihertz), fps);
         }
+    }
+
+    #[test]
+    fn linux_encoder_preference_parses_auto_nvenc_vaapi_and_rejects_unknown() {
+        assert_eq!(
+            LinuxEncoderPreference::from_str_or_auto(""),
+            Some(LinuxEncoderPreference::Auto)
+        );
+        assert_eq!(
+            LinuxEncoderPreference::from_str_or_auto("AUTO"),
+            Some(LinuxEncoderPreference::Auto)
+        );
+        assert_eq!(
+            LinuxEncoderPreference::from_str_or_auto(" nvenc "),
+            Some(LinuxEncoderPreference::Nvenc)
+        );
+        assert_eq!(
+            LinuxEncoderPreference::from_str_or_auto("vaapi"),
+            Some(LinuxEncoderPreference::Vaapi)
+        );
+        assert_eq!(LinuxEncoderPreference::from_str_or_auto("ffmpeg"), None);
     }
 }
 

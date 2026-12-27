@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Single-pass BT.709 limited-range RGB/BGRA -> NV12 compute shader (Vulkan 1.2).
+// Each invocation processes a 4x2 output pixel tile and emits 3 coalesced 32-bit
+// words into a 256-byte-pitched linear NV12 storage buffer:
+//   - Y row 0 (4 bytes)
+//   - Y row 1 (4 bytes)
+//   - UV row  (2 left-cosited Cb/Cr pairs = 4 bytes)
+//
+// Rebuild SPIR-V words:
+//   glslangValidator -V --target-env vulkan1.2 -o rgb_to_nv12.spv rgb_to_nv12.comp
+//   spirv-val --target-env vulkan1.2 rgb_to_nv12.spv
+
+#version 450
+
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D src_tex;
+layout(set = 0, binding = 1, std430) writeonly buffer DstNv12 {
+    uint words[];
+} dst;
+
+layout(push_constant) uniform PushConstants {
+    uint src_width;
+    uint src_height;
+    uint dst_width;
+    uint dst_height;
+    uint dst_pitch_u32;
+    uint swizzle_rb;
+    uint downscale_mode;
+} pc;
+
+vec3 fetch_rgb(uint px, uint py, vec2 inv_dst, bool is_one_to_one) {
+    uint cx = min(px, pc.dst_width - 1u);
+    uint cy = min(py, pc.dst_height - 1u);
+    vec3 rgb;
+    if (is_one_to_one) {
+        rgb = texelFetch(src_tex, ivec2(int(cx), int(cy)), 0).rgb;
+    } else {
+        vec2 uv = (vec2(float(cx), float(cy)) + 0.5) * inv_dst;
+        if (pc.downscale_mode != 0u) {
+            vec2 d = 0.25 * inv_dst;
+            rgb = 0.25 * (
+                textureLod(src_tex, uv + vec2(-d.x, -d.y), 0.0).rgb +
+                textureLod(src_tex, uv + vec2( d.x, -d.y), 0.0).rgb +
+                textureLod(src_tex, uv + vec2(-d.x,  d.y), 0.0).rgb +
+                textureLod(src_tex, uv + vec2( d.x,  d.y), 0.0).rgb
+            );
+        } else {
+            rgb = textureLod(src_tex, uv, 0.0).rgb;
+        }
+    }
+    return (pc.swizzle_rb != 0u) ? rgb.bgr : rgb;
+}
+
+uint rgb_to_y(vec3 c) {
+    float y = 16.0 + 219.0 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+    return uint(clamp(round(y), 16.0, 235.0));
+}
+
+uint rgb_to_cb(vec3 c) {
+    float cb = 128.0 + 224.0 * (-0.114572 * c.r - 0.385428 * c.g + 0.5 * c.b);
+    return uint(clamp(round(cb), 16.0, 240.0));
+}
+
+uint rgb_to_cr(vec3 c) {
+    float cr = 128.0 + 224.0 * (0.5 * c.r - 0.454153 * c.g - 0.045847 * c.b);
+    return uint(clamp(round(cr), 16.0, 240.0));
+}
+
+void main() {
+    uint bx = gl_GlobalInvocationID.x * 4u;
+    uint by = gl_GlobalInvocationID.y * 2u;
+    if (bx >= pc.dst_width || by >= pc.dst_height) {
+        return;
+    }
+
+    vec2 inv_dst = 1.0 / vec2(float(pc.dst_width), float(pc.dst_height));
+    bool is_one_to_one = (pc.src_width == pc.dst_width) && (pc.src_height == pc.dst_height);
+
+    vec3 c00 = fetch_rgb(bx,      by,      inv_dst, is_one_to_one);
+    vec3 c10 = fetch_rgb(bx + 1u, by,      inv_dst, is_one_to_one);
+    vec3 c20 = fetch_rgb(bx + 2u, by,      inv_dst, is_one_to_one);
+    vec3 c30 = fetch_rgb(bx + 3u, by,      inv_dst, is_one_to_one);
+
+    vec3 c01 = fetch_rgb(bx,      by + 1u, inv_dst, is_one_to_one);
+    vec3 c11 = fetch_rgb(bx + 1u, by + 1u, inv_dst, is_one_to_one);
+    vec3 c21 = fetch_rgb(bx + 2u, by + 1u, inv_dst, is_one_to_one);
+    vec3 c31 = fetch_rgb(bx + 3u, by + 1u, inv_dst, is_one_to_one);
+
+    uint y_word0 = rgb_to_y(c00)
+        | (rgb_to_y(c10) << 8u)
+        | (rgb_to_y(c20) << 16u)
+        | (rgb_to_y(c30) << 24u);
+    uint y_word1 = rgb_to_y(c01)
+        | (rgb_to_y(c11) << 8u)
+        | (rgb_to_y(c21) << 16u)
+        | (rgb_to_y(c31) << 24u);
+
+    // Left-cosited 4:2:0 chroma siting (H.264 / BT.709 Type 0).
+    vec3 ch0 = 0.5 * (c00 + c01);
+    vec3 ch1 = 0.5 * (c20 + c21);
+    uint uv_word = rgb_to_cb(ch0)
+        | (rgb_to_cr(ch0) << 8u)
+        | (rgb_to_cb(ch1) << 16u)
+        | (rgb_to_cr(ch1) << 24u);
+
+    uint col_word = bx >> 2u;
+    uint y_row0_idx = by * pc.dst_pitch_u32 + col_word;
+    uint y_row1_idx = (by + 1u) * pc.dst_pitch_u32 + col_word;
+    uint uv_idx = (pc.dst_height + (by >> 1u)) * pc.dst_pitch_u32 + col_word;
+
+    dst.words[y_row0_idx] = y_word0;
+    dst.words[y_row1_idx] = y_word1;
+    dst.words[uv_idx] = uv_word;
+}
