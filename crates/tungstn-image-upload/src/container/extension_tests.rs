@@ -210,3 +210,115 @@ fn png_display_chunks_validate_framing_order_dependencies_and_duplicate_palettes
         assert!(inspect(&png(&[chunk], true), Format::Png, true).is_err());
     }
 }
+
+#[test]
+fn png_empty_uncompressed_non_carrier_itxt_skip_rules() {
+    let spectacle = png_chunk(b"iTXt", b"subGeometryList\0\0\0UTF-8\0subGeometryList\0");
+    let minimal = png_chunk(b"iTXt", b"Comment\0\0\0\0\0");
+    let utf8_translated = png_chunk(b"iTXt", "Title\0\0\0ja\0タイトル\0".as_bytes());
+
+    for (label, chunk, late) in [
+        ("spectacle", &spectacle, false),
+        ("minimal", &minimal, false),
+        ("utf8_translated", &utf8_translated, false),
+        ("late_after_idat", &spectacle, true),
+    ] {
+        let bytes = png(std::slice::from_ref(chunk), late);
+        let before = inspect(&bytes, Format::Png, false).expect(label);
+        assert_eq!(before.native_skip_ranges.len(), 1, "{label}");
+        assert_eq!(
+            &bytes[before.native_skip_ranges[0].clone()],
+            chunk.as_slice(),
+            "{label}"
+        );
+        assert_eq!(before.metadata_removal.removed_count, 1, "{label}");
+    }
+
+    let mut empty_zlib = Vec::new();
+    {
+        use std::io::Write;
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(&mut empty_zlib, flate2::Compression::default());
+        encoder.write_all(b"").expect("compress empty");
+        encoder.finish().expect("finish empty zlib");
+    }
+    let mut compressed_empty = b"Comment\0\x01\0\0\0".to_vec();
+    compressed_empty.extend_from_slice(&empty_zlib);
+
+    let never_skipped = [
+        (
+            "non_empty_itxt",
+            png_chunk(b"iTXt", b"Comment\0\0\0\0\0hello"),
+        ),
+        (
+            "compressed_empty_itxt",
+            png_chunk(b"iTXt", &compressed_empty),
+        ),
+        ("empty_text_chunk", png_chunk(b"tEXt", b"Note\0")),
+        (
+            "carrier_xmp",
+            png_chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0"),
+        ),
+        (
+            "carrier_exif",
+            png_chunk(b"iTXt", b"Raw profile type exif\0\0\0\0\0"),
+        ),
+        (
+            "carrier_iptc",
+            png_chunk(b"iTXt", b"Raw profile type iptc\0\0\0\0\0"),
+        ),
+        (
+            "carrier_xmp_raw",
+            png_chunk(b"iTXt", b"Raw profile type xmp\0\0\0\0\0"),
+        ),
+        (
+            "carrier_app1",
+            png_chunk(b"iTXt", b"Raw profile type APP1\0\0\0\0\0"),
+        ),
+        (
+            "bad_keyword_leading_space",
+            png_chunk(b"iTXt", b" Bad\0\0\0\0\0"),
+        ),
+        (
+            "bad_keyword_double_space",
+            png_chunk(b"iTXt", b"A  B\0\0\0\0\0"),
+        ),
+        (
+            "bad_compression_flag",
+            png_chunk(b"iTXt", b"Comment\0\x02\0\0\0"),
+        ),
+        (
+            "bad_compression_method",
+            png_chunk(b"iTXt", b"Comment\0\0\x01\0\0"),
+        ),
+        (
+            "bad_language_space",
+            png_chunk(b"iTXt", b"Comment\0\0\0en us\0\0"),
+        ),
+        (
+            "bad_translated_utf8",
+            png_chunk(b"iTXt", b"Comment\0\0\0\0\xff\0"),
+        ),
+        (
+            "bad_translated_ctrl",
+            png_chunk(b"iTXt", b"Comment\0\0\0\0\x07\0"),
+        ),
+        (
+            "truncated_missing_nul",
+            png_chunk(b"iTXt", b"Comment\0\0\0\0"),
+        ),
+        (
+            "compressed_zero_bytes",
+            png_chunk(b"iTXt", b"Comment\0\x01\0\0\0"),
+        ),
+    ];
+
+    for (label, chunk) in never_skipped {
+        let bytes = png(&[chunk], false);
+        let before = inspect(&bytes, Format::Png, false).expect(label);
+        assert!(
+            before.native_skip_ranges.is_empty(),
+            "{label} must not be skipped before Exiv2"
+        );
+    }
+}

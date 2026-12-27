@@ -559,3 +559,195 @@ fn inspect_prefix_distinguishes_buffered_images_from_streamable_non_images() {
         PreparationError::Unsupported
     );
 }
+
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+    chunk.extend(kind);
+    chunk.extend(data);
+    chunk.extend(crc32fast::hash(&chunk[4..]).to_be_bytes());
+    chunk
+}
+
+fn insert_png_chunks_before_idat(base: &[u8], extra: &[Vec<u8>]) -> Vec<u8> {
+    let mut at = 8;
+    while at < base.len() {
+        let len = u32::from_be_bytes(base[at..at + 4].try_into().expect("len")) as usize;
+        if &base[at + 4..at + 8] == b"IDAT" {
+            break;
+        }
+        at += 12 + len;
+    }
+    let mut out = base[..at].to_vec();
+    for chunk in extra {
+        out.extend_from_slice(chunk);
+    }
+    out.extend_from_slice(&base[at..]);
+    out
+}
+
+#[tokio::test]
+async fn kde_spectacle_png_with_empty_itxt_sanitizes_and_reports_metadata() {
+    use std::io::Write;
+
+    let mut compressed_profile = Vec::new();
+    {
+        let mut encoder = flate2::write::ZlibEncoder::new(
+            &mut compressed_profile,
+            flate2::Compression::default(),
+        );
+        encoder
+            .write_all(b"fake-srgb-icc-profile-payload")
+            .expect("compress profile");
+        encoder.finish().expect("finish zlib");
+    }
+    let mut iccp = b"sRGB\0\0".to_vec();
+    iccp.extend_from_slice(&compressed_profile);
+
+    // `plain.png` already includes a valid `pHYs` chunk.
+    let source = insert_png_chunks_before_idat(
+        include_bytes!("../tests/fixtures/plain.png"),
+        &[
+            png_chunk(b"iCCP", &iccp),
+            png_chunk(b"tEXt", b"logicalX\x00790"),
+            png_chunk(b"tEXt", b"logicalY\x00152.857"),
+            png_chunk(b"iTXt", b"subGeometryList\0\0\0UTF-8\0subGeometryList\0"),
+        ],
+    );
+
+    let original = container::inspect(&source, container::Format::Png, false).expect("original");
+    let prepared = prepare(source, "image/png", Some(engine()))
+        .await
+        .expect("KDE Spectacle PNG should sanitize cleanly");
+    assert_eq!(prepared.disposition, Disposition::Sanitized);
+    assert_eq!(prepared.mime_type, "image/png");
+
+    let cleaned =
+        container::inspect(&prepared.bytes, container::Format::Png, false).expect("cleaned");
+    assert_eq!(original.rendering, cleaned.rendering);
+    assert!(!prepared.bytes.windows(4).any(|w| w == b"tEXt"));
+    assert!(!prepared.bytes.windows(4).any(|w| w == b"iTXt"));
+    assert!(prepared.bytes.windows(4).any(|w| w == b"iCCP"));
+    assert!(prepared.bytes.windows(4).any(|w| w == b"pHYs"));
+
+    let report = prepared.metadata_removal.expect("metadata report");
+    assert_eq!(report.removed_count, 3);
+    assert!(report.details.contains("PNG.tEXt.logicalX: 790"));
+    assert!(report.details.contains("PNG.tEXt.logicalY: 152.857"));
+    assert!(
+        report
+            .details
+            .contains("PNG.iTXt.subGeometryList [UTF-8; subGeometryList]:")
+    );
+    assert!(report.retained_details.contains("PNG.ICC_PROFILE"));
+    assert!(report.retained_details.contains("PNG.pHYs"));
+
+    let again = prepare(prepared.bytes.clone(), "image/png", Some(engine()))
+        .await
+        .expect("repeat preparation");
+    assert_eq!(again.bytes, prepared.bytes);
+    assert_eq!(
+        again.metadata_removal.expect("repeat report").removed_count,
+        0
+    );
+}
+
+#[tokio::test]
+async fn png_empty_text_variants_and_carrier_security_invariants() {
+    use std::io::Write;
+
+    let mut empty_zlib = Vec::new();
+    {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(&mut empty_zlib, flate2::Compression::default());
+        encoder.write_all(b"").expect("compress empty");
+        encoder.finish().expect("finish empty zlib");
+    }
+    let mut ztxt_empty = b"CompressedNote\0\0".to_vec();
+    ztxt_empty.extend_from_slice(&empty_zlib);
+    let mut itxt_compressed_empty = b"CompressedIntl\0\x01\0\0\0".to_vec();
+    itxt_compressed_empty.extend_from_slice(&empty_zlib);
+
+    // 1. Valid empty PNG text variants (minimal iTXt, empty tEXt, empty zTXt, empty compressed iTXt).
+    let variants = insert_png_chunks_before_idat(
+        include_bytes!("../tests/fixtures/plain.png"),
+        &[
+            png_chunk(b"iTXt", b"Comment\0\0\0\0\0"),
+            png_chunk(b"tEXt", b"EmptyNote\0"),
+            png_chunk(b"zTXt", &ztxt_empty),
+            png_chunk(b"iTXt", &itxt_compressed_empty),
+        ],
+    );
+    let prepared = prepare(variants, "image/png", Some(engine()))
+        .await
+        .expect("valid empty PNG text chunks should sanitize");
+    assert_eq!(prepared.disposition, Disposition::Sanitized);
+    assert_eq!(prepared.metadata_removal.expect("report").removed_count, 4);
+
+    // 2. Empty iTXt combined with EXIF orientation keeps orientation while stripping private metadata.
+    let oriented_with_empty_itxt = insert_png_chunks_before_idat(
+        include_bytes!("../tests/fixtures/orientation-6.png"),
+        &[png_chunk(
+            b"iTXt",
+            b"subGeometryList\0\0\0UTF-8\0subGeometryList\0",
+        )],
+    );
+    let prepared = prepare(oriented_with_empty_itxt, "image/png", Some(engine()))
+        .await
+        .expect("oriented PNG with empty iTXt should sanitize");
+    let report = prepared.metadata_removal.expect("orientation report");
+    assert!(report.retained_details.contains("Exif.Image.Orientation"));
+    assert!(report.details.contains("PNG.iTXt.subGeometryList"));
+    assert!(!prepared.bytes.windows(7).any(|w| w == b"PRIVATE"));
+
+    // 3. Carrier iTXt with XMP display override must still be blocked as Unsupported.
+    let xmp_override = concat!(
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">",
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">",
+        "<rdf:Description rdf:about=\"\" xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" tiff:Orientation=\"6\"/>",
+        "</rdf:RDF></x:xmpmeta>"
+    );
+    let mut xmp_itxt = b"XML:com.adobe.xmp\0\0\0\0\0".to_vec();
+    xmp_itxt.extend_from_slice(xmp_override.as_bytes());
+    let xmp_png = insert_png_chunks_before_idat(
+        include_bytes!("../tests/fixtures/plain.png"),
+        &[png_chunk(b"iTXt", &xmp_itxt)],
+    );
+    assert_eq!(
+        prepare(xmp_png, "image/png", Some(engine()))
+            .await
+            .expect_err("XMP display override carrier must stay blocked"),
+        PreparationError::Unsupported
+    );
+
+    // 4. Empty carrier iTXt and malformed iTXt chunks must still fail closed as Invalid.
+    for (label, bad_chunk) in [
+        (
+            "empty_xmp_carrier",
+            png_chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0"),
+        ),
+        (
+            "truncated_itxt",
+            png_chunk(b"iTXt", b"subGeometryList\0\0\0UTF-8\0"),
+        ),
+        (
+            "bad_comp_flag",
+            png_chunk(b"iTXt", b"subGeometryList\0\x02\0\0\0"),
+        ),
+        (
+            "empty_compressed_bad_zlib",
+            png_chunk(b"iTXt", b"subGeometryList\0\x01\0\0\0"),
+        ),
+    ] {
+        let bad_png = insert_png_chunks_before_idat(
+            include_bytes!("../tests/fixtures/plain.png"),
+            &[bad_chunk],
+        );
+        assert_eq!(
+            prepare(bad_png, "image/png", Some(engine()))
+                .await
+                .expect_err(label),
+            PreparationError::Invalid,
+            "{label}"
+        );
+    }
+}

@@ -5,7 +5,8 @@ use crate::{
 };
 use std::{
     fs,
-    io::Read,
+    io::{BufWriter, Read, Write},
+    ops::Range,
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -37,7 +38,11 @@ pub(crate) fn prepare(
     }
     let directory = crate::staging::Staging::new()?;
     let file = format!("image.{}", format.extension());
-    fs::write(directory.path().join(&file), &bytes).map_err(|_| Error::Failed)?;
+    write_native_input(
+        &directory.path().join(&file),
+        &bytes,
+        &before.native_skip_ranges,
+    )?;
     let mut xmp_files = Vec::new();
     for (i, range) in before.xmp_ranges.iter().enumerate() {
         let name = format!("metadata-{i}.xmp");
@@ -389,4 +394,26 @@ fn check_cancel(cancelled: &AtomicBool) -> Result<()> {
     } else {
         Ok(())
     }
+}
+
+fn write_native_input(path: &Path, bytes: &[u8], skip_ranges: &[Range<usize>]) -> Result<()> {
+    if skip_ranges.is_empty() {
+        return fs::write(path, bytes).map_err(|_| Error::Failed);
+    }
+    let file = fs::File::create(path).map_err(|_| Error::Failed)?;
+    let mut writer = BufWriter::new(file);
+    let mut cursor = 0;
+    for range in skip_ranges {
+        if range.start < cursor || range.end > bytes.len() {
+            return Err(Error::Failed);
+        }
+        writer
+            .write_all(&bytes[cursor..range.start])
+            .map_err(|_| Error::Failed)?;
+        cursor = range.end;
+    }
+    writer
+        .write_all(&bytes[cursor..])
+        .map_err(|_| Error::Failed)?;
+    writer.flush().map_err(|_| Error::Failed)
 }

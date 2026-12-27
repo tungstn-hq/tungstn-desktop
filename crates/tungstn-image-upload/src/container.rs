@@ -167,6 +167,9 @@ pub(crate) struct Container {
     pub(crate) metadata_removal: crate::MetadataRemoval,
     // Payload range of a validated Apple decoding hint in `bytes`.
     pub(crate) png_decoding_hint: Option<std::ops::Range<usize>>,
+    // Sorted, non-overlapping source byte ranges of spec-valid PNG chunks
+    // omitted only when staging the temporary file for native Exiv2 rewriting.
+    pub(crate) native_skip_ranges: Vec<std::ops::Range<usize>>,
     // TIFF can have a separate XMP packet on each page. Each one must pass the
     // same native display-override check before its metadata may be removed.
     pub(crate) xmp_ranges: Vec<std::ops::Range<usize>>,
@@ -204,6 +207,7 @@ fn finish(
         metadata_removal,
         xmp_ranges: Vec::new(),
         png_decoding_hint: None,
+        native_skip_ranges: Vec::new(),
     }
 }
 

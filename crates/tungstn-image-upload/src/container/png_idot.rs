@@ -12,6 +12,7 @@ pub(super) struct Hint<'a> {
     data: &'a [u8],
     source_start: usize,
     output_start: usize,
+    last_offset: usize,
     next_segment: usize,
     saw_image_data: bool,
     source_valid: bool,
@@ -51,11 +52,20 @@ impl<'a> Hint<'a> {
             data,
             source_start,
             output_start,
+            last_offset: previous_offset,
             next_segment: 0,
             saw_image_data: false,
             source_valid: true,
             output_valid: true,
         })
+    }
+
+    pub(super) fn source_chunk_range(&self) -> Range<usize> {
+        self.source_start..self.source_start + self.data.len() + 12
+    }
+
+    pub(super) fn referenced_span(&self) -> Range<usize> {
+        self.source_start..self.source_start + self.last_offset
     }
 
     pub(super) fn image_data(&mut self, source_start: usize, output_start: usize, length: usize) {
