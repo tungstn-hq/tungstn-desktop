@@ -4100,6 +4100,7 @@
       "muted": "Stummgeschaltet",
       "returnToRoom": "",
       "screenShareOptions": "Optionen für Bildschirmfreigabe",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Bildschirm teilen",
       "soundboard": "Soundboard",
       "startCall": "Sprachanruf starten",
@@ -4249,6 +4250,12 @@
       },
       "nativePickerHint": "Deine Desktop-Systemauswahl öffnet sich, nachdem du optional System- oder Anwendungsaudio gewählt hast.",
       "nativeVideoOnlyHint": "Nur Video. Quell-Audio wird von diesem nativen Aufnahme-Backend noch nicht unterstützt. Dein Mikrofon bleibt unberührt.",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "Anwendungen",
         "audioUnavailable": "System- und App-Audio erfordern Windows 11 oder Windows 10 Build 20348+.",

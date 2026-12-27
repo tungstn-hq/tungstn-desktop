@@ -6,16 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Track } from "livekit-client";
 import {
   selectRemoteParticipantCaptureAudioPreference,
+  selectScreenSharePerformanceBottleneck,
+  useNativeMediaRuntimeStore,
   useRemoteParticipantAudioPreferenceStore,
   useVoiceStore,
   voiceVideoStreamKey,
   type VoiceSession,
 } from "@/features/voice";
 import * as roomBridge from "@/core/bridge/rooms";
-import { MemberPresence, MemberRole } from "@/core/types";
+import { MemberPresence, MemberRole, type VoipScreenShareRuntime } from "@/core/types";
 import { useClientStore } from "@/stores/client-store";
+import { CollapsedVoiceControls } from "./collapsed-voice-controls";
 import { LeftPanelVoiceSection } from "./voice-section";
 import {
+  formatScreenShareOptionsTooltip,
   formatVoiceEncryptionStatus,
   UserStatusBadge,
   useMutedPushToTalkFeedback,
@@ -109,6 +113,7 @@ describe("left panel voice status", () => {
     act(() => root.unmount());
     container.remove();
     useVoiceStore.setState({ voiceConnectionStats: null });
+    useNativeMediaRuntimeStore.getState().clearSession();
     vi.useRealTimers();
   });
 
@@ -547,5 +552,186 @@ describe("left panel voice status", () => {
       });
       useClientStore.setState({ myProfile: null });
     }
+  });
+
+  it("shows a sidebar screen-share warning dot in expanded and collapsed controls, respects dismissal, and avoids non-bottleneck re-renders", async () => {
+    const sharingSession: VoiceSession = {
+      ...voiceSession(),
+      isScreenSharing: true,
+    };
+    const makeRuntime = (
+      actualFps: number,
+      arrivals: number,
+      submitted: number,
+      drops: number,
+    ): VoipScreenShareRuntime => ({
+      acceleration: "hardware",
+      actual_fps_millihertz: actualFps * 1_000,
+      backend: "linux_portal_pipe_wire",
+      codec: "h264",
+      dropped_frames: 0,
+      effective_bitrate_bps: 20_000_000,
+      effective_fps_millihertz: 60_000,
+      encoded_frames: submitted,
+      encoder: "nvenc-h264",
+      fallback_reason: null,
+      height: 2160,
+      macos_metrics: null,
+      memory_path: "hardware_zero_copy",
+      pipeline_metrics: {
+        admission_skips: 0,
+        cadence_buffer_depth: 0,
+        cadence_buffer_overflow_drops: 0,
+        cadence_frames_received: submitted,
+        cadence_rebuffer_events: 0,
+        cadence_scheduler_missed_ticks: 0,
+        cadence_ticks: submitted,
+        capture_arrivals: arrivals,
+        conversions_completed: submitted,
+        conversions_submitted: submitted,
+        deadline_lateness_max_us: 0,
+        delivery_drops: 0,
+        encode_submit_max_us: 0,
+        encode_submit_total_us: submitted * 9_000,
+        encoder_poll_max_us: 0,
+        encoder_poll_total_us: 0,
+        frames_forwarded: submitted,
+        frames_submitted: submitted,
+        outputs_delivered: submitted,
+        outputs_ready: submitted,
+        ring_full_drops: drops,
+        static_suppression_ticks: 0,
+        surface_starvation_drops: 0,
+        ticks_without_frame: 0,
+        vpp_fallbacks: 0,
+      },
+      requested_bitrate_bps: 20_000_000,
+      requested_fps_millihertz: 60_000,
+      target_fps: 60,
+      width: 3840,
+    });
+
+    await act(async () => {
+      root.render(
+        <LeftPanelVoiceSection
+          session={sharingSession}
+          voiceRoomName="Voice Lounge"
+          voiceSpaceName={null}
+          showVoiceLatencyTooltip
+          onOpenVoiceSettings={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      container.querySelector('[data-slot="screen-share-performance-indicator"]'),
+    ).toBeNull();
+    const initialRenders = voiceSessionControlsRenderSpy.mock.calls.length;
+
+    // Healthy 1s runtime ticks must not re-render VoiceSessionControls.
+    let revision = 1;
+    let arrivals = 60;
+    let submitted = 60;
+    let drops = 0;
+    await act(async () => {
+      const store = useNativeMediaRuntimeStore.getState();
+      store.activateSession({
+        session_id: sharingSession.sessionId,
+        generation: 1,
+        revision,
+        runtime: makeRuntime(60, arrivals, submitted, drops),
+        active_speakers: [],
+      });
+      for (let index = 0; index < 3; index += 1) {
+        revision += 1;
+        arrivals += 60;
+        submitted += 60;
+        store.applyScreenShareRuntime({
+          session_id: sharingSession.sessionId,
+          generation: 1,
+          revision,
+          runtime: makeRuntime(60, arrivals, submitted, drops),
+        });
+      }
+    });
+    expect(voiceSessionControlsRenderSpy).toHaveBeenCalledTimes(initialRenders);
+    expect(
+      container.querySelector('[data-slot="screen-share-performance-indicator"]'),
+    ).toBeNull();
+
+    // 4 consecutive bottleneck ticks surface the dot on the active screen-share button.
+    await act(async () => {
+      const store = useNativeMediaRuntimeStore.getState();
+      for (let index = 0; index < 4; index += 1) {
+        revision += 1;
+        arrivals += 100;
+        submitted += 48;
+        drops += 4;
+        store.applyScreenShareRuntime({
+          session_id: sharingSession.sessionId,
+          generation: 1,
+          revision,
+          runtime: makeRuntime(48, arrivals, submitted, drops),
+        });
+      }
+    });
+    expect(
+      container.querySelector('[data-slot="screen-share-performance-indicator"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Screen share options"]'),
+    ).not.toBeNull();
+
+    // Collapsed controls also render the indicator dot during an active bottleneck.
+    await act(async () => {
+      root.render(
+        <CollapsedVoiceControls
+          session={sharingSession}
+          visible
+          onLeaveCall={() => undefined}
+          onChangeScreenShareSettings={() => undefined}
+          onOpenVoiceSettings={() => undefined}
+          onStopCamera={() => undefined}
+          onStopScreenShare={() => undefined}
+          onToggleCamera={() => undefined}
+          onToggleDeafened={() => undefined}
+          onToggleMuted={() => undefined}
+          onToggleScreenShare={() => undefined}
+        />,
+      );
+    });
+    expect(
+      container.querySelector('[data-slot="screen-share-performance-indicator"]'),
+    ).not.toBeNull();
+
+    // Dismissing clears the alert dot while keeping the passive hover tooltip informative.
+    await act(async () => {
+      useNativeMediaRuntimeStore.getState().dismissScreenSharePerformanceWarning();
+    });
+    expect(
+      container.querySelector('[data-slot="screen-share-performance-indicator"]'),
+    ).toBeNull();
+    const bottleneck = selectScreenSharePerformanceBottleneck(
+      useNativeMediaRuntimeStore.getState(),
+      sharingSession.sessionId,
+    );
+    expect(bottleneck).toEqual({
+      sessionId: sharingSession.sessionId,
+      actualFps: 48,
+      targetFps: 60,
+      dismissed: true,
+    });
+    const fakeT = ((_key: string, opts?: { actualFps?: number; targetFps?: number; defaultValue?: string }) =>
+      (opts?.defaultValue ?? "")
+        .replace("{{actualFps}}", String(opts?.actualFps ?? ""))
+        .replace("{{targetFps}}", String(opts?.targetFps ?? ""))) as Parameters<
+      typeof formatScreenShareOptionsTooltip
+    >[1];
+    expect(formatScreenShareOptionsTooltip(bottleneck, fakeT)).toBe(
+      "Screen share options — FPS limited by system performance (48/60 fps)",
+    );
+    expect(formatScreenShareOptionsTooltip(null, fakeT)).toBe(
+      "Screen share options",
+    );
   });
 });

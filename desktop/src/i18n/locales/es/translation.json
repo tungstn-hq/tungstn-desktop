@@ -4173,6 +4173,7 @@
       "muted": "Silenciado",
       "returnToRoom": "",
       "screenShareOptions": "Opciones para compartir pantalla",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Compartir pantalla",
       "soundboard": "Panel de sonidos",
       "startCall": "Iniciar llamada de voz",
@@ -4324,6 +4325,12 @@
       },
       "nativePickerHint": "El selector del sistema se abrirá después de elegir si quieres incluir audio del sistema o de una aplicación.",
       "nativeVideoOnlyHint": "Solo vídeo. Este motor de captura nativo aún no admite audio de origen. Tu micrófono no se ve afectado.",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "Aplicaciones",
         "audioUnavailable": "El audio del sistema y de aplicaciones requiere Windows 11 o Windows 10 compilación 20348+.",

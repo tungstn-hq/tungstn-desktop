@@ -4101,6 +4101,7 @@
       "muted": "Muted",
       "returnToRoom": "Return to {{roomName}}",
       "screenShareOptions": "Screen share options",
+      "screenShareOptionsPerformanceLimited": "Screen share options — FPS limited by system performance ({{actualFps}}/{{targetFps}} fps)",
       "shareScreen": "Share screen",
       "soundboard": "Soundboard",
       "startCall": "Start voice call",
@@ -4250,6 +4251,12 @@
       },
       "nativePickerHint": "Your desktop system picker will open after you choose optional system or application audio.",
       "nativeVideoOnlyHint": "Video only. Source audio is not supported by this native capture backend yet. Your microphone is unaffected.",
+      "performance": {
+        "dismiss": "Dismiss notice",
+        "hint": "Your device cannot sustain the configured frame rate. Try lowering resolution or frame rate in stream settings.",
+        "limited": "Stream limited by system performance ({{actualFps}}/{{targetFps}} fps)",
+        "settings": "Settings"
+      },
       "picker": {
         "audioGroupApps": "Applications",
         "audioUnavailable": "System & app audio require Windows 11 or Windows 10 build 20348+.",

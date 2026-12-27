@@ -4173,6 +4173,7 @@
       "muted": "Micro coupé",
       "returnToRoom": "",
       "screenShareOptions": "Options de partage d’écran",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Partager l’écran",
       "soundboard": "Boîte à sons",
       "startCall": "Démarrer un appel vocal",
@@ -4324,6 +4325,12 @@
       },
       "nativePickerHint": "Le sélecteur système s’ouvrira une fois que vous aurez choisi ou non l’audio du système ou d’une application.",
       "nativeVideoOnlyHint": "Vidéo uniquement. L’audio de la source n’est pas encore pris en charge par ce moteur de capture natif. Votre microphone n’est pas affecté.",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "Applications",
         "audioUnavailable": "L’audio du système et des applications nécessite Windows 11 ou Windows 10 (build 20348+).",

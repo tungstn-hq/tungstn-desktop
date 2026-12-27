@@ -19,10 +19,16 @@ import {
     VoiceDeafenedIcon,
     VoiceMutedIcon,
     resolveLocalVoiceAudioState,
+    selectScreenSharePerformanceBottleneck,
+    selectScreenSharePerformanceWarning,
+    useNativeMediaRuntimeStore,
     type VoiceSession,
 } from "@/features/voice";
 import { cn } from "@/lib/utils";
-import { CollapsedVoiceControlButton } from "./voice-status";
+import {
+    CollapsedVoiceControlButton,
+    formatScreenShareOptionsTooltip,
+} from "./voice-status";
 
 interface CollapsedVoiceControlsProps {
     session: VoiceSession;
@@ -53,6 +59,20 @@ export function CollapsedVoiceControls({
 }: CollapsedVoiceControlsProps) {
     const { t } = useTranslation();
     const localAudio = resolveLocalVoiceAudioState(session);
+    const screenSharePerformanceWarning = useNativeMediaRuntimeStore((state) =>
+        session.isScreenSharing
+            ? selectScreenSharePerformanceWarning(state, session.sessionId)
+            : null,
+    );
+    const screenSharePerformanceBottleneck = useNativeMediaRuntimeStore((state) =>
+        session.isScreenSharing
+            ? selectScreenSharePerformanceBottleneck(state, session.sessionId)
+            : null,
+    );
+    const screenShareOptionsTooltip = formatScreenShareOptionsTooltip(
+        screenSharePerformanceBottleneck,
+        t,
+    );
     const controlsRef = useRef<HTMLDivElement>(null);
     const [openMenu, setOpenMenu] = useState<"camera" | "screen" | "soundboard" | null>(null);
     useLayoutEffect(() => {
@@ -162,9 +182,7 @@ export function CollapsedVoiceControls({
                         onChangeSettings={onChangeScreenShareSettings}
                         onStop={onStopScreenShare}
                         trigger={
-                            <SimpleTooltip content={t("voice.controls.screenShareOptions", {
-                                    defaultValue: "Screen share options",
-                                })} side="right">
+                            <SimpleTooltip content={screenShareOptionsTooltip} side="right">
                                 <Button
                                     type="button"
                                     variant="secondary"
@@ -173,9 +191,16 @@ export function CollapsedVoiceControls({
                                     aria-label={t("voice.controls.screenShareOptions", {
                                         defaultValue: "Screen share options",
                                     })}
-                                    className="rounded-lg"
+                                    className="relative rounded-lg"
                                 >
                                     {screenShareIcon}
+                                    {screenSharePerformanceWarning && (
+                                        <span
+                                            data-slot="screen-share-performance-indicator"
+                                            className="pointer-events-none absolute right-1 top-1 h-2 w-2 rounded-full bg-[oklch(from_var(--color-warning)_calc(l*0.72)_c_h)] ring-2 ring-secondary dark:bg-warning"
+                                            aria-hidden="true"
+                                        />
+                                    )}
                                 </Button>
                             </SimpleTooltip>
                         }

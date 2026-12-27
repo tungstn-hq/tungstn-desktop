@@ -40,6 +40,7 @@ import {
     selectResolvedParticipantIdentities,
 } from "@/shared/matrix-participant-identity";
 import { ScreenShareDialog } from "./screen-share-dialog";
+import { ScreenSharePerformanceNotice } from "./screen-share-performance-notice";
 import { canUseNativeScreenShareForSession } from "../media/native-screen-share";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
 import { useObservedElementSize } from "@/hooks/use-observed-element-size";
@@ -537,6 +538,12 @@ export function VoiceRoomView({
                         {t("voice.status.connecting", { defaultValue: "Voice connecting" })}
                     </div>
                 )}
+                <ScreenSharePerformanceNotice
+                    sessionId={voice.sessionId}
+                    isScreenSharing={isScreenSharing}
+                    suppressed={voice.isLoading}
+                    onOpenSettings={() => setScreenShareDialogOpen(true)}
+                />
                 <VoiceRoomHeaderOverlay
                     roomName={roomName}
                     e2eeEnabled={voice.e2eeEnabled}

@@ -4100,6 +4100,7 @@
       "muted": "Gedempt",
       "returnToRoom": "",
       "screenShareOptions": "Opties voor schermdeling",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Scherm delen",
       "soundboard": "Soundboard",
       "startCall": "Spraakoproep starten",
@@ -4249,6 +4250,12 @@
       },
       "nativePickerHint": "De systeemkiezer wordt geopend nadat je eventueel systeem- of applicatie-audio hebt gekozen.",
       "nativeVideoOnlyHint": "Alleen video. Bronaudio wordt nog niet ondersteund door deze native opname-backend. Je microfoon blijft gewoon werken.",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "Applicaties",
         "audioUnavailable": "Systeem- en app-audio vereisen Windows 11 of Windows 10 build 20348+.",

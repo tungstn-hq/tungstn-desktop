@@ -1,5 +1,12 @@
 import { create } from "zustand";
 import type { VoipScreenShareRuntime } from "@/core/types";
+import {
+  INITIAL_SCREEN_SHARE_PERFORMANCE_STATE,
+  advanceScreenSharePerformance,
+  dismissScreenSharePerformanceWarningState,
+  type ScreenSharePerformanceState,
+  type ScreenSharePerformanceWarning,
+} from "../model/screen-share-performance";
 
 export interface NativeScreenShareRuntimeUpdate {
   session_id: string;
@@ -23,9 +30,11 @@ interface NativeMediaRuntimeState {
   activeSessionId: string | null;
   activeSpeakers: NativeActiveSpeakersUpdate | null;
   screenShare: NativeScreenShareRuntimeUpdate | null;
+  screenSharePerformance: ScreenSharePerformanceState;
   activateSession: (update: NativeMediaRuntimeSeed) => void;
   applyActiveSpeakers: (update: NativeActiveSpeakersUpdate) => void;
   applyScreenShareRuntime: (update: NativeScreenShareRuntimeUpdate) => void;
+  dismissScreenSharePerformanceWarning: () => void;
   clearSession: (sessionId?: string) => void;
 }
 
@@ -46,11 +55,16 @@ export const useNativeMediaRuntimeStore = create<NativeMediaRuntimeState>(
     activeSessionId: null,
     activeSpeakers: null,
     screenShare: null,
+    screenSharePerformance: INITIAL_SCREEN_SHARE_PERFORMANCE_STATE,
     activateSession: (update) => {
       const ordering = {
         session_id: update.session_id,
         generation: update.generation,
         revision: update.revision,
+      };
+      const screenShare: NativeScreenShareRuntimeUpdate = {
+        ...ordering,
+        runtime: update.runtime,
       };
       set({
         activeSessionId: update.session_id,
@@ -58,10 +72,12 @@ export const useNativeMediaRuntimeStore = create<NativeMediaRuntimeState>(
           ...ordering,
           active_speakers: update.active_speakers,
         },
-        screenShare: {
-          ...ordering,
-          runtime: update.runtime,
-        },
+        screenShare,
+        screenSharePerformance: advanceScreenSharePerformance(
+          INITIAL_SCREEN_SHARE_PERFORMANCE_STATE,
+          screenShare,
+          Date.now(),
+        ),
       });
     },
     applyActiveSpeakers: (update) => {
@@ -72,14 +88,39 @@ export const useNativeMediaRuntimeStore = create<NativeMediaRuntimeState>(
     applyScreenShareRuntime: (update) => {
       if (get().activeSessionId !== update.session_id) return;
       if (!isNewerRuntimeUpdate(get().screenShare, update)) return;
-      set({ screenShare: update });
+      const nextPerformance = advanceScreenSharePerformance(
+        get().screenSharePerformance,
+        update,
+        Date.now(),
+      );
+      set({
+        screenShare: update,
+        screenSharePerformance: nextPerformance,
+      });
+    },
+    dismissScreenSharePerformanceWarning: () => {
+      const current = get().screenSharePerformance;
+      const next = dismissScreenSharePerformanceWarningState(current);
+      if (next === current) return;
+      set({ screenSharePerformance: next });
     },
     clearSession: (sessionId) => {
       const current = get().screenShare;
       const activeSessionId = get().activeSessionId;
       if (sessionId && activeSessionId !== sessionId) return;
-      if (!current && !activeSessionId) return;
-      set({ activeSessionId: null, activeSpeakers: null, screenShare: null });
+      if (
+        !current
+        && !activeSessionId
+        && get().screenSharePerformance === INITIAL_SCREEN_SHARE_PERFORMANCE_STATE
+      ) {
+        return;
+      }
+      set({
+        activeSessionId: null,
+        activeSpeakers: null,
+        screenShare: null,
+        screenSharePerformance: INITIAL_SCREEN_SHARE_PERFORMANCE_STATE,
+      });
     },
   }),
 );
@@ -91,6 +132,36 @@ export function selectScreenShareRuntime(
   return sessionId && state.screenShare?.session_id === sessionId
     ? state.screenShare.runtime
     : null;
+}
+
+export function selectScreenSharePerformanceBottleneck(
+  state: NativeMediaRuntimeState,
+  sessionId: string | null,
+): ScreenSharePerformanceWarning | null {
+  if (
+    !sessionId
+    || state.activeSessionId !== sessionId
+    || state.screenShare?.session_id !== sessionId
+    || state.screenShare.runtime === null
+  ) {
+    return null;
+  }
+  const warning = state.screenSharePerformance.warning;
+  if (!warning || warning.sessionId !== sessionId) {
+    return null;
+  }
+  return warning;
+}
+
+export function selectScreenSharePerformanceWarning(
+  state: NativeMediaRuntimeState,
+  sessionId: string | null,
+): ScreenSharePerformanceWarning | null {
+  const bottleneck = selectScreenSharePerformanceBottleneck(state, sessionId);
+  if (!bottleneck || bottleneck.dismissed) {
+    return null;
+  }
+  return bottleneck;
 }
 
 export function selectNativeParticipantSpeaking(

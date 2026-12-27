@@ -13,6 +13,7 @@ import {
     VoiceDeafenedIcon,
     VoiceMutedIcon,
     resolveLocalVoiceAudioState,
+    type ScreenSharePerformanceWarning,
     type VoiceSession,
 } from "@/features/voice";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,23 @@ export function formatVoiceEncryptionStatus(session: VoiceSession, t: TFunction)
     if (session.e2eeEnabled) return t("voice.status.encryption.endToEnd", { defaultValue: "End-to-end" });
     if (session.e2eeRequired) return t("voice.status.encryption.settingUp", { defaultValue: "Setting up" });
     return t("voice.status.encryption.notEndToEnd", { defaultValue: "Not end-to-end" });
+}
+
+export function formatScreenShareOptionsTooltip(
+    bottleneck: ScreenSharePerformanceWarning | null,
+    t: TFunction,
+): string {
+    if (bottleneck) {
+        return t("voice.controls.screenShareOptionsPerformanceLimited", {
+            actualFps: bottleneck.actualFps,
+            targetFps: bottleneck.targetFps,
+            defaultValue:
+                "Screen share options — FPS limited by system performance ({{actualFps}}/{{targetFps}} fps)",
+        });
+    }
+    return t("voice.controls.screenShareOptions", {
+        defaultValue: "Screen share options",
+    });
 }
 
 export function formatVoiceMicStatus(session: VoiceSession, t: TFunction): string {

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { VoipScreenShareRuntime } from "@/core/types";
+import { INITIAL_SCREEN_SHARE_PERFORMANCE_STATE } from "../model/screen-share-performance";
 import { useVoiceStore } from "./voice-store";
 import {
   selectNativeParticipantSpeaking,
+  selectScreenSharePerformanceBottleneck,
+  selectScreenSharePerformanceWarning,
   selectScreenShareRuntime,
   useNativeMediaRuntimeStore,
 } from "./native-media-runtime-store";
@@ -62,6 +65,7 @@ describe("native media runtime store", () => {
       activeSessionId: null,
       activeSpeakers: null,
       screenShare: null,
+      screenSharePerformance: INITIAL_SCREEN_SHARE_PERFORMANCE_STATE,
     });
     useVoiceStore.setState({ joinState: { status: "uninitialized" } });
   });
@@ -218,5 +222,106 @@ describe("native media runtime store", () => {
       "alice",
     )).toBe(true);
     expect(useNativeMediaRuntimeStore.getState().screenShare?.revision).toBe(10);
+  });
+
+  it("tracks sustained screen-share bottlenecks with referential stability and dismissal", () => {
+    const store = useNativeMediaRuntimeStore.getState();
+    let arrivals = 0;
+    let submitted = 0;
+    let drops = 0;
+    let revision = 1;
+
+    const makeSample = (actualFps: number, arrivalDelta: number, dropDelta: number): VoipScreenShareRuntime => {
+      arrivals += arrivalDelta;
+      submitted += actualFps;
+      drops += dropDelta;
+      const base = runtime(submitted);
+      return {
+        ...base,
+        actual_fps_millihertz: actualFps * 1_000,
+        pipeline_metrics: {
+          ...base.pipeline_metrics,
+          capture_arrivals: arrivals,
+          frames_submitted: submitted,
+          outputs_delivered: submitted,
+          ring_full_drops: drops,
+        },
+      };
+    };
+
+    store.activateSession({
+      session_id: "session-1",
+      generation: 1,
+      revision,
+      runtime: makeSample(60, 60, 0),
+      active_speakers: [],
+    });
+
+    // Warmup + normal ticks keep selectors strictly null.
+    for (let index = 0; index < 3; index += 1) {
+      revision += 1;
+      store.applyScreenShareRuntime({
+        session_id: "session-1",
+        generation: 1,
+        revision,
+        runtime: makeSample(60, 60, 0),
+      });
+      expect(selectScreenSharePerformanceWarning(useNativeMediaRuntimeStore.getState(), "session-1")).toBeNull();
+      expect(selectScreenSharePerformanceBottleneck(useNativeMediaRuntimeStore.getState(), "session-1")).toBeNull();
+    }
+
+    // 4 consecutive bottlenecked ticks surface the warning.
+    for (let index = 0; index < 4; index += 1) {
+      revision += 1;
+      store.applyScreenShareRuntime({
+        session_id: "session-1",
+        generation: 1,
+        revision,
+        runtime: makeSample(47, 100, 3),
+      });
+    }
+
+    const firstWarning = selectScreenSharePerformanceWarning(
+      useNativeMediaRuntimeStore.getState(),
+      "session-1",
+    );
+    expect(firstWarning).toEqual({
+      sessionId: "session-1",
+      actualFps: 47,
+      targetFps: 60,
+      dismissed: false,
+    });
+
+    // Another steady bottleneck tick keeps the exact warning object reference.
+    revision += 1;
+    store.applyScreenShareRuntime({
+      session_id: "session-1",
+      generation: 1,
+      revision,
+      runtime: makeSample(47, 100, 3),
+    });
+    expect(
+      selectScreenSharePerformanceWarning(useNativeMediaRuntimeStore.getState(), "session-1"),
+    ).toBe(firstWarning);
+
+    // Dismissing hides the active warning selector while keeping the passive bottleneck summary.
+    useNativeMediaRuntimeStore.getState().dismissScreenSharePerformanceWarning();
+    expect(
+      selectScreenSharePerformanceWarning(useNativeMediaRuntimeStore.getState(), "session-1"),
+    ).toBeNull();
+    expect(
+      selectScreenSharePerformanceBottleneck(useNativeMediaRuntimeStore.getState(), "session-1"),
+    ).toEqual({
+      sessionId: "session-1",
+      actualFps: 47,
+      targetFps: 60,
+      dismissed: true,
+    });
+
+    // Clearing the session resets performance tracking completely.
+    useNativeMediaRuntimeStore.getState().clearSession("session-1");
+    expect(
+      selectScreenSharePerformanceBottleneck(useNativeMediaRuntimeStore.getState(), "session-1"),
+    ).toBeNull();
   });
 });

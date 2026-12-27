@@ -4027,6 +4027,7 @@
       "muted": "ミュート中",
       "returnToRoom": "",
       "screenShareOptions": "画面共有オプション",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "画面共有",
       "soundboard": "サウンドボード",
       "startCall": "音声通話を開始",
@@ -4174,6 +4175,12 @@
       },
       "nativePickerHint": "必要に応じてシステム音声またはアプリケーション音声を選択した後、デスクトップの画面選択ダイアログが開きます。",
       "nativeVideoOnlyHint": "映像のみ。このネイティブキャプチャバックエンドではソース音声にまだ対応していません。マイクには影響しません。",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "アプリケーション",
         "audioUnavailable": "システム音声およびアプリ音声には Windows 11 または Windows 10 ビルド 20348 以降が必要です。",

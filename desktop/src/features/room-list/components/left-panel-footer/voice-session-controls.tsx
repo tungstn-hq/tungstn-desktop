@@ -20,11 +20,15 @@ import {
     VoiceMutedIcon,
     canUseNativeScreenShare,
     resolveLocalVoiceAudioState,
+    selectScreenSharePerformanceBottleneck,
+    selectScreenSharePerformanceWarning,
+    useNativeMediaRuntimeStore,
     useVoiceStore,
     type VoiceSession,
 } from "@/features/voice";
 import { cn } from "@/lib/utils";
 import { SimpleTooltip } from "@/components/ui/tooltip";
+import { formatScreenShareOptionsTooltip } from "./voice-status";
 
 interface VoiceSessionControlsProps {
     session: Pick<
@@ -52,6 +56,21 @@ export const VoiceSessionControls = memo(function VoiceSessionControls({
     const setCameraSharing = useVoiceStore((state) => state.setCameraSharing);
     const setScreenSharing = useVoiceStore((state) => state.setScreenSharing);
     const [screenShareDialogOpen, setScreenShareDialogOpen] = useState(false);
+    const screenShareSessionId = session.sessionId ?? null;
+    const screenSharePerformanceWarning = useNativeMediaRuntimeStore((state) =>
+        session.isScreenSharing
+            ? selectScreenSharePerformanceWarning(state, screenShareSessionId)
+            : null,
+    );
+    const screenSharePerformanceBottleneck = useNativeMediaRuntimeStore((state) =>
+        session.isScreenSharing
+            ? selectScreenSharePerformanceBottleneck(state, screenShareSessionId)
+            : null,
+    );
+    const screenShareOptionsTooltip = formatScreenShareOptionsTooltip(
+        screenSharePerformanceBottleneck,
+        t,
+    );
     const localAudio = resolveLocalVoiceAudioState(session);
     const audioControlsDisabled = connectionState === "failed";
     const mediaControlsDisabled = connectionState !== "connected";
@@ -161,9 +180,7 @@ export const VoiceSessionControls = memo(function VoiceSessionControls({
                         onChangeSettings={() => setScreenShareDialogOpen(true)}
                         onStop={() => void setScreenSharing(false)}
                         trigger={
-                            <SimpleTooltip content={t("voice.controls.screenShareOptions", {
-                                    defaultValue: "Screen share options",
-                                })}>
+                            <SimpleTooltip content={screenShareOptionsTooltip}>
                                 <Button
                                     type="button"
                                     variant="secondary"
@@ -171,9 +188,16 @@ export const VoiceSessionControls = memo(function VoiceSessionControls({
                                     aria-label={t("voice.controls.screenShareOptions", {
                                         defaultValue: "Screen share options",
                                     })}
-                                    className="h-auto w-full rounded-lg px-2 py-2"
+                                    className="relative h-auto w-full rounded-lg px-2 py-2"
                                 >
                                     {screenShareIcon}
+                                    {screenSharePerformanceWarning && (
+                                        <span
+                                            data-slot="screen-share-performance-indicator"
+                                            className="pointer-events-none absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[oklch(from_var(--color-warning)_calc(l*0.72)_c_h)] ring-2 ring-secondary dark:bg-warning"
+                                            aria-hidden="true"
+                                        />
+                                    )}
                                 </Button>
                             </SimpleTooltip>
                         }

@@ -19,6 +19,7 @@ import {
   type VoiceVideoTrack,
   useVoiceStore,
 } from "../state/voice-store";
+import { useNativeMediaRuntimeStore } from "../state/native-media-runtime-store";
 import {
   pickDefaultActivePipStreamKey,
   voiceVideoStreamKey,
@@ -340,6 +341,7 @@ export async function teardownVoiceRoomViewTest(
     isLoading: false,
   });
   useVoiceStore.setState({ joinState: { status: "uninitialized" } });
+  useNativeMediaRuntimeStore.getState().clearSession();
   useClientStore.setState({ myProfile: null });
   resetRoomPermissionsCache();
 }

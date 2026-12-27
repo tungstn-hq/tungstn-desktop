@@ -31,9 +31,12 @@ export {
 } from "./state/voice-store";
 export {
   selectNativeParticipantSpeaking,
+  selectScreenSharePerformanceBottleneck,
+  selectScreenSharePerformanceWarning,
   selectScreenShareRuntime,
   useNativeMediaRuntimeStore,
 } from "./state/native-media-runtime-store";
+export type { ScreenSharePerformanceWarning } from "./model/screen-share-performance";
 export { useRtcCallStore } from "./state/rtc-call-store";
 export {
   normalizeVoiceCodecPreference,

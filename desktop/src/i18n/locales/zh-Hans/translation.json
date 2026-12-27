@@ -4027,6 +4027,7 @@
       "muted": "已静音",
       "returnToRoom": "",
       "screenShareOptions": "屏幕共享选项",
+      "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "共享屏幕",
       "soundboard": "音效板",
       "startCall": "发起语音通话",
@@ -4174,6 +4175,12 @@
       },
       "nativePickerHint": "选择系统音频或应用音频（可选）后，将打开桌面系统选择器。",
       "nativeVideoOnlyHint": "仅视频。此原生捕获后端暂不支持源音频，你的麦克风不受影响。",
+      "performance": {
+        "dismiss": "",
+        "hint": "",
+        "limited": "",
+        "settings": ""
+      },
       "picker": {
         "audioGroupApps": "应用程序",
         "audioUnavailable": "系统与应用音频需要 Windows 11 或 Windows 10 内部版本 20348 及以上。",

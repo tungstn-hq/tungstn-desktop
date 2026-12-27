@@ -2,8 +2,9 @@
 
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RoomType } from "@/core/types";
+import { RoomType, type VoipScreenShareRuntime } from "@/core/types";
 import { useRoomStore } from "@/stores/room-store";
+import { useNativeMediaRuntimeStore } from "../state/native-media-runtime-store";
 import { useVoiceStore } from "../state/voice-store";
 import {
   baseRoom,
@@ -727,5 +728,211 @@ describe("VoiceRoomView", () => {
     expect(
       context.container.querySelector('button[aria-label="Stop watching"]'),
     ).not.toBeNull();
+  });
+
+  it("shows a dismissible screen-share performance notice with Settings action and resets on config change", async () => {
+    const room = baseRoom({});
+    const session = {
+      ...makeSession(room.room_id),
+      isScreenSharing: true,
+    };
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id });
+    useVoiceStore.setState({
+      joinState: { status: "success", data: session },
+    });
+
+    const buildRuntime = (
+      width: number,
+      height: number,
+      actualFps: number,
+      arrivals: number,
+      submitted: number,
+      drops: number,
+    ): VoipScreenShareRuntime => ({
+      acceleration: "hardware",
+      actual_fps_millihertz: actualFps * 1_000,
+      backend: "linux_portal_pipe_wire",
+      codec: "h264",
+      dropped_frames: 0,
+      effective_bitrate_bps: 20_000_000,
+      effective_fps_millihertz: 60_000,
+      encoded_frames: submitted,
+      encoder: "nvenc-h264",
+      fallback_reason: null,
+      height,
+      macos_metrics: null,
+      memory_path: "hardware_zero_copy",
+      pipeline_metrics: {
+        admission_skips: 0,
+        cadence_buffer_depth: 0,
+        cadence_buffer_overflow_drops: 0,
+        cadence_frames_received: submitted,
+        cadence_rebuffer_events: 0,
+        cadence_scheduler_missed_ticks: 0,
+        cadence_ticks: submitted,
+        capture_arrivals: arrivals,
+        conversions_completed: submitted,
+        conversions_submitted: submitted,
+        deadline_lateness_max_us: 0,
+        delivery_drops: 0,
+        encode_submit_max_us: 0,
+        encode_submit_total_us: submitted * 10_000,
+        encoder_poll_max_us: 0,
+        encoder_poll_total_us: 0,
+        frames_forwarded: submitted,
+        frames_submitted: submitted,
+        outputs_delivered: submitted,
+        outputs_ready: submitted,
+        ring_full_drops: drops,
+        static_suppression_ticks: 0,
+        surface_starvation_drops: 0,
+        ticks_without_frame: 0,
+        vpp_fallbacks: 0,
+      },
+      requested_bitrate_bps: 20_000_000,
+      requested_fps_millihertz: 60_000,
+      target_fps: 60,
+      width,
+    });
+
+    await renderVoiceRoomView(context, room.room_id);
+    expect(
+      context.container.querySelector('[data-slot="screen-share-performance-notice"]'),
+    ).toBeNull();
+
+    // Feed warmup + 4 bottleneck ticks on 4K60.
+    let revision = 1;
+    let arrivals = 60;
+    let submitted = 60;
+    let drops = 0;
+    await act(async () => {
+      const store = useNativeMediaRuntimeStore.getState();
+      store.activateSession({
+        session_id: session.sessionId,
+        generation: 1,
+        revision,
+        runtime: buildRuntime(3840, 2160, 60, arrivals, submitted, drops),
+        active_speakers: [],
+      });
+      for (let index = 0; index < 2; index += 1) {
+        revision += 1;
+        arrivals += 60;
+        submitted += 60;
+        store.applyScreenShareRuntime({
+          session_id: session.sessionId,
+          generation: 1,
+          revision,
+          runtime: buildRuntime(3840, 2160, 60, arrivals, submitted, drops),
+        });
+      }
+      for (let index = 0; index < 4; index += 1) {
+        revision += 1;
+        arrivals += 100;
+        submitted += 48;
+        drops += 4;
+        store.applyScreenShareRuntime({
+          session_id: session.sessionId,
+          generation: 1,
+          revision,
+          runtime: buildRuntime(3840, 2160, 48, arrivals, submitted, drops),
+        });
+      }
+    });
+
+    const notice = context.container.querySelector(
+      '[data-slot="screen-share-performance-notice"]',
+    );
+    expect(notice).not.toBeNull();
+    expect(notice?.getAttribute("role")).toBe("status");
+    expect(notice?.getAttribute("aria-live")).toBe("polite");
+    expect(notice?.textContent).toContain(
+      "Stream limited by system performance (48/60 fps)",
+    );
+
+    // Clicking Settings opens the ScreenShareDialog.
+    const settingsButton = Array.from(notice?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    expect(settingsButton).not.toBeNull();
+    await act(async () => {
+      settingsButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(context.container.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Screen share dialog",
+    );
+
+    // Clicking Dismiss notice hides the stage notice.
+    const dismissButton = notice?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notice"]',
+    );
+    expect(dismissButton).not.toBeNull();
+    await act(async () => {
+      dismissButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(
+      context.container.querySelector('[data-slot="screen-share-performance-notice"]'),
+    ).toBeNull();
+
+    // Reconfiguring to 1440p60 resets dismissal so a new sustained bottleneck surfaces again.
+    await act(async () => {
+      const store = useNativeMediaRuntimeStore.getState();
+      for (let index = 0; index < 3; index += 1) {
+        revision += 1;
+        arrivals += 60;
+        submitted += 60;
+        store.applyScreenShareRuntime({
+          session_id: session.sessionId,
+          generation: 1,
+          revision,
+          runtime: buildRuntime(2560, 1440, 60, arrivals, submitted, drops),
+        });
+      }
+      for (let index = 0; index < 4; index += 1) {
+        revision += 1;
+        arrivals += 100;
+        submitted += 46;
+        drops += 4;
+        store.applyScreenShareRuntime({
+          session_id: session.sessionId,
+          generation: 1,
+          revision,
+          runtime: buildRuntime(2560, 1440, 46, arrivals, submitted, drops),
+        });
+      }
+    });
+    expect(
+      context.container.querySelector('[data-slot="screen-share-performance-notice"]')
+        ?.textContent,
+    ).toContain("Stream limited by system performance (46/60 fps)");
+
+    // Suppressed when screen sharing stops or while reconnecting (isLoading).
+    await act(async () => {
+      useVoiceStore.setState({
+        joinState: {
+          status: "success",
+          data: { ...session, isScreenSharing: false },
+        },
+      });
+    });
+    expect(
+      context.container.querySelector('[data-slot="screen-share-performance-notice"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      useVoiceStore.setState({
+        joinState: {
+          status: "loading",
+          attemptId: "attempt-1",
+          clientId: "client-1",
+          roomId: room.room_id,
+          startedAt: 1,
+          manualMuted: false,
+          isDeafened: false,
+        },
+      });
+    });
+    expect(
+      context.container.querySelector('[data-slot="screen-share-performance-notice"]'),
+    ).toBeNull();
   });
 });
