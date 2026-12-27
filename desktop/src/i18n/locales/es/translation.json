@@ -3119,6 +3119,26 @@
       },
       "loading": "",
       "noMatches": "Ningún contenido cargado coincide con este filtro.",
+      "outdatedLinks": {
+        "description_one": "",
+        "description_many": "",
+        "description_other": "",
+        "joinFirst_one": "",
+        "joinFirst_many": "",
+        "joinFirst_other": "",
+        "partialDescription_one": "",
+        "partialDescription_many": "",
+        "partialDescription_other": "",
+        "title_one": "",
+        "title_many": "",
+        "title_other": "",
+        "updateAction_one": "",
+        "updateAction_many": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "Los resultados solo incluyen ramas cargadas. Expande o carga una rama para buscar más.",
       "preview": {
         "acceptInvite": "Aceptar invitación",
@@ -3155,6 +3175,7 @@
         "space": "Espacio",
         "working": "Procesando…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3336,15 +3357,20 @@
         "space": "Subespacio"
       },
       "empty": "Este espacio aún no incluye ninguna sala.",
+      "joinReplacementToUpdate": "",
       "removeChild": "Quitar del espacio",
       "removeDialog": {
         "description": "¿Quitar {{child}} de {{parent}}? Esto solo elimina la relación. La sala o el espacio en sí no se eliminarán.",
         "submit": "Quitar",
         "title": "Quitar del espacio"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "Salas",
       "spaceId": "ID del espacio",
-      "subspaces": "Subespacios"
+      "subspaces": "Subespacios",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4269,6 +4295,7 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_one": "{{count}} persona en la llamada",
       "manyParticipants_many": "{{count}} personas en la llamada",
       "manyParticipants_other": "{{count}} personas en la llamada",
@@ -4277,6 +4304,9 @@
       "moreParticipants_other": "+{{count}} más",
       "noPermission": "Tu rol no tiene permiso para unirte a llamadas de voz en esta sala.",
       "oneParticipant": "{{name}} está en la llamada",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} y {{second}} están en la llamada"
     },
     "room": {

@@ -457,6 +457,37 @@ describe("RoomList voice channel rows", () => {
     expect(useVoiceStore.getState().joinRoom).not.toHaveBeenCalled();
   });
 
+  it("opens a replaced voice room without auto-joining or fetching voice permissions", async () => {
+    useRoomStore.setState((state) => ({
+      rooms: state.rooms.map((entry) =>
+        entry.room_id === "!voice:example.com"
+          ? {
+              ...entry,
+              upgrade: {
+                predecessor_room_id: null,
+                successor_room_id: "!voice-v12",
+                successor_reason: "This room has been replaced",
+              },
+            }
+          : entry,
+      ),
+    }));
+
+    await act(async () => {
+      harness.renderRoomList();
+    });
+    await waitForVoiceRoomEffects();
+    roomListBridgeMocks.getRoomPermissions.mockClear();
+
+    await act(async () => {
+      voiceRoomButton()?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(useRoomStore.getState().activeRoomId).toBe("!voice:example.com");
+    expect(roomListBridgeMocks.getRoomPermissions).not.toHaveBeenCalled();
+    expect(useVoiceStore.getState().joinRoom).not.toHaveBeenCalled();
+  });
+
   function voiceRoomButton(): HTMLButtonElement | undefined {
     return Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
       .find((entry) => entry.textContent?.includes("Voice Lounge"));

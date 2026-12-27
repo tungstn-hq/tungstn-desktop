@@ -2,6 +2,7 @@ import { ArrowRight, Loader2, ShieldQuestion, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { RoomType, type RoomAccessPreview, type RoomSummary } from "@/core/types";
+import { cn } from "@/lib/utils";
 
 export type RoomReplacementActionKind = "open" | "join" | "knock" | "cancel_knock";
 
@@ -130,11 +131,15 @@ export function reconcilePreviewAfterCancelKnock(
 export function RoomReplacementActionControl({
   action,
   size,
+  emphasis = "outline",
   showIcon = false,
+  className,
 }: {
   action: RoomReplacementAction;
-  size: "xs" | "sm";
+  size: "xs" | "sm" | "lg";
+  emphasis?: "outline" | "primary";
   showIcon?: boolean;
+  className?: string;
 }) {
   const { t } = useTranslation();
   const labels: Record<RoomReplacementActionKind, string> = {
@@ -144,20 +149,61 @@ export function RoomReplacementActionControl({
     cancel_knock: t("timeline.upgrade.oldRoom.cancelRequest", { defaultValue: "Cancel request" }),
   };
 
+  const iconSizeClass = size === "lg" ? "size-4" : "size-3.5";
   let icon = null;
   if (action.pending) {
-    icon = <Loader2 aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />;
+    icon = (
+      <Loader2
+        aria-hidden="true"
+        className={cn(iconSizeClass, "animate-spin motion-reduce:animate-none")}
+      />
+    );
   } else if (showIcon) {
     if (action.kind === "open" || action.kind === "join") {
-      icon = <ArrowRight aria-hidden="true" className="size-3.5" />;
+      icon = <ArrowRight aria-hidden="true" className={iconSizeClass} />;
     } else if (action.kind === "knock") {
-      icon = <ShieldQuestion aria-hidden="true" className="size-3.5" />;
+      icon = <ShieldQuestion aria-hidden="true" className={iconSizeClass} />;
     } else {
-      icon = <X aria-hidden="true" className="size-3.5" />;
+      icon = <X aria-hidden="true" className={iconSizeClass} />;
     }
   }
 
   const isCancel = action.kind === "cancel_knock";
+  let variant: "default" | "outline" | "destructive-outline" = "outline";
+  if (isCancel) {
+    variant = "destructive-outline";
+  } else if (emphasis === "primary") {
+    variant = "default";
+  }
+
+  const button = (
+    <Button
+      type="button"
+      size={size}
+      variant={variant}
+      className={cn(
+        !isCancel && emphasis === "outline" && size === "xs" && "text-foreground",
+        className,
+      )}
+      disabled={Boolean(action.pending)}
+      aria-busy={action.pending || undefined}
+      onClick={action.onAction}
+    >
+      {icon}
+      {labels[action.kind]}
+    </Button>
+  );
+
+  if (isCancel && size === "lg") {
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <span className="shrink-0 text-xs font-medium text-muted-foreground">
+          {t("timeline.upgrade.oldRoom.requestPending", { defaultValue: "Request pending" })}
+        </span>
+        {button}
+      </div>
+    );
+  }
 
   return (
     <>
@@ -172,18 +218,7 @@ export function RoomReplacementActionControl({
           {t("timeline.upgrade.oldRoom.requestPending", { defaultValue: "Request pending" })}
         </span>
       )}
-      <Button
-        type="button"
-        size={size}
-        variant={isCancel ? "destructive-outline" : "outline"}
-        className={!isCancel && size === "xs" ? "text-foreground" : undefined}
-        disabled={Boolean(action.pending)}
-        aria-busy={action.pending || undefined}
-        onClick={action.onAction}
-      >
-        {icon}
-        {labels[action.kind]}
-      </Button>
+      {button}
     </>
   );
 }

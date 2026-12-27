@@ -141,4 +141,75 @@ describe("AddSpaceChildrenDialog layout", () => {
     expect(searchInput!.value).toBe("");
     expect(onOpenChange).not.toHaveBeenCalled();
   });
+
+  it("excludes superseded rooms and spaces from add-to-space candidates", async () => {
+    const parentSpace = launchSpace({
+      client_id: "client-1",
+      space_id: "!parent:example.org",
+      display_name: "Engineering",
+    });
+
+    useRoomStore.setState({
+      rooms: [
+        launchRoom({
+          client_id: "client-1",
+          room_id: "!old-voice:example.org",
+          display_name: "De Stinkhoek (Old)",
+          upgrade: {
+            predecessor_room_id: null,
+            successor_room_id: "!new-voice-v12",
+            successor_reason: "Upgraded to v12",
+          },
+        }),
+        launchRoom({
+          client_id: "client-1",
+          room_id: "!new-voice-v12",
+          display_name: "De Stinkhoek",
+          upgrade: {
+            predecessor_room_id: "!old-voice:example.org",
+            successor_room_id: null,
+            successor_reason: null,
+          },
+        }),
+      ],
+    });
+    useSpaceStore.setState({
+      spaces: [
+        parentSpace,
+        launchSpace({
+          client_id: "client-1",
+          space_id: "!old-subspace:example.org",
+          display_name: "Legacy Subspace",
+          upgrade: {
+            predecessor_room_id: null,
+            successor_room_id: "!new-subspace:example.org",
+            successor_reason: null,
+          },
+        }),
+        launchSpace({
+          client_id: "client-1",
+          space_id: "!new-subspace:example.org",
+          display_name: "Active Subspace",
+        }),
+      ],
+    });
+
+    await act(async () => {
+      root.render(
+        <AddSpaceChildrenDialog
+          open
+          parentSpace={parentSpace}
+          directChildIds={[]}
+          onChildrenChanged={vi.fn().mockResolvedValue(undefined)}
+          onOpenChange={vi.fn()}
+        />,
+      );
+    });
+
+    const dialog = document.body.querySelector<HTMLElement>("[role='dialog']");
+    expect(dialog?.textContent).toContain("De Stinkhoek");
+    expect(dialog?.textContent).not.toContain("De Stinkhoek (Old)");
+    expect(dialog?.textContent).toContain("Active Subspace");
+    expect(dialog?.textContent).not.toContain("Legacy Subspace");
+  });
 });

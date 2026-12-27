@@ -13,11 +13,15 @@ export function RoomUpgradeBanner({
   const { t } = useTranslation();
 
   return (
-    <StatusPanel layout="banner" variant="warning" action={
-      replacementAction && (
-        <RoomReplacementActionControl action={replacementAction} size="xs" showIcon />
-      )
-    }>
+    <StatusPanel
+      layout="banner"
+      variant="warning"
+      action={
+        replacementAction && (
+          <RoomReplacementActionControl action={replacementAction} size="xs" showIcon />
+        )
+      }
+    >
       <span className="font-medium text-foreground">
         {t("timeline.upgrade.oldRoom.title", { defaultValue: "This room has been replaced" })}
       </span>

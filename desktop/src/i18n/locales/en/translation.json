@@ -3072,6 +3072,21 @@
       },
       "loading": "Loading contents",
       "noMatches": "No matching rooms or spaces.",
+      "outdatedLinks": {
+        "description_one": "New members will still see the old room until you update this space link.",
+        "description_other": "New members will still see the old rooms until you update these space links.",
+        "joinFirst_one": "Join the replacement first to update this space link for new members.",
+        "joinFirst_other": "Join the replacements first to update these space links for new members.",
+        "partialDescription_one": "New members still see the old room until updated. {{count}} link can be updated now.",
+        "partialDescription_other": "New members still see the old rooms until updated. {{count}} links can be updated now.",
+        "title_one": "{{count}} link in this space points to an upgraded room.",
+        "title_other": "{{count}} links in this space point to upgraded rooms.",
+        "updateAction_one": "Update link",
+        "updateAction_other": "Update links",
+        "updateAvailable": "Update available",
+        "updateFailed": "Couldn't update all outdated space links.",
+        "updating": "Updating…"
+      },
       "partialResults": "Results include loaded branches only. Expand or load a branch to search more.",
       "preview": {
         "acceptInvite": "Accept invite",
@@ -3107,6 +3122,7 @@
         "space": "Space",
         "working": "Working…"
       },
+      "replaced": "Replaced",
       "roomsTitle": "Rooms",
       "search": {
         "clear": "Clear search",
@@ -3281,15 +3297,20 @@
         "space": "Subspace"
       },
       "empty": "This space does not advertise any rooms yet.",
+      "joinReplacementToUpdate": "Join the replacement first to update this link.",
       "removeChild": "Remove from space",
       "removeDialog": {
         "description": "Remove {{child}} from {{parent}}? This only removes the relationship. The room or space itself will not be deleted.",
         "submit": "Remove",
         "title": "Remove from space"
       },
+      "replacedBy": "Replaced by {{name}}",
+      "replacementAlreadyLinked": "Replacement is already in this space. You can remove this old link.",
       "rooms": "Rooms",
       "spaceId": "Space ID",
-      "subspaces": "Subspaces"
+      "subspaces": "Subspaces",
+      "updateLink": "Update link",
+      "updatingLink": "Updating…"
     },
     "general": {
       "avatar": {
@@ -4197,12 +4218,16 @@
       "stopWatching": "Stop watching {{name}}'s stream"
     },
     "preJoin": {
+      "checkingReplacement": "Checking the replacement room…",
       "manyParticipants_one": "{{count}} people in voice",
       "manyParticipants_other": "{{count}} people in voice",
       "moreParticipants_one": "+{{count}} more",
       "moreParticipants_other": "+{{count}} more",
       "noPermission": "Your role does not have permission to join voice in this room.",
       "oneParticipant": "{{name}} is in voice",
+      "replacedDescription": "Voice calls have moved to the replacement room.",
+      "replacementCheckFailed": "Couldn’t check access to the replacement room.",
+      "replacementUnavailable": "The replacement room isn’t available to join directly.",
       "twoParticipants": "{{first}} and {{second}} are in voice"
     },
     "room": {

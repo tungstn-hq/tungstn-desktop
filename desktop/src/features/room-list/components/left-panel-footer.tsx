@@ -166,6 +166,10 @@ export function LeftPanelFooter({
                         onOpenVoiceSettings={onVoiceSettingsClick ?? onSettingsClick ?? (() => undefined)}
                         onRetry={() => {
                             if (!voiceClientId) return;
+                            if (voiceRoom?.upgrade.successor_room_id) {
+                                openConversation(voiceClientId, voiceRoomId, undefined, "room");
+                                return;
+                            }
                             void joinRoom(voiceClientId, voiceRoomId);
                         }}
                     />

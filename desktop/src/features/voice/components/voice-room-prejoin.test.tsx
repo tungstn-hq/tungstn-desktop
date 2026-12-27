@@ -187,4 +187,85 @@ describe("PreJoinView", () => {
     });
     expect(joinRoom).not.toHaveBeenCalled();
   });
+
+  it("replaces pre-join permission/join UI with replacement room CTA when room is upgraded", async () => {
+    const onJoinReplacement = vi.fn();
+    await renderView({
+      roomName: "De Stinkhoek",
+      clientId: "bimmy@matrix.tungstn.io",
+      roomId: "!old:matrix.tungstn.io",
+      isLoading: false,
+      canJoinVoice: false,
+      error: "Stale connection failure",
+      participants: [{ userId: "@garboetlr:matrix.org", displayName: "Henk", avatarUrl: null }],
+      isReplaced: true,
+      replacementAction: { kind: "join", onAction: onJoinReplacement },
+      replacementPreviewStatus: "ready",
+    });
+
+    expect(container.textContent).toContain("De Stinkhoek");
+    expect(container.textContent).toContain("This room has been replaced");
+    expect(container.textContent).toContain("Voice calls have moved to the replacement room.");
+    expect(container.textContent).not.toContain(
+      "Your role does not have permission to join voice in this room.",
+    );
+    expect(container.textContent).not.toContain("Join Voice");
+    expect(container.textContent).not.toContain("No one is in voice");
+    expect(container.textContent).not.toContain("Voice connection failed");
+    expect(container.querySelector('[data-testid="prejoin-participants"]')).toBeNull();
+    expect(container.querySelector('[data-slot="status-panel"]')).not.toBeNull();
+
+    const replacementButton = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Join replacement"),
+    );
+    expect(replacementButton).toBeDefined();
+
+    await act(async () => {
+      replacementButton?.click();
+    });
+    expect(onJoinReplacement).toHaveBeenCalledOnce();
+    expect(joinRoom).not.toHaveBeenCalled();
+  });
+
+  it("shows loading, error retry, and unavailable states for replaced voice rooms", async () => {
+    await renderView({
+      roomName: "De Stinkhoek",
+      clientId: "bimmy@matrix.tungstn.io",
+      roomId: "!old:matrix.tungstn.io",
+      isLoading: false,
+      isReplaced: true,
+      replacementPreviewStatus: "loading",
+    });
+    expect(container.textContent).toContain("Checking the replacement room…");
+    expect(container.querySelector("button")).toBeNull();
+
+    const onRetry = vi.fn();
+    await renderView({
+      roomName: "De Stinkhoek",
+      clientId: "bimmy@matrix.tungstn.io",
+      roomId: "!old:matrix.tungstn.io",
+      isLoading: false,
+      isReplaced: true,
+      replacementPreviewStatus: "error",
+      onRetryReplacementPreview: onRetry,
+    });
+    expect(container.textContent).toContain("Couldn’t check access to the replacement room.");
+    const retryButton = container.querySelector("button")!;
+    expect(retryButton.textContent).toBe("Retry");
+    await act(async () => retryButton.click());
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    await renderView({
+      roomName: "De Stinkhoek",
+      clientId: "bimmy@matrix.tungstn.io",
+      roomId: "!old:matrix.tungstn.io",
+      isLoading: false,
+      isReplaced: true,
+      replacementPreviewStatus: "ready",
+    });
+    expect(container.textContent).toContain(
+      "The replacement room isn’t available to join directly.",
+    );
+    expect(container.querySelector("button")).toBeNull();
+  });
 });

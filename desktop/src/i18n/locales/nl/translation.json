@@ -3071,6 +3071,21 @@
       },
       "loading": "",
       "noMatches": "Geen geladen inhoud gevonden voor dit filter.",
+      "outdatedLinks": {
+        "description_one": "",
+        "description_other": "",
+        "joinFirst_one": "",
+        "joinFirst_other": "",
+        "partialDescription_one": "",
+        "partialDescription_other": "",
+        "title_one": "",
+        "title_other": "",
+        "updateAction_one": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "Resultaten bevatten alleen geladen onderdelen. Klap een onderdeel uit of laad het om meer te doorzoeken.",
       "preview": {
         "acceptInvite": "Uitnodiging accepteren",
@@ -3106,6 +3121,7 @@
         "space": "Space",
         "working": "Bezig…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3280,15 +3296,20 @@
         "space": "Subspace"
       },
       "empty": "Deze space bevat nog geen kamers.",
+      "joinReplacementToUpdate": "",
       "removeChild": "Verwijderen uit space",
       "removeDialog": {
         "description": "{{child}} verwijderen uit {{parent}}? Hiermee wordt alleen de koppeling verwijderd. De kamer of space zelf wordt niet verwijderd.",
         "submit": "Verwijderen",
         "title": "Verwijderen uit space"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "Kamers",
       "spaceId": "Space-ID",
-      "subspaces": "Subspaces"
+      "subspaces": "Subspaces",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4196,12 +4217,16 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_one": "{{count}} persoon in het gesprek",
       "manyParticipants_other": "{{count}} mensen in het gesprek",
       "moreParticipants_one": "+{{count}} meer",
       "moreParticipants_other": "+{{count}} meer",
       "noPermission": "Jouw rol heeft geen toestemming om deel te nemen aan gesprekken in deze kamer.",
       "oneParticipant": "{{name}} zit in het gesprek",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} en {{second}} zitten in het gesprek"
     },
     "room": {

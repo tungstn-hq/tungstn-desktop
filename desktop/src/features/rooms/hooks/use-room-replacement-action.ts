@@ -8,13 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import {
-  cancelKnockRequest,
-  getRoom,
-  joinRoomByAddress,
-  knockRoomByAddress,
-  previewRoomByAddress,
-} from "@/core/bridge/rooms";
+import * as roomBridge from "@/core/bridge/rooms";
 import type { RoomAccessPreview, RoomSummary } from "@/core/types";
 import { openConversation } from "@/features/navigation";
 import { useClientStore } from "@/stores/client-store";
@@ -30,7 +24,21 @@ import {
   resolveRoomReplacementActionKind,
   type RoomReplacementAction,
   type RoomReplacementActionKind,
-} from "../room-replacement-action";
+} from "../components/room-replacement-action";
+
+export type RoomReplacementPreviewStatus = "idle" | "loading" | "ready" | "error";
+
+export interface RoomReplacementState {
+  action: RoomReplacementAction | undefined;
+  previewStatus: RoomReplacementPreviewStatus;
+  retryPreview: () => void;
+}
+
+interface PreviewOutcome {
+  key: string;
+  status: "ready" | "error";
+  preview: RoomAccessPreview | null;
+}
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -39,7 +47,7 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-export function useRoomReplacementAction({
+export function useRoomReplacementState({
   clientId,
   successorRoomId,
   successorRoom,
@@ -47,23 +55,23 @@ export function useRoomReplacementAction({
   clientId: string;
   successorRoomId: string | null;
   successorRoom: RoomSummary | null;
-}): RoomReplacementAction | undefined {
+}): RoomReplacementState {
   const { t } = useTranslation();
   const workspaceGen = useSyncExternalStore(subscribeWorkspaceGeneration, workspaceGeneration);
   const scopeKey =
     clientId && successorRoomId ? `${workspaceGen}\0${clientId}\0${successorRoomId}` : null;
   const isLocallyOpenable =
     successorRoom?.membership === "Joined" || successorRoom?.membership === "Invited";
+  const isLocallyBanned = successorRoom?.membership === "Banned";
 
-  const [previewState, setPreviewState] = useState<{
-    key: string;
-    preview: RoomAccessPreview;
-  } | null>(null);
+  const [previewState, setPreviewState] = useState<PreviewOutcome | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [pendingActions, setPendingActions] = useState<
     Record<string, RoomReplacementActionKind>
   >({});
 
-  const preview = scopeKey && previewState?.key === scopeKey ? previewState.preview : null;
+  const matchedPreviewState = scopeKey && previewState?.key === scopeKey ? previewState : null;
+  const preview = matchedPreviewState?.preview ?? null;
   const pendingKind = scopeKey ? pendingActions[scopeKey] : undefined;
 
   const activeKeyRef = useRef<string | null>(scopeKey);
@@ -88,7 +96,7 @@ export function useRoomReplacementAction({
       return;
     }
 
-    if (isLocallyOpenable) {
+    if (isLocallyOpenable || isLocallyBanned) {
       setPreviewState((current) => (current?.key === scopeKey ? null : current));
       return;
     }
@@ -110,24 +118,32 @@ export function useRoomReplacementAction({
       && !submittingKeysRef.current.has(scopeKey)
       && (actionGenerationByKeyRef.current.get(scopeKey) ?? 0) === startedActionGen;
 
-    void previewRoomByAddress(successorRoomId, clientId)
+    void roomBridge.previewRoomByAddress(successorRoomId, clientId)
       .then((nextPreview) => {
         if (!isStillValid()) {
           return;
         }
-        setPreviewState({ key: scopeKey, preview: nextPreview });
+        setPreviewState({ key: scopeKey, status: "ready", preview: nextPreview });
       })
       .catch(() => {
         if (!isStillValid()) {
           return;
         }
-        setPreviewState((current) => (current?.key === scopeKey ? null : current));
+        setPreviewState({ key: scopeKey, status: "error", preview: null });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [clientId, isLocallyOpenable, scopeKey, successorRoomId, workspaceGen]);
+  }, [clientId, isLocallyBanned, isLocallyOpenable, retryNonce, scopeKey, successorRoomId, workspaceGen]);
+
+  const retryPreview = useCallback(() => {
+    if (!scopeKey) {
+      return;
+    }
+    setPreviewState((current) => (current?.key === scopeKey ? null : current));
+    setRetryNonce((current) => current + 1);
+  }, [scopeKey]);
 
   const resolvedKind = useMemo(
     () => (scopeKey ? resolveRoomReplacementActionKind(successorRoom, preview) : null),
@@ -135,6 +151,17 @@ export function useRoomReplacementAction({
   );
   const kind = isLocallyOpenable ? "open" : (pendingKind ?? resolvedKind);
   const pending = Boolean(!isLocallyOpenable && pendingKind);
+
+  let previewStatus: RoomReplacementPreviewStatus = "idle";
+  if (scopeKey) {
+    if (isLocallyOpenable || isLocallyBanned || pendingKind) {
+      previewStatus = "ready";
+    } else if (matchedPreviewState) {
+      previewStatus = matchedPreviewState.status;
+    } else {
+      previewStatus = "loading";
+    }
+  }
 
   const handleAction = useCallback(() => {
     if (!scopeKey || !clientId || !successorRoomId || !kind) {
@@ -172,7 +199,7 @@ export function useRoomReplacementAction({
     void (async () => {
       try {
         if (kind === "join") {
-          const joinedId = await joinRoomByAddress(successorRoomId, clientId);
+          const joinedId = await roomBridge.joinRoomByAddress(successorRoomId, clientId);
           if (!isSameWorkspace()) {
             return;
           }
@@ -183,7 +210,7 @@ export function useRoomReplacementAction({
           if (!isSameWorkspace()) {
             return;
           }
-          const joinedRoom = await getRoom(clientId, joinedId).catch(() => null);
+          const joinedRoom = await roomBridge.getRoom(clientId, joinedId).catch(() => null);
           if (!isSameWorkspace()) {
             return;
           }
@@ -198,11 +225,13 @@ export function useRoomReplacementAction({
         }
 
         if (kind === "knock") {
-          await knockRoomByAddress(successorRoomId, clientId);
+          await roomBridge.knockRoomByAddress(successorRoomId, clientId);
           if (!isSameWorkspace()) {
             return;
           }
-          const refreshed = await previewRoomByAddress(successorRoomId, clientId).catch(() => null);
+          const refreshed = await roomBridge
+            .previewRoomByAddress(successorRoomId, clientId)
+            .catch(() => null);
           if (!isSameWorkspace()) {
             return;
           }
@@ -217,11 +246,11 @@ export function useRoomReplacementAction({
             clientId,
             successorRoomId,
           );
-          setPreviewState({ key: currentKey, preview: nextPreview });
+          setPreviewState({ key: currentKey, status: "ready", preview: nextPreview });
           return;
         }
 
-        await cancelKnockRequest(clientId, successorRoomId);
+        await roomBridge.cancelKnockRequest(clientId, successorRoomId);
         if (!isSameWorkspace()) {
           return;
         }
@@ -231,7 +260,9 @@ export function useRoomReplacementAction({
         if (existing?.membership === "Knocked") {
           useRoomStore.getState().removeRoom(clientId, successorRoomId);
         }
-        const refreshed = await previewRoomByAddress(successorRoomId, clientId).catch(() => null);
+        const refreshed = await roomBridge
+          .previewRoomByAddress(successorRoomId, clientId)
+          .catch(() => null);
         if (!isSameWorkspace()) {
           return;
         }
@@ -241,14 +272,18 @@ export function useRoomReplacementAction({
         }
         previewGenerationRef.current += 1;
         const nextPreview = reconcilePreviewAfterCancelKnock(previousPreview, refreshed);
-        setPreviewState(nextPreview ? { key: currentKey, preview: nextPreview } : null);
+        setPreviewState(
+          nextPreview
+            ? { key: currentKey, status: "ready", preview: nextPreview }
+            : { key: currentKey, status: "ready", preview: null },
+        );
       } catch (error) {
         if (!isSameWorkspace() || activeKeyRef.current !== currentKey) {
           return;
         }
         if (isLatestAction() && !previewRef.current && previousPreview) {
           previewGenerationRef.current += 1;
-          setPreviewState({ key: currentKey, preview: previousPreview });
+          setPreviewState({ key: currentKey, status: "ready", preview: previousPreview });
         }
         if (kind === "join") {
           toast.error(
@@ -294,8 +329,21 @@ export function useRoomReplacementAction({
     })();
   }, [clientId, isLocallyOpenable, kind, scopeKey, successorRoomId, t, workspaceGen]);
 
-  return useMemo(
+  const action = useMemo(
     () => (kind ? { kind, pending, onAction: handleAction } : undefined),
     [handleAction, kind, pending],
   );
+
+  return useMemo(
+    () => ({ action, previewStatus, retryPreview }),
+    [action, previewStatus, retryPreview],
+  );
+}
+
+export function useRoomReplacementAction(params: {
+  clientId: string;
+  successorRoomId: string | null;
+  successorRoom: RoomSummary | null;
+}): RoomReplacementAction | undefined {
+  return useRoomReplacementState(params).action;
 }

@@ -3,6 +3,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoomType, type VoipScreenShareRuntime } from "@/core/types";
+import { useClientStore } from "@/stores/client-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useNativeMediaRuntimeStore } from "../state/native-media-runtime-store";
 import { useVoiceStore } from "../state/voice-store";
@@ -934,5 +935,68 @@ describe("VoiceRoomView", () => {
     expect(
       context.container.querySelector('[data-slot="screen-share-performance-notice"]'),
     ).toBeNull();
+  });
+
+  it("shows replacement room join CTA instead of voice permission error on an upgraded voice room", async () => {
+    const oldRoom = baseRoom({
+      room_id: "!old-voice:example.com",
+      display_name: "De Stinkhoek",
+      upgrade: {
+        predecessor_room_id: null,
+        successor_room_id: "!new-voice-v12",
+        successor_reason: "This room has been replaced",
+      },
+    });
+    useClientStore.setState({ activeClientId: "client-1" });
+    useRoomStore.setState({ rooms: [oldRoom], activeRoomId: oldRoom.room_id });
+    useVoiceStore.setState({ joinState: { status: "uninitialized" } });
+
+    await renderVoiceRoomView(context, oldRoom.room_id);
+
+    expect(bridgeMocks.getRoomPermissions).not.toHaveBeenCalled();
+    expect(bridgeMocks.getRoomVoiceParticipants).not.toHaveBeenCalled();
+    expect(bridgeMocks.previewRoomByAddress).toHaveBeenCalledWith("!new-voice-v12", "client-1");
+    expect(context.container.textContent).toContain("This room has been replaced");
+    expect(context.container.textContent).toContain("Join replacement");
+    expect(context.container.textContent).not.toContain(
+      "Your role does not have permission to join voice in this room.",
+    );
+    expect(context.container.textContent).not.toContain("Join Voice");
+  });
+
+  it("shows RoomUpgradeBanner above the active voice stage when the current call room is upgraded", async () => {
+    const oldRoom = baseRoom({
+      room_id: "!old-voice:example.com",
+      display_name: "De Stinkhoek",
+      upgrade: {
+        predecessor_room_id: null,
+        successor_room_id: "!new-voice-v12",
+        successor_reason: "This room has been replaced",
+      },
+    });
+    const newRoom = baseRoom({
+      room_id: "!new-voice-v12",
+      display_name: "De Stinkhoek",
+      upgrade: {
+        predecessor_room_id: "!old-voice:example.com",
+        successor_room_id: null,
+        successor_reason: null,
+      },
+    });
+    useClientStore.setState({ activeClientId: "client-1" });
+    useRoomStore.setState({ rooms: [oldRoom, newRoom], activeRoomId: oldRoom.room_id });
+    useVoiceStore.setState({
+      joinState: {
+        status: "success",
+        data: makeSession(oldRoom.room_id),
+      },
+    });
+
+    await renderVoiceRoomView(context, oldRoom.room_id);
+
+    const banner = context.container.querySelector('[data-slot="status-panel"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain("This room has been replaced");
+    expect(banner?.textContent).toContain("Open replacement");
   });
 });

@@ -75,7 +75,7 @@ const allowedFeatureEntrypointImports = new Map([
   ])],
   ["room-members", new Set(["direct-messages", "ignored-users", "permissions"])],
   ["room-settings", new Set(["invites", "navigation", "notifications", "permissions", "profile", "room-members", "soundboard", "timeline"])],
-  ["rooms", new Set(["context-actions"])],
+  ["rooms", new Set(["context-actions", "navigation"])],
   ["settings", new Set(["profile", "auth", "notifications", "shell", "soundboard", "theming", "timeline", "verification", "voice"])],
   ["soundboard", new Set(["voice"])],
   ["user-info-popover", new Set(["profile", "room-members", "verification"])],
@@ -102,9 +102,9 @@ const allowedFeatureEntrypointImports = new Map([
     "soundboard",
   ])],
   // Matrix links and search hits share the revisioned event navigation entrypoint.
-  ["timeline", new Set(["context-actions", "navigation", "permissions", "profile", "room-members", "user-info-popover", "verification", "voice"])],
+  ["timeline", new Set(["context-actions", "navigation", "permissions", "profile", "room-members", "rooms", "user-info-popover", "verification", "voice"])],
   ["verification", new Set(["timeline"])],
-  ["voice", new Set(["notifications", "permissions", "profile", "soundboard"])],
+  ["voice", new Set(["notifications", "permissions", "profile", "rooms", "soundboard"])],
 ]);
 const oversizedBaseline = JSON.parse(
   readFileSync(join(root, "scripts/frontend-lint-baseline.json"), "utf8"),

@@ -5,7 +5,7 @@ import { refreshRoomPermissions } from "@/features/permissions";
 import {
     RoomReplacementActionControl,
     type RoomReplacementAction,
-} from "../chat/room-replacement-action";
+} from "@/features/rooms";
 
 export type { RoomReplacementAction };
 export type ComposerAccess = "writable" | "restricted" | "checking" | "error" | "upgraded";

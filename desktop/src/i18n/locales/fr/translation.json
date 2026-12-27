@@ -3119,6 +3119,26 @@
       },
       "loading": "",
       "noMatches": "Aucun contenu chargé ne correspond à ce filtre.",
+      "outdatedLinks": {
+        "description_one": "",
+        "description_many": "",
+        "description_other": "",
+        "joinFirst_one": "",
+        "joinFirst_many": "",
+        "joinFirst_other": "",
+        "partialDescription_one": "",
+        "partialDescription_many": "",
+        "partialDescription_other": "",
+        "title_one": "",
+        "title_many": "",
+        "title_other": "",
+        "updateAction_one": "",
+        "updateAction_many": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "Les résultats n’incluent que les branches chargées. Dépliez ou chargez une branche pour étendre la recherche.",
       "preview": {
         "acceptInvite": "Accepter l’invitation",
@@ -3155,6 +3175,7 @@
         "space": "Espace",
         "working": "En cours…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3336,15 +3357,20 @@
         "space": "Sous-espace"
       },
       "empty": "Cet espace ne référence encore aucun salon.",
+      "joinReplacementToUpdate": "",
       "removeChild": "Retirer de l’espace",
       "removeDialog": {
         "description": "Retirer {{child}} de {{parent}} ? Cela supprime uniquement le lien. Le salon ou l’espace lui-même ne sera pas supprimé.",
         "submit": "Retirer",
         "title": "Retirer de l’espace"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "Salons",
       "spaceId": "Identifiant de l’espace",
-      "subspaces": "Sous-espaces"
+      "subspaces": "Sous-espaces",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4269,6 +4295,7 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_one": "{{count}} personne en vocal",
       "manyParticipants_many": "{{count}} personnes en vocal",
       "manyParticipants_other": "{{count}} personnes en vocal",
@@ -4277,6 +4304,9 @@
       "moreParticipants_other": "+{{count}} autres",
       "noPermission": "Votre rôle ne vous autorise pas à rejoindre le vocal dans ce salon.",
       "oneParticipant": "{{name}} est en vocal",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} et {{second}} sont en vocal"
     },
     "room": {

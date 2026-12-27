@@ -3071,6 +3071,21 @@
       },
       "loading": "",
       "noMatches": "Keine geladenen Inhalte entsprechen diesem Filter.",
+      "outdatedLinks": {
+        "description_one": "",
+        "description_other": "",
+        "joinFirst_one": "",
+        "joinFirst_other": "",
+        "partialDescription_one": "",
+        "partialDescription_other": "",
+        "title_one": "",
+        "title_other": "",
+        "updateAction_one": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "Ergebnisse umfassen nur geladene Zweige. Klappe einen Zweig aus oder lade ihn, um weiter zu suchen.",
       "preview": {
         "acceptInvite": "Einladung annehmen",
@@ -3106,6 +3121,7 @@
         "space": "Space",
         "working": "Wird verarbeitet…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3280,15 +3296,20 @@
         "space": "Unter-Space"
       },
       "empty": "Dieser Space führt noch keine Räume auf.",
+      "joinReplacementToUpdate": "",
       "removeChild": "Aus Space entfernen",
       "removeDialog": {
         "description": "{{child}} aus {{parent}} entfernen? Dadurch wird nur die Verknüpfung entfernt. Der Raum oder Space selbst wird nicht gelöscht.",
         "submit": "Entfernen",
         "title": "Aus Space entfernen"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "Räume",
       "spaceId": "Space-ID",
-      "subspaces": "Unter-Spaces"
+      "subspaces": "Unter-Spaces",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4196,12 +4217,16 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_one": "{{count}} Person im Sprachchat",
       "manyParticipants_other": "{{count}} Personen im Sprachchat",
       "moreParticipants_one": "+{{count}} weitere",
       "moreParticipants_other": "+{{count}} weitere",
       "noPermission": "Deine Rolle hat keine Berechtigung, dem Sprachchat in diesem Raum beizutreten.",
       "oneParticipant": "{{name}} ist im Sprachchat",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} und {{second}} sind im Sprachchat"
     },
     "room": {

@@ -5,6 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoomType, type SpaceSettingsState, type SpaceSummary } from "@/core/types";
 import { SettingsSurface } from "@/shared/settings-shell";
+import { useRoomStore } from "@/stores/room-store";
+import { useSpaceStore } from "@/stores/space-store";
+import { launchRoom } from "@/test/launch-fixtures";
 import type { SpaceSettingsContext } from "../../context/space-settings-context";
 import type { SpaceContentsControllerSnapshot } from "../../contents/controller/space-contents-controller";
 import type { VisibleSpaceRoomRow } from "../../contents/model/visible-space-rows";
@@ -13,12 +16,14 @@ import { spaceSettingsTabs } from "../../registry";
 import { SpaceContentsSettings } from "./space-contents-settings";
 
 const contentsMocks = vi.hoisted(() => ({
+  addSpaceChild: vi.fn(),
   removeSpaceChild: vi.fn(),
   reset: vi.fn(),
   useSpaceContents: vi.fn(),
 }));
 
 vi.mock("@/core/bridge/spaces", () => ({
+  addSpaceChild: (...args: unknown[]) => contentsMocks.addSpaceChild(...args),
   removeSpaceChild: (...args: unknown[]) => contentsMocks.removeSpaceChild(...args),
 }));
 
@@ -58,6 +63,9 @@ describe("SpaceContentsSettings", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     vi.clearAllMocks();
+    useRoomStore.setState({ rooms: [] });
+    useSpaceStore.setState({ spaces: [] });
+    contentsMocks.addSpaceChild.mockResolvedValue(undefined);
     contentsMocks.removeSpaceChild.mockResolvedValue(undefined);
     contentsMocks.reset.mockResolvedValue(undefined);
     contentsMocks.useSpaceContents.mockReturnValue({
@@ -71,6 +79,8 @@ describe("SpaceContentsSettings", () => {
       root.unmount();
     });
     container.remove();
+    useRoomStore.setState({ rooms: [] });
+    useSpaceStore.setState({ spaces: [] });
   });
 
   it("renders SettingsPanel layout with room/subspace counts without duplicating the section description", async () => {
@@ -243,6 +253,67 @@ describe("SpaceContentsSettings", () => {
         "client-1",
         "!space:example.org",
         "!room-1:example.org",
+      );
+    });
+    expect(contentsMocks.reset).toHaveBeenCalledWith("!space:example.org");
+  });
+
+  it("marks replaced space children and updates links to joined replacements", async () => {
+    useRoomStore.setState({
+      rooms: [
+        launchRoom({
+          client_id: "client-1",
+          room_id: "!old-voice:example.org",
+          display_name: "De Stinkhoek",
+          room_type: RoomType.VoipRoom,
+          upgrade: {
+            predecessor_room_id: null,
+            successor_room_id: "!new-voice-v12",
+            successor_reason: "Upgraded to v12",
+          },
+        }),
+        launchRoom({
+          client_id: "client-1",
+          room_id: "!new-voice-v12",
+          display_name: "De Stinkhoek",
+          room_type: RoomType.VoipRoom,
+          upgrade: {
+            predecessor_room_id: "!old-voice:example.org",
+            successor_room_id: null,
+            successor_reason: null,
+          },
+        }),
+      ],
+    });
+    contentsMocks.useSpaceContents.mockReturnValue({
+      controller: { reset: contentsMocks.reset },
+      snapshot: makeSnapshot({
+        items: [makeChildRow("!old-voice:example.org", "De Stinkhoek", RoomType.VoipRoom, 1)],
+      }),
+    });
+
+    await renderContents(makeSettings());
+
+    expect(container.textContent).toContain("Replaced");
+    expect(container.textContent).toContain("Replaced by De Stinkhoek");
+
+    const updateLinkBtn = getButton("Update link");
+    expect(updateLinkBtn).not.toBeNull();
+
+    await act(async () => {
+      updateLinkBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(contentsMocks.addSpaceChild).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.org",
+        "!new-voice-v12",
+      );
+      expect(contentsMocks.removeSpaceChild).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.org",
+        "!old-voice:example.org",
       );
     });
     expect(contentsMocks.reset).toHaveBeenCalledWith("!space:example.org");

@@ -12,6 +12,7 @@ mod settings;
 pub(crate) mod soundboard;
 pub(crate) mod state_event;
 mod summary;
+mod upgrade;
 
 #[cfg(test)]
 mod capability_tests;
@@ -245,9 +246,13 @@ impl RoomHandle {
     pub async fn upgrade(&self, new_version: &str) -> Result<String> {
         let new_version = RoomVersionId::try_from(new_version)
             .map_err(|_| crate::error::CoreError::msg("Invalid room version"))?;
-        let request = UpgradeRoomRequest::new(self.inner.room_id().to_owned(), new_version);
-        let response = self.inner.client().send(request).await?;
-        Ok(response.replacement_room.to_string())
+        let old_room_id = self.inner.room_id().to_owned();
+        let request = UpgradeRoomRequest::new(old_room_id.clone(), new_version);
+        let client = self.inner.client();
+        let response = client.send(request).await?;
+        let replacement_room_id = response.replacement_room;
+        upgrade::migrate_parent_space_children(&client, &old_room_id, &replacement_room_id).await;
+        Ok(replacement_room_id.to_string())
     }
 
     /// Get active MatrixRTC memberships with their Matrix and LiveKit identities.

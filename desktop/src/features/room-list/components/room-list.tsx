@@ -220,6 +220,7 @@ export function RoomList({
         setActiveRoom(roomId);
         if (
             room?.room_type === RoomType.VoipRoom
+            && !room.upgrade.successor_room_id
             && room.room_id !== joinedVoiceRoomId
             && room.room_id !== joiningVoiceRoomId
         ) {
@@ -232,10 +233,17 @@ export function RoomList({
             }
             const startGeneration = workspaceGeneration();
             void fetchRoomPermissions(room.client_id, room.room_id).then((entry) => {
+                const liveRoomState = useRoomStore.getState();
+                const liveRoom = liveRoomState.rooms.find(
+                    (candidate) =>
+                        candidate.client_id === room.client_id
+                        && candidate.room_id === room.room_id,
+                );
                 if (
                     selectRequestIdRef.current !== requestId
                     || workspaceGeneration() !== startGeneration
-                    || useRoomStore.getState().activeRoomId !== room.room_id
+                    || liveRoomState.activeRoomId !== room.room_id
+                    || Boolean(liveRoom?.upgrade.successor_room_id)
                 ) {
                     return;
                 }

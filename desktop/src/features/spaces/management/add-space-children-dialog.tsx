@@ -87,6 +87,7 @@ export function AddSpaceChildrenDialog({
           && room.membership === "Joined"
           && room.room_type !== RoomType.Space
           && room.room_id !== parentSpace.space_id
+          && !room.upgrade.successor_room_id
           && !directChildren.has(room.room_id),
       )
       .map((room) => ({ kind: "room", value: room }));
@@ -96,6 +97,7 @@ export function AddSpaceChildrenDialog({
           space.client_id === parentSpace.client_id
           && space.membership === "Joined"
           && space.space_id !== parentSpace.space_id
+          && !space.upgrade.successor_room_id
           && !directChildren.has(space.space_id),
       )
       .map((space) => ({ kind: "space", value: space }));

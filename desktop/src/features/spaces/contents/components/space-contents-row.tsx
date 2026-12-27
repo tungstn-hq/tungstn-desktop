@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RoomType } from "@/core/types";
+import { RoomType, type SpaceBranchRoom } from "@/core/types";
 import { cn } from "@/lib/utils";
 import { colorForSpaceEntityId } from "../../model/space-page";
 import {
@@ -27,6 +27,7 @@ import {
   type SpaceContentsAccessStatus,
   type SpaceContentsAction,
 } from "../model/space-contents-action";
+import type { SpaceChildReplacementInfo } from "../model/space-room-upgrades";
 import type { VisibleSpaceRoomRow } from "../model/visible-space-rows";
 import {
   SpaceContentsCandidateRow,
@@ -38,9 +39,11 @@ export type { SpaceContentsCandidate } from "../model/space-contents-candidate";
 
 type SpaceContentsHomeRowProps = {
   variant: "home";
+  canEditChildren?: boolean;
   clientId: string;
   focused: boolean;
   joinedRoomIds?: ReadonlySet<string>;
+  replacement?: SpaceChildReplacementInfo | null;
   row: VisibleSpaceRoomRow;
   showExpandColumn?: boolean;
   onActivate: (row: VisibleSpaceRoomRow) => void;
@@ -134,14 +137,55 @@ function roomTypeIcon(roomType: RoomType) {
   return Hash;
 }
 
+function effectiveHomeRoom(
+  room: SpaceBranchRoom,
+  replacement: SpaceChildReplacementInfo | null | undefined,
+  canEditChildren: boolean,
+): SpaceBranchRoom {
+  if (!replacement?.isJoinedToSuccessor) {
+    return room;
+  }
+
+  let next: SpaceBranchRoom = {
+    ...room,
+    membership: "Joined",
+  };
+  if (!canEditChildren && replacement.successorSummary) {
+    if (replacement.successorSummary.kind === "space") {
+      const space = replacement.successorSummary.space;
+      next = {
+        ...next,
+        room_id: space.space_id,
+        display_name: space.display_name,
+        topic: space.topic ?? next.topic,
+        avatar_url: space.avatar_url ?? next.avatar_url,
+        room_type: RoomType.Space,
+      };
+    } else {
+      const joinedRoom = replacement.successorSummary.room;
+      next = {
+        ...next,
+        room_id: joinedRoom.room_id,
+        display_name: joinedRoom.display_name,
+        topic: joinedRoom.topic ?? next.topic,
+        avatar_url: joinedRoom.avatar_url ?? next.avatar_url,
+        room_type: joinedRoom.room_type,
+      };
+    }
+  }
+  return next;
+}
+
 const SpaceContentsHomeRow = forwardRef<
   HTMLDivElement,
   SpaceContentsHomeRowProps
 >(function SpaceContentsHomeRow(
   {
+    canEditChildren = false,
     clientId,
     focused,
     joinedRoomIds,
+    replacement = null,
     row,
     showExpandColumn = row.expandable,
     onActivate,
@@ -152,16 +196,20 @@ const SpaceContentsHomeRow = forwardRef<
   ref,
 ) {
   const { t } = useTranslation();
-  const action = spaceContentsAction(row.room, joinedRoomIds);
-  const accessStatus = spaceContentsAccessStatus(row.room, joinedRoomIds);
-  const isSpace = row.room.room_type === RoomType.Space;
+  const displayRoom = effectiveHomeRoom(row.room, replacement, canEditChildren);
+  const action = spaceContentsAction(displayRoom, joinedRoomIds);
+  const accessStatus = spaceContentsAccessStatus(displayRoom, joinedRoomIds);
+  const isSpace = displayRoom.room_type === RoomType.Space;
   const isOpenAction = action === "openRoom" || action === "openSpace";
+  const showReplacedBadge = Boolean(
+    replacement && (canEditChildren || !replacement.isJoinedToSuccessor),
+  );
   const indentation = Math.max(0, row.level - 1) * 24;
   const secondary =
-    row.room.topic?.trim()
-    || row.room.canonical_alias?.trim()
+    displayRoom.topic?.trim()
+    || displayRoom.canonical_alias?.trim()
     || null;
-  const TypeIcon = roomTypeIcon(row.room.room_type);
+  const TypeIcon = roomTypeIcon(displayRoom.room_type);
 
   let expandControl: ReactNode = null;
   if (showExpandColumn) {
@@ -265,10 +313,10 @@ const SpaceContentsHomeRow = forwardRef<
       {expandControl}
 
       <Avatar
-        src={row.room.avatar_url}
-        fallback={row.room.display_name}
-        fallbackColor={colorForSpaceEntityId(row.room.room_id)}
-        alt={row.room.display_name}
+        src={displayRoom.avatar_url}
+        fallback={displayRoom.display_name}
+        fallbackColor={colorForSpaceEntityId(displayRoom.room_id)}
+        alt={displayRoom.display_name}
         clientId={clientId}
         size="lg"
         shape={isSpace ? "square" : "round"}
@@ -282,9 +330,19 @@ const SpaceContentsHomeRow = forwardRef<
             className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
           />
           <span className="truncate text-sm font-medium text-foreground">
-            {row.room.display_name}
+            {displayRoom.display_name}
           </span>
-          {row.room.suggested ? (
+          {showReplacedBadge ? (
+            <Badge
+              variant="outline"
+              className="h-5 shrink-0 border-warning/30 bg-warning/10 px-1.5 text-[10px] text-warning"
+            >
+              {t("spaces.contents.replaced", {
+                defaultValue: "Replaced",
+              })}
+            </Badge>
+          ) : null}
+          {displayRoom.suggested ? (
             <Badge
               variant="secondary"
               className="h-5 shrink-0 gap-1 px-1.5 text-[10px]"

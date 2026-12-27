@@ -7,14 +7,14 @@ import { useClientStore } from "@/stores/client-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 import { launchRoom } from "@/test/launch-fixtures";
-import { ComposerAccessNotice } from "../composer/composer-access";
 import {
+  RoomReplacementActionControl,
   reconcilePreviewAfterCancelKnock,
   reconcilePreviewAfterKnock,
   resolveRoomReplacementActionKind,
   type RoomReplacementAction,
 } from "./room-replacement-action";
-import { useRoomReplacementAction } from "./hooks/use-room-replacement-action";
+import { useRoomReplacementAction } from "../hooks/use-room-replacement-action";
 
 const mocks = vi.hoisted(() => ({
   previewRoomByAddress: vi.fn(),
@@ -148,7 +148,61 @@ describe("preview reconciliation helpers", () => {
   });
 });
 
-describe("useRoomReplacementAction and ComposerAccessNotice", () => {
+describe("RoomReplacementActionControl sizing and emphasis", () => {
+  let root: Root;
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it("renders primary emphasis and stacked pending status at size lg", async () => {
+    const onJoin = vi.fn();
+    await act(async () =>
+      root.render(
+        <RoomReplacementActionControl
+          action={{ kind: "join", onAction: onJoin }}
+          size="lg"
+          emphasis="primary"
+          showIcon
+          className="h-11 rounded-xl"
+        />,
+      ),
+    );
+
+    const joinButton = container.querySelector("button")!;
+    expect(joinButton.textContent).toBe("Join replacement");
+    expect(joinButton.className).toContain("text-primary-foreground");
+    expect(joinButton.className).toContain("rounded-xl");
+    expect(joinButton.querySelector("svg")).not.toBeNull();
+
+    const onCancel = vi.fn();
+    await act(async () =>
+      root.render(
+        <RoomReplacementActionControl
+          action={{ kind: "cancel_knock", onAction: onCancel }}
+          size="lg"
+          emphasis="primary"
+          showIcon
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Request pending");
+    const cancelButton = container.querySelector("button")!;
+    expect(cancelButton.textContent).toBe("Cancel request");
+    expect(cancelButton.className).toContain("border-destructive");
+    expect(cancelButton.parentElement?.className).toContain("flex-col");
+  });
+});
+
+describe("useRoomReplacementAction and RoomReplacementActionControl", () => {
   let root: Root;
   let container: HTMLDivElement;
   let latestAction: RoomReplacementAction | undefined;
@@ -166,14 +220,7 @@ describe("useRoomReplacementAction and ComposerAccessNotice", () => {
   }) {
     const action = useRoomReplacementAction({ clientId, successorRoomId, successorRoom });
     latestAction = action;
-    return (
-      <ComposerAccessNotice
-        access="upgraded"
-        clientId={clientId}
-        roomId="!old:example.org"
-        replacementAction={action}
-      />
-    );
+    return action ? <RoomReplacementActionControl action={action} size="sm" /> : null;
   }
 
   beforeEach(() => {

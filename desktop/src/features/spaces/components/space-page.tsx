@@ -14,8 +14,14 @@ import { SpaceJoinPreviewDialog } from "../contents/components/space-join-previe
 import { useSpaceContents } from "../contents/controller/use-space-contents";
 import { useSpaceRailHierarchy } from "../contents/controller/use-space-rail-hierarchy";
 import { buildLocalJoinedSpaceRows } from "../contents/model/local-space-fallback";
+import {
+    buildSpaceUpgradeLookup,
+    filterSupersededSpaceItems,
+    type OutdatedSpaceChild,
+} from "../contents/model/space-room-upgrades";
 import type { VisibleSpaceRoomRow } from "../contents/model/visible-space-rows";
 import { AddSpaceChildrenDialog } from "../management/add-space-children-dialog";
+import { updateOutdatedSpaceChildLinks } from "../management/update-space-child-links";
 import { SpacePageActions } from "./space-page/space-page-actions";
 import {
     useSpaceInviteActions,
@@ -92,6 +98,13 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
     );
     const roomUpgradeIndex = useMemo(() => buildRoomUpgradeIndex(rooms), [rooms]);
     const activeClientId = activeSpace?.client_id ?? null;
+    const upgradeLookup = useMemo(
+        () =>
+            activeClientId
+                ? buildSpaceUpgradeLookup(activeClientId, rooms, spaces)
+                : null,
+        [activeClientId, rooms, spaces],
+    );
     const joinedRoomIds = useMemo<ReadonlySet<string>>(() => {
         const ids = new Set<string>();
         if (!activeClientId) return ids;
@@ -152,11 +165,18 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
             ) ?? [],
         [contentsSnapshot?.items],
     );
-    const displayedRoomCount = rootContentRows.filter(
-        (item) => item.kind === "room" && item.room.room_type !== RoomType.Space,
+    const visibleRootContentRows = useMemo(
+        () =>
+            filterSupersededSpaceItems(rootContentRows, upgradeLookup).filter(
+                (item): item is VisibleSpaceRoomRow => item.kind === "room",
+            ),
+        [rootContentRows, upgradeLookup],
+    );
+    const displayedRoomCount = visibleRootContentRows.filter(
+        (item) => item.room.room_type !== RoomType.Space,
     ).length;
-    const displayedSpaceCount = rootContentRows.filter(
-        (item) => item.kind === "room" && item.room.room_type === RoomType.Space,
+    const displayedSpaceCount = visibleRootContentRows.filter(
+        (item) => item.room.room_type === RoomType.Space,
     ).length;
 
     useEffect(() => {
@@ -262,6 +282,19 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
     const openAddChildren = canEditChildren
         ? () => setAddChildrenOpen(true)
         : null;
+    const handleUpdateOutdatedLinks = canEditChildren
+        ? async (targets: readonly OutdatedSpaceChild[]) => {
+            const result = await updateOutdatedSpaceChildLinks(
+                activeSpace.client_id,
+                activeSpace.space_id,
+                targets,
+            );
+            if (result.successfulIds.length > 0) {
+                await controller?.reset(activeSpace.space_id);
+            }
+            return result.failures;
+        }
+        : undefined;
     const stickyActions = isInvitedSpace ? null : (
         <SpacePageActions
             mode="sticky"
@@ -324,6 +357,7 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                                 {controller && contentsSnapshot ? (
                                     <SpaceContentsSurface
                                         key={`${activeSpace.client_id}:${activeSpace.space_id}`}
+                                        canEditChildren={canEditChildren}
                                         clientId={activeSpace.client_id}
                                         controller={controller}
                                         fallbackJoinedRows={fallbackJoinedRows}
@@ -331,6 +365,7 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                                         navigationPath={navigationPath}
                                         scrollContainerRef={scrollRootRef}
                                         snapshot={contentsSnapshot}
+                                        upgradeLookup={upgradeLookup}
                                         onAdd={openAddChildren}
                                         onNavigateBreadcrumb={(index) => {
                                             const destination = navigationPath[index];
@@ -350,6 +385,7 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                                         }}
                                         onOpenRoom={setActiveRoom}
                                         onOpenSpace={openSubspace}
+                                        onUpdateOutdatedLinks={handleUpdateOutdatedLinks}
                                     />
                                 ) : null}
                             </>

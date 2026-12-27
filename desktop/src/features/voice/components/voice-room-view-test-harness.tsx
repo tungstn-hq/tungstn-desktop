@@ -28,10 +28,15 @@ import { VoiceRoomView } from "./voice-room-view";
 
 const hoistedMocks = vi.hoisted(() => ({
   bridgeMocks: {
+    cancelKnockRequest: vi.fn(),
     getPreference: vi.fn(),
+    getRoom: vi.fn(),
     getRoomMembers: vi.fn(),
     getRoomPermissions: vi.fn(),
     getRoomVoiceParticipants: vi.fn(),
+    joinRoomByAddress: vi.fn(),
+    knockRoomByAddress: vi.fn(),
+    previewRoomByAddress: vi.fn(),
     setPreference: vi.fn(),
   },
   commandMocks: {
@@ -56,9 +61,14 @@ vi.mock("@/core/bridge/preferences", () => ({
   setPreference: hoistedMocks.bridgeMocks.setPreference,
 }));
 vi.mock("@/core/bridge/rooms", () => ({
+  cancelKnockRequest: hoistedMocks.bridgeMocks.cancelKnockRequest,
+  getRoom: hoistedMocks.bridgeMocks.getRoom,
   getRoomMembers: hoistedMocks.bridgeMocks.getRoomMembers,
   getRoomPermissions: hoistedMocks.bridgeMocks.getRoomPermissions,
   getRoomVoiceParticipants: hoistedMocks.bridgeMocks.getRoomVoiceParticipants,
+  joinRoomByAddress: hoistedMocks.bridgeMocks.joinRoomByAddress,
+  knockRoomByAddress: hoistedMocks.bridgeMocks.knockRoomByAddress,
+  previewRoomByAddress: hoistedMocks.bridgeMocks.previewRoomByAddress,
 }));
 
 vi.mock("@/core/commands/use-command", () => ({
@@ -215,8 +225,28 @@ export function setupVoiceRoomViewTest(): VoiceRoomViewTestContext {
   vi.clearAllMocks();
   resetRoomPermissionsCache();
   commandMocks.handlers.clear();
+  bridgeMocks.cancelKnockRequest.mockResolvedValue(undefined);
   bridgeMocks.getPreference.mockResolvedValue(null);
+  bridgeMocks.getRoom.mockResolvedValue(null);
   bridgeMocks.getRoomMembers.mockResolvedValue(members);
+  bridgeMocks.joinRoomByAddress.mockResolvedValue("!replacement:example.com");
+  bridgeMocks.knockRoomByAddress.mockResolvedValue("!replacement:example.com");
+  bridgeMocks.previewRoomByAddress.mockResolvedValue({
+    client_id: "client-1",
+    room_id: "!replacement:example.com",
+    address: "!replacement:example.com",
+    display_name: "Voice Lounge",
+    avatar_url: null,
+    topic: null,
+    room_type: RoomType.VoipRoom,
+    is_direct: false,
+    member_count: 2,
+    membership: "Unknown",
+    join_rule: "Restricted",
+    join_rule_raw: "restricted",
+    allowed_room_ids: ["!space:example.com"],
+    can_join_restricted: true,
+  });
   bridgeMocks.getRoomPermissions.mockResolvedValue({
     can_send_message: true,
     can_edit_name: false,
@@ -342,7 +372,7 @@ export async function teardownVoiceRoomViewTest(
   });
   useVoiceStore.setState({ joinState: { status: "uninitialized" } });
   useNativeMediaRuntimeStore.getState().clearSession();
-  useClientStore.setState({ myProfile: null });
+  useClientStore.setState({ activeClientId: null, myProfile: null });
   resetRoomPermissionsCache();
 }
 

@@ -3023,6 +3023,16 @@
       },
       "loading": "",
       "noMatches": "没有符合此筛选条件的已加载内容。",
+      "outdatedLinks": {
+        "description_other": "",
+        "joinFirst_other": "",
+        "partialDescription_other": "",
+        "title_other": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "结果仅包含已加载的分支。展开或加载更多分支以扩大搜索范围。",
       "preview": {
         "acceptInvite": "接受邀请",
@@ -3057,6 +3067,7 @@
         "space": "空间",
         "working": "处理中…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3224,15 +3235,20 @@
         "space": "子空间"
       },
       "empty": "此空间尚未包含任何房间。",
+      "joinReplacementToUpdate": "",
       "removeChild": "从空间移除",
       "removeDialog": {
         "description": "确定将 {{child}} 从 {{parent}} 中移除吗？这仅会解除关联关系，房间或空间本身不会被删除。",
         "submit": "移除",
         "title": "从空间移除"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "房间",
       "spaceId": "空间 ID",
-      "subspaces": "子空间"
+      "subspaces": "子空间",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4123,10 +4139,14 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_other": "{{count}} 人正在语音通话中",
       "moreParticipants_other": "+{{count}} 人",
       "noPermission": "你当前的角色没有权限加入此房间的语音通话。",
       "oneParticipant": "{{name}} 正在语音通话中",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} 和 {{second}} 正在语音通话中"
     },
     "room": {

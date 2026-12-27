@@ -27,6 +27,14 @@ import type {
   SpaceContentsControllerSnapshot,
 } from "../controller/space-contents-controller";
 import { spaceContentsAction } from "../model/space-contents-action";
+import {
+  collectOutdatedDirectChildren,
+  filterSupersededSpaceItems,
+  getSpaceChildReplacement,
+  groupSiblingRoomIds,
+  type OutdatedSpaceChild,
+  type SpaceUpgradeLookup,
+} from "../model/space-room-upgrades";
 import type {
   VisibleSpaceBranchStatusRow,
   VisibleSpaceItem,
@@ -38,6 +46,7 @@ import {
   SpaceContentsToolbar,
   type SpaceContentsFilter,
 } from "./space-contents-toolbar";
+import { SpaceOutdatedLinksBanner } from "./space-outdated-links-banner";
 
 const EMPTY_FALLBACK_ROWS: VisibleSpaceRoomRow[] = [];
 
@@ -80,6 +89,7 @@ function isInteractiveChildTarget(
 }
 
 export function SpaceContentsSurface({
+  canEditChildren = false,
   clientId,
   controller,
   fallbackJoinedRows = EMPTY_FALLBACK_ROWS,
@@ -90,9 +100,12 @@ export function SpaceContentsSurface({
   onOpenPreview,
   onOpenRoom,
   onOpenSpace,
+  onUpdateOutdatedLinks,
   scrollContainerRef,
   snapshot,
+  upgradeLookup = null,
 }: {
+  canEditChildren?: boolean;
   clientId: string;
   controller: SpaceContentsController;
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
@@ -106,8 +119,12 @@ export function SpaceContentsSurface({
   ) => void;
   onOpenRoom: (roomId: string) => void;
   onOpenSpace: (row: VisibleSpaceRoomRow) => void;
+  onUpdateOutdatedLinks?: (
+    targets: readonly OutdatedSpaceChild[],
+  ) => Promise<Map<string, string>>;
   scrollContainerRef?: RefObject<HTMLElement | null>;
   snapshot: SpaceContentsControllerSnapshot;
+  upgradeLookup?: SpaceUpgradeLookup | null;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -115,12 +132,42 @@ export function SpaceContentsSurface({
   const [filter, setFilter] = useState<SpaceContentsFilter>("all");
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const rootLoadMoreRef = useRef<HTMLDivElement | null>(null);
+  const hasKnownUpgrades = Boolean(
+    upgradeLookup && upgradeLookup.directSuccessorById.size > 0,
+  );
+  const siblingsByParent = useMemo(
+    () => (hasKnownUpgrades ? groupSiblingRoomIds(snapshot.items) : null),
+    [hasKnownUpgrades, snapshot.items],
+  );
+  const visibleSnapshotItems = useMemo(
+    () =>
+      hasKnownUpgrades
+        ? filterSupersededSpaceItems(
+            snapshot.items,
+            upgradeLookup,
+            siblingsByParent ?? undefined,
+          )
+        : snapshot.items,
+    [hasKnownUpgrades, siblingsByParent, snapshot.items, upgradeLookup],
+  );
+  const outdatedDirectChildren = useMemo(
+    () =>
+      hasKnownUpgrades
+        ? collectOutdatedDirectChildren(
+            snapshot.items,
+            snapshot.rootSpaceId,
+            upgradeLookup,
+            siblingsByParent ?? undefined,
+          )
+        : [],
+    [hasKnownUpgrades, siblingsByParent, snapshot.items, snapshot.rootSpaceId, upgradeLookup],
+  );
   const roomRows = useMemo(
     () =>
-      snapshot.items.filter(
+      visibleSnapshotItems.filter(
         (item): item is VisibleSpaceRoomRow => item.kind === "room",
       ),
-    [snapshot.items],
+    [visibleSnapshotItems],
   );
   const usingFallback =
     roomRows.length === 0
@@ -131,7 +178,7 @@ export function SpaceContentsSurface({
   const isFallbackError =
     usingFallback && !snapshot.rootLoading && snapshot.rootError !== null;
   const effectiveRoomRows = usingFallback ? fallbackJoinedRows : roomRows;
-  const filteredItems = useMemo<VisibleSpaceItem[]>(() => {
+  const filteredItems = useMemo<readonly VisibleSpaceItem[]>(() => {
     if (usingFallback) {
       if (!deferredQuery && filter === "all") return fallbackJoinedRows;
       return fallbackJoinedRows.filter(
@@ -140,7 +187,7 @@ export function SpaceContentsSurface({
           && rowMatchesQuery(row, deferredQuery),
       );
     }
-    if (!deferredQuery && filter === "all") return snapshot.items;
+    if (!deferredQuery && filter === "all") return visibleSnapshotItems;
     return roomRows.filter(
       (row) =>
         rowMatchesFilter(row, filter)
@@ -151,8 +198,8 @@ export function SpaceContentsSurface({
     fallbackJoinedRows,
     filter,
     roomRows,
-    snapshot.items,
     usingFallback,
+    visibleSnapshotItems,
   ]);
   const filteredRows = useMemo(
     () =>
@@ -252,7 +299,35 @@ export function SpaceContentsSurface({
     requestAnimationFrame(() => rowRefs.current.get(row.key)?.focus());
   };
 
+  const getRowReplacement = (row: VisibleSpaceRoomRow) => {
+    if (usingFallback || !hasKnownUpgrades || !upgradeLookup || !siblingsByParent) {
+      return null;
+    }
+    const siblings = siblingsByParent.get(row.parentSpaceId) ?? new Set<string>();
+    return getSpaceChildReplacement(row.room.room_id, siblings, upgradeLookup);
+  };
+
   const activateRow = (row: VisibleSpaceRoomRow) => {
+    const replacement = getRowReplacement(row);
+    if (replacement?.isJoinedToSuccessor) {
+      if (replacement.successorSummary?.kind === "space") {
+        const space = replacement.successorSummary.space;
+        onOpenSpace({
+          ...row,
+          room: {
+            ...row.room,
+            room_id: space.space_id,
+            display_name: space.display_name,
+            room_type: RoomType.Space,
+            membership: "Joined",
+          },
+        });
+        return;
+      }
+      onOpenRoom(replacement.successorId);
+      return;
+    }
+
     const action = spaceContentsAction(row.room, joinedRoomIds);
     if (action === "openRoom") {
       onOpenRoom(row.room.room_id);
@@ -405,6 +480,7 @@ export function SpaceContentsSurface({
     }
 
     const focused = activeFocusedRowKey === item.key;
+    const replacement = getRowReplacement(item);
     return (
       <SpaceContentsRow
         key={item.key}
@@ -413,9 +489,11 @@ export function SpaceContentsSurface({
           if (node) rowRefs.current.set(item.key, node);
           else rowRefs.current.delete(item.key);
         }}
+        canEditChildren={canEditChildren}
         clientId={clientId}
         focused={focused}
         joinedRoomIds={joinedRoomIds}
+        replacement={replacement}
         row={item}
         showExpandColumn={hasExpandableRows}
         onActivate={activateRow}
@@ -620,6 +698,13 @@ export function SpaceContentsSurface({
         searchLabel={searchLabel}
         searchPlaceholder={searchPlaceholder}
       />
+
+      {!usingFallback && canEditChildren && outdatedDirectChildren.length > 0 ? (
+        <SpaceOutdatedLinksBanner
+          outdatedChildren={outdatedDirectChildren}
+          onUpdateOutdatedLinks={onUpdateOutdatedLinks}
+        />
+      ) : null}
 
       {contents}
     </section>

@@ -1,5 +1,12 @@
+import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { StatusPanel } from "@/components/ui/status-panel";
+import {
+    RoomReplacementActionControl,
+    type RoomReplacementAction,
+    type RoomReplacementPreviewStatus,
+} from "@/features/rooms";
 import { useVoiceStore } from "../state/voice-store";
 import type { VoicePreJoinParticipant } from "../state/use-room-voice-preview-participants";
 import { VoiceParticipantAvatar } from "./voice-participant-avatar";
@@ -14,6 +21,10 @@ interface PreJoinViewProps {
     error?: string | null;
     canJoinVoice?: boolean;
     participants?: readonly VoicePreJoinParticipant[];
+    isReplaced?: boolean;
+    replacementAction?: RoomReplacementAction;
+    replacementPreviewStatus?: RoomReplacementPreviewStatus;
+    onRetryReplacementPreview?: () => void;
 }
 
 export function PreJoinView({
@@ -24,10 +35,101 @@ export function PreJoinView({
     error = null,
     canJoinVoice = true,
     participants = [],
+    isReplaced = false,
+    replacementAction,
+    replacementPreviewStatus = "idle",
+    onRetryReplacementPreview,
 }: PreJoinViewProps) {
     const { t } = useTranslation();
     const joinRoom = useVoiceStore((state) => state.joinRoom);
     const cancelJoin = useVoiceStore((state) => state.cancelJoin);
+
+    if (isReplaced) {
+        let replacementCta: React.ReactNode = null;
+        if (replacementAction) {
+            replacementCta = (
+                <RoomReplacementActionControl
+                    action={replacementAction}
+                    size="lg"
+                    emphasis="primary"
+                    showIcon
+                    className="h-11 rounded-xl px-6 text-sm font-semibold"
+                />
+            );
+        } else if (replacementPreviewStatus === "loading") {
+            replacementCta = (
+                <p
+                    role="status"
+                    className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+                >
+                    <Loader2
+                        aria-hidden="true"
+                        className="size-4 animate-spin motion-reduce:animate-none"
+                    />
+                    {t("voice.preJoin.checkingReplacement", {
+                        defaultValue: "Checking the replacement room…",
+                    })}
+                </p>
+            );
+        } else if (replacementPreviewStatus === "error") {
+            replacementCta = (
+                <div className="flex flex-col items-center gap-3">
+                    <p role="status" className="max-w-md text-sm text-muted-foreground">
+                        {t("voice.preJoin.replacementCheckFailed", {
+                            defaultValue: "Couldn’t check access to the replacement room.",
+                        })}
+                    </p>
+                    {onRetryReplacementPreview && (
+                        <Button
+                            type="button"
+                            size="lg"
+                            variant="outline"
+                            onClick={onRetryReplacementPreview}
+                            className="h-11 rounded-xl px-6 text-sm font-semibold"
+                        >
+                            {t("common.actions.retry", { defaultValue: "Retry" })}
+                        </Button>
+                    )}
+                </div>
+            );
+        } else {
+            replacementCta = (
+                <p role="status" className="max-w-md text-sm text-muted-foreground">
+                    {t("voice.preJoin.replacementUnavailable", {
+                        defaultValue: "The replacement room isn’t available to join directly.",
+                    })}
+                </p>
+            );
+        }
+
+        return (
+            <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden px-4">
+                <div
+                    aria-hidden="true"
+                    data-slot="prejoin-backdrop"
+                    className="voice-prejoin-backdrop pointer-events-none absolute inset-0"
+                />
+                <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-6 text-center">
+                    <h2 className="text-3xl font-semibold tracking-tight text-foreground">
+                        {roomName}
+                    </h2>
+                    <StatusPanel layout="panel" variant="warning" className="w-full text-left">
+                        <p className="font-medium text-foreground">
+                            {t("timeline.upgrade.oldRoom.title", {
+                                defaultValue: "This room has been replaced",
+                            })}
+                        </p>
+                        <p className="mt-0.5 text-muted-foreground">
+                            {t("voice.preJoin.replacedDescription", {
+                                defaultValue: "Voice calls have moved to the replacement room.",
+                            })}
+                        </p>
+                    </StatusPanel>
+                    {replacementCta}
+                </div>
+            </div>
+        );
+    }
 
     const visibleParticipants = participants.slice(0, MAX_VISIBLE_PREVIEW_PARTICIPANTS);
     const overflowCount = Math.max(0, participants.length - visibleParticipants.length);

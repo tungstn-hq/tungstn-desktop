@@ -8,8 +8,12 @@ import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 import { invalidateWorkspace } from "@/stores/workspace-generation";
 import { launchRoom } from "@/test/launch-fixtures";
-import { ComposerAccessNotice } from "../../composer/composer-access";
-import { useRoomReplacementAction } from "./use-room-replacement-action";
+import { RoomReplacementActionControl } from "../components/room-replacement-action";
+import {
+  useRoomReplacementAction,
+  useRoomReplacementState,
+  type RoomReplacementState,
+} from "./use-room-replacement-action";
 
 const mocks = vi.hoisted(() => ({
   previewRoomByAddress: vi.fn(),
@@ -66,6 +70,7 @@ describe("useRoomReplacementAction race and account isolation", () => {
   let container: HTMLDivElement;
   let fetchRoomsSpy: ReturnType<typeof vi.fn<(clientId?: string | null) => Promise<void>>>;
   let fetchSpacesSpy: ReturnType<typeof vi.fn<(clientId?: string | null) => Promise<void>>>;
+  let latestState: RoomReplacementState | null;
 
   function Harness({
     clientId,
@@ -77,14 +82,7 @@ describe("useRoomReplacementAction race and account isolation", () => {
     successorRoom: RoomSummary | null;
   }) {
     const action = useRoomReplacementAction({ clientId, successorRoomId, successorRoom });
-    return (
-      <ComposerAccessNotice
-        access="upgraded"
-        clientId={clientId}
-        roomId="!old:example.org"
-        replacementAction={action}
-      />
-    );
+    return action ? <RoomReplacementActionControl action={action} size="sm" /> : null;
   }
 
   async function renderState(
@@ -105,6 +103,7 @@ describe("useRoomReplacementAction race and account isolation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    latestState = null;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -128,6 +127,48 @@ describe("useRoomReplacementAction race and account isolation", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it("exposes preview loading, error, and retryPreview transitions", async () => {
+    let rejectFirst!: (error: Error) => void;
+    let resolveSecond!: (preview: RoomAccessPreview) => void;
+    mocks.previewRoomByAddress
+      .mockImplementationOnce(() => new Promise<RoomAccessPreview>((_, reject) => {
+        rejectFirst = reject;
+      }))
+      .mockImplementationOnce(() => new Promise<RoomAccessPreview>((resolve) => {
+        resolveSecond = resolve;
+      }));
+
+    await act(async () => {
+      root.render(
+        <StateOnlyHarness
+          clientId="alice@example.org"
+          successorRoomId="!new:example.org"
+          successorRoom={null}
+          onState={(state) => { latestState = state; }}
+        />,
+      );
+    });
+    expect(latestState?.previewStatus).toBe("loading");
+    expect(latestState?.action).toBeUndefined();
+
+    await act(async () => {
+      rejectFirst(new Error("Network error"));
+    });
+    expect(latestState?.previewStatus).toBe("error");
+    expect(latestState?.action).toBeUndefined();
+
+    await act(async () => {
+      latestState?.retryPreview();
+    });
+    expect(latestState?.previewStatus).toBe("loading");
+
+    await act(async () => {
+      resolveSecond(makePreview({ join_rule: "Public", join_rule_raw: "public" }));
+    });
+    expect(latestState?.previewStatus).toBe("ready");
+    expect(latestState?.action?.kind).toBe("join");
   });
 
   it("applies post-knock state after switching away and returning while knock is in flight", async () => {
@@ -328,3 +369,19 @@ describe("useRoomReplacementAction race and account isolation", () => {
     expect(container.querySelector("button")?.disabled).toBe(false);
   });
 });
+
+function StateOnlyHarness({
+  clientId,
+  successorRoomId,
+  successorRoom,
+  onState,
+}: {
+  clientId: string;
+  successorRoomId: string | null;
+  successorRoom: RoomSummary | null;
+  onState: (state: RoomReplacementState) => void;
+}) {
+  const state = useRoomReplacementState({ clientId, successorRoomId, successorRoom });
+  onState(state);
+  return state.action ? <RoomReplacementActionControl action={state.action} size="sm" /> : null;
+}

@@ -31,6 +31,7 @@ import {
 import { useRoomStore } from "@/stores/room-store";
 import { useClientStore } from "@/stores/client-store";
 import { useRoomPermissions } from "@/features/permissions";
+import { RoomUpgradeBanner, useRoomReplacementState } from "@/features/rooms";
 import * as roomBridge from "@/core/bridge/rooms";
 import type { MemberInfo } from "@/core/types";
 import { localPart } from "@/shared/user-presentation";
@@ -152,20 +153,44 @@ export function VoiceRoomView({
     onOpenVoiceSettings = () => undefined,
 }: VoiceRoomViewProps) {
     const { t } = useTranslation();
-    const room = useRoomStore((state) =>
-        state.rooms.find((entry) => entry.room_id === roomId)
-    );
+    const activeClientId = useClientStore((s) => s.activeClientId);
+    const rooms = useRoomStore((state) => state.rooms);
+    const room = useMemo(() => {
+        if (activeClientId) {
+            const scoped = rooms.find(
+                (entry) => entry.client_id === activeClientId && entry.room_id === roomId,
+            );
+            if (scoped) return scoped;
+        }
+        return rooms.find((entry) => entry.room_id === roomId);
+    }, [activeClientId, roomId, rooms]);
     const clientId = room?.client_id ?? "";
     const roomName = room?.display_name ?? localPart(roomId);
+    const successorRoomId = room?.upgrade.successor_room_id ?? null;
+    const isReplaced = Boolean(successorRoomId);
+    const successorRoom = useMemo(
+        () => (successorRoomId && room
+            ? (rooms.find(
+                (entry) => entry.client_id === room.client_id && entry.room_id === successorRoomId,
+            ) ?? null)
+            : null),
+        [room, rooms, successorRoomId],
+    );
+    const replacement = useRoomReplacementState({
+        clientId,
+        successorRoomId: room?.membership === "Joined" ? successorRoomId : null,
+        successorRoom,
+    });
     const voice = useVoiceStore(useShallow((state) =>
         selectVoiceRoomPresentationState(state, roomId, clientId)
     ));
     const roomPermissions = useRoomPermissions(clientId, roomId, {
-        enabled: Boolean(clientId),
+        enabled: Boolean(clientId) && !isReplaced,
     });
-    const canJoinVoice = roomPermissions.status === "ready"
-        ? Boolean(roomPermissions.value.can_join_voice)
-        : true;
+    const canJoinVoice = !isReplaced
+        && (roomPermissions.status === "ready"
+            ? Boolean(roomPermissions.value.can_join_voice)
+            : true);
     const toggleMute = useCommandHandler(commandIds.voiceToggleMute);
     const toggleDeafen = useCommandHandler(commandIds.voiceToggleDeafen);
     const leaveVoiceCall = useCommandHandler(commandIds.voiceLeaveCall);
@@ -201,7 +226,7 @@ export function VoiceRoomView({
         roomId,
         members,
         myProfile,
-        enabled: !voice.sessionId && !voice.isLoading && Boolean(clientId),
+        enabled: !voice.sessionId && !voice.isLoading && !isReplaced && Boolean(clientId),
         onMissingMember: refreshMembers,
     });
 
@@ -431,6 +456,10 @@ export function VoiceRoomView({
                         error={voice.joinError}
                         canJoinVoice={canJoinVoice}
                         participants={previewParticipants}
+                        isReplaced={isReplaced}
+                        replacementAction={replacement.action}
+                        replacementPreviewStatus={replacement.previewStatus}
+                        onRetryReplacementPreview={replacement.retryPreview}
                     />
                 </div>
             );
@@ -515,79 +544,86 @@ export function VoiceRoomView({
         );
     };
 
+    const showActiveCallUpgradeBanner = Boolean((voice.sessionId || voice.isLoading) && isReplaced);
+
     return (
         <div className="flex h-full min-w-0 flex-1">
             {/* ── Voice pane — `group` drives all hover reveals ── */}
-            <div
-                ref={voicePaneRef}
-                className="group relative min-w-64 flex-1 overflow-hidden bg-background"
-            >
+            <div className="flex min-w-64 flex-1 flex-col overflow-hidden bg-background">
+                {showActiveCallUpgradeBanner && (
+                    <RoomUpgradeBanner replacementAction={replacement.action} />
+                )}
+                <div
+                    ref={voicePaneRef}
+                    className="group relative min-h-0 flex-1 overflow-hidden bg-background"
+                >
 
-                <UserMenuRoomContext.Provider value={roomId}>
-                    {renderVoiceStage()}
-                </UserMenuRoomContext.Provider>
-                {voice.isLoading && (
-                    <div
-                        className="pointer-events-none absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-warning/30 bg-background/90 px-3 py-1.5 text-sm font-medium text-warning-foreground shadow-lg backdrop-blur"
-                        aria-live="polite"
-                    >
-                        <Loader2
-                            className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                            aria-hidden="true"
-                        />
-                        {t("voice.status.connecting", { defaultValue: "Voice connecting" })}
-                    </div>
-                )}
-                <ScreenSharePerformanceNotice
-                    sessionId={voice.sessionId}
-                    isScreenSharing={isScreenSharing}
-                    suppressed={voice.isLoading}
-                    onOpenSettings={() => setScreenShareDialogOpen(true)}
-                />
-                <VoiceRoomHeaderOverlay
-                    roomName={roomName}
-                    e2eeEnabled={voice.e2eeEnabled}
-                    developerModeEnabled={developerMode.value}
-                    hasVideoTracks={hasVideoTracks}
-                    videoDebugEnabled={videoDebugOverlay.value}
-                    videoDebugLoading={videoDebugOverlay.isLoading}
-                    chatAvailable={chatContent !== undefined}
-                    showChat={showChat}
-                    onOpenRoomSettings={onOpenRoomSettings ? () => onOpenRoomSettings(roomId) : undefined}
-                    onToggleVideoDebug={() => {
-                        void videoDebugOverlay.setValue(!videoDebugOverlay.value);
-                    }}
-                    onToggleChat={() => setShowChat((value) => !value)}
-                />
-                {(voice.sessionId || voice.isLoading) && (
-                    <VoiceRoomControlOverlay
-                        clientId={clientId}
-                        roomId={roomId}
-                        canPublishData={voice.nativeMedia?.can_publish_data ?? true}
-                        soundboardPolicy={voice.nativeMedia?.soundboard_policy ?? null}
-                        hasNonMsc4577Peers={voice.nativeMedia?.has_non_msc4577_peers ?? false}
-                        connectionPending={voice.isLoading}
-                        mediaError={mediaError}
-                        localMuted={localMuted}
-                        isDeafened={isDeafened}
+                    <UserMenuRoomContext.Provider value={roomId}>
+                        {renderVoiceStage()}
+                    </UserMenuRoomContext.Provider>
+                    {voice.isLoading && (
+                        <div
+                            className="pointer-events-none absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-warning/30 bg-background/90 px-3 py-1.5 text-sm font-medium text-warning-foreground shadow-lg backdrop-blur"
+                            aria-live="polite"
+                        >
+                            <Loader2
+                                className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                                aria-hidden="true"
+                            />
+                            {t("voice.status.connecting", { defaultValue: "Voice connecting" })}
+                        </div>
+                    )}
+                    <ScreenSharePerformanceNotice
+                        sessionId={voice.sessionId}
                         isScreenSharing={isScreenSharing}
-                        isScreenSharingPending={isScreenSharingPending}
-                        isCameraSharing={isCameraSharing}
-                        isCameraSharingPending={isCameraSharingPending}
-                        focusedStopWatchingStream={focusedStopWatchingStream}
-                        onToggleMute={toggleMute}
-                        onToggleDeafen={toggleDeafen}
-                        onToggleScreenShare={() => setScreenShareDialogOpen(true)}
-                        onChangeScreenShareSettings={() => setScreenShareDialogOpen(true)}
-                        onOpenVoiceSettings={onOpenVoiceSettings}
-                        onStopScreenShare={() => void setScreenSharing(false)}
-                        onToggleCamera={() => {
-                            void setCameraSharing(!isCameraSharing);
-                        }}
-                        onLeave={leaveVoiceCall}
-                        onStopWatchingFocusedStream={handleStopWatchingFocusedStream}
+                        suppressed={voice.isLoading}
+                        onOpenSettings={() => setScreenShareDialogOpen(true)}
                     />
-                )}
+                    <VoiceRoomHeaderOverlay
+                        roomName={roomName}
+                        e2eeEnabled={voice.e2eeEnabled}
+                        developerModeEnabled={developerMode.value}
+                        hasVideoTracks={hasVideoTracks}
+                        videoDebugEnabled={videoDebugOverlay.value}
+                        videoDebugLoading={videoDebugOverlay.isLoading}
+                        chatAvailable={chatContent !== undefined}
+                        showChat={showChat}
+                        onOpenRoomSettings={onOpenRoomSettings ? () => onOpenRoomSettings(roomId) : undefined}
+                        onToggleVideoDebug={() => {
+                            void videoDebugOverlay.setValue(!videoDebugOverlay.value);
+                        }}
+                        onToggleChat={() => setShowChat((value) => !value)}
+                    />
+                    {(voice.sessionId || voice.isLoading) && (
+                        <VoiceRoomControlOverlay
+                            clientId={clientId}
+                            roomId={roomId}
+                            canPublishData={voice.nativeMedia?.can_publish_data ?? true}
+                            soundboardPolicy={voice.nativeMedia?.soundboard_policy ?? null}
+                            hasNonMsc4577Peers={voice.nativeMedia?.has_non_msc4577_peers ?? false}
+                            connectionPending={voice.isLoading}
+                            mediaError={mediaError}
+                            localMuted={localMuted}
+                            isDeafened={isDeafened}
+                            isScreenSharing={isScreenSharing}
+                            isScreenSharingPending={isScreenSharingPending}
+                            isCameraSharing={isCameraSharing}
+                            isCameraSharingPending={isCameraSharingPending}
+                            focusedStopWatchingStream={focusedStopWatchingStream}
+                            onToggleMute={toggleMute}
+                            onToggleDeafen={toggleDeafen}
+                            onToggleScreenShare={() => setScreenShareDialogOpen(true)}
+                            onChangeScreenShareSettings={() => setScreenShareDialogOpen(true)}
+                            onOpenVoiceSettings={onOpenVoiceSettings}
+                            onStopScreenShare={() => void setScreenSharing(false)}
+                            onToggleCamera={() => {
+                                void setCameraSharing(!isCameraSharing);
+                            }}
+                            onLeave={leaveVoiceCall}
+                            onStopWatchingFocusedStream={handleStopWatchingFocusedStream}
+                        />
+                    )}
+                </div>
             </div>
 
             {/* ── Chat panel ── */}

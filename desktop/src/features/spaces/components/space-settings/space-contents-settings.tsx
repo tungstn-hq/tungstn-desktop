@@ -24,10 +24,18 @@ import {
   type SpaceSummary,
 } from "@/core/types";
 import { SettingsPanel, SettingsPanelHeading } from "@/shared/settings-shell";
+import { useRoomStore } from "@/stores/room-store";
+import { useSpaceStore } from "@/stores/space-store";
 import { SpaceContentsRow } from "../../contents/components/space-contents-row";
 import { useSpaceContents } from "../../contents/controller/use-space-contents";
+import {
+  buildSpaceUpgradeLookup,
+  getSpaceChildReplacement,
+  type SpaceChildReplacementInfo,
+} from "../../contents/model/space-room-upgrades";
 import type { VisibleSpaceRoomRow } from "../../contents/model/visible-space-rows";
 import { AddSpaceChildrenDialog } from "../../management/add-space-children-dialog";
+import { updateSpaceChildLink } from "../../management/update-space-child-links";
 import { ErrorNotice, LoadingNotice } from "./space-settings-shared";
 
 export function SpaceContentsSettings({
@@ -38,12 +46,15 @@ export function SpaceContentsSettings({
   settings: SpaceSettingsState | null;
 }) {
   const { t } = useTranslation();
+  const rooms = useRoomStore((state) => state.rooms);
+  const spaces = useSpaceStore((state) => state.spaces);
   const { controller, snapshot } = useSpaceContents(
     space.client_id,
     space.space_id,
   );
   const [addOpen, setAddOpen] = useState(false);
   const [actingChildId, setActingChildId] = useState<string | null>(null);
+  const [updatingChildId, setUpdatingChildId] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] =
     useState<VisibleSpaceRoomRow | null>(null);
   const [errorByChildId, setErrorByChildId] =
@@ -55,6 +66,14 @@ export function SpaceContentsSettings({
           item.kind === "room" && item.level === 1,
       ) ?? [],
     [snapshot?.items],
+  );
+  const directChildIdSet = useMemo(
+    () => new Set(children.map((child) => child.room.room_id)),
+    [children],
+  );
+  const upgradeLookup = useMemo(
+    () => buildSpaceUpgradeLookup(space.client_id, rooms, spaces),
+    [rooms, space.client_id, spaces],
   );
   const roomCount = children.filter(
     (child) => child.room.room_type !== RoomType.Space,
@@ -100,6 +119,35 @@ export function SpaceContentsSettings({
     }
   };
 
+  const handleUpdateLink = async (
+    row: VisibleSpaceRoomRow,
+    replacement: SpaceChildReplacementInfo,
+  ) => {
+    if (!canEdit || actingChildId || updatingChildId) return;
+    const childId = row.room.room_id;
+    setUpdatingChildId(childId);
+    setErrorByChildId((current) => {
+      const next = new Map(current);
+      next.delete(childId);
+      return next;
+    });
+    try {
+      await updateSpaceChildLink({
+        clientId: space.client_id,
+        parentSpaceId: space.space_id,
+        oldChildId: childId,
+        successorId: replacement.successorId,
+        successorAlreadyInBranch: replacement.successorAlreadyInBranch,
+      });
+      await controller.reset(space.space_id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setErrorByChildId((current) => new Map(current).set(childId, message));
+    } finally {
+      setUpdatingChildId(null);
+    }
+  };
+
   let contents: ReactNode;
   if (snapshot.rootLoading && children.length === 0) {
     contents = <LoadingNotice />;
@@ -128,18 +176,31 @@ export function SpaceContentsSettings({
   } else {
     contents = (
       <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        {children.map((child) => (
-          <SpaceContentsRow
-            key={child.key}
-            variant="manage"
-            busy={actingChildId === child.room.room_id}
-            canRemove={canEdit}
-            clientId={space.client_id}
-            error={errorByChildId.get(child.room.room_id)}
-            row={child}
-            onRemove={setRemoveTarget}
-          />
-        ))}
+        {children.map((child) => {
+          const replacement = getSpaceChildReplacement(
+            child.room.room_id,
+            directChildIdSet,
+            upgradeLookup,
+          );
+          return (
+            <SpaceContentsRow
+              key={child.key}
+              variant="manage"
+              busy={actingChildId === child.room.room_id}
+              canRemove={canEdit}
+              canUpdateLink={canEdit}
+              clientId={space.client_id}
+              error={errorByChildId.get(child.room.room_id)}
+              replacement={replacement}
+              row={child}
+              updating={updatingChildId === child.room.room_id}
+              onRemove={setRemoveTarget}
+              onUpdateLink={(targetRow, targetReplacement) => {
+                void handleUpdateLink(targetRow, targetReplacement);
+              }}
+            />
+          );
+        })}
       </div>
     );
   }

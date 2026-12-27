@@ -3023,6 +3023,16 @@
       },
       "loading": "",
       "noMatches": "読み込み済みの項目の中に、条件に一致するものはありません。",
+      "outdatedLinks": {
+        "description_other": "",
+        "joinFirst_other": "",
+        "partialDescription_other": "",
+        "title_other": "",
+        "updateAction_other": "",
+        "updateAvailable": "",
+        "updateFailed": "",
+        "updating": ""
+      },
       "partialResults": "検索対象は読み込み済みの階層のみです。さらに検索するには階層を展開または読み込んでください。",
       "preview": {
         "acceptInvite": "招待を承諾",
@@ -3057,6 +3067,7 @@
         "space": "スペース",
         "working": "処理中…"
       },
+      "replaced": "",
       "roomsTitle": "",
       "search": {
         "clear": "",
@@ -3224,15 +3235,20 @@
         "space": "サブスペース"
       },
       "empty": "このスペースにはまだ公開されているルームがありません。",
+      "joinReplacementToUpdate": "",
       "removeChild": "スペースから削除",
       "removeDialog": {
         "description": "{{parent}} から {{child}} を削除しますか？関連付けのみが解除され、ルームやスペース自体は削除されません。",
         "submit": "削除",
         "title": "スペースから削除"
       },
+      "replacedBy": "",
+      "replacementAlreadyLinked": "",
       "rooms": "ルーム",
       "spaceId": "スペース ID",
-      "subspaces": "サブスペース"
+      "subspaces": "サブスペース",
+      "updateLink": "",
+      "updatingLink": ""
     },
     "general": {
       "avatar": {
@@ -4123,10 +4139,14 @@
       "stopWatching": ""
     },
     "preJoin": {
+      "checkingReplacement": "",
       "manyParticipants_other": "{{count}}人が通話に参加中",
       "moreParticipants_other": "他 {{count}}人",
       "noPermission": "現在のロールにはこのルームの通話に参加する権限がありません。",
       "oneParticipant": "{{name}} が通話に参加中",
+      "replacedDescription": "",
+      "replacementCheckFailed": "",
+      "replacementUnavailable": "",
       "twoParticipants": "{{first}} と {{second}} が通話に参加中"
     },
     "room": {

@@ -22,11 +22,17 @@ import type {
   SpaceBranchSnapshot,
 } from "@/core/types";
 import { RoomType } from "@/core/types";
+import { launchRoom } from "@/test/launch-fixtures";
 import {
   SpaceContentsController,
   type SpaceBranchApi,
   type SpaceContentsControllerSnapshot,
 } from "../controller/space-contents-controller";
+import {
+  buildSpaceUpgradeLookup,
+  type OutdatedSpaceChild,
+  type SpaceUpgradeLookup,
+} from "../model/space-room-upgrades";
 import type { VisibleSpaceRoomRow } from "../model/visible-space-rows";
 import { spacePathKey } from "../model/space-navigation-path";
 import { SpaceContentsSurface } from "./space-contents-surface";
@@ -77,6 +83,7 @@ function branch(
 }
 
 function SurfaceHarness({
+  canEditChildren,
   controller,
   fallbackJoinedRows,
   initialSnapshot,
@@ -85,8 +92,11 @@ function SurfaceHarness({
   onOpenPreview,
   onOpenRoom = vi.fn(),
   onOpenSpace = vi.fn(),
+  onUpdateOutdatedLinks,
   scrollContainerRef,
+  upgradeLookup,
 }: {
+  canEditChildren?: boolean;
   controller: SpaceContentsController;
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
   initialSnapshot: SpaceContentsControllerSnapshot;
@@ -98,12 +108,17 @@ function SurfaceHarness({
   ) => void;
   onOpenRoom?: (roomId: string) => void;
   onOpenSpace?: (row: VisibleSpaceRoomRow) => void;
+  onUpdateOutdatedLinks?: (
+    targets: readonly OutdatedSpaceChild[],
+  ) => Promise<Map<string, string>>;
   scrollContainerRef?: RefObject<HTMLElement | null>;
+  upgradeLookup?: SpaceUpgradeLookup | null;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   useEffect(() => controller.subscribe(setSnapshot), [controller]);
   return (
     <SpaceContentsSurface
+      canEditChildren={canEditChildren}
       clientId="alice@example.org"
       controller={controller}
       fallbackJoinedRows={fallbackJoinedRows}
@@ -117,11 +132,13 @@ function SurfaceHarness({
       ]}
       scrollContainerRef={scrollContainerRef}
       snapshot={snapshot}
+      upgradeLookup={upgradeLookup}
       onAdd={onAdd}
       onNavigateBreadcrumb={vi.fn()}
       onOpenPreview={onOpenPreview}
       onOpenRoom={onOpenRoom}
       onOpenSpace={onOpenSpace}
+      onUpdateOutdatedLinks={onUpdateOutdatedLinks}
     />
   );
 }
@@ -1374,6 +1391,126 @@ describe("SpaceContentsSurface", () => {
     const joinBtn = eligibleRow.querySelector("button");
     expect(joinBtn?.textContent).toBe("Join");
     expect(joinBtn?.disabled).toBe(false);
+  });
+
+  it("redirects superseded space rows to joined replacements, hides duplicates, and lets admins update outdated links", async () => {
+    const rootId = "!engineering:example.org";
+    const snapshot = branch(rootId, [
+      room("!old-voice:example.org", "De Stinkhoek", RoomType.VoipRoom, "Left"),
+      room("!dup-old:example.org", "General Old", RoomType.Default, "Joined"),
+      room("!dup-new:example.org", "General", RoomType.Default, "Joined"),
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => snapshot),
+      snapshot: vi.fn(async () => snapshot),
+      paginate: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    const upgradeLookup = buildSpaceUpgradeLookup(
+      "alice@example.org",
+      [
+        launchRoom({
+          client_id: "alice@example.org",
+          room_id: "!new-voice-v12",
+          display_name: "De Stinkhoek",
+          room_type: RoomType.VoipRoom,
+          membership: "Joined",
+          upgrade: {
+            predecessor_room_id: "!old-voice:example.org",
+            successor_room_id: null,
+            successor_reason: null,
+          },
+        }),
+        launchRoom({
+          client_id: "alice@example.org",
+          room_id: "!dup-old:example.org",
+          display_name: "General Old",
+          membership: "Joined",
+          upgrade: {
+            predecessor_room_id: null,
+            successor_room_id: "!dup-new:example.org",
+            successor_reason: null,
+          },
+        }),
+        launchRoom({
+          client_id: "alice@example.org",
+          room_id: "!dup-new:example.org",
+          display_name: "General",
+          membership: "Joined",
+        }),
+      ],
+      [],
+    );
+    const onOpenRoom = vi.fn();
+    const onUpdateOutdatedLinks = vi.fn(
+      async (_targets: readonly OutdatedSpaceChild[]) => new Map<string, string>(),
+    );
+    await controller.open();
+
+    // Non-admin view: duplicate hidden, stale-only opens replacement seamlessly with no admin banner.
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          canEditChildren: false,
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+          onOpenRoom,
+          upgradeLookup,
+        }),
+      );
+    });
+
+    let rows = Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    expect(rows).toHaveLength(2);
+    expect(container.textContent).not.toContain("General Old");
+    expect(container.textContent).not.toContain("points to an upgraded room");
+    expect(rows[0]!.textContent).toContain("Open");
+    expect(rows[0]!.textContent).not.toContain("Replaced");
+
+    await act(async () => {
+      rows[0]!.click();
+    });
+    expect(onOpenRoom).toHaveBeenCalledWith("!new-voice-v12");
+
+    // Admin view: shows Replaced badge on stale-only row + banner covering both outdated links.
+    await act(async () => {
+      root.render(
+        createElement(SurfaceHarness, {
+          canEditChildren: true,
+          controller,
+          initialSnapshot: controller.getSnapshot(),
+          onOpenPreview: vi.fn(),
+          onOpenRoom,
+          onUpdateOutdatedLinks,
+          upgradeLookup,
+        }),
+      );
+    });
+
+    rows = Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("Replaced");
+    expect(container.textContent).toContain("2 links in this space point to upgraded rooms.");
+
+    const updateBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.includes("Update links"),
+    );
+    expect(updateBtn).not.toBeUndefined();
+
+    await act(async () => {
+      updateBtn!.click();
+    });
+    expect(onUpdateOutdatedLinks).toHaveBeenCalledTimes(1);
+    expect(
+      onUpdateOutdatedLinks.mock.calls[0]?.[0].map((target) => target.row.room.room_id),
+    ).toEqual(["!old-voice:example.org", "!dup-old:example.org"]);
   });
 
 });
