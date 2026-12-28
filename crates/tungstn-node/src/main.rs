@@ -6,13 +6,6 @@
         reason = "macOS compact-unwind metadata exceeds 16 MiB in the Matrix SDK debug/test binary; linker falls back to DWARF __eh_frame unwinding"
     )
 )]
-#![cfg_attr(
-    test,
-    allow(
-        clippy::large_futures,
-        reason = "dispatcher test fixtures retain the expanded Matrix SDK command future"
-    )
-)]
 
 //! tungstn-node — stdio JSON-RPC sidecar for Electron.
 //!

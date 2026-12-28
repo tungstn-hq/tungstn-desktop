@@ -23,7 +23,7 @@ pub enum Av1Error {
 
 #[derive(Default)]
 pub struct Av1Samples {
-    parser: Parser,
+    parser: Option<Box<Parser>>,
     sequence: Option<Vec<u8>>,
 }
 
@@ -54,6 +54,7 @@ impl Av1Samples {
         }
         bytes.extend_from_slice(sample);
         validate_av1(&bytes, keyframe)?;
+        let parser = self.parser.get_or_insert_with(Box::default);
         let mut offset = 0;
         let mut header = None;
         let mut tiles = false;
@@ -61,8 +62,7 @@ impl Av1Samples {
         let mut sequence_seen = false;
         let mut sequence_dimensions = None;
         while offset < bytes.len() {
-            let ObuAction::Process(obu) = self
-                .parser
+            let ObuAction::Process(obu) = parser
                 .read_obu(&bytes[offset..])
                 .map_err(Av1Error::Parser)?
             else {
@@ -72,7 +72,7 @@ impl Av1Samples {
             if length == 0 || length > bytes.len() - offset {
                 return Err(Av1Error::InvalidAv1);
             }
-            match timing::parse_obu(&mut self.parser, obu)? {
+            match timing::parse_obu(parser, obu)? {
                 ParsedObu::SequenceHeader(sequence) => {
                     // One configuration precedes one displayed frame. A later/duplicate sequence
                     // must not overwrite the configuration-change decision for this access unit.
@@ -164,7 +164,7 @@ impl Av1Samples {
                 resolution.height()
             )));
         }
-        self.parser
+        parser
             .ref_frame_update(&header)
             .map_err(|_| Av1Error::InvalidAv1)?;
         Ok((bytes.freeze(), changed))
@@ -367,5 +367,10 @@ mod tests {
                 .access_unit(&KEY[15..], Some(&config), true, resolution)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn av1_samples_stays_compact_on_stack() {
+        assert!(std::mem::size_of::<Av1Samples>() <= 64);
     }
 }

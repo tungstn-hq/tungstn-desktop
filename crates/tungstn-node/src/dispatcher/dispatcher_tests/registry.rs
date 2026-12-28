@@ -434,3 +434,11 @@ async fn migrated_request_dtos_preserve_anonymous_sequence_errors() {
     drop(state);
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+#[test]
+fn dispatch_future_stays_pointer_sized() {
+    assert_eq!(
+        std::mem::size_of::<crate::command_registry::DispatchFuture<'_>>(),
+        2 * std::mem::size_of::<usize>()
+    );
+}

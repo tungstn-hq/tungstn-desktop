@@ -20,8 +20,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::command_registry::{CommandSpec, CommandSpecSlice, collect_command_specs};
-use crate::error::{CommandError, Result};
+use crate::command_registry::{
+    CommandSpec, CommandSpecSlice, DispatchFuture, collect_command_specs, unknown_command,
+};
 use crate::state::AppState;
 
 const COMMAND_COUNT: usize = overview::COMMAND_SPECS.len()
@@ -53,39 +54,41 @@ pub(crate) fn owns(command: &str) -> bool {
     COMMAND_SPECS.iter().any(|spec| spec.id == command)
 }
 
-pub(crate) async fn dispatch(state: &Arc<AppState>, command: &str, args: Value) -> Result<Value> {
+pub(crate) fn dispatch<'a>(
+    state: &'a Arc<AppState>,
+    command: &str,
+    args: Value,
+) -> DispatchFuture<'a> {
     if overview::owns(command) {
-        return overview::dispatch(state, command, args).await;
+        return overview::dispatch(state, command, args);
     }
     if messaging::owns(command) {
-        return messaging::dispatch(state, command, args).await;
+        return messaging::dispatch(state, command, args);
     }
     if moderation::owns(command) {
-        return moderation::dispatch(state, command, args).await;
+        return moderation::dispatch(state, command, args);
     }
     if lifecycle::owns(command) {
-        return lifecycle::dispatch(state, command, args).await;
+        return lifecycle::dispatch(state, command, args);
     }
     if access::owns(command) {
-        return access::dispatch(state, command, args).await;
+        return access::dispatch(state, command, args);
     }
     if integrations::owns(command) {
-        return integrations::dispatch(state, command, args).await;
+        return integrations::dispatch(state, command, args);
     }
     if discovery::owns(command) {
-        return discovery::dispatch(state, command, args).await;
+        return discovery::dispatch(state, command, args);
     }
     if timeline::owns(command) {
-        return timeline::dispatch(state, command, args).await;
+        return timeline::dispatch(state, command, args);
     }
     if emoticons::owns(command) {
-        return emoticons::dispatch(state, command, args).await;
+        return emoticons::dispatch(state, command, args);
     }
     if soundboard::owns(command) {
-        return soundboard::dispatch(state, command, args).await;
+        return soundboard::dispatch(state, command, args);
     }
 
-    Err(CommandError::invalid_arguments(format!(
-        "Unknown command: {command}"
-    )))
+    unknown_command(command)
 }

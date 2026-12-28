@@ -80,8 +80,8 @@ mod imp {
 
     /// Thin dispatcher over native D3D11 NVENC and the untouched Media Foundation hardware MFT.
     pub(crate) enum Encoder {
-        Nvenc(NvencD3D11Encoder),
-        MediaFoundation(MfEncoder),
+        Nvenc(Box<NvencD3D11Encoder>),
+        MediaFoundation(Box<MfEncoder>),
     }
 
     impl Encoder {
@@ -90,7 +90,8 @@ mod imp {
             config: EncoderConfig,
             output: Arc<EncoderOutput<WindowsVideoError>>,
         ) -> Result<Self, WindowsVideoError> {
-            NvencD3D11Encoder::new(gpu, config, output).map(Self::Nvenc)
+            NvencD3D11Encoder::new(gpu, config, output)
+                .map(|encoder| Self::Nvenc(Box::new(encoder)))
         }
 
         pub fn new_mf(
@@ -98,7 +99,8 @@ mod imp {
             config: EncoderConfig,
             output: Arc<EncoderOutput<WindowsVideoError>>,
         ) -> Result<Self, WindowsVideoError> {
-            MfEncoder::new(gpu, config, output).map(Self::MediaFoundation)
+            MfEncoder::new(gpu, config, output)
+                .map(|encoder| Self::MediaFoundation(Box::new(encoder)))
         }
 
         pub fn can_admit(&self) -> bool {
@@ -117,7 +119,7 @@ mod imp {
 
         pub fn as_nvenc(&self) -> Option<&NvencD3D11Encoder> {
             match self {
-                Self::Nvenc(nvenc) => Some(nvenc),
+                Self::Nvenc(nvenc) => Some(nvenc.as_ref()),
                 Self::MediaFoundation(_) => None,
             }
         }
@@ -769,5 +771,12 @@ mod tests {
             parse_windows_encoder_preference(Some("unknown")),
             WindowsEncoderPreference::Auto
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn encoder_enum_and_mf_encoder_stay_compact() {
+        assert!(std::mem::size_of::<imp::Encoder>() <= 32);
+        assert!(std::mem::size_of::<imp::MfEncoder>() <= 512);
     }
 }

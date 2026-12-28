@@ -9,6 +9,14 @@ use crate::error::{CommandError, Result};
 /// Legacy command policy: accept and discard any JSON argument value.
 pub(crate) type AcceptAnyArgs = serde::de::IgnoredAny;
 
+pub type DispatchFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value>> + Send + 'a>>;
+
+pub(crate) fn unknown_command<'a>(command: &str) -> DispatchFuture<'a> {
+    let error = CommandError::invalid_arguments(format!("Unknown command: {command}"));
+    Box::pin(std::future::ready(Err(error)))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CommandVisibility {
     Public,
@@ -271,25 +279,33 @@ macro_rules! declare_mixed_commands {
             )+
         }
 
-        pub(crate) async fn dispatch(
-            state: &std::sync::Arc<$crate::state::AppState>,
+        pub(crate) fn dispatch<'a>(
+            state: &'a std::sync::Arc<$crate::state::AppState>,
             command: &str,
             args: serde_json::Value,
-        ) -> $crate::error::Result<serde_json::Value> {
+        ) -> $crate::command_registry::DispatchFuture<'a> {
             match command {
                 $(
                     $id => {
-                        let request: $request_type = $crate::command_registry::decode(args)?;
-                        let response: $crate::error::Result<$response_type> =
-                            $crate::command_registry::invoke_registry_handler!(
-                                $mode, $handler, state, request
-                            );
-                        response.map($crate::command_registry::encode)
+                        #[inline(never)]
+                        fn invoke<'a>(
+                            state: &'a std::sync::Arc<$crate::state::AppState>,
+                            args: serde_json::Value,
+                        ) -> $crate::command_registry::DispatchFuture<'a> {
+                            Box::pin(async move {
+                                let request: $request_type =
+                                    $crate::command_registry::decode(args)?;
+                                let response: $crate::error::Result<$response_type> =
+                                    $crate::command_registry::invoke_registry_handler!(
+                                        $mode, $handler, state, request
+                                    );
+                                response.map($crate::command_registry::encode)
+                            })
+                        }
+                        invoke(state, args)
                     }
                 )+
-                _ => Err($crate::error::CommandError::invalid_arguments(format!(
-                    "Unknown command: {command}"
-                ))),
+                _ => $crate::command_registry::unknown_command(command),
             }
         }
     };
