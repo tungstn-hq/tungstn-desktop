@@ -1,6 +1,6 @@
 import { useUserContextMenu } from "@/components/user-context-menu";
 import type { MouseEvent } from "react";
-import { ScreenShare } from "lucide-react";
+import { EyeOff, ScreenShare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AvatarSize } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { SoundboardAvatarToast } from "@/features/soundboard";
 import { colorFor } from "@/shared/user-presentation";
 import type { VoiceParticipantLiveMediaKind } from "../model/voice-participant-status";
-import type { VoiceVideoPublication } from "../state/voice-store";
+import { useVoiceStore, type VoiceVideoPublication } from "../state/voice-store";
 import { ParticipantVideo } from "./participant-video";
 import { StreamAudioControls } from "./stream-audio-controls";
 import type { TileData } from "./voice-room-participant-model";
@@ -104,8 +104,16 @@ export function ParticipantTile({
     );
     const setCaptureMuted = useRemoteParticipantAudioPreferenceStore((s) => s.setCaptureMuted);
     const setCaptureVolumePercent = useRemoteParticipantAudioPreferenceStore((s) => s.setCaptureVolumePercent);
+    const isLocalPreviewPaused = useVoiceStore((s) => s.isLocalPreviewPaused);
+    const setLocalPreviewPaused = useVoiceStore((s) => s.setLocalPreviewPaused);
     const participantIsSpeaking = nativeSessionId ? nativeSpeaking : isSpeaking;
     const showStreamAudioControls = Boolean(showVideo && !isLocal && userId && hasCaptureAudio);
+    const showPauseLocalPreviewOverlay = Boolean(
+        isLocal
+        && showVideo
+        && videoTrack?.source === "screen_share"
+        && !isLocalPreviewPaused,
+    );
 
     let nameplateMaxWidthClass = "max-w-[calc(100%-1.5rem)]";
     if (showStreamAudioControls && !avoidStageControlOverlay) {
@@ -174,6 +182,17 @@ export function ParticipantTile({
                     <StopWatchingStreamButton
                         stream={videoPublication}
                         onClick={onStopWatchingStream}
+                    />
+                </div>
+            )}
+            {showPauseLocalPreviewOverlay && (
+                <div className={cn(
+                    "pointer-events-none absolute inset-0 flex items-center justify-center bg-background/0 opacity-0 transition-all duration-150",
+                    "group-focus-within/tile:bg-background/15 group-focus-within/tile:opacity-100",
+                    "group-hover/tile:bg-background/15 group-hover/tile:opacity-100",
+                )}>
+                    <PauseLocalPreviewButton
+                        onClick={() => setLocalPreviewPaused(true)}
                     />
                 </div>
             )}
@@ -382,6 +401,40 @@ function StopWatchingStreamButton({ stream, compact = false, onClick }: StopWatc
                 <StopWatchingIcon stream={stream} className={compact ? "h-3 w-3" : "h-4 w-4"} />
                 <span className="font-medium leading-none">
                     Stop watching
+                </span>
+            </Button>
+        </SimpleTooltip>
+    );
+}
+
+interface PauseLocalPreviewButtonProps {
+    compact?: boolean;
+    onClick: () => void;
+}
+
+function PauseLocalPreviewButton({ compact = false, onClick }: PauseLocalPreviewButtonProps) {
+    function handleClick(event: MouseEvent<HTMLButtonElement>) {
+        event.stopPropagation();
+        onClick();
+    }
+
+    return (
+        <SimpleTooltip content="Pause preview">
+            <Button
+                type="button"
+                variant="secondary"
+                size={compact ? "sm" : "default"}
+                onClick={handleClick}
+                onKeyDown={(event) => event.stopPropagation()}
+                aria-label="Pause preview"
+                className={cn(
+                    "pointer-events-auto rounded-lg shadow-lg ring-1 ring-border/60 backdrop-blur-md",
+                    compact ? "h-7 px-2 text-xs" : "h-10 px-4",
+                )}
+            >
+                <EyeOff className={compact ? "h-3 w-3" : "h-4 w-4"} aria-hidden="true" />
+                <span className="font-medium leading-none">
+                    Pause preview
                 </span>
             </Button>
         </SimpleTooltip>

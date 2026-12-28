@@ -297,14 +297,30 @@ pub(crate) fn require_interactive(source: ScreenShareSource) -> Result<(), Windo
 }
 
 pub(crate) fn monotonic_us() -> Result<u64, WindowsVideoError> {
+    use std::sync::OnceLock;
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-    let (mut ticks, mut frequency) = (0, 0);
-    // SAFETY: valid scalar output pointers. WGC SystemRelativeTime uses the same QPC epoch.
+    static QPC_FREQUENCY: OnceLock<i64> = OnceLock::new();
+
+    let frequency = if let Some(&cached) = QPC_FREQUENCY.get() {
+        cached
+    } else {
+        let mut queried = 0_i64;
+        // SAFETY: valid scalar output pointer; QPC frequency is fixed at boot.
+        unsafe {
+            QueryPerformanceFrequency(&mut queried)?;
+        }
+        if queried <= 0 {
+            return Err(WindowsVideoError::InvalidConfiguration);
+        }
+        *QPC_FREQUENCY.get_or_init(|| queried)
+    };
+
+    let mut ticks = 0_i64;
+    // SAFETY: valid scalar output pointer. WGC SystemRelativeTime uses the same QPC epoch.
     unsafe {
         QueryPerformanceCounter(&mut ticks)?;
-        QueryPerformanceFrequency(&mut frequency)?;
     }
-    if ticks < 0 || frequency <= 0 {
+    if ticks < 0 {
         return Err(WindowsVideoError::InvalidConfiguration);
     }
     u64::try_from(ticks as u128 * 1_000_000 / frequency as u128)

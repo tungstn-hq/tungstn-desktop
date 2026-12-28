@@ -27,14 +27,15 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstn_media::{
-    EncodedAccessUnit, EncodedFrameReceiver, EncodedFrameType, VideoCodec, VideoResolution,
+    CodecConfigEpoch, EncodedAccessUnit, EncodedFrameReceiver, EncodedFrameType, VideoCodec,
+    VideoResolution,
     codec::{EncoderConfig, EncoderOutput, EncoderSession},
     encoded_frame_channel,
 };
 use tungstn_nvenc::{NvencCapabilities, av1_opt_in_enabled};
 use windows::{
     Graphics::Capture::GraphicsCaptureSession,
-    Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+    Win32::Graphics::{Direct3D11::ID3D11Texture2D, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM},
 };
 
 #[derive(Default, Debug)]
@@ -271,7 +272,18 @@ fn probe_nvenc(
         },
         output,
     )?;
-    let units = run_four_frame_probe(&gpu, &mut encoder, &mut receiver, resolution, true)?;
+    let units = match run_four_frame_probe(&gpu, &mut encoder, &mut receiver, resolution, true) {
+        Ok(units) => units,
+        Err(error) => {
+            if matches!(
+                error,
+                WindowsVideoError::DeviceLost | WindowsVideoError::Timeout
+            ) {
+                encoder.mark_poisoned();
+            }
+            return Err(error);
+        }
+    };
     Ok((encoder.implementation_id().to_owned(), units))
 }
 
@@ -296,6 +308,179 @@ fn probe_mf(codec: VideoCodec) -> Result<(String, Vec<EncodedAccessUnit>), Windo
     Ok((encoder.implementation_id().to_owned(), units))
 }
 
+struct ProbeContext<'a> {
+    gpu: &'a Gpu,
+    converter: Converter,
+    receiver: &'a mut EncodedFrameReceiver,
+    require_stable_epoch: bool,
+    initial_epoch: Option<CodecConfigEpoch>,
+}
+
+impl ProbeContext<'_> {
+    fn validate_unit(
+        &mut self,
+        unit: &EncodedAccessUnit,
+        timestamp: u64,
+        force_keyframe: bool,
+    ) -> Result<(), WindowsVideoError> {
+        let expected = if force_keyframe {
+            EncodedFrameType::Key
+        } else {
+            EncodedFrameType::Delta
+        };
+        if unit.frame_type() != expected || unit.timestamp().as_micros() != timestamp {
+            return Err(WindowsVideoError::EncoderUnavailable);
+        }
+        if let Some(first_epoch) = self.initial_epoch {
+            if self.require_stable_epoch && unit.codec_config_epoch() != first_epoch {
+                return Err(WindowsVideoError::EncoderUnavailable);
+            }
+        } else {
+            self.initial_epoch = Some(unit.codec_config_epoch());
+        }
+        Ok(())
+    }
+}
+
+fn upload_probe_bgra_texture(
+    gpu: &Gpu,
+    resolution: VideoResolution,
+    index: usize,
+) -> Result<ID3D11Texture2D, WindowsVideoError> {
+    let width = resolution.width();
+    let height = resolution.height();
+    if width == 0 || height == 0 {
+        return Err(WindowsVideoError::InvalidConfiguration);
+    }
+    let row_pitch = width
+        .checked_mul(4)
+        .ok_or(WindowsVideoError::InvalidConfiguration)?;
+    let pixel_count = usize::try_from(
+        width
+            .checked_mul(height)
+            .ok_or(WindowsVideoError::InvalidConfiguration)?,
+    )
+    .map_err(|_| WindowsVideoError::InvalidConfiguration)?;
+    let total_bytes = usize::try_from(
+        row_pitch
+            .checked_mul(height)
+            .ok_or(WindowsVideoError::InvalidConfiguration)?,
+    )
+    .map_err(|_| WindowsVideoError::InvalidConfiguration)?;
+    let width_usize =
+        usize::try_from(width).map_err(|_| WindowsVideoError::InvalidConfiguration)?;
+    let pixels = (0..pixel_count)
+        .flat_map(|pixel| {
+            [
+                // Low-frequency chroma remains measurable after 4:2:0 filtering.
+                ((pixel % width_usize) / 32 + index * 16) as u8,
+                ((pixel / width_usize) / 2) as u8,
+                180,
+                255,
+            ]
+        })
+        .collect::<Vec<_>>();
+    if pixels.len() != total_bytes {
+        return Err(WindowsVideoError::InvalidConfiguration);
+    }
+    let texture = gpu.texture(resolution, DXGI_FORMAT_B8G8R8A8_UNORM)?;
+    // SAFETY: `pixels` holds `row_pitch * height` tightly packed BGRA8 bytes covering every texel
+    // of `texture` (`resolution`). `UpdateSubresource` copies the data before returning; both
+    // NVENC (event query) and MF (`gpu.wait`) fence conversion completion before the probe frame
+    // finishes.
+    unsafe {
+        gpu.context
+            .UpdateSubresource(&texture, 0, None, pixels.as_ptr().cast(), row_pitch, 0);
+    }
+    Ok(texture)
+}
+
+fn probe_nvenc_frame(
+    ctx: &mut ProbeContext<'_>,
+    nvenc: &NvencD3D11Encoder,
+    texture: &ID3D11Texture2D,
+    timestamp: u64,
+    force_keyframe: bool,
+) -> Result<EncodedAccessUnit, WindowsVideoError> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    nvenc.poll()?;
+    while !nvenc.can_admit() {
+        nvenc.poll()?;
+        if nvenc.can_admit() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            nvenc.mark_poisoned();
+            return Err(WindowsVideoError::Timeout);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    let query = ctx.gpu.create_event_query()?;
+    let slot_idx = nvenc
+        .convert_sdr_into_free_slot(ctx.gpu, &ctx.converter, texture, Some(&query))?
+        .ok_or(WindowsVideoError::EncoderUnavailable)?;
+    if !nvenc.submit_slot(slot_idx, timestamp, force_keyframe)? {
+        return Err(WindowsVideoError::EncoderUnavailable);
+    }
+    let mut query_done = ctx.gpu.poll_event_query(&query)?;
+
+    // No extra input to unstick first-frame buffering. Also gates D3D11_QUERY_EVENT retirement
+    // on the same zero-copy async conversion path used by live WGC capture.
+    let mut received = None;
+    loop {
+        nvenc.poll()?;
+        if !query_done {
+            query_done = ctx.gpu.poll_event_query(&query)?;
+        }
+        if received.is_none()
+            && let Ok(unit) = ctx.receiver.try_recv()
+        {
+            ctx.validate_unit(&unit, timestamp, force_keyframe)?;
+            received = Some(unit);
+        }
+        if query_done && let Some(unit) = received.take() {
+            return Ok(unit);
+        }
+        if Instant::now() >= deadline {
+            nvenc.mark_poisoned();
+            return Err(WindowsVideoError::Timeout);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn probe_mf_frame(
+    ctx: &mut ProbeContext<'_>,
+    encoder: &mut Encoder,
+    texture: &ID3D11Texture2D,
+    timestamp: u64,
+    force_keyframe: bool,
+) -> Result<EncodedAccessUnit, WindowsVideoError> {
+    let converted = ctx.converter.convert(ctx.gpu, texture)?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !encoder.encode(&converted, timestamp, force_keyframe)? {
+        if Instant::now() >= deadline {
+            encoder.mark_poisoned();
+            return Err(WindowsVideoError::Timeout);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // No extra input to unstick first-frame buffering. This is also the quiet-source gate.
+    loop {
+        encoder.poll()?;
+        if let Ok(unit) = ctx.receiver.try_recv() {
+            ctx.validate_unit(&unit, timestamp, force_keyframe)?;
+            return Ok(unit);
+        }
+        if Instant::now() >= deadline {
+            encoder.mark_poisoned();
+            return Err(WindowsVideoError::Timeout);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Unified sequential single-session 4-frame live probe:
 /// 0: Key @ 2 Mbps / 60 fps
 /// 1: Delta @ 2 Mbps / 60 fps
@@ -309,8 +494,17 @@ fn run_four_frame_probe(
     require_stable_epoch: bool,
 ) -> Result<Vec<EncodedAccessUnit>, WindowsVideoError> {
     let converter = Converter::new(gpu, resolution, resolution)?;
+    if let Some(nvenc) = encoder.as_nvenc() {
+        nvenc.attach_converter_views(gpu, &converter)?;
+    }
+    let mut ctx = ProbeContext {
+        gpu,
+        converter,
+        receiver,
+        require_stable_epoch,
+        initial_epoch: None,
+    };
     let mut units = Vec::with_capacity(4);
-    let mut initial_epoch = None;
 
     for index in 0..4 {
         if index == 2 {
@@ -319,62 +513,15 @@ fn run_four_frame_probe(
         if index == 3 {
             encoder.set_rate(2_000_000, 59_940)?;
         }
-        let pixels = (0..640 * 360)
-            .flat_map(|pixel| {
-                [
-                    // Low-frequency chroma remains measurable after 4:2:0 filtering.
-                    ((pixel % 640) / 32 + index * 16) as u8,
-                    ((pixel / 640) / 2) as u8,
-                    180,
-                    255,
-                ]
-            })
-            .collect::<Vec<_>>();
-        let texture = gpu.texture(resolution, DXGI_FORMAT_B8G8R8A8_UNORM)?;
-        // SAFETY: immutable tightly packed BGRA data covers every texel. UpdateSubresource
-        // copies the data before returning; conversion explicitly waits for GPU completion.
-        unsafe {
-            gpu.context
-                .UpdateSubresource(&texture, 0, None, pixels.as_ptr().cast(), 640 * 4, 0);
-        }
-        let converted = converter.convert(gpu, &texture)?;
+        let texture = upload_probe_bgra_texture(ctx.gpu, resolution, index)?;
         let timestamp = 1_000_000 + index as u64 * 33_333;
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !encoder.encode(&converted, timestamp, index == 0 || index == 2)? {
-            if Instant::now() >= deadline {
-                encoder.mark_poisoned();
-                return Err(WindowsVideoError::Timeout);
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        // No extra input to unstick first-frame buffering. This is also the quiet-source gate.
-        loop {
-            encoder.poll()?;
-            if let Ok(unit) = receiver.try_recv() {
-                let expected = if index == 0 || index == 2 {
-                    EncodedFrameType::Key
-                } else {
-                    EncodedFrameType::Delta
-                };
-                if unit.frame_type() != expected || unit.timestamp().as_micros() != timestamp {
-                    return Err(WindowsVideoError::EncoderUnavailable);
-                }
-                if let Some(first_epoch) = initial_epoch {
-                    if require_stable_epoch && unit.codec_config_epoch() != first_epoch {
-                        return Err(WindowsVideoError::EncoderUnavailable);
-                    }
-                } else {
-                    initial_epoch = Some(unit.codec_config_epoch());
-                }
-                units.push(unit);
-                break;
-            }
-            if Instant::now() >= deadline {
-                encoder.mark_poisoned();
-                return Err(WindowsVideoError::Timeout);
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let force_keyframe = index == 0 || index == 2;
+        let unit = if let Some(nvenc) = encoder.as_nvenc() {
+            probe_nvenc_frame(&mut ctx, nvenc, &texture, timestamp, force_keyframe)?
+        } else {
+            probe_mf_frame(&mut ctx, encoder, &texture, timestamp, force_keyframe)?
+        };
+        units.push(unit);
         encoder.complete()?;
     }
     encoder.complete()?;

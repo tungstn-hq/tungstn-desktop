@@ -1,9 +1,32 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BrowserWindow } from "electron";
 
-vi.mock("electron", () => ({ sharedTexture: {} }));
+const electronMocks = vi.hoisted(() => ({
+  getGPUInfo: vi.fn<() => Promise<unknown>>(async () => ({})),
+  importSharedTexture: vi.fn(),
+  sendSharedTexture: vi.fn(async () => undefined),
+  ipcOn: vi.fn(),
+  ipcRemoveListener: vi.fn(),
+}));
+
+vi.mock("electron", () => ({
+  app: {
+    getGPUInfo: electronMocks.getGPUInfo,
+    isPackaged: true,
+  },
+  ipcMain: {
+    on: electronMocks.ipcOn,
+    removeListener: electronMocks.ipcRemoveListener,
+  },
+  sharedTexture: {
+    importSharedTexture: electronMocks.importSharedTexture,
+    sendSharedTexture: electronMocks.sendSharedTexture,
+  },
+}));
 
 import {
   BoundedPresentationPump,
+  NativeVideoPresentationService,
   activeGpuIdentity,
   isImportableNativeFrame,
   linuxColorSpace,
@@ -263,5 +286,140 @@ describe("Windows CPU presentation contract", () => {
     expect(isImportableNativeFrame({ ...frame(), ioSurface: Buffer.alloc(8) })).toBe(false);
     expect(isImportableNativeFrame({ ...frame(), rotationDegrees: 45 })).toBe(false);
     expect(isImportableNativeFrame({ ...frame(), width: 4096, height: 2160 })).toBe(false);
+  });
+});
+
+describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () => {
+  const originalPlatform = process.platform;
+
+  afterEach(() => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: originalPlatform,
+    });
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  function makeWindowsAddon() {
+    let onFrame: ((frame: NativePresentationFrame) => void) | null = null;
+    const release = vi.fn();
+    const rejectImport = vi.fn();
+    const close = vi.fn();
+    const setExpectedPid = vi.fn();
+
+    class FakeWindowsReceiver {
+      readonly pipePath = "\\\\.\\pipe\\tungstn-test";
+      setExpectedPid = setExpectedPid;
+      release = release;
+      rejectImport = rejectImport;
+      close = close;
+      start(callback: (frame: NativePresentationFrame) => void) {
+        onFrame = callback;
+      }
+    }
+
+    return {
+      addon: {
+        isWindowsPresentationSupported: () => true,
+        WindowsPresentationReceiver: FakeWindowsReceiver,
+        isLinuxPresentationSupported: () => false,
+        LinuxPresentationReceiver: FakeWindowsReceiver,
+        isMacosPresentationSupported: () => false,
+        MacosPresentationReceiver: FakeWindowsReceiver,
+      },
+      emitFrame: (frame: NativePresentationFrame) => onFrame?.(frame),
+      release,
+      rejectImport,
+    };
+  }
+
+  it("collects active GPU identity on win32 into sidecarEnvironment and rejects failed Windows imports", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    electronMocks.getGPUInfo.mockResolvedValueOnce({
+      gpuDevice: [{ active: true, vendorId: 0x10de, deviceId: 0x2684 }],
+    });
+    electronMocks.importSharedTexture.mockImplementationOnce(() => {
+      throw new Error("DXGI cross-adapter import failed");
+    });
+
+    const { addon, emitFrame, release, rejectImport } = makeWindowsAddon();
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        isCrashed: () => false,
+        isDestroyed: () => false,
+        isLoadingMainFrame: () => false,
+        mainFrame: { detached: false, isDestroyed: () => false },
+      },
+    } as unknown as BrowserWindow;
+
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => mainWindow,
+      isRendererReady: () => true,
+      loadAddon: () => addon,
+    });
+
+    try {
+      await service.start();
+      expect(service.sidecarEnvironment()).toMatchObject({
+        TUNGSTN_PRESENTATION_PIPE: "\\\\.\\pipe\\tungstn-test",
+        TUNGSTN_PRESENTATION_GPU_DEVICE: "pci:10de:2684",
+      });
+
+      emitFrame(nativeFrame({
+        platform: "windows",
+        formatNamespace: "dxgi",
+        ioSurface: undefined,
+        ntHandle: Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+        adapterLuid: "00000000000123de",
+        pixelFormat: "bgra",
+        sourcePixelFormat: 87,
+        surfacePixelFormat: 87,
+        zeroCpuReadback: true,
+        preparationPath: "direct",
+        frameToken: "1:99",
+        color: { primaries: 1, transfer: 13, matrix: 0, fullRange: true },
+      }));
+
+      await vi.waitFor(() => expect(rejectImport).toHaveBeenCalledWith("1:99"));
+      expect(release).not.toHaveBeenCalled();
+    } finally {
+      service.close();
+    }
+  });
+
+  it("bounds win32 GPU info startup query to 500 ms when app.getGPUInfo hangs", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    electronMocks.getGPUInfo.mockReturnValueOnce(new Promise(() => undefined));
+
+    const { addon } = makeWindowsAddon();
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => null,
+      isRendererReady: () => false,
+      loadAddon: () => addon,
+    });
+
+    try {
+      let settled = false;
+      const startPromise = service.start().then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await startPromise;
+      expect(settled).toBe(true);
+      expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBeUndefined();
+    } finally {
+      service.close();
+    }
   });
 });

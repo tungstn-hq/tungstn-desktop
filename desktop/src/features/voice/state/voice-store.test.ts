@@ -850,4 +850,24 @@ describe("voice-store native sessions", () => {
       expect(state.data.activePipStreamKey).toBe(aliceKey);
     }
   });
+
+  it("tracks session-scoped isLocalPreviewPaused and resets it on leave, join, and session end", async () => {
+    bridgeMocks.joinRoomVoice.mockResolvedValue(nativeJoinResult());
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+
+    await useVoiceStore.getState().joinRoom("client-1", "!voice:example.org");
+    useVoiceStore.getState().setLocalPreviewPaused(true);
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(true);
+
+    await useVoiceStore.getState().leaveCall();
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+
+    useVoiceStore.getState().setLocalPreviewPaused(true);
+    await useVoiceStore.getState().joinRoom("client-1", "!voice:example.org");
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+
+    useVoiceStore.getState().setLocalPreviewPaused(true);
+    useVoiceStore.getState().applySessionEnded("session-1");
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+  });
 });

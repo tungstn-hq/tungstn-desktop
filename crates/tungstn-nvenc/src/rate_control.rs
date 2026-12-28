@@ -6,9 +6,15 @@ use crate::{error::NvencError, ffi::sys};
 
 /// Pixel threshold above which primary preset steps down from P4 to P3 (1440p).
 const QHD_PIXELS: u64 = 2560 * 1440;
-/// Pixel threshold at which high-framerate (`>= 50 fps`) streams switch to ULL single-pass P1 (4K).
+/// Pixel threshold (~90.4% of 4K, covering maximized 4K windows down to 3840×1954) at which
+/// high-framerate (`>= 50 fps`) streams switch directly to ULL single-pass P1.
+const NEAR_UHD_PIXELS: u64 = 7_500_000;
+/// Pixel threshold above which streams switch directly to ULL single-pass P1 at any framerate (4K).
 const UHD_PIXELS: u64 = 3840 * 2160;
-/// Frame-rate threshold in millihertz above which 4K streams switch to ULL single-pass P1 (covers 4K50/59.94/60+).
+/// Pixel-rate threshold in pixels × millihertz (400 MP/s) at which streams switch directly to ULL
+/// single-pass P1 (covering 1440p120, ultrawide 3440×1440@120, 5120×1440@60, etc.).
+const ULL_PIXEL_RATE_MILLIHERTZ: u128 = 400_000_000_000;
+/// Frame-rate threshold in millihertz above which near-4K/4K streams switch to ULL single-pass P1 (covers 4K50/59.94/60+).
 const HIGH_FPS_UHD_MHZ: u32 = 50_000;
 /// Frame-rate threshold in millihertz for 60 fps.
 const SIXTY_FPS_MHZ: u32 = 60_000;
@@ -34,18 +40,23 @@ pub(crate) struct PresetPlan {
 
 /// Selects the primary and fallback preset/tuning/multi-pass plan for a resolution and FPS.
 ///
-/// - `< 4K50` (including `<= 1440p60` and `4K30`): Primary is `LOW_LATENCY` +
+/// - Below the ULL threshold (`<= 1440p60`, `1080p120`, `3440×1440@60`, `3840×1600@60`, `4K30`,
+///   and maximized near-4K windows at `30 fps`): Primary is `LOW_LATENCY` +
 ///   `TWO_PASS_QUARTER_RESOLUTION` + `P4` (`P3` when `w * h > 2560 * 1440 || fps_mhz > 60_000`)
 ///   with Spatial AQ enabled. Fallback on `UNSUPPORTED_PARAM`/`INVALID_PARAM` is
 ///   `ULTRA_LOW_LATENCY` + `MULTI_PASS_DISABLED` with the same preset.
-/// - `>= 4K50` (including `4K59.94`, `4K60`, `4K120`, and `> 4K` at any framerate):
-///   Directly uses `ULTRA_LOW_LATENCY` + `MULTI_PASS_DISABLED` + `P1` with Spatial AQ disabled
-///   so single-NVENC laptop GPUs sustain 4K60 without SM contention against concurrent Vulkan
-///   DMA-BUF conversion or compositor work.
+/// - `> 4K` at any framerate, `>= 7.5M pixels` at `>= 50 fps` (covering full `4K50/59.94/60/120`
+///   and maximized 4K windows such as `3840×2088@50/60`), or `>= 400 MP/s` pixel rate (covering
+///   `1440p120`, `3440×1440@120`, `5120×1440@60`): Directly uses `ULTRA_LOW_LATENCY` +
+///   `MULTI_PASS_DISABLED` + `P1` with Spatial AQ disabled so single-NVENC laptop GPUs sustain
+///   high pixel rates without SM contention against concurrent D3D11/Vulkan conversion or
+///   compositor work.
 pub(crate) fn select_preset_plan(resolution: VideoResolution, fps_millihertz: u32) -> PresetPlan {
     let pixels = u64::from(resolution.width()) * u64::from(resolution.height());
-    let needs_single_pass_ull =
-        pixels > UHD_PIXELS || (pixels >= UHD_PIXELS && fps_millihertz >= HIGH_FPS_UHD_MHZ);
+    let pixel_rate_mhz = u128::from(pixels) * u128::from(fps_millihertz);
+    let needs_single_pass_ull = pixels > UHD_PIXELS
+        || (pixels >= NEAR_UHD_PIXELS && fps_millihertz >= HIGH_FPS_UHD_MHZ)
+        || pixel_rate_mhz >= ULL_PIXEL_RATE_MILLIHERTZ;
     if needs_single_pass_ull {
         return PresetPlan {
             primary: PresetSelection {
@@ -184,11 +195,18 @@ mod tests {
         assert_eq!(fb.multi_pass, sys::NV_ENC_MULTI_PASS_DISABLED);
 
         let p_1440p120 = select_preset_plan(qhd, 120_000);
-        assert_eq!(p_1440p120.primary.preset_name, "P3");
+        // 2560 * 1440 * 120 = 442.4 MP/s >= 400 MP/s -> P1/ULL/single-pass/AQ=false.
+        assert_eq!(p_1440p120.primary.preset_name, "P1");
+        assert_eq!(
+            p_1440p120.primary.tuning_info,
+            sys::NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY
+        );
         assert_eq!(
             p_1440p120.primary.multi_pass,
-            sys::NV_ENC_TWO_PASS_QUARTER_RESOLUTION
+            sys::NV_ENC_MULTI_PASS_DISABLED
         );
+        assert!(!p_1440p120.primary.enable_spatial_aq);
+        assert!(p_1440p120.fallback.is_none());
 
         let p_4k30 = select_preset_plan(uhd, 30_000);
         assert_eq!(p_4k30.primary.preset_name, "P3");
@@ -231,6 +249,76 @@ mod tests {
         assert_eq!(p_5k60.primary.preset_name, "P1");
         assert!(!p_5k60.primary.enable_spatial_aq);
         assert!(p_5k60.fallback.is_none());
+    }
+
+    #[test]
+    fn preset_selection_covers_maximized_4k_windows_and_400mp_pixel_rate_boundary() {
+        for (w, h, fps_mhz, label) in [
+            (3840, 2088, 60_000, "3840x2088@60"),
+            (3840, 2088, 50_000, "3840x2088@50"),
+            (3840, 2064, 50_000, "3840x2064@50"),
+            (3440, 1440, 120_000, "3440x1440@120"),
+            (5120, 1440, 60_000, "5120x1440@60"),
+            (2560, 1440, 120_000, "1440p120"),
+            (3840, 2160, 50_000, "4K50"),
+            (3840, 2160, 59_940, "4K59.94"),
+            (3840, 2160, 60_000, "4K60"),
+            (3840, 2160, 120_000, "4K120"),
+            (5120, 2880, 60_000, "5K60"),
+        ] {
+            let res = VideoResolution::new(w, h).expect(label);
+            let plan = select_preset_plan(res, fps_mhz);
+            assert_eq!(plan.primary.preset_name, "P1", "{label} preset");
+            assert_eq!(
+                plan.primary.tuning_info,
+                sys::NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
+                "{label} tuning"
+            );
+            assert_eq!(
+                plan.primary.multi_pass,
+                sys::NV_ENC_MULTI_PASS_DISABLED,
+                "{label} multi_pass"
+            );
+            assert!(!plan.primary.enable_spatial_aq, "{label} spatial_aq");
+            assert!(plan.fallback.is_none(), "{label} fallback");
+        }
+
+        for (w, h, fps_mhz, expected_preset, label) in [
+            (1920, 1080, 60_000, "P4", "1080p60"),
+            (2560, 1440, 60_000, "P4", "1440p60"),
+            (1920, 1080, 120_000, "P3", "1080p120"),
+            (3840, 2160, 30_000, "P3", "4K30"),
+            (3840, 2088, 30_000, "P3", "3840x2088@30"),
+            (3440, 1440, 60_000, "P3", "3440x1440@60"),
+            (3840, 1600, 60_000, "P3", "3840x1600@60"),
+        ] {
+            let res = VideoResolution::new(w, h).expect(label);
+            let plan = select_preset_plan(res, fps_mhz);
+            assert_eq!(plan.primary.preset_name, expected_preset, "{label} preset");
+            assert_eq!(
+                plan.primary.tuning_info,
+                sys::NV_ENC_TUNING_INFO_LOW_LATENCY,
+                "{label} tuning"
+            );
+            assert_eq!(
+                plan.primary.multi_pass,
+                sys::NV_ENC_TWO_PASS_QUARTER_RESOLUTION,
+                "{label} multi_pass"
+            );
+            assert!(plan.primary.enable_spatial_aq, "{label} spatial_aq");
+            let fb = plan.fallback.expect("two-pass fallback");
+            assert_eq!(fb.preset_name, expected_preset, "{label} fallback preset");
+            assert_eq!(
+                fb.tuning_info,
+                sys::NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
+                "{label} fallback tuning"
+            );
+            assert_eq!(
+                fb.multi_pass,
+                sys::NV_ENC_MULTI_PASS_DISABLED,
+                "{label} fallback multi_pass"
+            );
+        }
     }
 
     #[test]

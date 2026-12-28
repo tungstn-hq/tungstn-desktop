@@ -31,6 +31,7 @@ interface NativeVideoCanvasProps {
   compact?: boolean;
   localPreviewFrameRateMillihertz?: number | null;
   onFramePresented?: (presentationTime: number) => void;
+  paused?: boolean;
   subscribeFrames?: NativeVideoFrameSubscriber;
   createPresenter?: typeof createNativeWebGpuPresenter;
   track: NativeVoiceVideoTrack;
@@ -43,9 +44,20 @@ export type NativeVideoFrameSubscriber = (
 
 const COMPACT_MAX_WIDTH = 320;
 const COMPACT_MAX_HEIGHT = 216;
+const LOCAL_SCREEN_SHARE_MAX_WIDTH = 1280;
+const LOCAL_SCREEN_SHARE_MAX_HEIGHT = 720;
+const ADAPTIVE_THINNING_MIN_RATE_MHZ = 50_000;
+const ADAPTIVE_OVERLOAD_WINDOW_MS = 2_000;
+const ADAPTIVE_BACKPRESSURE_THRESHOLD = 3;
+const ADAPTIVE_LATE_THRESHOLD = 10;
+const ADAPTIVE_RECOVERY_QUIET_MS = 15_000;
+const ADAPTIVE_RECOVERY_MAX_QUIET_MS = 120_000;
 const MAX_NATIVE_BUFFERED_FRAMES = 3;
+const MAX_NATIVE_LOCAL_PREVIEW_BUFFERED_FRAMES = 2;
+const NATIVE_LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES = 1;
 const MAX_LOCAL_PREVIEW_BUFFERED_FRAMES = 6;
 const LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES = 3;
+const LOCAL_PREVIEW_NON_DIRECT_MAX_RATE_MHZ = 30_000;
 const PRESENTER_RESTART_DELAY_MS = 100;
 const PRESENTER_HEALTH_INTERVAL_MS = 1_000;
 const PRESENTER_HEALTH_TIMEOUT_MS = 1_000;
@@ -56,12 +68,183 @@ export interface PresentationSurfaceBounds {
   width: number;
 }
 
+/**
+ * Adaptive pre-timeline 2:1 presentation thinner strictly for high-FPS local screen-share
+ * previews. Leaves remote tracks and fast GPUs (zero overload) completely untouched at full rate.
+ */
+export class LocalPreviewAdaptiveThinner {
+  private thinningActive = false;
+  private dropNextFrame = false;
+  private readonly backpressureTimestamps: number[] = [];
+  private readonly lateTimestamps: number[] = [];
+  private lastOverloadAtMs: number | null = null;
+  private activatedAtMs: number | null = null;
+  private activationCount = 0;
+  private recoveryQuietMs = ADAPTIVE_RECOVERY_QUIET_MS;
+
+  constructor(private readonly enabled: boolean) {}
+
+  get isThinning(): boolean {
+    return this.thinningActive;
+  }
+
+  get currentRecoveryQuietMs(): number {
+    return this.recoveryQuietMs;
+  }
+
+  recordOverload(
+    kind: "backpressured" | "late",
+    nowMs: number,
+    targetRateMillihertz: number | null,
+  ): void {
+    if (!this.enabled || !Number.isFinite(nowMs)) return;
+    if (!isAdaptiveThinningRate(targetRateMillihertz)) {
+      return;
+    }
+    this.prune(nowMs);
+    this.lastOverloadAtMs = nowMs;
+    if (kind === "backpressured") {
+      this.backpressureTimestamps.push(nowMs);
+      if (this.backpressureTimestamps.length > ADAPTIVE_BACKPRESSURE_THRESHOLD) {
+        this.backpressureTimestamps.splice(
+          0,
+          this.backpressureTimestamps.length - ADAPTIVE_BACKPRESSURE_THRESHOLD,
+        );
+      }
+    } else {
+      this.lateTimestamps.push(nowMs);
+      if (this.lateTimestamps.length > ADAPTIVE_LATE_THRESHOLD) {
+        this.lateTimestamps.splice(
+          0,
+          this.lateTimestamps.length - ADAPTIVE_LATE_THRESHOLD,
+        );
+      }
+    }
+    if (
+      !this.thinningActive
+      && (this.backpressureTimestamps.length >= ADAPTIVE_BACKPRESSURE_THRESHOLD
+        || this.lateTimestamps.length >= ADAPTIVE_LATE_THRESHOLD)
+    ) {
+      this.thinningActive = true;
+      this.recoveryQuietMs = this.activationCount === 0
+        ? ADAPTIVE_RECOVERY_QUIET_MS
+        : Math.min(ADAPTIVE_RECOVERY_MAX_QUIET_MS, this.recoveryQuietMs * 2);
+      this.activationCount += 1;
+      this.activatedAtMs = nowMs;
+      this.dropNextFrame = false;
+    }
+  }
+
+  checkRecovery(nowMs: number, targetRateMillihertz: number | null): void {
+    if (!this.enabled || !Number.isFinite(nowMs)) return;
+    this.prune(nowMs);
+    if (!isAdaptiveThinningRate(targetRateMillihertz)) {
+      if (this.thinningActive) {
+        this.thinningActive = false;
+        this.dropNextFrame = false;
+        this.activatedAtMs = null;
+      }
+      return;
+    }
+    if (!this.thinningActive) return;
+    const quietSince = this.lastOverloadAtMs ?? this.activatedAtMs ?? nowMs;
+    if (
+      this.backpressureTimestamps.length === 0
+      && this.lateTimestamps.length === 0
+      && nowMs - quietSince >= this.recoveryQuietMs
+    ) {
+      this.thinningActive = false;
+      this.dropNextFrame = false;
+      this.activatedAtMs = null;
+    }
+  }
+
+  shouldDropIncomingFrame(
+    nowMs: number,
+    targetRateMillihertz: number | null,
+  ): boolean {
+    this.checkRecovery(nowMs, targetRateMillihertz);
+    if (
+      !this.enabled
+      || !this.thinningActive
+      || !isAdaptiveThinningRate(targetRateMillihertz)
+    ) {
+      return false;
+    }
+    const drop = this.dropNextFrame;
+    this.dropNextFrame = !this.dropNextFrame;
+    return drop;
+  }
+
+  effectiveFrameRateMillihertz(
+    targetRateMillihertz: number | null,
+  ): number | null {
+    if (targetRateMillihertz !== null && !Number.isFinite(targetRateMillihertz)) {
+      return null;
+    }
+    if (
+      !this.enabled
+      || !this.thinningActive
+      || !isAdaptiveThinningRate(targetRateMillihertz)
+    ) {
+      return targetRateMillihertz;
+    }
+    return Math.round(targetRateMillihertz / 2);
+  }
+
+  resetStream(): void {
+    this.thinningActive = false;
+    this.dropNextFrame = false;
+    this.backpressureTimestamps.length = 0;
+    this.lateTimestamps.length = 0;
+    this.lastOverloadAtMs = null;
+    this.activatedAtMs = null;
+    this.activationCount = 0;
+    this.recoveryQuietMs = ADAPTIVE_RECOVERY_QUIET_MS;
+  }
+
+  private prune(nowMs: number): void {
+    const cutoff = nowMs - ADAPTIVE_OVERLOAD_WINDOW_MS;
+    pruneWindowTimestamps(this.backpressureTimestamps, cutoff, nowMs);
+    pruneWindowTimestamps(this.lateTimestamps, cutoff, nowMs);
+    if (this.lastOverloadAtMs !== null && nowMs < this.lastOverloadAtMs) {
+      this.lastOverloadAtMs = nowMs;
+    }
+    if (this.activatedAtMs !== null && nowMs < this.activatedAtMs) {
+      this.activatedAtMs = nowMs;
+    }
+  }
+}
+
+function isAdaptiveThinningRate(rate: number | null): rate is number {
+  return rate !== null
+    && Number.isFinite(rate)
+    && rate >= ADAPTIVE_THINNING_MIN_RATE_MHZ;
+}
+
+function pruneWindowTimestamps(
+  timestamps: number[],
+  cutoffMs: number,
+  nowMs: number,
+): void {
+  let writeIndex = 0;
+  for (let i = 0; i < timestamps.length; i += 1) {
+    const ts = timestamps[i]!;
+    if (ts >= cutoffMs && ts <= nowMs) {
+      timestamps[writeIndex] = ts;
+      writeIndex += 1;
+    }
+  }
+  timestamps.length = writeIndex;
+}
+
 export function NativeVideoCanvas({
   canvasRef,
   className,
   compact = false,
   localPreviewFrameRateMillihertz = null,
   onFramePresented,
+  paused = false,
   subscribeFrames = subscribeNativeVideoFrames,
   createPresenter = createNativeWebGpuPresenter,
   track,
@@ -69,42 +252,58 @@ export function NativeVideoCanvas({
   const fallbackCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetCanvasRef = canvasRef ?? fallbackCanvasRef;
   const localPreviewRateRef = useRef(localPreviewFrameRateMillihertz);
+  const pausedRef = useRef(paused);
+  const pauseControllerRef = useRef<((nextPaused: boolean) => void) | null>(null);
 
   useEffect(() => {
     localPreviewRateRef.current = localPreviewFrameRateMillihertz;
   }, [localPreviewFrameRateMillihertz]);
 
   useEffect(() => {
+    pausedRef.current = paused;
+    pauseControllerRef.current?.(paused);
+  }, [paused]);
+
+  useEffect(() => {
     const telemetry = new PresentationDeadlineTelemetry(track.frameSourceId);
+    const isLocalScreenShare = track.local && track.source === "screen_share";
     const localDisplayCadence = track.local
       ? new LocalPreviewDisplayCadence()
       : null;
-    const timeline = new PresentationTimeline(
+    const adaptiveThinner = new LocalPreviewAdaptiveThinner(isLocalScreenShare);
+    const timelineObserver = {
+      onDue: (frame: NativePresentedVideoFrame) => recordDue(frame.trackId),
+      onQueued: (frame: NativePresentedVideoFrame, depth: number) => recordQueued(
+        frame.trackId,
+        depth,
+        frame.renderDeadlineMs - performance.now(),
+      ),
+      onQueueOverflow: (frame: NativePresentedVideoFrame) => {
+        telemetry.recordQueueOverflow();
+        recordQueueOverflow(frame.trackId);
+      },
+      onSuperseded: (frame: NativePresentedVideoFrame) => {
+        telemetry.recordSuperseded();
+        recordSuperseded(frame.trackId);
+      },
+    };
+    let timeline = new PresentationTimeline(
       track.local
         ? MAX_LOCAL_PREVIEW_BUFFERED_FRAMES
         : MAX_NATIVE_BUFFERED_FRAMES,
-      {
-        onDue: (frame) => recordDue(frame.trackId),
-        onQueued: (frame, depth) => recordQueued(
-          frame.trackId,
-          depth,
-          frame.renderDeadlineMs - performance.now(),
-        ),
-        onQueueOverflow: (frame) => {
-          telemetry.recordQueueOverflow();
-          recordQueueOverflow(frame.trackId);
-        },
-        onSuperseded: (frame) => {
-          telemetry.recordSuperseded();
-          recordSuperseded(frame.trackId);
-        },
-      },
+      timelineObserver,
     );
+    let localPreviewUsesNativeLeases = false;
+    let localPreviewClampRateTo30Fps = false;
     let animationFrameId: number | null = null;
     let cancelled = false;
+    let isPaused = pausedRef.current;
+    let presenterInitialized = false;
+    let subscribed = false;
     let allowCanvas2dFallback = false;
     let presenter: NativeWebGpuPresenter | null = null;
     let presenterGeneration = 0;
+    let presenterHealthInterval: number | null = null;
     let presenterHealthCheck: NativeWebGpuPresenter | null = null;
     let presenterHealthTimeout: number | null = null;
     let presenterRestartTimer: number | null = null;
@@ -114,12 +313,26 @@ export function NativeVideoCanvas({
     let presentationEpoch: string | null = null;
     const surfaceBounds: PresentationSurfaceBounds = { height: 0, width: 0 };
 
+    const effectiveLocalPreviewTargetRate = (): number | null => {
+      const rate = localPreviewRateRef.current;
+      if (rate === null || !Number.isFinite(rate)) return rate;
+      return localPreviewClampRateTo30Fps
+        ? Math.min(rate, LOCAL_PREVIEW_NON_DIRECT_MAX_RATE_MHZ)
+        : rate;
+    };
+
+    const clearFrameLeaseTimer = () => {
+      if (frameLeaseTimer !== null) {
+        window.clearTimeout(frameLeaseTimer);
+        frameLeaseTimer = null;
+      }
+      frameLeaseExpiresAtMs = null;
+    };
+
     const scheduleFrameLeaseCheck = () => {
       const expiresAtMs = timeline.nextLeaseExpiryMs(FRAME_LEASE_GRACE_MS);
       if (expiresAtMs === null) {
-        if (frameLeaseTimer !== null) window.clearTimeout(frameLeaseTimer);
-        frameLeaseTimer = null;
-        frameLeaseExpiresAtMs = null;
+        clearFrameLeaseTimer();
         return;
       }
       if (
@@ -161,6 +374,132 @@ export function NativeVideoCanvas({
       }, PRESENTER_RESTART_DELAY_MS);
     };
 
+    const stopHealthMonitor = () => {
+      if (presenterHealthInterval !== null) {
+        window.clearInterval(presenterHealthInterval);
+        presenterHealthInterval = null;
+      }
+      if (presenterHealthTimeout !== null) {
+        window.clearTimeout(presenterHealthTimeout);
+        presenterHealthTimeout = null;
+      }
+      presenterHealthCheck = null;
+    };
+
+    const startHealthMonitor = () => {
+      if (cancelled || isPaused || presenterHealthInterval !== null) return;
+      presenterHealthInterval = window.setInterval(() => {
+        if (cancelled || isPaused) return;
+        const activePresenter = presenter;
+        if (!activePresenter || presenterHealthCheck) return;
+        presenterHealthCheck = activePresenter;
+        const healthTimeout = window.setTimeout(() => {
+          if (presenterHealthTimeout !== healthTimeout) return;
+          presenterHealthTimeout = null;
+          presenterHealthCheck = null;
+          schedulePresenterRestart(
+            activePresenter,
+            new Error("WebGPU queue health check timed out"),
+          );
+        }, PRESENTER_HEALTH_TIMEOUT_MS);
+        presenterHealthTimeout = healthTimeout;
+        void activePresenter.checkHealth()
+          .catch((error: unknown) => {
+            schedulePresenterRestart(activePresenter, error);
+          })
+          .finally(() => {
+            if (presenterHealthTimeout === healthTimeout) {
+              window.clearTimeout(healthTimeout);
+              presenterHealthTimeout = null;
+            }
+            if (presenterHealthCheck === activePresenter) {
+              presenterHealthCheck = null;
+            }
+          });
+      }, PRESENTER_HEALTH_INTERVAL_MS);
+    };
+
+    const onIncomingFrame = (presented: NativePresentedVideoFrame) => {
+      if (isPaused || document.hidden) {
+        releasePresentedVideoFrame(presented);
+        return;
+      }
+      if (track.local) {
+        const usesNativeLeases = presented.preparationPath !== "webcodecs";
+        if (usesNativeLeases !== localPreviewUsesNativeLeases) {
+          localPreviewUsesNativeLeases = usesNativeLeases;
+          timeline.close();
+          timeline = new PresentationTimeline(
+            usesNativeLeases
+              ? MAX_NATIVE_LOCAL_PREVIEW_BUFFERED_FRAMES
+              : MAX_LOCAL_PREVIEW_BUFFERED_FRAMES,
+            timelineObserver,
+          );
+        }
+        localPreviewClampRateTo30Fps =
+          presented.preparationPath !== "webcodecs"
+          && presented.preparationPath !== "direct";
+      }
+      if (presentationEpoch !== presented.presentationEpoch) {
+        presentationEpoch = presented.presentationEpoch;
+        localDisplayCadence?.resetStream();
+        adaptiveThinner.resetStream();
+      }
+      const targetRate = effectiveLocalPreviewTargetRate();
+      if (adaptiveThinner.shouldDropIncomingFrame(performance.now(), targetRate)) {
+        releasePresentedVideoFrame(presented);
+        return;
+      }
+      // Apply rate changes on the next real frame without replacing the
+      // subscriber, decoder, presenter, or borrowed frame ownership.
+      localDisplayCadence?.setFrameRateMillihertz(
+        adaptiveThinner.effectiveFrameRateMillihertz(targetRate),
+      );
+      localDisplayCadence?.observeFrame(presented.frame.timestamp);
+      timeline.push(presented);
+      scheduleFrameLeaseCheck();
+    };
+
+    const startFrameSubscription = () => {
+      if (cancelled || isPaused || !presenterInitialized || subscribed) return;
+      subscribed = true;
+      unsubscribe = subscribeFrames(track.frameSourceId, onIncomingFrame);
+      if (!document.hidden) {
+        animationFrameId ??= requestAnimationFrame(presentDueFrame);
+      }
+    };
+
+    const stopFrameSubscription = () => {
+      if (subscribed) {
+        subscribed = false;
+        const currentUnsubscribe = unsubscribe;
+        unsubscribe = () => {};
+        currentUnsubscribe();
+      }
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+      telemetry.resetRefreshTracking();
+      localDisplayCadence?.resetStream();
+      localPreviewClampRateTo30Fps = false;
+      timeline.discard();
+      clearFrameLeaseTimer();
+    };
+
+    const setPaused = (nextPaused: boolean) => {
+      if (cancelled || isPaused === nextPaused) return;
+      isPaused = nextPaused;
+      if (isPaused) {
+        stopFrameSubscription();
+        stopHealthMonitor();
+      } else {
+        startHealthMonitor();
+        startFrameSubscription();
+      }
+    };
+    pauseControllerRef.current = setPaused;
+
     const initializePresenter = (startSubscription: boolean) => {
       const generation = ++presenterGeneration;
       void createPresenter(canvas!)
@@ -186,66 +525,97 @@ export function NativeVideoCanvas({
         })
         .finally(() => {
           if (!cancelled && startSubscription) {
-            unsubscribe = subscribeFrames(track.frameSourceId, (presented) => {
-              if (document.hidden) {
-                releasePresentedVideoFrame(presented);
-                return;
-              }
-              if (presentationEpoch !== presented.presentationEpoch) {
-                presentationEpoch = presented.presentationEpoch;
-                localDisplayCadence?.resetStream();
-              }
-              // Apply rate changes on the next real frame without replacing the
-              // subscriber, decoder, presenter, or borrowed frame ownership.
-              localDisplayCadence?.setFrameRateMillihertz(localPreviewRateRef.current);
-              localDisplayCadence?.observeFrame(presented.frame.timestamp);
-              timeline.push(presented);
-              scheduleFrameLeaseCheck();
-            });
-            if (!document.hidden) {
-              animationFrameId ??= requestAnimationFrame(presentDueFrame);
-            }
+            presenterInitialized = true;
+            startFrameSubscription();
           }
         });
     };
 
     const presentDueFrame = (now: number) => {
       animationFrameId = null;
-      if (document.hidden) return;
+      if (isPaused || document.hidden) return;
       recordRefresh(track.frameSourceId, now);
       telemetry.recordRefresh(now);
       const cadenceDecision = localDisplayCadence?.onRefresh(now) ?? null;
-      const presented = cadenceDecision === true
-        ? timeline.takeNext(LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES)
-        : cadenceDecision === false
-        ? null
-        : timeline.takeDue(now);
+      const localTargetDepth = localPreviewUsesNativeLeases
+        ? NATIVE_LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES
+        : LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES;
+      let presented: NativePresentedVideoFrame | null;
+      if (cadenceDecision === true) {
+        presented = timeline.takeNext(localTargetDepth);
+      } else if (cadenceDecision === false) {
+        presented = null;
+      } else {
+        presented = timeline.takeDue(now);
+      }
       if (presented) {
         localDisplayCadence?.start();
         const drawStartedAtMs = performance.now();
+        let localScreenShareMaxBounds: PresentationSurfaceBounds | undefined;
+        if (isLocalScreenShare && !compact) {
+          const clampedWidth = surfaceBounds.width > 0
+            ? Math.min(
+                LOCAL_SCREEN_SHARE_MAX_WIDTH,
+                Math.max(1, Math.round(surfaceBounds.width)),
+              )
+            : LOCAL_SCREEN_SHARE_MAX_WIDTH;
+          const clampedHeight = surfaceBounds.height > 0
+            ? Math.min(
+                LOCAL_SCREEN_SHARE_MAX_HEIGHT,
+                Math.max(1, Math.round(surfaceBounds.height)),
+              )
+            : LOCAL_SCREEN_SHARE_MAX_HEIGHT;
+          localScreenShareMaxBounds = {
+            width: clampedWidth,
+            height: clampedHeight,
+          };
+        }
         const presentationResult = drawPresentedFrame(
           targetCanvasRef.current,
           presented,
           compact,
           track.source === "screen_share" ? "contain" : "cover",
           surfaceBounds,
+          localScreenShareMaxBounds,
           presenter,
           allowCanvas2dFallback,
           schedulePresenterRestart,
         );
+        const drawFinishedAtMs = performance.now();
         recordPresentationCallback(
           presented.trackId,
-          performance.now() - drawStartedAtMs,
+          drawFinishedAtMs - drawStartedAtMs,
         );
+        const targetRate = effectiveLocalPreviewTargetRate();
         if (presentationResult === "presented") {
+          const deadlineLatenessMs = Math.max(0, now - presented.renderDeadlineMs);
+          const lateOverOneRefresh =
+            deadlineLatenessMs > telemetry.oneRefreshThresholdMs();
           telemetry.record(now, presented);
           recordPresented(now, presented);
+          if (lateOverOneRefresh) {
+            adaptiveThinner.recordOverload(
+              "late",
+              drawFinishedAtMs,
+              targetRate,
+            );
+          } else {
+            adaptiveThinner.checkRecovery(
+              drawFinishedAtMs,
+              targetRate,
+            );
+          }
           onFramePresented?.(now);
         } else if (presentationResult === "backpressured") {
           recordGpuBackpressureDrop(presented.trackId);
+          adaptiveThinner.recordOverload(
+            "backpressured",
+            drawFinishedAtMs,
+            targetRate,
+          );
         }
       }
-      if (!document.hidden) {
+      if (!isPaused && !document.hidden) {
         animationFrameId = requestAnimationFrame(presentDueFrame);
       }
     };
@@ -254,8 +624,8 @@ export function NativeVideoCanvas({
     let resizeObserver: ResizeObserver | null = null;
     if (canvas) {
       const updateSurfaceBounds = (width: number, height: number) => {
-        surfaceBounds.width = Math.max(0, width);
-        surfaceBounds.height = Math.max(0, height);
+        surfaceBounds.width = Number.isFinite(width) && width > 0 ? width : 0;
+        surfaceBounds.height = Number.isFinite(height) && height > 0 ? height : 0;
       };
       const initialBounds = canvas.getBoundingClientRect();
       updateSurfaceBounds(initialBounds.width, initialBounds.height);
@@ -269,40 +639,15 @@ export function NativeVideoCanvas({
       }
       initializePresenter(true);
     }
-    const presenterHealthInterval = window.setInterval(() => {
-      const activePresenter = presenter;
-      if (!activePresenter || presenterHealthCheck) return;
-      presenterHealthCheck = activePresenter;
-      const healthTimeout = window.setTimeout(() => {
-        if (presenterHealthTimeout !== healthTimeout) return;
-        presenterHealthTimeout = null;
-        presenterHealthCheck = null;
-        schedulePresenterRestart(
-          activePresenter,
-          new Error("WebGPU queue health check timed out"),
-        );
-      }, PRESENTER_HEALTH_TIMEOUT_MS);
-      presenterHealthTimeout = healthTimeout;
-      void activePresenter.checkHealth()
-        .catch((error: unknown) => {
-          schedulePresenterRestart(activePresenter, error);
-        })
-        .finally(() => {
-          if (presenterHealthTimeout === healthTimeout) {
-            window.clearTimeout(healthTimeout);
-            presenterHealthTimeout = null;
-          }
-          if (presenterHealthCheck === activePresenter) {
-            presenterHealthCheck = null;
-          }
-        });
-    }, PRESENTER_HEALTH_INTERVAL_MS);
+    startHealthMonitor();
     const handleVisibilityChange = () => {
+      if (isPaused) return;
       if (document.hidden) {
         if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
         animationFrameId = null;
         telemetry.resetRefreshTracking();
         timeline.discard();
+        clearFrameLeaseTimer();
       } else {
         animationFrameId ??= requestAnimationFrame(presentDueFrame);
       }
@@ -311,18 +656,14 @@ export function NativeVideoCanvas({
 
     return () => {
       cancelled = true;
+      pauseControllerRef.current = null;
       presenterGeneration += 1;
-      unsubscribe();
+      stopFrameSubscription();
+      stopHealthMonitor();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
       if (presenterRestartTimer !== null) {
         window.clearTimeout(presenterRestartTimer);
       }
-      if (presenterHealthTimeout !== null) {
-        window.clearTimeout(presenterHealthTimeout);
-      }
-      if (frameLeaseTimer !== null) window.clearTimeout(frameLeaseTimer);
-      window.clearInterval(presenterHealthInterval);
       resizeObserver?.disconnect();
       presenter?.dispose();
       timeline.close();
@@ -334,6 +675,8 @@ export function NativeVideoCanvas({
     subscribeFrames,
     targetCanvasRef,
     track.frameSourceId,
+    track.local,
+    track.source,
   ]);
 
   return (
@@ -353,6 +696,7 @@ function drawPresentedFrame(
   compact: boolean,
   objectFit: "contain" | "cover",
   surfaceBounds: PresentationSurfaceBounds,
+  maxBounds: PresentationSurfaceBounds | undefined,
   presenter: NativeWebGpuPresenter | null,
   allowCanvas2dFallback: boolean,
   onPresenterFailure: (
@@ -375,6 +719,7 @@ function drawPresentedFrame(
       objectFit,
       surfaceBounds,
       window.devicePixelRatio,
+      maxBounds,
     );
     const drawWidth = rotated ? targetHeight : targetWidth;
     const drawHeight = rotated ? targetWidth : targetHeight;
@@ -413,6 +758,7 @@ export function presentationSurfaceSize(
   objectFit: "contain" | "cover",
   surfaceBounds: PresentationSurfaceBounds,
   devicePixelRatio: number,
+  maxBounds?: PresentationSurfaceBounds,
 ): [number, number] {
   if (compact) {
     return containedSize(
@@ -422,9 +768,23 @@ export function presentationSurfaceSize(
       COMPACT_MAX_HEIGHT,
     );
   }
-  const maxWidth = Math.round(surfaceBounds.width * devicePixelRatio);
-  const maxHeight = Math.round(surfaceBounds.height * devicePixelRatio);
-  if (maxWidth <= 0 || maxHeight <= 0) return [naturalWidth, naturalHeight];
+  const rawMaxWidth = surfaceBounds.width * devicePixelRatio;
+  const rawMaxHeight = surfaceBounds.height * devicePixelRatio;
+  let maxWidth = Number.isFinite(rawMaxWidth) ? Math.round(rawMaxWidth) : 0;
+  let maxHeight = Number.isFinite(rawMaxHeight) ? Math.round(rawMaxHeight) : 0;
+  const hasValidMaxBounds = maxBounds !== undefined
+    && Number.isFinite(maxBounds.width)
+    && Number.isFinite(maxBounds.height)
+    && maxBounds.width > 0
+    && maxBounds.height > 0;
+  if (maxWidth <= 0 || maxHeight <= 0) {
+    if (!hasValidMaxBounds) return [naturalWidth, naturalHeight];
+    maxWidth = Math.max(1, Math.round(maxBounds.width));
+    maxHeight = Math.max(1, Math.round(maxBounds.height));
+  } else if (hasValidMaxBounds) {
+    maxWidth = Math.min(maxWidth, Math.max(1, Math.round(maxBounds.width)));
+    maxHeight = Math.min(maxHeight, Math.max(1, Math.round(maxBounds.height)));
+  }
   const scale = Math.min(
     1,
     objectFit === "cover"

@@ -12,7 +12,10 @@ use crate::{
     encoder::WindowsEncoderPreference,
     gpu::{AdapterLuid, HardwareAdapterInfo, select_nvidia_adapter},
 };
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 use tungstn_media::{ScreenShareStageTiming, VideoCodec, VideoResolution};
 
 /// Maximum wait for the first captured frame on a cross-adapter Optimus NVIDIA session before
@@ -21,6 +24,18 @@ pub(crate) const OPTIMUS_CROSS_ADAPTER_FIRST_FRAME_TIMEOUT: Duration = Duration:
 
 /// Standard startup wait for the first captured frame before timing out.
 pub(crate) const STARTUP_FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Maximum age of an in-flight WGC frame's GPU completion query before declaring a timeout.
+const WGC_RETIREMENT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Bounded drain timeout for in-flight WGC frames before `Recreate` or clean shutdown.
+const WGC_RECREATE_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Minimum interval between repeated non-timeout polls of the same in-flight WGC event query.
+const WGC_QUERY_MIN_REPOLL_INTERVAL: Duration = Duration::from_millis(1);
+
+/// Upper bound on recycled event queries cached in `PendingFrameQueue`.
+const MAX_CACHED_RETIREMENT_QUERIES: usize = 8;
 
 #[cfg_attr(
     not(target_os = "windows"),
@@ -130,6 +145,8 @@ pub(crate) const fn startup_first_frame_timeout(plan: CaptureBackendPlan) -> Dur
 /// on `Gpu::new()` (adapter 0) + `MfEncoder`.
 ///
 /// Fallback is strictly forbidden:
+/// - after capture has been stopped (`stopped == true`, preserving user capture revocation even
+///   when shutdown teardown fails before the first encoded frame),
 /// - after the first encoded frame has been delivered (preserving Tungstn's no-silent-reacquire
 ///   security invariant on mid-stream `DeviceLost`/`Timeout`),
 /// - when `TUNGSTN_WINDOWS_ENCODER=nvenc` disables fallback, or
@@ -137,9 +154,10 @@ pub(crate) const fn startup_first_frame_timeout(plan: CaptureBackendPlan) -> Dur
 pub(crate) const fn should_fallback_nvenc_to_mf_before_first_frame(
     allow_mf_fallback: bool,
     delivered_first_frame: bool,
+    stopped: bool,
     error: &WindowsVideoError,
 ) -> bool {
-    if !allow_mf_fallback || delivered_first_frame {
+    if !allow_mf_fallback || delivered_first_frame || stopped {
         return false;
     }
     matches!(
@@ -185,6 +203,157 @@ impl ColorModeTransition {
     }
 }
 
+struct RetiredFrameEntry<F, Q> {
+    _frame: F,
+    query: Q,
+    submitted_at: Instant,
+    last_polled_at: Instant,
+    completed: bool,
+}
+
+/// Pure-Rust FIFO retirement queue pairing in-flight captured frames with GPU completion queries.
+///
+/// Compiled under `#[cfg(any(target_os = "windows", test))]` so deterministic unit tests on Linux
+/// CI verify FIFO retirement, post-submit `kick_back`, repoll throttling, timeout final-poll
+/// bypass, error non-recycling, and bounded draining without a GPU.
+struct PendingFrameQueue<F, Q> {
+    in_flight: VecDeque<RetiredFrameEntry<F, Q>>,
+    free_queries: Vec<Q>,
+}
+
+impl<F, Q> Default for PendingFrameQueue<F, Q> {
+    fn default() -> Self {
+        Self {
+            in_flight: VecDeque::new(),
+            free_queries: Vec::new(),
+        }
+    }
+}
+
+impl<F, Q> PendingFrameQueue<F, Q> {
+    fn len(&self) -> usize {
+        self.in_flight.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
+    fn oldest_age(&self, now: Instant) -> Option<Duration> {
+        self.in_flight
+            .front()
+            .map(|entry| now.saturating_duration_since(entry.submitted_at))
+    }
+
+    fn take_query<E>(&mut self, create: impl FnOnce() -> Result<Q, E>) -> Result<Q, E> {
+        if let Some(query) = self.free_queries.pop() {
+            Ok(query)
+        } else {
+            create()
+        }
+    }
+
+    fn return_query(&mut self, query: Q) {
+        if self.free_queries.len() < MAX_CACHED_RETIREMENT_QUERIES {
+            self.free_queries.push(query);
+        }
+    }
+
+    fn push(&mut self, frame: F, query: Q, now: Instant) {
+        self.in_flight.push_back(RetiredFrameEntry {
+            _frame: frame,
+            query,
+            submitted_at: now,
+            last_polled_at: now,
+            completed: false,
+        });
+    }
+
+    fn kick_back<E>(
+        &mut self,
+        now: Instant,
+        mut poll: impl FnMut(&Q) -> Result<bool, E>,
+    ) -> Result<(), E> {
+        let len = self.in_flight.len();
+        let Some(back) = self.in_flight.back_mut() else {
+            return Ok(());
+        };
+        let done = poll(&back.query)?;
+        back.last_polled_at = now;
+        if done {
+            if len == 1 {
+                if let Some(entry) = self.in_flight.pop_back() {
+                    self.return_query(entry.query);
+                }
+            } else {
+                back.completed = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn retire_completed<E>(
+        &mut self,
+        now: Instant,
+        min_repoll: Duration,
+        timeout: Duration,
+        timeout_err: impl Fn() -> E,
+        mut poll: impl FnMut(&Q) -> Result<bool, E>,
+    ) -> Result<(), E> {
+        while let Some(front) = self.in_flight.front_mut() {
+            if !front.completed {
+                let timed_out = now.saturating_duration_since(front.submitted_at) >= timeout;
+                if !timed_out && now.saturating_duration_since(front.last_polled_at) < min_repoll {
+                    break;
+                }
+                let done = poll(&front.query)?;
+                front.last_polled_at = now;
+                if !done {
+                    if timed_out {
+                        return Err(timeout_err());
+                    }
+                    break;
+                }
+            }
+            if let Some(entry) = self.in_flight.pop_front() {
+                self.return_query(entry.query);
+            }
+        }
+        Ok(())
+    }
+
+    fn drain_bounded<E>(
+        &mut self,
+        drain_timeout: Duration,
+        timeout_err: impl Fn() -> E,
+        mut poll: impl FnMut(&Q) -> Result<bool, E>,
+        mut now_fn: impl FnMut() -> Instant,
+        mut sleep: impl FnMut(Duration),
+    ) -> Result<(), E> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        let deadline = now_fn() + drain_timeout;
+        while !self.is_empty() {
+            self.retire_completed(
+                now_fn(),
+                Duration::ZERO,
+                WGC_RETIREMENT_TIMEOUT,
+                &timeout_err,
+                &mut poll,
+            )?;
+            if self.is_empty() {
+                break;
+            }
+            if now_fn() >= deadline {
+                return Err(timeout_err());
+            }
+            sleep(Duration::from_millis(1));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub use imp::WindowsCaptureSession;
 
@@ -196,8 +365,10 @@ mod imp {
     )]
 
     use super::{
-        CaptureBackendPlan, ColorModeTransition, WindowsCaptureSnapshot, plan_capture_backend,
-        should_fallback_nvenc_to_mf_before_first_frame, startup_first_frame_timeout,
+        CaptureBackendPlan, ColorModeTransition, PendingFrameQueue, WGC_QUERY_MIN_REPOLL_INTERVAL,
+        WGC_RECREATE_DRAIN_TIMEOUT, WGC_RETIREMENT_TIMEOUT, WindowsCaptureSnapshot,
+        plan_capture_backend, should_fallback_nvenc_to_mf_before_first_frame,
+        startup_first_frame_timeout,
     };
     use crate::{
         WindowsCaptureOptions, WindowsVideoError,
@@ -205,11 +376,12 @@ mod imp {
         encoder::{Encoder, WindowsEncoderPreference, windows_encoder_preference},
         fit_resolution,
         gpu::{AdapterLuid, Converter, Gpu, enumerate_hardware_adapters, monitor_adapter_luid},
+        local_preview::{LocalPreviewTap, WindowsLocalPreviewChannel},
+        nvenc::NvencD3D11Encoder,
         runtime::Runtime,
         sources,
     };
     use std::{
-        collections::VecDeque,
         sync::{
             Arc, Mutex,
             atomic::{AtomicBool, Ordering},
@@ -258,13 +430,13 @@ mod imp {
 
     const NVENC_WGC_POOL_FRAMES: i32 = 4;
     const MF_WGC_POOL_FRAMES: i32 = 2;
-    const WGC_RETIREMENT_TIMEOUT: Duration = Duration::from_secs(2);
-    const WGC_RECREATE_DRAIN_TIMEOUT: Duration = Duration::from_millis(250);
     const MODESET_RETRY_INTERVAL: Duration = Duration::from_millis(50);
     const MODESET_UNRESOLVED_TIMEOUT: Duration = Duration::from_secs(2);
+    const PERIODIC_TELEMETRY_LOG_INTERVAL: Duration = Duration::from_secs(5);
 
     /// Ref-counted Win32 auto-reset event handle shared safely between the WinRT `FrameArrived`
-    /// threadpool callback and the capture loop's `WaitForMultipleObjects`.
+    /// threadpool callback, session control methods, and the capture loop's
+    /// `WaitForMultipleObjects`.
     struct Win32Event(HANDLE);
 
     // SAFETY: Win32 event kernel objects are explicitly designed for cross-thread signaling and
@@ -307,6 +479,7 @@ mod imp {
     pub struct WindowsCaptureSession {
         output: Arc<EncoderOutput<WindowsVideoError>>,
         rate: Arc<Mutex<Option<(u64, u32)>>>,
+        control_event: Arc<Win32Event>,
         snapshots: watch::Receiver<WindowsCaptureSnapshot>,
         thread: Option<JoinHandle<()>>,
     }
@@ -315,22 +488,33 @@ mod imp {
         pub fn start(
             options: WindowsCaptureOptions,
         ) -> Result<(Self, EncodedFrameReceiver), WindowsVideoError> {
+            Self::start_with_local_preview(options, None)
+        }
+
+        pub fn start_with_local_preview(
+            options: WindowsCaptureOptions,
+            local_preview: Option<WindowsLocalPreviewChannel>,
+        ) -> Result<(Self, EncodedFrameReceiver), WindowsVideoError> {
             let options = options.validate()?;
             let (sender, receiver) =
                 encoded_frame_channel(3).map_err(|_| WindowsVideoError::InvalidConfiguration)?;
             let output = Arc::new(EncoderOutput::new(sender));
             let rate = Arc::new(Mutex::new(None));
+            let control_event = Arc::new(Win32Event::new_auto_reset()?);
             let (snapshots, state) = watch::channel(WindowsCaptureSnapshot::default());
             let worker_output = output.clone();
             let worker_rate = rate.clone();
+            let worker_control_event = control_event.clone();
             let thread = std::thread::Builder::new()
                 .name("windows-video".into())
                 .spawn(move || {
                     let mut snapshot = WindowsCaptureSnapshot::default();
                     if let Err(error) = run(
                         options,
+                        local_preview,
                         &worker_output,
                         &worker_rate,
+                        &worker_control_event,
                         &snapshots,
                         &mut snapshot,
                     ) {
@@ -345,6 +529,7 @@ mod imp {
                 Self {
                     output,
                     rate,
+                    control_event,
                     snapshots: state,
                     thread: Some(thread),
                 },
@@ -358,15 +543,20 @@ mod imp {
 
         pub fn request_keyframe(&self) {
             self.output.force_keyframe.store(true, Ordering::Release);
+            self.control_event.signal();
         }
 
         pub fn set_rate(&self, bitrate_bps: u64, fps_millihertz: u32) {
-            *self.rate.lock().expect("capture rate mutex poisoned") =
-                Some((bitrate_bps, fps_millihertz));
+            {
+                let mut pending = self.rate.lock().expect("capture rate mutex poisoned");
+                *pending = Some((bitrate_bps, fps_millihertz));
+            }
+            self.control_event.signal();
         }
 
         pub async fn shutdown(mut self) {
             self.output.stopped.store(true, Ordering::Release);
+            self.control_event.signal();
             if let Some(thread) = self.thread.take() {
                 let _ = tokio::task::spawn_blocking(move || thread.join()).await;
             }
@@ -376,6 +566,7 @@ mod imp {
     impl Drop for WindowsCaptureSession {
         fn drop(&mut self) {
             self.output.stopped.store(true, Ordering::Release);
+            self.control_event.signal();
         }
     }
 
@@ -541,73 +732,64 @@ mod imp {
         }
     }
 
-    struct RetiredWgcFrame {
-        _frame: Frame,
-        query: ID3D11Query,
-        submitted_at: Instant,
-    }
-
-    /// Retires WGC `Frame` objects non-blockingly via `D3D11_QUERY_EVENT` +
-    /// `D3D11_ASYNC_GETDATA_DONOTFLUSH` so `Frame::Close()` never hands a surface back to DWM
-    /// while `VideoProcessorBlt` / `HdrToneMapper` is still reading it on the GPU.
+    /// Retires WGC `Frame` objects non-blockingly via `D3D11_QUERY_EVENT` (`GetData(..., 0)`) so
+    /// `Frame::Close()` never hands a surface back to DWM while `VideoProcessorBlt` /
+    /// `HdrToneMapper` is still reading it on the GPU.
     #[derive(Default)]
     struct PendingWgcFrames {
-        in_flight: VecDeque<RetiredWgcFrame>,
-        free_queries: Vec<ID3D11Query>,
+        queue: PendingFrameQueue<Frame, ID3D11Query>,
     }
 
     impl PendingWgcFrames {
+        fn len(&self) -> usize {
+            self.queue.len()
+        }
+
+        fn is_empty(&self) -> bool {
+            self.queue.is_empty()
+        }
+
+        fn oldest_age_ms(&self) -> Option<u64> {
+            self.queue
+                .oldest_age(Instant::now())
+                .map(|age| age.as_millis().min(u128::from(u64::MAX)) as u64)
+        }
+
         fn take_query(&mut self, gpu: &Gpu) -> Result<ID3D11Query, WindowsVideoError> {
-            if let Some(query) = self.free_queries.pop() {
-                Ok(query)
-            } else {
-                gpu.create_event_query()
-            }
+            self.queue.take_query(|| gpu.create_event_query())
         }
 
         fn return_query(&mut self, query: ID3D11Query) {
-            if self.free_queries.len() < 8 {
-                self.free_queries.push(query);
-            }
+            self.queue.return_query(query);
         }
 
         fn push(&mut self, frame: Frame, query: ID3D11Query) {
-            self.in_flight.push_back(RetiredWgcFrame {
-                _frame: frame,
-                query,
-                submitted_at: Instant::now(),
-            });
+            self.queue.push(frame, query, Instant::now());
+        }
+
+        fn kick_back(&mut self, gpu: &Gpu) -> Result<(), WindowsVideoError> {
+            self.queue
+                .kick_back(Instant::now(), |query| gpu.poll_event_query(query))
         }
 
         fn retire_completed(&mut self, gpu: &Gpu) -> Result<(), WindowsVideoError> {
-            while let Some(front) = self.in_flight.front() {
-                if gpu.poll_event_query_nonblocking(&front.query)? {
-                    if let Some(done) = self.in_flight.pop_front() {
-                        self.return_query(done.query);
-                    }
-                } else {
-                    if front.submitted_at.elapsed() >= WGC_RETIREMENT_TIMEOUT {
-                        return Err(WindowsVideoError::Timeout);
-                    }
-                    break;
-                }
-            }
-            Ok(())
+            self.queue.retire_completed(
+                Instant::now(),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |query| gpu.poll_event_query(query),
+            )
         }
 
         fn drain_bounded(&mut self, gpu: &Gpu) -> Result<(), WindowsVideoError> {
-            let deadline = Instant::now() + WGC_RECREATE_DRAIN_TIMEOUT;
-            while !self.in_flight.is_empty() {
-                self.retire_completed(gpu)?;
-                if self.in_flight.is_empty() {
-                    break;
-                }
-                if Instant::now() >= deadline {
-                    return Err(WindowsVideoError::Timeout);
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            Ok(())
+            self.queue.drain_bounded(
+                WGC_RECREATE_DRAIN_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |query| gpu.poll_event_query(query),
+                Instant::now,
+                std::thread::sleep,
+            )
         }
     }
 
@@ -740,18 +922,30 @@ mod imp {
 
     fn run(
         options: WindowsCaptureOptions,
+        mut local_preview: Option<WindowsLocalPreviewChannel>,
         output: &Arc<EncoderOutput<WindowsVideoError>>,
         rate: &Mutex<Option<(u64, u32)>>,
+        control_event: &Win32Event,
         snapshots: &watch::Sender<WindowsCaptureSnapshot>,
         snapshot: &mut WindowsCaptureSnapshot,
     ) -> Result<(), WindowsVideoError> {
         // Declared first, dropped last: no COM/WinRT objects outlive apartment/MF shutdown.
         let _runtime = Runtime::new()?;
         let plan = resolve_initial_plan(options)?;
-        match run_with_plan(plan, options, output, rate, snapshots, snapshot) {
+        match run_with_plan(
+            plan,
+            options,
+            &mut local_preview,
+            output,
+            rate,
+            control_event,
+            snapshots,
+            snapshot,
+        ) {
             Ok(()) => Ok(()),
             Err(error) => {
                 let delivered_first_frame = output.stats.encoded.load(Ordering::Acquire) > 0;
+                let stopped = output.stopped.load(Ordering::Acquire);
                 if let CaptureBackendPlan::Nvenc {
                     adapter_luid,
                     cross_adapter,
@@ -760,6 +954,7 @@ mod imp {
                     && should_fallback_nvenc_to_mf_before_first_frame(
                         allow_mf_fallback,
                         delivered_first_frame,
+                        stopped,
                         &error,
                     )
                 {
@@ -777,8 +972,10 @@ mod imp {
                     return run_with_plan(
                         CaptureBackendPlan::MediaFoundation,
                         options,
+                        &mut local_preview,
                         output,
                         rate,
+                        control_event,
                         snapshots,
                         snapshot,
                     );
@@ -788,11 +985,17 @@ mod imp {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "capture session runner explicitly threads plan, options, preview channel, rate control, and telemetry owners"
+    )]
     fn run_with_plan(
         plan: CaptureBackendPlan,
         options: WindowsCaptureOptions,
+        local_preview: &mut Option<WindowsLocalPreviewChannel>,
         output: &Arc<EncoderOutput<WindowsVideoError>>,
         rate: &Mutex<Option<(u64, u32)>>,
+        control_event: &Win32Event,
         snapshots: &watch::Sender<WindowsCaptureSnapshot>,
         snapshot: &mut WindowsCaptureSnapshot,
     ) -> Result<(), WindowsVideoError> {
@@ -856,361 +1059,649 @@ mod imp {
         snapshots.send_replace(snapshot.clone());
 
         let first_frame_timeout = startup_first_frame_timeout(plan);
-        let mut admission = SourceFrameAdmission::default();
-        let mut last_submitted = None;
         let mut retained = None;
         let mut pending_wgc = PendingWgcFrames::default();
-        let start = Instant::now();
-        let mut sampled = start;
-        let mut last_turn = start;
-        let mut last_count = 0;
+        let mut already_quarantined = false;
+        let mut preview_tap = local_preview
+            .take()
+            .map(|channel| LocalPreviewTap::new(&gpu, channel));
 
-        while !output.stopped.load(Ordering::Acquire) {
-            capture.apply_borderless_access();
-            let now = Instant::now();
-            // Sleep/lock, removal, closure, resize and minimization end this selection.
-            // A restart always requires a new catalog reference; never reacquire silently.
-            if now.duration_since(last_turn) > Duration::from_secs(3)
-                || capture.closed.load(Ordering::Acquire)
-            {
-                return Err(WindowsVideoError::SourceUnavailable);
-            }
-            last_turn = now;
+        let loop_result = (|| -> Result<(), WindowsVideoError> {
+            let mut admission = SourceFrameAdmission::default();
+            let mut last_submitted = None;
+            let start = Instant::now();
+            let mut sampled = start;
+            let mut last_turn = start;
+            let mut last_count = 0;
+            let mut periodic_debug = PeriodicDebugTelemetry::new(start);
 
-            if let Err(error) = pending_wgc.retire_completed(&gpu) {
-                log_and_quarantine_fatal(&gpu, &encoder, "WGC frame retirement failed", &error);
-                return Err(error);
-            }
+            while !output.stopped.load(Ordering::Acquire) {
+                capture.apply_borderless_access();
+                let now = Instant::now();
+                // Sleep/lock, removal, closure, resize and minimization end this selection.
+                // A restart always requires a new catalog reference; never reacquire silently.
+                if now.duration_since(last_turn) > Duration::from_secs(3)
+                    || capture.closed.load(Ordering::Acquire)
+                {
+                    return Err(WindowsVideoError::SourceUnavailable);
+                }
+                last_turn = now;
 
-            if let Some((bitrate, fps)) = rate.lock().expect("capture rate mutex poisoned").take()
-                && let Err(error) =
-                    encoder.set_rate(bitrate, fps.min(u32::from(options.max_fps) * 1000))
-            {
-                log_and_quarantine_fatal(&gpu, &encoder, "encoder set_rate failed", &error);
-                return Err(error);
-            }
+                if let Err(error) = pending_wgc.retire_completed(&gpu) {
+                    already_quarantined |= log_and_quarantine_wgc_failure(
+                        &gpu,
+                        &encoder,
+                        &pending_wgc,
+                        color_monitor.mode(),
+                        output,
+                        "WGC frame retirement failed",
+                        &error,
+                    );
+                    return Err(error);
+                }
 
-            let poll_started = Instant::now();
-            if let Err(error) = encoder.poll() {
-                log_and_quarantine_fatal(&gpu, &encoder, "encoder poll failed", &error);
-                return Err(error);
-            }
-            record_timing(
-                &mut snapshot.encoder_poll,
-                poll_started.elapsed(),
-                options.max_fps,
-            );
+                if let Some(preview) = preview_tap.as_mut() {
+                    preview.poll(&gpu);
+                }
 
-            if snapshot.encoder_id.is_none() && output.stats.encoded.load(Ordering::Acquire) > 0 {
-                snapshot.encoder_id = Some(encoder.implementation_id().to_owned());
-                snapshots.send_replace(snapshot.clone());
-            }
+                let pending_rate = rate.lock().expect("capture rate mutex poisoned").take();
+                if let Some((bitrate, fps)) = pending_rate
+                    && let Err(error) =
+                        encoder.set_rate(bitrate, fps.min(u32::from(options.max_fps) * 1000))
+                {
+                    already_quarantined |=
+                        log_and_quarantine_fatal(&gpu, &encoder, "encoder set_rate failed", &error);
+                    return Err(error);
+                }
 
-            if output.frames.take_keyframe_request() {
-                output.force_keyframe.store(true, Ordering::Release);
-            }
-
-            let periodic_due = now.duration_since(sampled) >= Duration::from_millis(500);
-            if periodic_due {
-                let check_started = Instant::now();
-                sources::revalidate(options.source)?;
-                sources::require_interactive(options.source)?;
+                let poll_started = Instant::now();
+                if let Err(error) = encoder.poll() {
+                    already_quarantined |=
+                        log_and_quarantine_fatal(&gpu, &encoder, "encoder poll failed", &error);
+                    return Err(error);
+                }
                 record_timing(
-                    &mut snapshot.source_check,
-                    check_started.elapsed(),
+                    &mut snapshot.encoder_poll,
+                    poll_started.elapsed(),
                     options.max_fps,
                 );
-            }
 
-            if let Some((previous, next_mode)) =
-                color_monitor.poll(now, periodic_due, options.source, snapshot, options.max_fps)?
-            {
-                let transition =
-                    ColorModeTransition::plan(previous, next_mode, snapshot.hdr_active);
-                if transition.recreate_pool {
-                    if let Err(error) = pending_wgc.drain_bounded(&gpu) {
-                        log_and_quarantine_fatal(
-                            &gpu,
-                            &encoder,
-                            "WGC drain before Recreate failed",
-                            &error,
-                        );
-                        return Err(error);
-                    }
-                    capture.recreate_pool(next_mode.wgc_pixel_format(), size)?;
-                    converter.set_mode(&gpu, next_mode)?;
-                }
-                if transition.clear_retained
-                    && let Some(nvenc) = encoder.as_nvenc()
+                if snapshot.encoder_id.is_none() && output.stats.encoded.load(Ordering::Acquire) > 0
                 {
-                    nvenc.clear_retained();
+                    snapshot.encoder_id = Some(encoder.implementation_id().to_owned());
+                    snapshots.send_replace(snapshot.clone());
                 }
-                transition.apply(next_mode, snapshot, &mut retained);
-                tracing::info!(
-                    ?previous,
-                    next = ?next_mode,
-                    hdr_transitions = snapshot.hdr_transitions,
-                    "Windows display color mode changed"
-                );
-                snapshots.send_replace(snapshot.clone());
-            }
 
-            if periodic_due {
-                update_output_stats(snapshot, output);
-                snapshot.actual_fps_millihertz = ((snapshot.encoded - last_count) * 1_000_000_000
-                    / now.duration_since(sampled).as_micros().max(1) as u64)
-                    as u32;
-                last_count = snapshot.encoded;
-                sampled = now;
-                snapshots.send_replace(snapshot.clone());
-            }
+                if output.frames.take_keyframe_request() {
+                    output.force_keyframe.store(true, Ordering::Release);
+                }
 
-            match capture.pool.TryGetNextFrame() {
-                Ok(frame) => {
-                    let frame = Frame(frame);
-                    snapshot.capture_arrivals += 1;
-                    let content = frame.ContentSize()?;
-                    if content != size {
-                        return Err(WindowsVideoError::SourceUnavailable);
-                    }
-                    let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
-                    // SAFETY: the capture frame owns this texture through format check and GPU
-                    // conversion (either `gpu.wait()` on MF or deferred query retirement on NVENC).
-                    let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
-                    let mut tex_desc = D3D11_TEXTURE2D_DESC::default();
-                    // SAFETY: owned D3D11 texture with valid output descriptor pointer.
-                    unsafe {
-                        texture.GetDesc(&mut tex_desc);
-                    }
-                    let current_mode = color_monitor.mode();
-                    // Skip stale pre-Recreate transitional frames before mutating
-                    // SourceFrameAdmission or counting admission_skips / conversions / last_submitted.
-                    if tex_desc.Format != current_mode.expected_dxgi_format() {
-                        continue;
-                    }
-                    let pts = u64::try_from(frame.SystemRelativeTime()?.Duration)
-                        .map_err(|_| WindowsVideoError::InvalidConfiguration)?
-                        / 10;
+                let periodic_due = now.duration_since(sampled) >= Duration::from_millis(500);
+                if periodic_due {
+                    let check_started = Instant::now();
+                    sources::revalidate(options.source)?;
+                    sources::require_interactive(options.source)?;
                     record_timing(
-                        &mut snapshot.source_age,
-                        Duration::from_micros(sources::monotonic_us()?.saturating_sub(pts)),
+                        &mut snapshot.source_check,
+                        check_started.elapsed(),
                         options.max_fps,
                     );
-                    let selected =
-                        admission.select(pts, last_submitted, encoder.config().fps_millihertz);
-                    if selected && encoder.can_admit() {
-                        if let Some(nvenc) = encoder.as_nvenc() {
-                            let query = pending_wgc.take_query(&gpu)?;
-                            let conversion_started = Instant::now();
-                            let slot_opt = match nvenc.convert_into_free_slot(
-                                &gpu,
-                                &mut converter,
-                                &texture,
-                                options.source,
-                                current_mode,
-                                Some(&query),
-                            ) {
-                                Ok(slot_opt) => slot_opt,
-                                Err(error) => {
-                                    pending_wgc.return_query(query);
-                                    log_and_quarantine_fatal(
-                                        &gpu,
-                                        &encoder,
-                                        "async NV12 conversion failed",
-                                        &error,
-                                    );
-                                    return Err(error);
-                                }
-                            };
-                            let Some(slot_idx) = slot_opt else {
-                                pending_wgc.return_query(query);
-                                continue;
-                            };
-                            // Retain the WGC frame until its GPU event query signals completion.
-                            pending_wgc.push(frame, query);
-                            record_timing(
-                                &mut snapshot.gpu_conversion,
-                                conversion_started.elapsed(),
-                                options.max_fps,
-                            );
-                            snapshot.conversions += 1;
-                            let force = output.force_keyframe.load(Ordering::Acquire);
-                            let submit_started = Instant::now();
-                            let accepted = match nvenc.submit_slot(slot_idx, pts, force) {
-                                Ok(accepted) => accepted,
-                                Err(error) => {
-                                    log_and_quarantine_fatal(
-                                        &gpu,
-                                        &encoder,
-                                        "NVENC submit_slot failed",
-                                        &error,
-                                    );
-                                    return Err(error);
-                                }
-                            };
-                            record_timing(
-                                &mut snapshot.encoder_submit,
-                                submit_started.elapsed(),
-                                options.max_fps,
-                            );
-                            if accepted {
-                                if force {
-                                    output.force_keyframe.store(false, Ordering::Release);
-                                }
-                                last_submitted = Some(pts);
-                            } else {
-                                snapshot.encoder_pressure_drops += 1;
-                            }
-                        } else {
-                            let conversion_started = Instant::now();
-                            let Some(converted) = converter.convert_frame(
-                                &gpu,
-                                &texture,
-                                options.source,
-                                current_mode,
-                            )?
-                            else {
-                                continue;
-                            };
-                            record_timing(
-                                &mut snapshot.gpu_conversion,
-                                conversion_started.elapsed(),
-                                options.max_fps,
-                            );
-                            snapshot.conversions += 1;
-                            let force = output.force_keyframe.load(Ordering::Acquire);
-                            let submit_started = Instant::now();
-                            let accepted = encoder.encode(&converted, pts, force)?;
-                            record_timing(
-                                &mut snapshot.encoder_submit,
-                                submit_started.elapsed(),
-                                options.max_fps,
-                            );
-                            if accepted {
-                                if force {
-                                    output.force_keyframe.store(false, Ordering::Release);
-                                }
-                                last_submitted = Some(pts);
-                                retained = Some(converted);
-                            } else {
-                                snapshot.encoder_pressure_drops += 1;
-                            }
-                        }
-                    } else if selected {
-                        snapshot.encoder_pressure_drops += 1;
-                    } else {
-                        snapshot.admission_skips += 1;
-                    }
                 }
-                // WinRT returns S_OK + null when the pool has no frame. windows-core
-                // 0.62's Type::from_abi maps null to Error::empty (code S_OK). A real
-                // failing HRESULT, including E_POINTER, remains fatal.
-                Err(error) if error.code().0 == 0 => {
-                    if let Some(nvenc) = encoder.as_nvenc() {
-                        if nvenc.has_retained() {
-                            if output.force_keyframe.load(Ordering::Acquire) && nvenc.can_admit() {
-                                let pts = sources::monotonic_us()?;
-                                if last_submitted.is_none_or(|last| pts > last) {
-                                    match nvenc.encode_retained_keyframe(pts) {
-                                        Ok(true) => {
-                                            last_submitted = Some(pts);
-                                            output.force_keyframe.store(false, Ordering::Release);
-                                        }
-                                        Ok(false) => {}
-                                        Err(err) => {
-                                            log_and_quarantine_fatal(
-                                                &gpu,
-                                                &encoder,
-                                                "NVENC retained keyframe recovery failed",
-                                                &err,
-                                            );
-                                            return Err(err);
+
+                if let Some((previous, next_mode)) = color_monitor.poll(
+                    now,
+                    periodic_due,
+                    options.source,
+                    snapshot,
+                    options.max_fps,
+                )? {
+                    let transition =
+                        ColorModeTransition::plan(previous, next_mode, snapshot.hdr_active);
+                    if transition.recreate_pool {
+                        if let Err(error) = pending_wgc.drain_bounded(&gpu) {
+                            already_quarantined |= log_and_quarantine_wgc_failure(
+                                &gpu,
+                                &encoder,
+                                &pending_wgc,
+                                previous,
+                                output,
+                                "WGC drain before Recreate failed",
+                                &error,
+                            );
+                            return Err(error);
+                        }
+                        capture.recreate_pool(next_mode.wgc_pixel_format(), size)?;
+                        converter.set_mode(&gpu, next_mode)?;
+                    }
+                    if transition.clear_retained {
+                        if let Some(nvenc) = encoder.as_nvenc() {
+                            nvenc.clear_retained();
+                        }
+                        if let Some(preview) = preview_tap.as_mut() {
+                            preview.on_color_mode_changed();
+                        }
+                    }
+                    transition.apply(next_mode, snapshot, &mut retained);
+                    tracing::info!(
+                        ?previous,
+                        next = ?next_mode,
+                        hdr_transitions = snapshot.hdr_transitions,
+                        "Windows display color mode changed"
+                    );
+                    snapshots.send_replace(snapshot.clone());
+                }
+
+                if periodic_due {
+                    update_output_stats(snapshot, output);
+                    snapshot.actual_fps_millihertz = ((snapshot.encoded - last_count)
+                        * 1_000_000_000
+                        / now.duration_since(sampled).as_micros().max(1) as u64)
+                        as u32;
+                    last_count = snapshot.encoded;
+                    sampled = now;
+                    periodic_debug.maybe_log(now, snapshot, pending_wgc.len());
+                    snapshots.send_replace(snapshot.clone());
+                }
+
+                match capture.pool.TryGetNextFrame() {
+                    Ok(frame) => {
+                        let frame = Frame(frame);
+                        snapshot.capture_arrivals += 1;
+                        let content = frame.ContentSize()?;
+                        if content != size {
+                            return Err(WindowsVideoError::SourceUnavailable);
+                        }
+                        let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+                        // SAFETY: the capture frame owns this texture through format check and
+                        // GPU conversion (either `gpu.wait()` on MF or deferred query retirement
+                        // on NVENC).
+                        let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
+                        let mut tex_desc = D3D11_TEXTURE2D_DESC::default();
+                        // SAFETY: owned D3D11 texture with valid output descriptor pointer.
+                        unsafe {
+                            texture.GetDesc(&mut tex_desc);
+                        }
+                        let current_mode = color_monitor.mode();
+                        // Skip stale pre-Recreate transitional frames before mutating
+                        // SourceFrameAdmission or counting admission_skips / conversions /
+                        // last_submitted.
+                        if tex_desc.Format != current_mode.expected_dxgi_format() {
+                            continue;
+                        }
+                        let pts = u64::try_from(frame.SystemRelativeTime()?.Duration)
+                            .map_err(|_| WindowsVideoError::InvalidConfiguration)?
+                            / 10;
+                        record_timing(
+                            &mut snapshot.source_age,
+                            Duration::from_micros(sources::monotonic_us()?.saturating_sub(pts)),
+                            options.max_fps,
+                        );
+                        let selected =
+                            admission.select(pts, last_submitted, encoder.config().fps_millihertz);
+                        if selected && encoder.can_admit() {
+                            if let Some(nvenc) = encoder.as_nvenc() {
+                                let query = pending_wgc.take_query(&gpu)?;
+                                if !current_mode.uses_fp16()
+                                    && let Some(preview) = preview_tap.as_mut()
+                                {
+                                    // SDR: run preview blit reading WGC `texture` BEFORE
+                                    // `convert_into_free_slot` so the single `End(&query)` +
+                                    // `Flush()` fences BOTH NV12 encode and preview before
+                                    // `Direct3D11CaptureFrame` closes.
+                                    preview.submit_bgra(&gpu, &texture, source_size, pts, false);
+                                }
+                                let conversion_started = Instant::now();
+                                let slot_opt = match nvenc.convert_into_free_slot(
+                                    &gpu,
+                                    &mut converter,
+                                    &texture,
+                                    options.source,
+                                    current_mode,
+                                    Some(&query),
+                                ) {
+                                    Ok(slot_opt) => slot_opt,
+                                    Err(error) => {
+                                        // Drop error-tainted queries instead of recycling them.
+                                        already_quarantined |= log_and_quarantine_fatal(
+                                            &gpu,
+                                            &encoder,
+                                            "async NV12 conversion failed",
+                                            &error,
+                                        );
+                                        return Err(error);
+                                    }
+                                };
+                                let Some(slot_idx) = slot_opt else {
+                                    // Stale pre-Recreate format returned before `End(query)` ran.
+                                    pending_wgc.return_query(query);
+                                    continue;
+                                };
+                                // Retain the WGC frame until its GPU event query signals
+                                // completion; push BEFORE submit so a submit error never drops
+                                // an un-fenced frame.
+                                pending_wgc.push(frame, query);
+                                if current_mode.uses_fp16()
+                                    && let Some(preview) = preview_tap.as_mut()
+                                    && let Some(tonemapped) = converter.tonemapped_bgra()
+                                {
+                                    // HDR/WCG: tap the already-tonemapped BGRA8 sRGB output of
+                                    // `HdrToneMapper` on the same immediate context (zero
+                                    // duplicate tone-mapping, OBS-parity SDR colors).
+                                    preview.submit_bgra(&gpu, tonemapped, resolution, pts, true);
+                                }
+                                record_timing(
+                                    &mut snapshot.gpu_conversion,
+                                    conversion_started.elapsed(),
+                                    options.max_fps,
+                                );
+                                snapshot.conversions += 1;
+                                let force = output.force_keyframe.load(Ordering::Acquire);
+                                let submit_started = Instant::now();
+                                let accepted = match nvenc.submit_slot(slot_idx, pts, force) {
+                                    Ok(accepted) => accepted,
+                                    Err(error) => {
+                                        already_quarantined |= log_and_quarantine_fatal(
+                                            &gpu,
+                                            &encoder,
+                                            "NVENC submit_slot failed",
+                                            &error,
+                                        );
+                                        return Err(error);
+                                    }
+                                };
+                                record_timing(
+                                    &mut snapshot.encoder_submit,
+                                    submit_started.elapsed(),
+                                    options.max_fps,
+                                );
+                                if accepted {
+                                    if force {
+                                        output.force_keyframe.store(false, Ordering::Release);
+                                    }
+                                    last_submitted = Some(pts);
+                                } else {
+                                    snapshot.encoder_pressure_drops += 1;
+                                }
+                                if let Err(error) = pending_wgc.kick_back(&gpu) {
+                                    already_quarantined |= log_and_quarantine_wgc_failure(
+                                        &gpu,
+                                        &encoder,
+                                        &pending_wgc,
+                                        current_mode,
+                                        output,
+                                        "WGC post-submit kick_back failed",
+                                        &error,
+                                    );
+                                    return Err(error);
+                                }
+                            } else {
+                                if !current_mode.uses_fp16()
+                                    && let Some(preview) = preview_tap.as_mut()
+                                {
+                                    // MF SDR: submit preview read of WGC `texture` BEFORE
+                                    // `convert_frame` (whose `gpu.wait()` fences both preview and
+                                    // MF NV12 conversion before the WGC frame drops).
+                                    preview.submit_bgra(&gpu, &texture, source_size, pts, false);
+                                }
+                                let conversion_started = Instant::now();
+                                let Some(converted) = converter.convert_frame(
+                                    &gpu,
+                                    &texture,
+                                    options.source,
+                                    current_mode,
+                                )?
+                                else {
+                                    continue;
+                                };
+                                if current_mode.uses_fp16()
+                                    && let Some(preview) = preview_tap.as_mut()
+                                    && let Some(tonemapped) = converter.tonemapped_bgra()
+                                {
+                                    preview.submit_bgra(&gpu, tonemapped, resolution, pts, true);
+                                }
+                                record_timing(
+                                    &mut snapshot.gpu_conversion,
+                                    conversion_started.elapsed(),
+                                    options.max_fps,
+                                );
+                                snapshot.conversions += 1;
+                                let force = output.force_keyframe.load(Ordering::Acquire);
+                                let submit_started = Instant::now();
+                                let accepted = encoder.encode(&converted, pts, force)?;
+                                record_timing(
+                                    &mut snapshot.encoder_submit,
+                                    submit_started.elapsed(),
+                                    options.max_fps,
+                                );
+                                if accepted {
+                                    if force {
+                                        output.force_keyframe.store(false, Ordering::Release);
+                                    }
+                                    last_submitted = Some(pts);
+                                    retained = Some(converted);
+                                } else {
+                                    snapshot.encoder_pressure_drops += 1;
+                                }
+                            }
+                        } else if selected {
+                            snapshot.encoder_pressure_drops += 1;
+                        } else {
+                            snapshot.admission_skips += 1;
+                        }
+                    }
+                    // WinRT returns S_OK + null when the pool has no frame. windows-core
+                    // 0.62's Type::from_abi maps null to Error::empty (code S_OK). A real
+                    // failing HRESULT, including E_POINTER, remains fatal.
+                    Err(error) if error.code().0 == 0 => {
+                        if let Some(nvenc) = encoder.as_nvenc() {
+                            if nvenc.has_retained() {
+                                if output.force_keyframe.load(Ordering::Acquire)
+                                    && nvenc.can_admit()
+                                {
+                                    let pts = sources::monotonic_us()?;
+                                    if last_submitted.is_none_or(|last| pts > last) {
+                                        match nvenc.encode_retained_keyframe(pts) {
+                                            Ok(true) => {
+                                                last_submitted = Some(pts);
+                                                output
+                                                    .force_keyframe
+                                                    .store(false, Ordering::Release);
+                                            }
+                                            Ok(false) => {}
+                                            Err(err) => {
+                                                already_quarantined |= log_and_quarantine_fatal(
+                                                    &gpu,
+                                                    &encoder,
+                                                    "NVENC retained keyframe recovery failed",
+                                                    &err,
+                                                );
+                                                return Err(err);
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        } else if last_submitted.is_none()
-                            && now.duration_since(start) >= first_frame_timeout
-                        {
-                            let err = WindowsVideoError::Timeout;
-                            log_and_quarantine_fatal(
-                                &gpu,
-                                &encoder,
-                                "NVENC startup timed out before first frame",
-                                &err,
-                            );
-                            return Err(err);
-                        }
-
-                        // Wake immediately on either a newly arrived WGC frame or the oldest
-                        // in-flight NVENC completion event (bounded to 16 ms for control/stop checks).
-                        if let Some(nvenc_event) = nvenc.oldest_async_event() {
-                            let handles = [capture.frame_arrived_event.handle(), nvenc_event];
-                            // SAFETY: both handles remain live across the bounded 16 ms wait.
-                            unsafe {
-                                let _ = WaitForMultipleObjects(&handles, false, 16);
-                            }
-                        } else {
-                            let wait_ms = if nvenc.has_pending() && !nvenc.is_async_enabled() {
-                                2
-                            } else {
-                                16
-                            };
-                            let handles = [capture.frame_arrived_event.handle()];
-                            // SAFETY: `frame_arrived_event` handle stays live for the wait.
-                            unsafe {
-                                let _ = WaitForMultipleObjects(&handles, false, wait_ms);
-                            }
-                        }
-                    } else {
-                        if let Some(texture) = retained.as_ref() {
-                            if output.force_keyframe.load(Ordering::Acquire) && encoder.can_admit()
+                            } else if last_submitted.is_none()
+                                && now.duration_since(start) >= first_frame_timeout
                             {
-                                // Explicit recovery only: sample the same QPC clock as WGC. Normal
-                                // admission never repeats an image or manufactures source timestamps.
-                                let pts = sources::monotonic_us()?;
-                                if last_submitted.is_none_or(|last| pts > last)
-                                    && encoder.encode(texture, pts, true)?
-                                {
-                                    last_submitted = Some(pts);
-                                    output.force_keyframe.store(false, Ordering::Release);
-                                }
+                                let err = WindowsVideoError::Timeout;
+                                already_quarantined |= log_and_quarantine_fatal(
+                                    &gpu,
+                                    &encoder,
+                                    "NVENC startup timed out before first frame",
+                                    &err,
+                                );
+                                return Err(err);
                             }
-                        } else if last_submitted.is_none()
-                            && now.duration_since(start) > first_frame_timeout
-                        {
-                            // Only enforce the startup timeout before the first submitted frame;
-                            // `retained` is intentionally cleared across display color-mode transitions.
-                            return Err(WindowsVideoError::Timeout);
+
+                            if let Some(preview) = preview_tap.as_mut() {
+                                preview.poll(&gpu);
+                            }
+                            let preview_in_flight = preview_tap
+                                .as_ref()
+                                .is_some_and(LocalPreviewTap::has_in_flight_work);
+                            wait_for_nvenc_work(
+                                &capture,
+                                control_event,
+                                nvenc,
+                                &pending_wgc,
+                                pool_frames,
+                                preview_in_flight,
+                            );
+                        } else {
+                            if let Some(texture) = retained.as_ref() {
+                                if output.force_keyframe.load(Ordering::Acquire)
+                                    && encoder.can_admit()
+                                {
+                                    // Explicit recovery only: sample the same QPC clock as WGC.
+                                    // Normal admission never repeats an image or manufactures
+                                    // source timestamps.
+                                    let pts = sources::monotonic_us()?;
+                                    if last_submitted.is_none_or(|last| pts > last)
+                                        && encoder.encode(texture, pts, true)?
+                                    {
+                                        last_submitted = Some(pts);
+                                        output.force_keyframe.store(false, Ordering::Release);
+                                    }
+                                }
+                            } else if last_submitted.is_none()
+                                && now.duration_since(start) > first_frame_timeout
+                            {
+                                // Only enforce the startup timeout before the first submitted
+                                // frame; `retained` is intentionally cleared across display
+                                // color-mode transitions.
+                                return Err(WindowsVideoError::Timeout);
+                            }
+                            std::thread::sleep(Duration::from_millis(2));
                         }
-                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(error) => {
+                        let converted = WindowsVideoError::from(error);
+                        already_quarantined |= log_and_quarantine_fatal(
+                            &gpu,
+                            &encoder,
+                            "WGC TryGetNextFrame failed",
+                            &converted,
+                        );
+                        return Err(converted);
                     }
                 }
-                Err(error) => {
-                    let converted = WindowsVideoError::from(error);
-                    log_and_quarantine_fatal(
-                        &gpu,
-                        &encoder,
-                        "WGC TryGetNextFrame failed",
-                        &converted,
-                    );
-                    return Err(converted);
-                }
             }
+
+            Ok(())
+        })();
+
+        // Release all GPU preview resources BEFORE teardown/device drop, returning any healthy
+        // preview channel so pre-first-frame NVENC -> MF fallback preserves the connected pipe.
+        if let Some(tap) = preview_tap.take() {
+            *local_preview = tap.into_channel();
         }
 
-        if let Err(error) = encoder.complete() {
-            log_and_quarantine_fatal(
-                &gpu,
-                &encoder,
-                "encoder complete on shutdown failed",
-                &error,
-            );
-            return Err(error);
+        let outcome = match loop_result {
+            Ok(()) => CaptureLoopOutcome::Stopped,
+            Err(error) => CaptureLoopOutcome::Failed {
+                error,
+                already_quarantined,
+            },
+        };
+        teardown_capture_session(
+            &gpu,
+            &encoder,
+            &mut pending_wgc,
+            color_monitor.mode(),
+            output,
+            snapshot,
+            outcome,
+        )
+    }
+
+    enum CaptureLoopOutcome {
+        Stopped,
+        Failed {
+            error: WindowsVideoError,
+            already_quarantined: bool,
+        },
+    }
+
+    fn wait_for_nvenc_work(
+        capture: &Capture,
+        control_event: &Win32Event,
+        nvenc: &NvencD3D11Encoder,
+        pending_wgc: &PendingWgcFrames,
+        pool_frames: i32,
+        preview_in_flight: bool,
+    ) {
+        let nvenc_event = nvenc.oldest_async_event();
+        let wgc_near_full = pending_wgc.len() >= (pool_frames as usize).saturating_sub(1);
+        let wait_ms = if preview_in_flight
+            || (!pending_wgc.is_empty() && (nvenc_event.is_none() || wgc_near_full))
+            || (nvenc.has_pending() && !nvenc.is_async_enabled())
+        {
+            2
+        } else {
+            16
+        };
+        if let Some(nvenc_event) = nvenc_event {
+            let handles = [
+                capture.frame_arrived_event.handle(),
+                control_event.handle(),
+                nvenc_event,
+            ];
+            // SAFETY: all three event handles remain live across the bounded wait.
+            unsafe {
+                let _ = WaitForMultipleObjects(&handles, false, wait_ms);
+            }
+        } else {
+            let handles = [capture.frame_arrived_event.handle(), control_event.handle()];
+            // SAFETY: both event handles remain live across the bounded wait.
+            unsafe {
+                let _ = WaitForMultipleObjects(&handles, false, wait_ms);
+            }
         }
-        let _ = pending_wgc.drain_bounded(&gpu);
-        update_output_stats(snapshot, output);
-        Ok(())
+    }
+
+    fn best_effort_drain_wgc(
+        gpu: &Gpu,
+        encoder: &Encoder,
+        pending_wgc: &mut PendingWgcFrames,
+        color_mode: DisplayColorMode,
+        output: &EncoderOutput<WindowsVideoError>,
+        stage: &'static str,
+    ) {
+        if let Err(drain_err) = pending_wgc.drain_bounded(gpu) {
+            tracing::warn!(
+                luid = %gpu.luid,
+                adapter = %gpu.description(),
+                encoder = %encoder.implementation_id(),
+                device_removed_reason = ?gpu.device_removed_reason(),
+                in_flight_wgc = pending_wgc.len(),
+                oldest_age_ms = ?pending_wgc.oldest_age_ms(),
+                color_mode = ?color_mode,
+                nvenc_pending = output.stats.pending.load(Ordering::Acquire),
+                error = %drain_err,
+                "{stage}"
+            );
+            if is_fatal_gpu_error(&drain_err) {
+                encoder.mark_poisoned();
+            }
+        }
+    }
+
+    fn teardown_capture_session(
+        gpu: &Gpu,
+        encoder: &Encoder,
+        pending_wgc: &mut PendingWgcFrames,
+        color_mode: DisplayColorMode,
+        output: &EncoderOutput<WindowsVideoError>,
+        snapshot: &mut WindowsCaptureSnapshot,
+        outcome: CaptureLoopOutcome,
+    ) -> Result<(), WindowsVideoError> {
+        match outcome {
+            CaptureLoopOutcome::Stopped => {
+                if let Err(error) = encoder.complete() {
+                    let complete_quarantined = log_and_quarantine_fatal(
+                        gpu,
+                        encoder,
+                        "encoder complete on shutdown failed",
+                        &error,
+                    );
+                    if !complete_quarantined {
+                        tracing::warn!(
+                            luid = %gpu.luid,
+                            adapter = %gpu.description(),
+                            encoder = %encoder.implementation_id(),
+                            device_removed_reason = ?gpu.device_removed_reason(),
+                            error = %error,
+                            "encoder complete on shutdown returned non-fatal error"
+                        );
+                        best_effort_drain_wgc(
+                            gpu,
+                            encoder,
+                            pending_wgc,
+                            color_mode,
+                            output,
+                            "WGC drain on shutdown after non-fatal encoder complete error failed",
+                        );
+                    }
+                    update_output_stats(snapshot, output);
+                    return Err(error);
+                }
+                if let Err(error) = pending_wgc.drain_bounded(gpu) {
+                    log_and_quarantine_wgc_failure(
+                        gpu,
+                        encoder,
+                        pending_wgc,
+                        color_mode,
+                        output,
+                        "WGC drain on shutdown failed",
+                        &error,
+                    );
+                    update_output_stats(snapshot, output);
+                    return Err(error);
+                }
+                update_output_stats(snapshot, output);
+                Ok(())
+            }
+            CaptureLoopOutcome::Failed {
+                error,
+                already_quarantined,
+            } if !already_quarantined && !is_fatal_gpu_error(&error) => {
+                let mut complete_quarantined = false;
+                if let Err(complete_err) = encoder.complete() {
+                    complete_quarantined = log_and_quarantine_fatal(
+                        gpu,
+                        encoder,
+                        "encoder complete on early exit failed",
+                        &complete_err,
+                    );
+                    if !complete_quarantined {
+                        tracing::warn!(
+                            luid = %gpu.luid,
+                            adapter = %gpu.description(),
+                            encoder = %encoder.implementation_id(),
+                            device_removed_reason = ?gpu.device_removed_reason(),
+                            error = %complete_err,
+                            "encoder complete on early exit returned non-fatal error"
+                        );
+                    }
+                }
+                if !complete_quarantined {
+                    best_effort_drain_wgc(
+                        gpu,
+                        encoder,
+                        pending_wgc,
+                        color_mode,
+                        output,
+                        "WGC drain on early exit failed",
+                    );
+                }
+                update_output_stats(snapshot, output);
+                Err(error)
+            }
+            CaptureLoopOutcome::Failed {
+                error,
+                already_quarantined,
+            } => {
+                if !already_quarantined {
+                    log_and_quarantine_fatal(
+                        gpu,
+                        encoder,
+                        "capture loop terminated with fatal GPU/encoder error",
+                        &error,
+                    );
+                } else {
+                    encoder.mark_poisoned();
+                }
+                update_output_stats(snapshot, output);
+                Err(error)
+            }
+        }
+    }
+
+    const fn is_fatal_gpu_error(error: &WindowsVideoError) -> bool {
+        matches!(
+            error,
+            WindowsVideoError::DeviceLost | WindowsVideoError::Timeout
+        )
     }
 
     fn log_and_quarantine_fatal(
@@ -1218,11 +1709,8 @@ mod imp {
         encoder: &Encoder,
         stage: &'static str,
         error: &WindowsVideoError,
-    ) {
-        if matches!(
-            error,
-            WindowsVideoError::DeviceLost | WindowsVideoError::Timeout
-        ) {
+    ) -> bool {
+        if is_fatal_gpu_error(error) {
             tracing::error!(
                 luid = %gpu.luid,
                 adapter = %gpu.description(),
@@ -1232,6 +1720,38 @@ mod imp {
                 "{stage}"
             );
             encoder.mark_poisoned();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn log_and_quarantine_wgc_failure(
+        gpu: &Gpu,
+        encoder: &Encoder,
+        pending_wgc: &PendingWgcFrames,
+        color_mode: DisplayColorMode,
+        output: &EncoderOutput<WindowsVideoError>,
+        stage: &'static str,
+        error: &WindowsVideoError,
+    ) -> bool {
+        tracing::error!(
+            luid = %gpu.luid,
+            adapter = %gpu.description(),
+            encoder = %encoder.implementation_id(),
+            device_removed_reason = ?gpu.device_removed_reason(),
+            in_flight_wgc = pending_wgc.len(),
+            oldest_age_ms = ?pending_wgc.oldest_age_ms(),
+            color_mode = ?color_mode,
+            nvenc_pending = output.stats.pending.load(Ordering::Acquire),
+            error = %error,
+            "{stage}"
+        );
+        if is_fatal_gpu_error(error) {
+            encoder.mark_poisoned();
+            true
+        } else {
+            false
         }
     }
 
@@ -1255,6 +1775,110 @@ mod imp {
         timing.total_us = timing.total_us.saturating_add(micros);
         timing.max_us = timing.max_us.max(micros);
         timing.over_budget += u64::from(micros > 1_000_000 / u64::from(fps));
+    }
+
+    struct PeriodicDebugTelemetry {
+        last_logged_at: Instant,
+        prev_arrivals: u64,
+        prev_admission_skips: u64,
+        prev_encoder_pressure_drops: u64,
+        prev_conversions: u64,
+        prev_encoded: u64,
+        prev_delivery_drops: u64,
+        prev_gpu_conversion: ScreenShareStageTiming,
+        prev_encoder_submit: ScreenShareStageTiming,
+        prev_encoder_poll: ScreenShareStageTiming,
+        prev_source_age: ScreenShareStageTiming,
+    }
+
+    impl PeriodicDebugTelemetry {
+        fn new(now: Instant) -> Self {
+            Self {
+                last_logged_at: now,
+                prev_arrivals: 0,
+                prev_admission_skips: 0,
+                prev_encoder_pressure_drops: 0,
+                prev_conversions: 0,
+                prev_encoded: 0,
+                prev_delivery_drops: 0,
+                prev_gpu_conversion: ScreenShareStageTiming::default(),
+                prev_encoder_submit: ScreenShareStageTiming::default(),
+                prev_encoder_poll: ScreenShareStageTiming::default(),
+                prev_source_age: ScreenShareStageTiming::default(),
+            }
+        }
+
+        fn maybe_log(
+            &mut self,
+            now: Instant,
+            snapshot: &WindowsCaptureSnapshot,
+            pending_wgc: usize,
+        ) {
+            if now.duration_since(self.last_logged_at) < PERIODIC_TELEMETRY_LOG_INTERVAL {
+                return;
+            }
+            let arrivals = snapshot.capture_arrivals.saturating_sub(self.prev_arrivals);
+            let admission_skips = snapshot
+                .admission_skips
+                .saturating_sub(self.prev_admission_skips);
+            let encoder_pressure_drops = snapshot
+                .encoder_pressure_drops
+                .saturating_sub(self.prev_encoder_pressure_drops);
+            let conversions = snapshot.conversions.saturating_sub(self.prev_conversions);
+            let encoded = snapshot.encoded.saturating_sub(self.prev_encoded);
+            let delivery_drops = snapshot
+                .delivery_drops
+                .saturating_sub(self.prev_delivery_drops);
+
+            let gpu_conversion_avg_us =
+                stage_window_avg_us(snapshot.gpu_conversion, self.prev_gpu_conversion);
+            let encoder_submit_avg_us =
+                stage_window_avg_us(snapshot.encoder_submit, self.prev_encoder_submit);
+            let encoder_poll_avg_us =
+                stage_window_avg_us(snapshot.encoder_poll, self.prev_encoder_poll);
+            let source_age_avg_us = stage_window_avg_us(snapshot.source_age, self.prev_source_age);
+
+            tracing::debug!(
+                arrivals,
+                admission_skips,
+                encoder_pressure_drops,
+                conversions,
+                encoded,
+                delivery_drops,
+                gpu_conversion_avg_us,
+                gpu_conversion_max_us = snapshot.gpu_conversion.max_us,
+                encoder_submit_avg_us,
+                encoder_submit_max_us = snapshot.encoder_submit.max_us,
+                encoder_poll_avg_us,
+                encoder_poll_max_us = snapshot.encoder_poll.max_us,
+                source_age_avg_us,
+                source_age_max_us = snapshot.source_age.max_us,
+                pending_wgc,
+                hdr_active = snapshot.hdr_active,
+                "Windows capture periodic pipeline telemetry"
+            );
+
+            self.last_logged_at = now;
+            self.prev_arrivals = snapshot.capture_arrivals;
+            self.prev_admission_skips = snapshot.admission_skips;
+            self.prev_encoder_pressure_drops = snapshot.encoder_pressure_drops;
+            self.prev_conversions = snapshot.conversions;
+            self.prev_encoded = snapshot.encoded;
+            self.prev_delivery_drops = snapshot.delivery_drops;
+            self.prev_gpu_conversion = snapshot.gpu_conversion;
+            self.prev_encoder_submit = snapshot.encoder_submit;
+            self.prev_encoder_poll = snapshot.encoder_poll;
+            self.prev_source_age = snapshot.source_age;
+        }
+    }
+
+    fn stage_window_avg_us(current: ScreenShareStageTiming, prev: ScreenShareStageTiming) -> u64 {
+        let samples = current.samples.saturating_sub(prev.samples);
+        current
+            .total_us
+            .saturating_sub(prev.total_us)
+            .checked_div(samples)
+            .unwrap_or(0)
     }
 }
 
@@ -1436,17 +2060,22 @@ mod tests {
             WindowsVideoError::Platform("E_FAIL".to_owned()),
         ] {
             assert!(
-                should_fallback_nvenc_to_mf_before_first_frame(true, false, &recoverable),
+                should_fallback_nvenc_to_mf_before_first_frame(true, false, false, &recoverable),
                 "expected startup fallback for {recoverable:?}"
             );
             // Mid-stream: NEVER fallback or silently reacquire after first encoded frame!
             assert!(
-                !should_fallback_nvenc_to_mf_before_first_frame(true, true, &recoverable),
+                !should_fallback_nvenc_to_mf_before_first_frame(true, true, false, &recoverable),
                 "mid-stream fallback must be forbidden for {recoverable:?}"
+            );
+            // Post-shutdown: NEVER fallback or reacquire WGC after capture has been stopped!
+            assert!(
+                !should_fallback_nvenc_to_mf_before_first_frame(true, false, true, &recoverable),
+                "post-shutdown fallback must be forbidden for {recoverable:?}"
             );
             // Explicit TUNGSTN_WINDOWS_ENCODER=nvenc: NEVER fallback!
             assert!(
-                !should_fallback_nvenc_to_mf_before_first_frame(false, false, &recoverable),
+                !should_fallback_nvenc_to_mf_before_first_frame(false, false, false, &recoverable),
                 "forced NVENC must not fallback for {recoverable:?}"
             );
         }
@@ -1460,7 +2089,12 @@ mod tests {
             WindowsVideoError::InvalidConfiguration,
         ] {
             assert!(
-                !should_fallback_nvenc_to_mf_before_first_frame(true, false, &non_recoverable),
+                !should_fallback_nvenc_to_mf_before_first_frame(
+                    true,
+                    false,
+                    false,
+                    &non_recoverable
+                ),
                 "must NEVER fallback for {non_recoverable:?}"
             );
         }
@@ -1605,5 +2239,427 @@ mod tests {
         assert_eq!(retained, Some("hdr-320-frame"));
         assert!(snapshot.hdr_active);
         assert_eq!(snapshot.hdr_transitions, 0);
+    }
+
+    struct TrackedFrame {
+        id: u32,
+        dropped: std::rc::Rc<std::cell::RefCell<Vec<u32>>>,
+    }
+
+    impl Drop for TrackedFrame {
+        fn drop(&mut self) {
+            self.dropped.borrow_mut().push(self.id);
+        }
+    }
+
+    fn tracked_frame(id: u32, dropped: &std::rc::Rc<std::cell::RefCell<Vec<u32>>>) -> TrackedFrame {
+        TrackedFrame {
+            id,
+            dropped: std::rc::Rc::clone(dropped),
+        }
+    }
+
+    #[test]
+    fn pending_frame_queue_retires_fifo_and_bounds_query_cache_to_8() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        let t0 = Instant::now();
+        let mut next_query_id = 100_u32;
+
+        for id in 0..10_u32 {
+            let query = queue
+                .take_query(|| -> Result<u32, WindowsVideoError> {
+                    let q = next_query_id;
+                    next_query_id += 1;
+                    Ok(q)
+                })
+                .expect("create query");
+            queue.push(tracked_frame(id, &dropped), query, t0);
+        }
+        assert_eq!(queue.len(), 10);
+        assert!(!queue.is_empty());
+        assert_eq!(
+            queue.oldest_age(t0 + Duration::from_millis(5)),
+            Some(Duration::from_millis(5))
+        );
+
+        // Front query (100) still pending: must block FIFO retirement of later entries.
+        let mut polled = Vec::new();
+        queue
+            .retire_completed(
+                t0 + Duration::from_millis(2),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |&q| {
+                    polled.push(q);
+                    Ok(q != 100)
+                },
+            )
+            .expect("retire blocked on front");
+        assert_eq!(polled, vec![100]);
+        assert_eq!(queue.len(), 10);
+        assert!(dropped.borrow().is_empty());
+
+        // Once all queries signal completion, frames drop in strict FIFO order and cache caps at 8.
+        queue
+            .retire_completed(
+                t0 + Duration::from_millis(4),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| Ok(true),
+            )
+            .expect("retire all");
+        assert!(queue.is_empty());
+        assert_eq!(queue.oldest_age(t0 + Duration::from_millis(4)), None);
+        assert_eq!(*dropped.borrow(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(queue.free_queries.len(), MAX_CACHED_RETIREMENT_QUERIES);
+        queue.return_query(777);
+        assert_eq!(queue.free_queries.len(), MAX_CACHED_RETIREMENT_QUERIES);
+
+        // First 8 take_query calls reuse cached queries; 9th allocates fresh.
+        let mut allocations = 0_u32;
+        for _ in 0..MAX_CACHED_RETIREMENT_QUERIES {
+            let _ = queue
+                .take_query(|| -> Result<u32, WindowsVideoError> {
+                    allocations += 1;
+                    Ok(999)
+                })
+                .expect("reuse cached query");
+        }
+        assert_eq!(allocations, 0);
+        let fresh = queue
+            .take_query(|| -> Result<u32, WindowsVideoError> {
+                allocations += 1;
+                Ok(999)
+            })
+            .expect("allocate fresh query");
+        assert_eq!(allocations, 1);
+        assert_eq!(fresh, 999);
+    }
+
+    #[test]
+    fn pending_frame_queue_kick_back_pops_single_and_preserves_fifo_without_double_poll() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        let t0 = Instant::now();
+
+        // Single-entry kick_back retires and recycles immediately when complete.
+        queue.push(tracked_frame(1, &dropped), 10, t0);
+        let mut polled = Vec::new();
+        queue
+            .kick_back(t0, |&q| -> Result<bool, WindowsVideoError> {
+                polled.push(q);
+                Ok(true)
+            })
+            .expect("kick_back single");
+        assert_eq!(polled, vec![10]);
+        assert!(queue.is_empty());
+        assert_eq!(*dropped.borrow(), vec![1]);
+        assert_eq!(queue.free_queries, vec![10]);
+
+        // Multi-entry kick_back marks back completed without violating FIFO or double-polling.
+        dropped.borrow_mut().clear();
+        polled.clear();
+        let q1 = queue
+            .take_query(|| -> Result<u32, WindowsVideoError> { Ok(10) })
+            .expect("take q1");
+        queue.push(tracked_frame(2, &dropped), q1, t0);
+        queue
+            .kick_back(t0, |&q| -> Result<bool, WindowsVideoError> {
+                polled.push(q);
+                Ok(false)
+            })
+            .expect("kick_back front pending");
+
+        queue.push(
+            tracked_frame(3, &dropped),
+            20,
+            t0 + Duration::from_micros(500),
+        );
+        queue
+            .kick_back(
+                t0 + Duration::from_micros(500),
+                |&q| -> Result<bool, WindowsVideoError> {
+                    polled.push(q);
+                    Ok(true)
+                },
+            )
+            .expect("kick_back back complete");
+        assert_eq!(polled, vec![10, 20]);
+        assert_eq!(queue.len(), 2);
+        assert!(dropped.borrow().is_empty());
+        assert!(queue.free_queries.is_empty());
+
+        // When front completes, back retires immediately in FIFO order without re-polling query 20.
+        polled.clear();
+        queue
+            .retire_completed(
+                t0 + Duration::from_millis(2),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |&q| {
+                    polled.push(q);
+                    assert_ne!(q, 20, "already-completed back entry must not be re-polled");
+                    Ok(true)
+                },
+            )
+            .expect("retire front and completed back");
+        assert_eq!(polled, vec![10]);
+        assert!(queue.is_empty());
+        assert_eq!(*dropped.borrow(), vec![2, 3]);
+        assert_eq!(queue.free_queries, vec![10, 20]);
+    }
+
+    #[test]
+    fn pending_frame_queue_throttles_sub_millisecond_repolls() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        let t0 = Instant::now();
+        queue.push(tracked_frame(1, &dropped), 42, t0);
+
+        let mut poll_count = 0_u32;
+        for elapsed_us in [100_u64, 500, 999] {
+            queue
+                .retire_completed(
+                    t0 + Duration::from_micros(elapsed_us),
+                    WGC_QUERY_MIN_REPOLL_INTERVAL,
+                    WGC_RETIREMENT_TIMEOUT,
+                    || WindowsVideoError::Timeout,
+                    |_| {
+                        poll_count += 1;
+                        Ok(true)
+                    },
+                )
+                .expect("throttled repoll");
+        }
+        assert_eq!(poll_count, 0);
+        assert_eq!(queue.len(), 1);
+
+        // At >= 1 ms, performs a real poll and updates last_polled_at.
+        queue
+            .retire_completed(
+                t0 + WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| {
+                    poll_count += 1;
+                    Ok(false)
+                },
+            )
+            .expect("first real repoll");
+        assert_eq!(poll_count, 1);
+        assert_eq!(queue.len(), 1);
+
+        // Sub-1ms after the poll at t0 + 1ms is throttled again.
+        queue
+            .retire_completed(
+                t0 + Duration::from_micros(1_500),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| {
+                    poll_count += 1;
+                    Ok(true)
+                },
+            )
+            .expect("second throttled window");
+        assert_eq!(poll_count, 1);
+
+        // Once another 1 ms elapses, retires cleanly.
+        queue
+            .retire_completed(
+                t0 + Duration::from_millis(2),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| {
+                    poll_count += 1;
+                    Ok(true)
+                },
+            )
+            .expect("retire after min_repoll");
+        assert_eq!(poll_count, 2);
+        assert!(queue.is_empty());
+        assert_eq!(*dropped.borrow(), vec![1]);
+    }
+
+    #[test]
+    fn pending_frame_queue_timeout_bypasses_throttle_for_final_poll() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let t0 = Instant::now();
+        let just_before_timeout = t0 + WGC_RETIREMENT_TIMEOUT - Duration::from_micros(200);
+        let at_timeout = t0 + WGC_RETIREMENT_TIMEOUT;
+
+        // Succeeds when the final unthrottled poll at timeout returns true.
+        let mut queue_ok: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        queue_ok.push(tracked_frame(1, &dropped), 11, t0);
+        queue_ok
+            .retire_completed(
+                just_before_timeout,
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| Ok(false),
+            )
+            .expect("poll just before timeout");
+        let mut final_polls = 0_u32;
+        queue_ok
+            .retire_completed(
+                at_timeout,
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| {
+                    final_polls += 1;
+                    Ok(true)
+                },
+            )
+            .expect("final poll at timeout succeeds");
+        assert_eq!(final_polls, 1);
+        assert!(queue_ok.is_empty());
+        assert_eq!(*dropped.borrow(), vec![1]);
+        assert_eq!(queue_ok.free_queries, vec![11]);
+
+        // Returns Timeout without recycling the timed-out query when final poll returns false.
+        dropped.borrow_mut().clear();
+        let mut queue_err: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        queue_err.push(tracked_frame(2, &dropped), 22, t0);
+        queue_err
+            .retire_completed(
+                just_before_timeout,
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| Ok(false),
+            )
+            .expect("poll just before timeout");
+        let mut timeout_polls = 0_u32;
+        let err = queue_err.retire_completed(
+            at_timeout,
+            WGC_QUERY_MIN_REPOLL_INTERVAL,
+            WGC_RETIREMENT_TIMEOUT,
+            || WindowsVideoError::Timeout,
+            |_| {
+                timeout_polls += 1;
+                Ok(false)
+            },
+        );
+        assert_eq!(err, Err(WindowsVideoError::Timeout));
+        assert_eq!(timeout_polls, 1);
+        assert_eq!(queue_err.len(), 1);
+        assert!(queue_err.free_queries.is_empty());
+        assert!(dropped.borrow().is_empty());
+    }
+
+    #[test]
+    fn pending_frame_queue_propagates_device_lost_without_recycling_query() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let t0 = Instant::now();
+
+        let mut kick_queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        kick_queue.push(tracked_frame(1, &dropped), 31, t0);
+        assert_eq!(
+            kick_queue.kick_back(t0, |_| Err(WindowsVideoError::DeviceLost)),
+            Err(WindowsVideoError::DeviceLost)
+        );
+        assert_eq!(kick_queue.len(), 1);
+        assert!(kick_queue.free_queries.is_empty());
+
+        let mut retire_queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        retire_queue.push(tracked_frame(2, &dropped), 32, t0);
+        assert_eq!(
+            retire_queue.retire_completed(
+                t0 + Duration::from_millis(2),
+                WGC_QUERY_MIN_REPOLL_INTERVAL,
+                WGC_RETIREMENT_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |_| Err(WindowsVideoError::DeviceLost),
+            ),
+            Err(WindowsVideoError::DeviceLost)
+        );
+        assert_eq!(retire_queue.len(), 1);
+        assert!(retire_queue.free_queries.is_empty());
+    }
+
+    #[test]
+    fn pending_frame_queue_drain_bounded_completes_or_returns_timeout() {
+        let dropped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let t0 = Instant::now();
+
+        // Completes cleanly when queries finish within the drain timeout.
+        let mut queue: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        queue.push(tracked_frame(1, &dropped), 1, t0);
+        queue.push(tracked_frame(2, &dropped), 2, t0);
+        let clock = std::cell::Cell::new(t0);
+        let mut sleeps = 0_u32;
+        queue
+            .drain_bounded(
+                WGC_RECREATE_DRAIN_TIMEOUT,
+                || WindowsVideoError::Timeout,
+                |&q| {
+                    let elapsed = clock.get().saturating_duration_since(t0);
+                    Ok(elapsed >= Duration::from_millis(u64::from(q) * 2))
+                },
+                || clock.get(),
+                |step| {
+                    sleeps += 1;
+                    clock.set(clock.get() + step);
+                },
+            )
+            .expect("drain completes");
+        assert!(queue.is_empty());
+        assert_eq!(*dropped.borrow(), vec![1, 2]);
+        assert_eq!(sleeps, 4);
+        assert_eq!(queue.free_queries, vec![1, 2]);
+
+        // Returns Timeout (never swallowed) when a query remains pending past drain_timeout.
+        dropped.borrow_mut().clear();
+        let mut stuck: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        stuck.push(tracked_frame(3, &dropped), 3, t0);
+        let clock = std::cell::Cell::new(t0);
+        let mut polls = 0_u32;
+        let mut stuck_sleeps = 0_u32;
+        let result = stuck.drain_bounded(
+            Duration::from_millis(5),
+            || WindowsVideoError::Timeout,
+            |_| {
+                polls += 1;
+                Ok(false)
+            },
+            || clock.get(),
+            |step| {
+                stuck_sleeps += 1;
+                clock.set(clock.get() + step);
+            },
+        );
+        assert_eq!(result, Err(WindowsVideoError::Timeout));
+        assert_eq!(stuck_sleeps, 5);
+        assert_eq!(polls, 6);
+        assert_eq!(stuck.len(), 1);
+        assert!(stuck.free_queries.is_empty());
+
+        // Succeeds if the query finishes on the final unthrottled poll right at the deadline.
+        let mut edge: PendingFrameQueue<TrackedFrame, u32> = PendingFrameQueue::default();
+        edge.push(tracked_frame(4, &dropped), 4, t0);
+        let clock = std::cell::Cell::new(t0);
+        let mut edge_sleeps = 0_u32;
+        edge.drain_bounded(
+            Duration::from_millis(5),
+            || WindowsVideoError::Timeout,
+            |_| Ok(clock.get().saturating_duration_since(t0) >= Duration::from_millis(5)),
+            || clock.get(),
+            |step| {
+                edge_sleeps += 1;
+                clock.set(clock.get() + step);
+            },
+        )
+        .expect("drain succeeds at deadline");
+        assert!(edge.is_empty());
+        assert_eq!(*dropped.borrow(), vec![4]);
+        assert_eq!(edge_sleeps, 5);
     }
 }

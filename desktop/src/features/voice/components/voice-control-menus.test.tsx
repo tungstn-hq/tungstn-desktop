@@ -3,7 +3,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { VoiceAudioDeviceMenu } from "./voice-control-menus";
+import { ActiveStreamControlMenu, VoiceAudioDeviceMenu } from "./voice-control-menus";
+import { useVoiceStore } from "../state/voice-store";
 
 const mocks = vi.hoisted(() => ({
   inputSetValue: vi.fn(async () => undefined),
@@ -187,5 +188,60 @@ describe("VoiceAudioDeviceMenu", () => {
     });
 
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ActiveStreamControlMenu", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    useVoiceStore.setState({ isLocalPreviewPaused: false });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    useVoiceStore.setState({ isLocalPreviewPaused: false });
+  });
+
+  it("toggles Pause local preview and Show local preview in voice store", async () => {
+    await act(async () => {
+      root.render(
+        <ActiveStreamControlMenu
+          changeSettingsLabel="Change stream settings"
+          stopLabel="Stop screen share"
+          onChangeSettings={vi.fn()}
+          onStop={vi.fn()}
+          trigger={<button type="button" aria-label="Screen share options">Share</button>}
+        />,
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Screen share options"]',
+    )!;
+    await act(async () => pointerDown(trigger));
+    const pauseItem = menuItem("Pause local preview");
+    expect(pauseItem).toBeDefined();
+
+    await act(async () => {
+      pauseItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(true);
+
+    await act(async () => pointerDown(trigger));
+    const showItem = menuItem("Show local preview");
+    expect(showItem).toBeDefined();
+
+    await act(async () => {
+      showItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
   });
 });

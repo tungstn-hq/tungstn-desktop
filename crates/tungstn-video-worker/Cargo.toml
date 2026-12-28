@@ -36,5 +36,7 @@ tungstn-video-macos = { path = "../tungstn-video-macos" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tungstn-audio-windows = { path = "../tungstn-audio-windows" }
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
 tungstn-video-windows = { path = "../tungstn-video-windows" }
 serde_json.workspace = true
+zeroize.workspace = true

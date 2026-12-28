@@ -291,6 +291,7 @@ const videoPresentation = new VideoPresentationRuntime({
   getMainWindow: () => windowService.getMainWindow(),
   isDev,
   isRendererReady: () => rendererCanReceiveAppCommands,
+  isWindowVisible: () => windowService.isMainWindowVisible(),
   resourcesPath: process.resourcesPath,
 });
 const sidecarRuntime = createSidecarRuntime({
@@ -679,6 +680,7 @@ function setupIpc(): void {
   registerWindowControlIpc({
     isDev,
     getMainWindow: () => windowService.getMainWindow(),
+    isMainWindowVisible: () => windowService.isMainWindowVisible(),
     isTrustedIpcSender,
   });
 }
@@ -825,8 +827,16 @@ app.whenReady().then(async () => {
   mediaPlayback.registerPlaybackProtocol();
   thumbnailCache.registerProtocol();
   mediaDownloads.registerProtocol();
-  powerMonitor.on("resume", () => desktopUpdates.wake());
-  powerMonitor.on("suspend", () => { powerGeneration++; });
+  powerMonitor.on("lock-screen", () => windowService.setScreenLocked(true));
+  powerMonitor.on("unlock-screen", () => windowService.setScreenLocked(false));
+  powerMonitor.on("resume", () => {
+    windowService.setSystemSuspended(false);
+    desktopUpdates.wake();
+  });
+  powerMonitor.on("suspend", () => {
+    powerGeneration++;
+    windowService.setSystemSuspended(true);
+  });
   powerMonitor.on("shutdown", () => { systemExit = true; });
   if (process.platform === "darwin") {
     Menu.setApplicationMenu(Menu.buildFromTemplate([

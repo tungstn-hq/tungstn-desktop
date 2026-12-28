@@ -10,7 +10,8 @@ use tungstn_media_worker_protocol::{
     WorkerGeneration,
 };
 use tungstn_video_windows::{
-    WindowsCaptureOptions, WindowsCaptureSession, WindowsCaptureSnapshot, WindowsVideoError,
+    WindowsCaptureOptions, WindowsCaptureSession, WindowsCaptureSnapshot,
+    WindowsLocalPreviewChannel, WindowsVideoError,
 };
 
 pub(super) async fn run_native_capture(
@@ -19,6 +20,7 @@ pub(super) async fn run_native_capture(
     cancellation: CancellationToken,
     mut controls: mpsc::Receiver<CaptureControl>,
     events: mpsc::Sender<CaptureTaskEvent>,
+    local_preview: Option<WindowsLocalPreviewChannel>,
 ) {
     let id = request.capture_id();
     if !emit_status(&events, generation, id, CaptureStatus::Starting).await {
@@ -32,16 +34,17 @@ pub(super) async fn run_native_capture(
         bitrate_bps: request.target_bitrate_bps(),
         shows_cursor: request.cursor_mode() != CaptureCursorMode::Hidden,
     };
-    let (session, mut frames) = match WindowsCaptureSession::start(options) {
-        Ok(session) => session,
-        Err(error) => {
-            let code = fault(&error);
-            log_capture_error(id, "native Windows capture startup failed", &error, code);
-            let _ = emit_fault(&events, generation, id, code).await;
-            let _ = emit_status(&events, generation, id, CaptureStatus::Stopped).await;
-            return;
-        }
-    };
+    let (session, mut frames) =
+        match WindowsCaptureSession::start_with_local_preview(options, local_preview) {
+            Ok(session) => session,
+            Err(error) => {
+                let code = fault(&error);
+                log_capture_error(id, "native Windows capture startup failed", &error, code);
+                let _ = emit_fault(&events, generation, id, code).await;
+                let _ = emit_status(&events, generation, id, CaptureStatus::Stopped).await;
+                return;
+            }
+        };
     let mut snapshots = session.subscribe();
     let mut encoder_announced = false;
     let mut capturing = false;
@@ -161,10 +164,8 @@ fn capture_metrics(snapshot: &WindowsCaptureSnapshot) -> Option<CaptureMetrics> 
         snapshot.dropped,
         CapturePipelineMetrics::new(
             snapshot.capture_arrivals,
-            snapshot
-                .admission_skips
-                .saturating_add(snapshot.encoder_pressure_drops),
-            0,
+            snapshot.admission_skips,
+            snapshot.encoder_pressure_drops,
             0,
             snapshot.conversions,
             snapshot.conversions,
@@ -381,5 +382,37 @@ mod tests {
             output.contains("codec=H264"),
             "missing codec field: {output}"
         );
+    }
+
+    #[test]
+    fn capture_metrics_separates_admission_skips_from_encoder_pressure_drops() {
+        assert!(capture_metrics(&WindowsCaptureSnapshot::default()).is_none());
+
+        let resolution = tungstn_media::VideoResolution::new(3840, 2160).expect("4k");
+        let snapshot = WindowsCaptureSnapshot {
+            resolution: Some(resolution),
+            actual_fps_millihertz: 60_000,
+            capture_arrivals: 500,
+            admission_skips: 140,
+            encoder_pressure_drops: 7,
+            conversions: 353,
+            submitted: 353,
+            encoded: 350,
+            delivered: 349,
+            delivery_drops: 1,
+            dropped: 8,
+            ..Default::default()
+        };
+        let metrics = capture_metrics(&snapshot).expect("metrics with resolution");
+        let pipeline = metrics.pipeline();
+        assert_eq!(pipeline.capture_arrivals(), 500);
+        assert_eq!(pipeline.admission_skips(), 140);
+        assert_eq!(pipeline.ring_full_drops(), 7);
+        assert_eq!(pipeline.conversions_submitted(), 353);
+        assert_eq!(pipeline.conversions_completed(), 353);
+        assert_eq!(pipeline.frames_submitted(), 353);
+        assert_eq!(pipeline.outputs_ready(), 350);
+        assert_eq!(pipeline.outputs_delivered(), 349);
+        assert_eq!(pipeline.delivery_drops(), 1);
     }
 }

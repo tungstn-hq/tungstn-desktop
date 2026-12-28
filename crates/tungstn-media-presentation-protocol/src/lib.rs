@@ -8,6 +8,7 @@ pub mod leases;
 pub mod linux;
 pub mod windows;
 pub mod windows_decode;
+pub mod windows_preview;
 
 #[cfg(target_os = "windows")]
 pub mod windows_transport;

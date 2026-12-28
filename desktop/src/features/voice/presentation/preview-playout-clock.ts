@@ -18,11 +18,25 @@ export class PreviewPlayoutClock {
   private phaseCorrections = 0;
   private reanchors = 0;
 
+  private readonly targetDelayMs: number;
+  private readonly maxLatenessMs: number;
+  private readonly maxFutureLeadMs: number;
+
   constructor(
-    private readonly targetDelayMs = DEFAULT_TARGET_DELAY_MS,
-    private readonly maxLatenessMs = DEFAULT_MAX_LATENESS_MS,
-    private readonly maxFutureLeadMs = DEFAULT_MAX_FUTURE_LEAD_MS,
-  ) {}
+    targetDelayMs = DEFAULT_TARGET_DELAY_MS,
+    maxLatenessMs = DEFAULT_MAX_LATENESS_MS,
+    maxFutureLeadMs = DEFAULT_MAX_FUTURE_LEAD_MS,
+  ) {
+    this.targetDelayMs = Number.isFinite(targetDelayMs) && targetDelayMs >= 0
+      ? targetDelayMs
+      : DEFAULT_TARGET_DELAY_MS;
+    this.maxLatenessMs = Number.isFinite(maxLatenessMs) && maxLatenessMs >= 0
+      ? maxLatenessMs
+      : DEFAULT_MAX_LATENESS_MS;
+    this.maxFutureLeadMs = Number.isFinite(maxFutureLeadMs) && maxFutureLeadMs >= 0
+      ? maxFutureLeadMs
+      : DEFAULT_MAX_FUTURE_LEAD_MS;
+  }
 
   get reanchorCount(): number {
     return this.reanchors;
@@ -33,10 +47,15 @@ export class PreviewPlayoutClock {
   }
 
   deadline(mediaTimestampUs: number, arrivalMs: number): number {
+    if (!Number.isFinite(mediaTimestampUs) || !Number.isFinite(arrivalMs)) {
+      this.anchorMediaUs = null;
+      this.anchorRendererMs = null;
+      this.estimatedFrameIntervalMs = null;
+      this.lastMediaUs = null;
+      return Number.isFinite(arrivalMs) ? arrivalMs + this.targetDelayMs : 0;
+    }
     if (
-      !Number.isFinite(mediaTimestampUs)
-      || !Number.isFinite(arrivalMs)
-      || this.anchorMediaUs === null
+      this.anchorMediaUs === null
       || this.anchorRendererMs === null
       || (this.lastMediaUs !== null && mediaTimestampUs <= this.lastMediaUs)
     ) {
@@ -48,7 +67,8 @@ export class PreviewPlayoutClock {
     let deadlineMs = this.anchorRendererMs
       + (mediaTimestampUs - this.anchorMediaUs) / 1_000;
     if (
-      deadlineMs < arrivalMs - this.maxLatenessMs
+      !Number.isFinite(deadlineMs)
+      || deadlineMs < arrivalMs - this.maxLatenessMs
       || deadlineMs > arrivalMs + this.maxFutureLeadMs
     ) {
       return this.reanchor(mediaTimestampUs, arrivalMs);
@@ -61,7 +81,8 @@ export class PreviewPlayoutClock {
     const frameIntervalMs = this.estimatedFrameIntervalMs;
     if (frameIntervalMs !== null) {
       const phaseErrorMs = deadlineMs - arrivalMs - this.targetDelayMs;
-      if (Math.abs(phaseErrorMs) >= frameIntervalMs) {
+      const phaseTriggerMs = Math.min(frameIntervalMs, this.targetDelayMs);
+      if (phaseTriggerMs > 0 && Math.abs(phaseErrorMs) >= phaseTriggerMs) {
         const frameSteps = Math.max(
           1,
           Math.round(Math.abs(phaseErrorMs) / frameIntervalMs),
@@ -69,6 +90,12 @@ export class PreviewPlayoutClock {
         const correctionMs = -Math.sign(phaseErrorMs)
           * frameSteps
           * frameIntervalMs;
+        // On low-FPS streams (e.g. <= 15 FPS where frameIntervalMs >= 2 * targetDelayMs),
+        // a whole-frame step would overshoot into the opposite trigger band and oscillate
+        // indefinitely; reanchor cleanly instead.
+        if (Math.abs(phaseErrorMs + correctionMs) >= phaseTriggerMs) {
+          return this.reanchor(mediaTimestampUs, arrivalMs);
+        }
         this.anchorRendererMs += correctionMs;
         deadlineMs += correctionMs;
         this.phaseCorrections += 1;
@@ -94,7 +121,10 @@ export class PreviewPlayoutClock {
     ) {
       return;
     }
-    if (this.estimatedFrameIntervalMs === null) {
+    if (
+      this.estimatedFrameIntervalMs === null
+      || mediaIntervalMs < this.estimatedFrameIntervalMs * 0.6
+    ) {
       this.estimatedFrameIntervalMs = mediaIntervalMs;
       return;
     }

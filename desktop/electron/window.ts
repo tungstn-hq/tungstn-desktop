@@ -36,6 +36,9 @@ export class MainWindowService {
   private mainWindow: BrowserWindow | null = null;
   private rendererReady = false;
   private rendererStartupFailed = false;
+  private screenLocked = false;
+  private systemSuspended = false;
+  private lastPublishedVisible: boolean | null = null;
   private startupTimeout: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: MainWindowServiceOptions) {
@@ -52,6 +55,25 @@ export class MainWindowService {
 
   getMainWindow(): BrowserWindow | null {
     return this.mainWindow;
+  }
+
+  isMainWindowVisible(): boolean {
+    const win = this.mainWindow;
+    return !this.screenLocked
+      && !this.systemSuspended
+      && Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
+  }
+
+  setScreenLocked(locked: boolean): void {
+    if (this.screenLocked === locked) return;
+    this.screenLocked = locked;
+    this.publishCurrentWindowVisible();
+  }
+
+  setSystemSuspended(suspended: boolean): void {
+    if (this.systemSuspended === suspended) return;
+    this.systemSuspended = suspended;
+    this.publishCurrentWindowVisible();
   }
 
   showMainWindow(): void {
@@ -78,6 +100,7 @@ export class MainWindowService {
     this.rendererStartupFailed = false;
     this.onRendererReady();
     this.showAndFocus(win);
+    this.publishCurrentWindowVisible(win);
     return true;
   }
 
@@ -99,6 +122,7 @@ export class MainWindowService {
 
   createWindow(): void {
     this.clearStartupTimeout();
+    this.lastPublishedVisible = null;
     this.rendererReady = false;
     this.rendererStartupFailed = false;
     const appearance = this.getInitialWindowAppearance?.() ?? {
@@ -133,9 +157,6 @@ export class MainWindowService {
       show: false,
       backgroundColor: appearance.backgroundColor,
       webPreferences: {
-        // Windows 60 fps pacing runs in a renderer-owned media worker. Keep its
-        // timer active when the call window is minimized or hidden.
-        backgroundThrottling: process.platform !== "win32",
         preload: path.join(this.dirname, "preload.js"),
         contextIsolation: true,
         nodeIntegration: false,
@@ -167,15 +188,33 @@ export class MainWindowService {
       );
     };
 
+    const publishWindowVisible = () => {
+      this.publishCurrentWindowVisible(win);
+    };
+
     // Browser focus APIs can remain `true` while an Electron window is
     // minimized on Windows. Use native window lifecycle events as the source
     // of truth on every desktop platform.
     win.on("focus", publishCurrentWindowActive);
     win.on("blur", () => publishWindowActive(false));
-    win.on("minimize", () => publishWindowActive(false));
-    win.on("restore", publishCurrentWindowActive);
-    win.on("show", publishCurrentWindowActive);
-    win.on("hide", () => publishWindowActive(false));
+    win.on("minimize", () => {
+      publishWindowActive(false);
+      publishWindowVisible();
+    });
+    win.on("restore", () => {
+      publishCurrentWindowActive();
+      publishWindowVisible();
+    });
+    win.on("maximize", publishWindowVisible);
+    win.on("unmaximize", publishWindowVisible);
+    win.on("show", () => {
+      publishCurrentWindowActive();
+      publishWindowVisible();
+    });
+    win.on("hide", () => {
+      publishWindowActive(false);
+      publishWindowVisible();
+    });
 
     if (this.isDev) {
       const webRequest = win.webContents.session.webRequest;
@@ -205,8 +244,11 @@ export class MainWindowService {
     }
 
     win.webContents.on("did-start-navigation", (details) => {
+      if (this.mainWindow !== win) return;
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.lastPublishedVisible = null;
+      }
       if (
-        this.mainWindow !== win ||
         !isTrustedAppDocument(details.url, { isDev: this.isDev }) ||
         !shouldMonitorRendererStartup(details, this.isDev, this.rendererReady)
       ) {
@@ -252,11 +294,29 @@ export class MainWindowService {
 
     win.on("closed", () => {
       this.clearStartupTimeout();
+      this.lastPublishedVisible = null;
       this.rendererReady = false;
       this.rendererStartupFailed = false;
       this.onDidStartLoading();
       this.mainWindow = null;
     });
+  }
+
+  private publishCurrentWindowVisible(
+    win: BrowserWindow | null = this.mainWindow,
+  ): void {
+    if (
+      !win
+      || this.mainWindow !== win
+      || win.isDestroyed()
+      || win.webContents.isDestroyed()
+    ) {
+      return;
+    }
+    const visible = this.isMainWindowVisible();
+    if (this.lastPublishedVisible === visible) return;
+    this.lastPublishedVisible = visible;
+    win.webContents.send("window-visible-changed", visible);
   }
 
   private armStartupTimeout(win: BrowserWindow): void {

@@ -370,7 +370,11 @@ function monotonicTimeUs(): number | null {
 
 ipcRenderer.on("native-encoded-video-frame", (_event, value: unknown) => {
   if (!isNativeEncodedVideoFramePayload(value)) return;
-  const data = Uint8Array.from(value.data).buffer;
+  const data = value.data.byteOffset === 0
+    && value.data.byteLength === value.data.buffer.byteLength
+    && value.data.buffer instanceof ArrayBuffer
+    ? value.data.buffer
+    : Uint8Array.from(value.data).buffer;
   window.postMessage({ ...value, data }, "*", [data]);
 });
 
@@ -772,6 +776,16 @@ const api: ElectronAPI = {
     };
     ipcRenderer.on("window-active-changed", handler);
     return () => ipcRenderer.removeListener("window-active-changed", handler);
+  },
+  getWindowVisible() {
+    return ipcRenderer.invoke("get-window-visible");
+  },
+  onWindowVisibleChanged(callback) {
+    const handler = (_event: unknown, visible: unknown) => {
+      if (typeof visible === "boolean") callback(visible);
+    };
+    ipcRenderer.on("window-visible-changed", handler);
+    return () => ipcRenderer.removeListener("window-visible-changed", handler);
   },
   windowMinimize() {
     ipcRenderer.send("window-minimize");

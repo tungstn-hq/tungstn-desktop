@@ -105,14 +105,14 @@ mod d3d {
         tonemap::{HdrToneMapper, ToneMapConfig},
     };
     use std::{
-        cell::RefCell,
+        cell::{Cell, RefCell},
         mem::ManuallyDrop,
         time::{Duration, Instant},
     };
     use tungstn_media::{ScreenShareSource, VideoResolution};
     use windows::{
         Win32::{
-            Foundation::{HMODULE, HWND, RECT},
+            Foundation::{HMODULE, HWND, RECT, S_FALSE, S_OK},
             Graphics::{
                 Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN},
                 Direct3D11::*,
@@ -409,23 +409,31 @@ mod d3d {
             query.ok_or(WindowsVideoError::EncoderUnavailable)
         }
 
-        /// Non-blockingly polls a previously `End()`ed `D3D11_QUERY_EVENT` without flushing or
-        /// stalling the CPU (`D3D11_ASYNC_GETDATA_DONOTFLUSH`).
-        pub fn poll_event_query_nonblocking(
-            &self,
-            query: &ID3D11Query,
-        ) -> Result<bool, WindowsVideoError> {
+        /// Non-blockingly polls a previously `End()`ed `D3D11_QUERY_EVENT` via `GetData(..., 0)`.
+        ///
+        /// Passing `flags = 0` never blocks the CPU (returns immediately with `S_OK` or `S_FALSE`),
+        /// while permitting the WDDM driver to flush pending cross-engine query state after
+        /// `VideoProcessorBlt`. Explicitly distinguishes `S_OK`, `S_FALSE`, and error HRESULTs.
+        pub fn poll_event_query(&self, query: &ID3D11Query) -> Result<bool, WindowsVideoError> {
+            let async_obj: ID3D11Asynchronous = query.cast()?;
             let mut done = 0_u32;
-            // SAFETY: query output is one Win32 BOOL; S_FALSE is Ok(()) with `done == 0`.
-            unsafe {
-                self.context.GetData(
-                    query,
-                    Some((&mut done as *mut u32).cast()),
+            // SAFETY: `self.context` and `async_obj` are valid COM pointers on the same
+            // serialized D3D11 immediate context; `D3D11_QUERY_EVENT` writes one 4-byte Win32
+            // `BOOL` (`done`) on `S_OK`, leaves it untouched on `S_FALSE`, and never blocks.
+            let hr = unsafe {
+                (Interface::vtable(&self.context).GetData)(
+                    self.context.as_raw(),
+                    async_obj.as_raw(),
+                    (&mut done as *mut u32).cast(),
                     4,
-                    D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
-                )?;
+                    0,
+                )
+            };
+            match hr {
+                S_OK => Ok(done != 0),
+                S_FALSE => Ok(false),
+                _ => Err(windows::core::Error::from_hresult(hr).into()),
             }
-            Ok(done != 0)
         }
 
         pub fn wait(&self) -> Result<(), WindowsVideoError> {
@@ -441,13 +449,7 @@ mod d3d {
             }
             let deadline = Instant::now() + Duration::from_millis(250);
             loop {
-                let mut done = 0_u32;
-                // SAFETY: query output is one Win32 BOOL. S_FALSE is success with done still zero.
-                unsafe {
-                    self.context
-                        .GetData(&query, Some((&mut done as *mut u32).cast()), 4, 0)?;
-                }
-                if done != 0 {
+                if self.poll_event_query(&query)? {
                     *self.event_query.borrow_mut() = Some(query);
                     return Ok(());
                 }
@@ -460,59 +462,117 @@ mod d3d {
         }
     }
 
-    struct VideoProcessor {
-        enumerator: ID3D11VideoProcessorEnumerator,
+    /// D3D11 video processor owning cached device/context interfaces and immutable rect state.
+    ///
+    /// Field declaration order is load-bearing: child interfaces (`processor`, `enumerator`)
+    /// drop BEFORE parent interfaces (`video_context`, `video_device`).
+    pub(crate) struct VideoProcessor {
         processor: ID3D11VideoProcessor,
+        enumerator: ID3D11VideoProcessorEnumerator,
+        video_context: ID3D11VideoContext1,
+        video_device: ID3D11VideoDevice,
+        last_colors: Cell<Option<(DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_TYPE)>>,
         input_size: VideoResolution,
         output_size: VideoResolution,
     }
 
     impl VideoProcessor {
-        fn new(
+        pub(crate) fn new(
             gpu: &Gpu,
             input_size: VideoResolution,
             output_size: VideoResolution,
         ) -> Result<Self, WindowsVideoError> {
-            let video: ID3D11VideoDevice = gpu.device.cast()?;
+            let video_device: ID3D11VideoDevice = gpu.device.cast()?;
+            let video_context: ID3D11VideoContext1 = gpu.context.cast()?;
             // SAFETY: exact physical dimensions and progressive SDR frames.
             let enumerator = unsafe {
-                video.CreateVideoProcessorEnumerator(&D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
-                    InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-                    InputWidth: input_size.width(),
-                    InputHeight: input_size.height(),
-                    OutputWidth: output_size.width(),
-                    OutputHeight: output_size.height(),
-                    Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
-                    InputFrameRate: DXGI_RATIONAL {
-                        Numerator: 60,
-                        Denominator: 1,
+                video_device.CreateVideoProcessorEnumerator(
+                    &D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                        InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                        InputWidth: input_size.width(),
+                        InputHeight: input_size.height(),
+                        OutputWidth: output_size.width(),
+                        OutputHeight: output_size.height(),
+                        Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                        InputFrameRate: DXGI_RATIONAL {
+                            Numerator: 60,
+                            Denominator: 1,
+                        },
+                        OutputFrameRate: DXGI_RATIONAL {
+                            Numerator: 60,
+                            Denominator: 1,
+                        },
                     },
-                    OutputFrameRate: DXGI_RATIONAL {
-                        Numerator: 60,
-                        Denominator: 1,
-                    },
-                })?
+                )?
             };
             // SAFETY: the enumerator owns the validated processor capabilities for this device.
-            let processor = unsafe { video.CreateVideoProcessor(&enumerator, 0)? };
+            let processor = unsafe { video_device.CreateVideoProcessor(&enumerator, 0)? };
+            let input_rect = RECT {
+                left: 0,
+                top: 0,
+                right: input_size.width() as i32,
+                bottom: input_size.height() as i32,
+            };
+            let output_rect = RECT {
+                left: 0,
+                top: 0,
+                right: output_size.width() as i32,
+                bottom: output_size.height() as i32,
+            };
+            // SAFETY: `video_context` and `processor` belong to the same serialized D3D11
+            // immediate context; disable auto-processing and configure fixed progressive rects once.
+            unsafe {
+                video_context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+                video_context.VideoProcessorSetStreamFrameFormat(
+                    &processor,
+                    0,
+                    D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                );
+                video_context.VideoProcessorSetStreamSourceRect(
+                    &processor,
+                    0,
+                    true,
+                    Some(&input_rect),
+                );
+                video_context.VideoProcessorSetStreamDestRect(
+                    &processor,
+                    0,
+                    true,
+                    Some(&output_rect),
+                );
+                video_context.VideoProcessorSetOutputTargetRect(
+                    &processor,
+                    true,
+                    Some(&output_rect),
+                );
+            }
             Ok(Self {
-                enumerator,
                 processor,
+                enumerator,
+                video_context,
+                video_device,
+                last_colors: Cell::new(None),
                 input_size,
                 output_size,
             })
         }
 
-        fn create_output_view(
+        pub(crate) fn input_size(&self) -> VideoResolution {
+            self.input_size
+        }
+
+        pub(crate) fn output_size(&self) -> VideoResolution {
+            self.output_size
+        }
+
+        pub(crate) fn create_output_view(
             &self,
-            gpu: &Gpu,
             output: &ID3D11Texture2D,
         ) -> Result<ID3D11VideoProcessorOutputView, WindowsVideoError> {
-            let video: ID3D11VideoDevice = gpu.device.cast()?;
             let mut output_view = None;
             // SAFETY: owned output texture and enumerator on the same D3D11 device.
             unsafe {
-                video.CreateVideoProcessorOutputView(
+                self.video_device.CreateVideoProcessorOutputView(
                     output,
                     &self.enumerator,
                     &D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
@@ -533,8 +593,8 @@ mod d3d {
             output: &ID3D11Texture2D,
             colors: (DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_TYPE),
         ) -> Result<(), WindowsVideoError> {
-            let output_view = self.create_output_view(gpu, output)?;
-            self.submit_blit(gpu, input, slice, &output_view, colors)?;
+            let output_view = self.create_output_view(output)?;
+            self.submit_blit(input, slice, &output_view, colors)?;
             gpu.wait()?;
             Ok(())
         }
@@ -548,7 +608,7 @@ mod d3d {
             colors: (DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_TYPE),
             completion_query: Option<&ID3D11Query>,
         ) -> Result<(), WindowsVideoError> {
-            self.submit_blit(gpu, input, slice, output_view, colors)?;
+            self.submit_blit(input, slice, output_view, colors)?;
             // SAFETY: serialized immediate context; optional event query fences the input texture
             // read before a single Flush submits work to the GPU without blocking the CPU.
             unsafe {
@@ -560,20 +620,18 @@ mod d3d {
             Ok(())
         }
 
-        fn submit_blit(
+        pub(crate) fn submit_blit(
             &self,
-            gpu: &Gpu,
             input: &ID3D11Texture2D,
             slice: u32,
             output_view: &ID3D11VideoProcessorOutputView,
             colors: (DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_TYPE),
         ) -> Result<(), WindowsVideoError> {
-            let video: ID3D11VideoDevice = gpu.device.cast()?;
-            let context: ID3D11VideoContext1 = gpu.context.cast()?;
             let mut input_view = None;
-            // SAFETY: views reference owned textures. The zeroed union selects mip/slice zero.
+            // SAFETY: views reference owned textures on `self.video_device`. The zeroed union
+            // selects mip zero and caller-provided `slice`.
             unsafe {
-                video.CreateVideoProcessorInputView(
+                self.video_device.CreateVideoProcessorInputView(
                     input,
                     &self.enumerator,
                     &D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
@@ -590,18 +648,20 @@ mod d3d {
                 )?;
             }
             let input_view = input_view.ok_or(WindowsVideoError::EncoderUnavailable)?;
-            let input_rect = RECT {
-                left: 0,
-                top: 0,
-                right: self.input_size.width() as i32,
-                bottom: self.input_size.height() as i32,
-            };
-            let output_rect = RECT {
-                left: 0,
-                top: 0,
-                right: self.output_size.width() as i32,
-                bottom: self.output_size.height() as i32,
-            };
+            if self.last_colors.get() != Some(colors) {
+                // SAFETY: `self.video_context` and `self.processor` belong to the same serialized
+                // D3D11 immediate context; color-space enums are valid `DXGI_COLOR_SPACE_TYPE`.
+                unsafe {
+                    self.video_context.VideoProcessorSetStreamColorSpace1(
+                        &self.processor,
+                        0,
+                        colors.0,
+                    );
+                    self.video_context
+                        .VideoProcessorSetOutputColorSpace1(&self.processor, colors.1);
+                }
+                self.last_colors.set(Some(colors));
+            }
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
                 Enable: true.into(),
                 pInputSurface: ManuallyDrop::new(Some(input_view)),
@@ -610,26 +670,7 @@ mod d3d {
             // SAFETY: processor/views live through the VideoProcessorBlt call; caller owns either
             // `gpu.wait()` or deferred query retirement for the input surface.
             let result = unsafe {
-                context.VideoProcessorSetStreamSourceRect(
-                    &self.processor,
-                    0,
-                    true,
-                    Some(&input_rect),
-                );
-                context.VideoProcessorSetStreamDestRect(
-                    &self.processor,
-                    0,
-                    true,
-                    Some(&output_rect),
-                );
-                context.VideoProcessorSetOutputTargetRect(
-                    &self.processor,
-                    true,
-                    Some(&output_rect),
-                );
-                context.VideoProcessorSetStreamColorSpace1(&self.processor, 0, colors.0);
-                context.VideoProcessorSetOutputColorSpace1(&self.processor, colors.1);
-                context.VideoProcessorBlt(
+                self.video_context.VideoProcessorBlt(
                     &self.processor,
                     output_view,
                     0,
@@ -655,6 +696,7 @@ mod d3d {
     pub(crate) struct Converter {
         sdr_vp: VideoProcessor,
         tonemapper: Option<HdrToneMapper>,
+        last_tonemapped_bgra: Option<ID3D11Texture2D>,
         hdr_vp: Option<VideoProcessor>,
         hdr_vp_generation: u64,
     }
@@ -669,9 +711,16 @@ mod d3d {
             Ok(Self {
                 sdr_vp,
                 tonemapper: None,
+                last_tonemapped_bgra: None,
                 hdr_vp: None,
                 hdr_vp_generation: 0,
             })
+        }
+
+        /// Returns the SDR BGRA8 output texture produced by the active `HdrToneMapper` pass, if
+        /// an HDR/WCG frame has been tone-mapped in the current mode.
+        pub(crate) fn tonemapped_bgra(&self) -> Option<&ID3D11Texture2D> {
+            self.last_tonemapped_bgra.as_ref()
         }
 
         pub(crate) fn set_mode(
@@ -683,7 +732,10 @@ mod d3d {
                 let output_size = self.sdr_vp.output_size;
                 let tonemapper = match self.tonemapper.take() {
                     Some(existing) => existing,
-                    None => HdrToneMapper::new(gpu, output_size)?,
+                    None => {
+                        self.last_tonemapped_bgra = None;
+                        HdrToneMapper::new(gpu, output_size)?
+                    }
                 };
                 let hdr_vp = if self.sdr_vp.input_size != output_size {
                     match self.hdr_vp.take() {
@@ -700,6 +752,7 @@ mod d3d {
                 self.hdr_vp = hdr_vp;
             } else {
                 self.tonemapper = None;
+                self.last_tonemapped_bgra = None;
                 self.hdr_vp = None;
             }
             Ok(())
@@ -709,15 +762,65 @@ mod d3d {
         /// ring slot texture.
         pub(crate) fn create_nv12_output_view(
             &self,
-            gpu: &Gpu,
+            _gpu: &Gpu,
             output: &ID3D11Texture2D,
         ) -> Result<CachedNv12OutputView, WindowsVideoError> {
-            let sdr_view = self.sdr_vp.create_output_view(gpu, output)?;
+            let sdr_view = self.sdr_vp.create_output_view(output)?;
             let hdr_view = match self.hdr_vp.as_ref() {
-                Some(vp) => Some((self.hdr_vp_generation, vp.create_output_view(gpu, output)?)),
+                Some(vp) => Some((self.hdr_vp_generation, vp.create_output_view(output)?)),
                 None => None,
             };
             Ok(CachedNv12OutputView { sdr_view, hdr_view })
+        }
+
+        fn blit_sdr_nv12_async(
+            &self,
+            gpu: &Gpu,
+            input: &ID3D11Texture2D,
+            cached_view: &CachedNv12OutputView,
+            completion_query: Option<&ID3D11Query>,
+        ) -> Result<(), WindowsVideoError> {
+            let colors = (
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+            );
+            self.sdr_vp.blit_to_view_async(
+                gpu,
+                input,
+                0,
+                &cached_view.sdr_view,
+                colors,
+                completion_query,
+            )
+        }
+
+        /// Converts an SDR BGRA8 `input` texture directly into a pre-allocated NV12 texture using
+        /// `cached_view`, ending with `End(completion_query)` + `Flush()` only (zero `gpu.wait()`).
+        ///
+        /// Returns `Ok(false)` when `input`'s DXGI format is not `DXGI_FORMAT_B8G8R8A8_UNORM`;
+        /// returns `Ok(true)` when GPU conversion was submitted and fenced with `completion_query`.
+        pub(crate) fn convert_sdr_into_nv12_async(
+            &self,
+            gpu: &Gpu,
+            input: &ID3D11Texture2D,
+            cached_view: &CachedNv12OutputView,
+            completion_query: Option<&ID3D11Query>,
+        ) -> Result<bool, WindowsVideoError> {
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            // SAFETY: owned D3D11 texture with valid output descriptor pointer.
+            unsafe {
+                input.GetDesc(&mut desc);
+            }
+            if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                return Ok(false);
+            }
+            if desc.Width < self.sdr_vp.input_size.width()
+                || desc.Height < self.sdr_vp.input_size.height()
+            {
+                return Err(WindowsVideoError::InvalidConfiguration);
+            }
+            self.blit_sdr_nv12_async(gpu, input, cached_view, completion_query)?;
+            Ok(true)
         }
 
         /// Converts `input` (SDR BGRA8 or WCG/HDR FP16 via `HdrToneMapper`) directly into the
@@ -749,21 +852,19 @@ mod d3d {
             if desc.Format != mode.expected_dxgi_format() {
                 return Ok(false);
             }
+            if !mode.uses_fp16() {
+                if desc.Width < self.sdr_vp.input_size.width()
+                    || desc.Height < self.sdr_vp.input_size.height()
+                {
+                    return Err(WindowsVideoError::InvalidConfiguration);
+                }
+                self.blit_sdr_nv12_async(gpu, input, cached_view, completion_query)?;
+                return Ok(true);
+            }
             let colors = (
                 DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
                 DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
             );
-            if !mode.uses_fp16() {
-                self.sdr_vp.blit_to_view_async(
-                    gpu,
-                    input,
-                    0,
-                    &cached_view.sdr_view,
-                    colors,
-                    completion_query,
-                )?;
-                return Ok(true);
-            }
 
             let config = ToneMapConfig::from_source_mode(source, mode)
                 .ok_or(WindowsVideoError::InvalidConfiguration)?;
@@ -776,6 +877,9 @@ mod d3d {
                 .as_mut()
                 .ok_or(WindowsVideoError::InvalidConfiguration)?
                 .render(gpu, input, config)?;
+            if self.last_tonemapped_bgra.is_none() {
+                self.last_tonemapped_bgra = Some(tonemapped.clone());
+            }
             // Stage 2: 1:1 BGRA8 sRGB -> limited-range BT.709 NV12 via cached view + Flush only.
             if let Some(hdr_vp) = self.hdr_vp.as_ref() {
                 let needs_view = !matches!(
@@ -783,10 +887,8 @@ mod d3d {
                     Some((generation, _)) if *generation == self.hdr_vp_generation
                 );
                 if needs_view {
-                    cached_view.hdr_view = Some((
-                        self.hdr_vp_generation,
-                        hdr_vp.create_output_view(gpu, output)?,
-                    ));
+                    cached_view.hdr_view =
+                        Some((self.hdr_vp_generation, hdr_vp.create_output_view(output)?));
                 }
                 let (_, output_view) = cached_view
                     .hdr_view
@@ -842,6 +944,9 @@ mod d3d {
                 .as_mut()
                 .ok_or(WindowsVideoError::InvalidConfiguration)?
                 .render(gpu, input, config)?;
+            if self.last_tonemapped_bgra.is_none() {
+                self.last_tonemapped_bgra = Some(tonemapped.clone());
+            }
             // Stage 2: 1:1 BGRA8 sRGB -> limited-range BT.709 NV12 with one single gpu.wait().
             let output = gpu.texture(self.sdr_vp.output_size, DXGI_FORMAT_NV12)?;
             let vp = self.hdr_vp.as_ref().unwrap_or(&self.sdr_vp);
@@ -992,5 +1097,314 @@ mod tests {
         let second = adapter(21, NVIDIA_VENDOR_ID, 12, 0, "NVIDIA RTX 4070 #2");
         let adapters = vec![first.clone(), second];
         assert_eq!(select_nvidia_adapter(&adapters, None), Some(first));
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod gpu_tests {
+    use super::*;
+    use crate::{display_color::DisplayColorMode, runtime::Runtime};
+    use std::{
+        num::NonZeroU64,
+        time::{Duration, Instant},
+    };
+    use tungstn_media::{ScreenShareSource, VideoResolution};
+    use windows::Win32::Graphics::{
+        Direct3D11::{ID3D11Query, ID3D11Texture2D},
+        Dxgi::Common::{
+            DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R16G16B16A16_FLOAT,
+        },
+    };
+
+    fn sample_display_source() -> ScreenShareSource {
+        ScreenShareSource::WindowsDisplay {
+            monitor: NonZeroU64::new(1).expect("nonzero"),
+            device_name_hash: 0,
+        }
+    }
+
+    fn wait_query(gpu: &Gpu, query: &ID3D11Query, timeout: Duration, label: &str) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if gpu.poll_event_query(query).expect(label) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{label}: D3D11_QUERY_EVENT did not retire within {timeout:?}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn exercise_sdr_delayed_poll(gpu: &Gpu, size: VideoResolution, source: ScreenShareSource) {
+        let mut converter = Converter::new(gpu, size, size).expect("SDR converter");
+        let bgra = gpu
+            .texture(size, DXGI_FORMAT_B8G8R8A8_UNORM)
+            .expect("BGRA8 input");
+        let fp16 = gpu
+            .texture(size, DXGI_FORMAT_R16G16B16A16_FLOAT)
+            .expect("FP16 input");
+        let output = gpu.texture(size, DXGI_FORMAT_NV12).expect("NV12 output");
+        let mut cached_view = converter
+            .create_nv12_output_view(gpu, &output)
+            .expect("cached NV12 view");
+        let query = gpu.create_event_query().expect("event query");
+
+        let converted = converter
+            .convert_into_nv12_async(
+                gpu,
+                &bgra,
+                source,
+                DisplayColorMode::Sdr,
+                &output,
+                &mut cached_view,
+                Some(&query),
+            )
+            .expect("SDR async convert");
+        assert!(converted);
+
+        // Wait 50 ms without submitting additional D3D11 work — this exact pattern
+        // stalled indefinitely under D3D11_ASYNC_GETDATA_DONOTFLUSH.
+        std::thread::sleep(Duration::from_millis(50));
+        wait_query(gpu, &query, Duration::from_millis(250), "SDR delayed poll");
+
+        // Verify direct SDR helper rejects FP16 mismatch and retires BGRA8 cleanly.
+        assert!(
+            !converter
+                .convert_sdr_into_nv12_async(gpu, &fp16, &cached_view, Some(&query))
+                .expect("SDR mismatch check")
+        );
+        assert!(
+            converter
+                .convert_sdr_into_nv12_async(gpu, &bgra, &cached_view, Some(&query))
+                .expect("SDR direct helper convert")
+        );
+        wait_query(
+            gpu,
+            &query,
+            Duration::from_millis(250),
+            "SDR direct helper poll",
+        );
+    }
+
+    struct BurstSlot {
+        output: ID3D11Texture2D,
+        view: CachedNv12OutputView,
+        query: ID3D11Query,
+    }
+
+    fn exercise_pipelined_burst(gpu: &Gpu, size: VideoResolution, source: ScreenShareSource) {
+        let mut converter = Converter::new(gpu, size, size).expect("burst converter");
+        let bgra = gpu
+            .texture(size, DXGI_FORMAT_B8G8R8A8_UNORM)
+            .expect("BGRA8 burst input");
+        let mut slots = Vec::with_capacity(4);
+        for _ in 0..4 {
+            let output = gpu.texture(size, DXGI_FORMAT_NV12).expect("NV12 slot");
+            let view = converter
+                .create_nv12_output_view(gpu, &output)
+                .expect("cached slot view");
+            let query = gpu.create_event_query().expect("slot query");
+            slots.push(BurstSlot {
+                output,
+                view,
+                query,
+            });
+        }
+
+        // Run two consecutive 4-frame pipelined bursts reusing the exact same 4 queries.
+        for round in 0..2 {
+            for (slot_idx, slot) in slots.iter_mut().enumerate() {
+                assert!(
+                    converter
+                        .convert_into_nv12_async(
+                            gpu,
+                            &bgra,
+                            source,
+                            DisplayColorMode::Sdr,
+                            &slot.output,
+                            &mut slot.view,
+                            Some(&slot.query),
+                        )
+                        .expect("pipelined SDR convert"),
+                    "round {round} slot {slot_idx} should convert"
+                );
+            }
+            for (slot_idx, slot) in slots.iter().enumerate() {
+                wait_query(
+                    gpu,
+                    &slot.query,
+                    Duration::from_millis(250),
+                    &format!("pipelined burst round {round} slot {slot_idx}"),
+                );
+            }
+        }
+    }
+
+    fn exercise_hdr_and_mode_transitions(gpu: &Gpu, source: ScreenShareSource) {
+        let size_640 = VideoResolution::new(640, 360).expect("640x360");
+        let size_320 = VideoResolution::new(320, 180).expect("320x180");
+        let hdr_mode = DisplayColorMode::Hdr {
+            sdr_white_level_milli: 2_500,
+            max_luminance_nits: 1_000,
+        };
+
+        for (in_size, out_size, label) in [
+            (size_640, size_640, "HDR 1:1"),
+            (size_640, size_320, "HDR scaled"),
+        ] {
+            let mut converter = Converter::new(gpu, in_size, out_size).expect("converter");
+            let bgra = gpu
+                .texture(in_size, DXGI_FORMAT_B8G8R8A8_UNORM)
+                .expect("BGRA8 input");
+            let fp16 = gpu
+                .texture(in_size, DXGI_FORMAT_R16G16B16A16_FLOAT)
+                .expect("FP16 input");
+            let output = gpu
+                .texture(out_size, DXGI_FORMAT_NV12)
+                .expect("NV12 output");
+            let mut cached_view = converter
+                .create_nv12_output_view(gpu, &output)
+                .expect("cached view");
+            let query = gpu.create_event_query().expect("event query");
+
+            // Initial SDR phase.
+            converter
+                .set_mode(gpu, DisplayColorMode::Sdr)
+                .expect("set SDR");
+            assert!(
+                !converter
+                    .convert_into_nv12_async(
+                        gpu,
+                        &fp16,
+                        source,
+                        DisplayColorMode::Sdr,
+                        &output,
+                        &mut cached_view,
+                        Some(&query),
+                    )
+                    .expect("stale FP16 in SDR mode")
+            );
+            assert!(
+                converter
+                    .convert_into_nv12_async(
+                        gpu,
+                        &bgra,
+                        source,
+                        DisplayColorMode::Sdr,
+                        &output,
+                        &mut cached_view,
+                        Some(&query),
+                    )
+                    .expect("initial SDR convert")
+            );
+            wait_query(
+                gpu,
+                &query,
+                Duration::from_millis(250),
+                &format!("{label} initial SDR"),
+            );
+
+            // Transition SDR -> HDR FP16.
+            converter.set_mode(gpu, hdr_mode).expect("set HDR");
+            assert!(
+                !converter
+                    .convert_into_nv12_async(
+                        gpu,
+                        &bgra,
+                        source,
+                        hdr_mode,
+                        &output,
+                        &mut cached_view,
+                        Some(&query),
+                    )
+                    .expect("stale BGRA8 in HDR mode")
+            );
+            for frame in 0..2 {
+                assert!(
+                    converter
+                        .convert_into_nv12_async(
+                            gpu,
+                            &fp16,
+                            source,
+                            hdr_mode,
+                            &output,
+                            &mut cached_view,
+                            Some(&query),
+                        )
+                        .expect("HDR FP16 convert")
+                );
+                wait_query(
+                    gpu,
+                    &query,
+                    Duration::from_millis(250),
+                    &format!("{label} HDR frame {frame}"),
+                );
+            }
+
+            // Transition HDR -> SDR.
+            converter
+                .set_mode(gpu, DisplayColorMode::Sdr)
+                .expect("return to SDR");
+            assert!(
+                !converter
+                    .convert_into_nv12_async(
+                        gpu,
+                        &fp16,
+                        source,
+                        DisplayColorMode::Sdr,
+                        &output,
+                        &mut cached_view,
+                        Some(&query),
+                    )
+                    .expect("stale FP16 after return to SDR")
+            );
+            assert!(
+                converter
+                    .convert_into_nv12_async(
+                        gpu,
+                        &bgra,
+                        source,
+                        DisplayColorMode::Sdr,
+                        &output,
+                        &mut cached_view,
+                        Some(&query),
+                    )
+                    .expect("post-HDR SDR convert")
+            );
+            wait_query(
+                gpu,
+                &query,
+                Duration::from_millis(250),
+                &format!("{label} return to SDR"),
+            );
+        }
+    }
+
+    fn exercise_async_query_retirement(gpu: &Gpu) {
+        let size = VideoResolution::new(640, 360).expect("640x360");
+        let source = sample_display_source();
+        exercise_sdr_delayed_poll(gpu, size, source);
+        exercise_pipelined_burst(gpu, size, source);
+        exercise_hdr_and_mode_transitions(gpu, source);
+    }
+
+    #[test]
+    fn gpu_event_query_retirement_on_default_adapter() {
+        let _runtime = Runtime::new().expect("runtime");
+        let gpu = Gpu::new().expect("default D3D11 GPU");
+        exercise_async_query_retirement(&gpu);
+    }
+
+    #[test]
+    fn gpu_event_query_retirement_on_nvidia_adapter() {
+        let _runtime = Runtime::new().expect("runtime");
+        let adapters = enumerate_hardware_adapters().expect("enumerate adapters");
+        let Some(nvidia) = select_nvidia_adapter(&adapters, None) else {
+            return;
+        };
+        let gpu = Gpu::new_for_luid(nvidia.luid).expect("NVIDIA D3D11 GPU");
+        exercise_async_query_retirement(&gpu);
     }
 }

@@ -15,7 +15,7 @@ use crate::{
     ffi::{
         boxed_zeroed,
         loader::{NVENC_INIT_LOCK, NvencLibrary},
-        sys,
+        sys, zero_pod,
     },
 };
 
@@ -25,6 +25,10 @@ pub(crate) struct FfiNvencBackend {
     /// Heap-pinned `[input_stream, output_stream]` storage so pointers passed to
     /// `nvEncSetIOCudaStreams` remain stable for the lifetime of the session.
     io_cuda_streams: Box<[*mut c_void; 2]>,
+    /// Reusable heap parameter block for `nvEncMapInputResource` (avoids per-frame heap alloc).
+    map_params: Box<sys::NV_ENC_MAP_INPUT_RESOURCE>,
+    /// Reusable heap parameter block for `nvEncLockBitstream` (avoids per-frame heap alloc).
+    lock_params: Box<sys::NV_ENC_LOCK_BITSTREAM>,
 }
 
 // SAFETY: `FfiNvencBackend` is exclusively owned by one `NvencSession` (serialized access).
@@ -80,6 +84,8 @@ impl FfiNvencBackend {
         let backend = Self {
             table,
             io_cuda_streams: Box::new([std::ptr::null_mut(), std::ptr::null_mut()]),
+            map_params: boxed_zeroed::<sys::NV_ENC_MAP_INPUT_RESOURCE>(),
+            lock_params: boxed_zeroed::<sys::NV_ENC_LOCK_BITSTREAM>(),
         };
         Ok((backend, SessionHandle(encoder as usize)))
     }
@@ -407,23 +413,23 @@ impl NvencBackend for FfiNvencBackend {
         let map_fn = self.table.nvEncMapInputResource.ok_or_else(|| {
             NvencError::LibraryNotFound("missing nvEncMapInputResource".to_owned())
         })?;
-        let mut params = boxed_zeroed::<sys::NV_ENC_MAP_INPUT_RESOURCE>();
-        params.version = sys::NV_ENC_MAP_INPUT_RESOURCE_VER;
-        params.registeredResource = registered.as_ptr();
-        // SAFETY: `registered` is a valid registered resource handle on `session`.
-        let status = unsafe { map_fn(session.as_ptr(), std::ptr::from_mut(&mut *params)) };
+        zero_pod(&mut *self.map_params);
+        self.map_params.version = sys::NV_ENC_MAP_INPUT_RESOURCE_VER;
+        self.map_params.registeredResource = registered.as_ptr();
+        // SAFETY: `registered` is a valid registered resource handle on `session`; `self.map_params`
+        // is a zeroed, heap-pinned `NV_ENC_MAP_INPUT_RESOURCE` with API 12.1 version initialized.
+        let status = unsafe { map_fn(session.as_ptr(), std::ptr::from_mut(&mut *self.map_params)) };
+        let mapped_resource = self.map_params.mappedResource;
+        let mapped_buffer_fmt = self.map_params.mappedBufferFmt;
         self.check(session, "nvEncMapInputResource", status)?;
-        if params.mappedResource.is_null() {
+        if mapped_resource.is_null() {
             return Err(NvencError::Api {
                 op: "nvEncMapInputResource",
                 status: sys::NV_ENC_ERR_MAP_FAILED,
                 detail: "driver returned null mapped resource pointer".to_owned(),
             });
         }
-        Ok((
-            MappedHandle(params.mappedResource as usize),
-            params.mappedBufferFmt,
-        ))
+        Ok((MappedHandle(mapped_resource as usize), mapped_buffer_fmt))
     }
 
     fn unmap_input_resource(
@@ -542,15 +548,17 @@ impl NvencBackend for FfiNvencBackend {
             NvencError::LibraryNotFound("missing nvEncUnlockBitstream".to_owned())
         })?;
 
-        let mut params = boxed_zeroed::<sys::NV_ENC_LOCK_BITSTREAM>();
-        params.version = sys::NV_ENC_LOCK_BITSTREAM_VER;
-        params.outputBitstream = bitstream.as_ptr();
+        zero_pod(&mut *self.lock_params);
+        self.lock_params.version = sys::NV_ENC_LOCK_BITSTREAM_VER;
+        self.lock_params.outputBitstream = bitstream.as_ptr();
         if do_not_wait {
-            params.bitfields = sys::LOCK_FLAG_DO_NOT_WAIT;
+            self.lock_params.bitfields = sys::LOCK_FLAG_DO_NOT_WAIT;
         }
 
-        // SAFETY: `bitstream` is a valid output buffer submitted to `session`.
-        let status = unsafe { lock_fn(session.as_ptr(), std::ptr::from_mut(&mut *params)) };
+        // SAFETY: `bitstream` is a valid output buffer submitted to `session`; `self.lock_params`
+        // is a zeroed, heap-pinned `NV_ENC_LOCK_BITSTREAM` with API 12.1 version initialized.
+        let status =
+            unsafe { lock_fn(session.as_ptr(), std::ptr::from_mut(&mut *self.lock_params)) };
         if do_not_wait && status == sys::NV_ENC_ERR_LOCK_BUSY {
             return Ok(None);
         }
@@ -558,7 +566,7 @@ impl NvencBackend for FfiNvencBackend {
 
         // Always copy the encoded bytes and unlock immediately so the driver buffer is never
         // left locked even on malformed output.
-        let copy_result = copy_locked_bitstream(&params);
+        let copy_result = copy_locked_bitstream(&self.lock_params);
         // SAFETY: `nvEncLockBitstream` succeeded for `bitstream`; unlock unconditionally.
         let unlock_status = unsafe { unlock_fn(session.as_ptr(), bitstream.as_ptr()) };
         self.check(session, "nvEncUnlockBitstream", unlock_status)?;

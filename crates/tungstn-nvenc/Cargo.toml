@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 bytes.workspace = true
+memchr.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tungstn-media = { path = "../tungstn-media", features = ["av1-parser"] }

@@ -1,6 +1,8 @@
 import { useState, type ReactElement } from "react";
 import {
   ChevronDown,
+  Eye,
+  EyeOff,
   Headphones,
   Loader2,
   Mic,
@@ -29,6 +31,7 @@ import {
   SYSTEM_DEFAULT_AUDIO_DEVICE_ID,
   normalizeAudioDevicePreference,
 } from "@/shared/audio-device-service";
+import { useVoiceStore } from "../state/voice-store";
 
 interface ActiveStreamControlMenuProps {
   trigger: ReactElement;
@@ -36,6 +39,9 @@ interface ActiveStreamControlMenuProps {
   stopLabel: string;
   onChangeSettings: () => void;
   onStop: () => void;
+  showLocalPreviewToggle?: boolean;
+  isLocalPreviewPaused?: boolean;
+  onToggleLocalPreview?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -49,12 +55,22 @@ export function ActiveStreamControlMenu({
   stopLabel,
   onChangeSettings,
   onStop,
+  showLocalPreviewToggle = true,
+  isLocalPreviewPaused,
+  onToggleLocalPreview,
   open,
   onOpenChange,
   onCloseAutoFocus,
   align = "center",
   contentClassName,
 }: ActiveStreamControlMenuProps) {
+  const storeLocalPreviewPaused = useVoiceStore((state) => state.isLocalPreviewPaused);
+  const setStoreLocalPreviewPaused = useVoiceStore((state) => state.setLocalPreviewPaused);
+  const localPreviewPaused = isLocalPreviewPaused ?? storeLocalPreviewPaused;
+  const handleToggleLocalPreview = onToggleLocalPreview ?? (() => {
+    setStoreLocalPreviewPaused(!localPreviewPaused);
+  });
+
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
@@ -70,6 +86,16 @@ export function ActiveStreamControlMenu({
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           {changeSettingsLabel}
         </DropdownMenuItem>
+        {showLocalPreviewToggle && (
+          <DropdownMenuItem className="gap-2" onSelect={handleToggleLocalPreview}>
+            {localPreviewPaused ? (
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+            )}
+            {localPreviewPaused ? "Show local preview" : "Pause local preview"}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

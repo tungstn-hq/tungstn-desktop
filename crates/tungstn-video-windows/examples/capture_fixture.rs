@@ -177,7 +177,10 @@ mod fixture {
                     next_paint = Instant::now() + Duration::from_millis(8);
                 }
                 pump();
-                if let Some(error) = state.borrow().error.clone() {
+                let failure = state.borrow().error.clone();
+                if let Some(error) = failure {
+                    session.shutdown().await;
+                    println!("{:#?}", state.borrow().clone());
                     return Err(error.into());
                 }
                 while let Ok(frame) = frames.try_recv() {

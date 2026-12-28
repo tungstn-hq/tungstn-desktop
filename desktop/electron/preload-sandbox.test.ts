@@ -33,7 +33,7 @@ const electronMock = vi.hoisted(() => {
       }),
     },
     ipcRenderer: {
-      invoke: vi.fn(async () => undefined),
+      invoke: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined),
       on: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
         ipcListeners.set(channel, listener);
       }),
@@ -312,5 +312,32 @@ describe("sandboxed preload", () => {
         value: originalHrtime,
       });
     }
+  });
+
+  it("exposes getWindowVisible and validates boolean payloads on onWindowVisibleChanged", async () => {
+    await loadPreloadModule();
+    const api = electronMock.exposedApi;
+    expect(api).not.toBeNull();
+
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce(true);
+    await expect(api!.getWindowVisible()).resolves.toBe(true);
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledWith("get-window-visible");
+
+    const received: boolean[] = [];
+    const unsubscribe = api!.onWindowVisibleChanged((visible) => received.push(visible));
+    const listener = electronMock.ipcListeners.get("window-visible-changed");
+    expect(listener).toBeDefined();
+
+    listener!({}, true);
+    listener!({}, false);
+    listener!({}, "not-a-boolean");
+    listener!({}, null);
+    expect(received).toEqual([true, false]);
+
+    unsubscribe();
+    expect(electronMock.ipcRenderer.removeListener).toHaveBeenCalledWith(
+      "window-visible-changed",
+      listener,
+    );
   });
 });

@@ -26,6 +26,8 @@ mod livekit_network;
 mod livekit_room_state;
 mod livekit_screen_audio;
 mod livekit_soundboard_compat;
+#[cfg(target_os = "windows")]
+mod local_preview_windows;
 pub mod manager;
 mod media_ipc;
 pub mod media_session;

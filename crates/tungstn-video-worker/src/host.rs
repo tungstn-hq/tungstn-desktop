@@ -25,12 +25,37 @@ const SCREEN_AUDIO_EVENT_CAPACITY: usize = 20;
 const HEARTBEAT_MISSES_BEFORE_EXIT: u32 = 3;
 const CAPTURE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg_attr(
+    target_os = "windows",
+    allow(
+        dead_code,
+        reason = "used by cross-platform unit tests and non-Windows entrypoints"
+    )
+)]
 pub(crate) async fn run<R, W>(reader: R, writer: W) -> Result<(), WorkerHostError>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    run_with_platform(reader, writer, Arc::new(NativeCapturePlatform)).await
+    run_with_platform(reader, writer, Arc::new(NativeCapturePlatform::default())).await
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) async fn run_with_local_preview<R, W>(
+    reader: R,
+    writer: W,
+    local_preview: Option<tungstn_video_windows::WindowsLocalPreviewChannel>,
+) -> Result<(), WorkerHostError>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    run_with_platform(
+        reader,
+        writer,
+        Arc::new(NativeCapturePlatform::with_local_preview(local_preview)),
+    )
+    .await
 }
 
 async fn run_with_platform<R, W>(

@@ -966,7 +966,7 @@ mod tests {
         ) -> Vec<tungstn_media::EncodedAccessUnit> {
             let (sender, mut receiver) = encoded_frame_channel(4).expect("channel");
             let output = Arc::new(EncoderOutput::new(sender));
-            let mut encoder = Encoder::new(
+            let mut encoder = Encoder::new_mf(
                 gpu,
                 EncoderConfig {
                     codec,

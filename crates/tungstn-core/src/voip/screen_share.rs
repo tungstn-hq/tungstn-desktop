@@ -68,6 +68,13 @@ const RATE_MICRO_JITTER_HOLD: Duration = Duration::from_millis(1_000);
 const RATE_DROP_MEDIUM_ABS_BPS: u64 = 250_000;
 const RATE_INCREASE_MEDIUM_ABS_BPS: u64 = 500_000;
 const KEYFRAME_COALESCE_INTERVAL: Duration = Duration::from_millis(400);
+const PREVIEW_KEYFRAME_MIN_INTERVAL: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PreviewControlState {
+    pub(super) enabled: bool,
+    pub(super) keyframe_request_seq: u64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PublisherRateState {
@@ -252,6 +259,11 @@ impl KeyframeCoalescer {
         }
     }
 
+    fn can_fire_now(&self, now: Instant) -> bool {
+        self.last_forwarded_at
+            .is_none_or(|last| now.saturating_duration_since(last) >= KEYFRAME_COALESCE_INTERVAL)
+    }
+
     fn take_due(&mut self, now: Instant, requested: bool) -> bool {
         if requested {
             self.pending = true;
@@ -259,12 +271,95 @@ impl KeyframeCoalescer {
         if !self.pending {
             return false;
         }
-        let cooldown_elapsed = self
-            .last_forwarded_at
-            .is_none_or(|last| now.saturating_duration_since(last) >= KEYFRAME_COALESCE_INTERVAL);
-        if cooldown_elapsed {
+        if self.can_fire_now(now) {
             self.pending = false;
             self.last_forwarded_at = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Rate-limits and cancels local-preview-originated keyframe requests so toggling local preview
+/// never causes IDR storms or disrupts remote viewers.
+///
+/// When the Windows zero-decode native local preview path is active (`native_preview_active ==
+/// true`), preview resume never touches the encoder (0 remote IDRs). On macOS, Linux, or Windows
+/// Tier 2 encoded preview fallback, requests are bounded to at most once every
+/// `PREVIEW_KEYFRAME_MIN_INTERVAL` (3 s), share the publisher's 400 ms `KeyframeCoalescer` with
+/// remote PLIs, and are cancelled by either disabling preview or observing a natural/remote-PLI
+/// keyframe.
+#[derive(Debug, Default)]
+struct PreviewKeyframeGuard {
+    last_seen_seq: u64,
+    enabled: bool,
+    last_native_active: bool,
+    preview_keyframe_pending: bool,
+    last_preview_keyframe_forwarded: Option<Instant>,
+}
+
+impl PreviewKeyframeGuard {
+    const fn new() -> Self {
+        Self {
+            last_seen_seq: 0,
+            enabled: false,
+            last_native_active: false,
+            preview_keyframe_pending: false,
+            last_preview_keyframe_forwarded: None,
+        }
+    }
+
+    fn on_preview_state(&mut self, state: PreviewControlState, native_preview_active: bool) {
+        self.enabled = state.enabled;
+        self.last_native_active = native_preview_active;
+        if !state.enabled {
+            self.last_seen_seq = state.keyframe_request_seq;
+            self.preview_keyframe_pending = false;
+            return;
+        }
+        if state.keyframe_request_seq > self.last_seen_seq {
+            self.last_seen_seq = state.keyframe_request_seq;
+            if !native_preview_active {
+                self.preview_keyframe_pending = true;
+            }
+        }
+    }
+
+    fn on_native_preview_active_changed(&mut self, active: bool) {
+        let was_active = self.last_native_active;
+        self.last_native_active = active;
+        if active {
+            self.preview_keyframe_pending = false;
+        } else if was_active && self.enabled {
+            self.preview_keyframe_pending = true;
+        }
+    }
+
+    fn on_encoded_frame(&mut self, frame_type: EncodedFrameType) {
+        if self.enabled && frame_type == EncodedFrameType::Key {
+            self.preview_keyframe_pending = false;
+        }
+    }
+
+    fn take_due(
+        &mut self,
+        now: Instant,
+        native_preview_active: bool,
+        coalescer: &mut KeyframeCoalescer,
+    ) -> bool {
+        if native_preview_active || !self.enabled || !self.preview_keyframe_pending {
+            return false;
+        }
+        let min_interval_elapsed = self.last_preview_keyframe_forwarded.is_none_or(|last| {
+            now.saturating_duration_since(last) >= PREVIEW_KEYFRAME_MIN_INTERVAL
+        });
+        if !min_interval_elapsed || !coalescer.can_fire_now(now) {
+            return false;
+        }
+        if coalescer.take_due(now, true) {
+            self.preview_keyframe_pending = false;
+            self.last_preview_keyframe_forwarded = Some(now);
             true
         } else {
             false
@@ -323,7 +418,7 @@ enum ControllerState {
         operation_id: u64,
         phase: ScreenSharePhase,
         cancellation: CancellationToken,
-        preview_enabled: watch::Sender<bool>,
+        preview_enabled: watch::Sender<PreviewControlState>,
         task: JoinHandle<Result<(), NativeScreenShareError>>,
     },
 }
@@ -405,7 +500,7 @@ impl NativeScreenShareController {
         };
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
-        let (preview_enabled, preview_enabled_rx) = watch::channel(false);
+        let (preview_enabled, preview_enabled_rx) = watch::channel(PreviewControlState::default());
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
         {
             let mut state = self.state.lock().await;
@@ -464,7 +559,22 @@ impl NativeScreenShareController {
             ControllerState::Running {
                 preview_enabled, ..
             } => {
-                preview_enabled.send_replace(enabled);
+                if enabled {
+                    preview_enabled.send_modify(|control| {
+                        control.enabled = true;
+                        control.keyframe_request_seq =
+                            control.keyframe_request_seq.saturating_add(1);
+                    });
+                } else {
+                    preview_enabled.send_if_modified(|control| {
+                        if control.enabled {
+                            control.enabled = false;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                }
                 Ok(())
             }
             ControllerState::Idle if !enabled => Ok(()),
@@ -1037,7 +1147,7 @@ impl ScreenAudioContinuity {
 async fn supervise_screen_share(
     media: MediaSessionHandle,
     pipeline: ScreenSharePipelineConfig,
-    preview_enabled: watch::Receiver<bool>,
+    preview_enabled: watch::Receiver<PreviewControlState>,
     cancellation: CancellationToken,
     ready: tokio::sync::oneshot::Sender<Result<(), NativeScreenShareError>>,
 ) -> Result<(), NativeScreenShareError> {
@@ -1088,7 +1198,7 @@ where
 async fn run_screen_share(
     media: MediaSessionHandle,
     pipeline: ScreenSharePipelineConfig,
-    mut preview_enabled: watch::Receiver<bool>,
+    mut preview_enabled: watch::Receiver<PreviewControlState>,
     cancellation: CancellationToken,
     ready: tokio::sync::oneshot::Sender<Result<(), NativeScreenShareError>>,
 ) -> Result<(), NativeScreenShareError> {
@@ -1098,9 +1208,34 @@ async fn run_screen_share(
         stream,
         audio_target,
     } = pipeline;
-    let (worker, mut frames, screen_audio_frames) = match VideoWorkerClient::spawn(launch).await {
+    let (native_preview_active_tx, mut native_preview_active_rx) = watch::channel(false);
+
+    #[cfg(target_os = "windows")]
+    let (windows_preview_bootstrap, mut windows_preview_relay) =
+        match super::local_preview_windows::prepare(
+            preview_enabled.clone(),
+            native_preview_active_tx.clone(),
+        ) {
+            Some((bootstrap, relay)) => (Some(bootstrap), Some(relay)),
+            None => (None, None),
+        };
+    // Keep the sender alive for the duration of `run_screen_share` so receivers never observe
+    // premature channel closure on non-Windows platforms or after a Windows fallback.
+    let _native_preview_active_tx = native_preview_active_tx;
+
+    #[cfg(target_os = "windows")]
+    let spawn_result =
+        VideoWorkerClient::spawn_with_windows_preview(launch, windows_preview_bootstrap).await;
+    #[cfg(not(target_os = "windows"))]
+    let spawn_result = VideoWorkerClient::spawn(launch).await;
+
+    let (worker, mut frames, screen_audio_frames) = match spawn_result {
         Ok(worker) => worker,
         Err(error) => {
+            #[cfg(target_os = "windows")]
+            if let Some(relay) = windows_preview_relay.take() {
+                relay.shutdown().await;
+            }
             let error = NativeScreenShareError::WorkerStart(error);
             let _ = ready.send(Err(error.clone()));
             return Err(error);
@@ -1125,6 +1260,11 @@ async fn run_screen_share(
                 stream.clone(),
             )
             .await?;
+        #[cfg(target_os = "windows")]
+        if let Some(relay) = windows_preview_relay.as_mut() {
+            let _ = relay.wait_initial_ready(Duration::from_millis(300)).await;
+        }
+
         let (preview_tx, preview_rx) = broadcast::channel(PREVIEW_QUEUE_CAPACITY);
         let preview_cancellation = CancellationToken::new();
         let preview_task = tokio::spawn(run_local_preview(
@@ -1135,6 +1275,7 @@ async fn run_screen_share(
             request.codec(),
             preview_rx,
             preview_enabled.clone(),
+            native_preview_active_rx.clone(),
             preview_cancellation.clone(),
         ));
         let mut publisher = ActiveVideoPublisher::new(request, source);
@@ -1180,6 +1321,7 @@ async fn run_screen_share(
             latest_video_pts: &latest_video_pts,
             preview_tx: &preview_tx,
             preview_enabled: &mut preview_enabled,
+            native_preview_active: &mut native_preview_active_rx,
             cancellation: &cancellation,
         }
         .run()
@@ -1201,6 +1343,10 @@ async fn run_screen_share(
         published,
     )
     .await;
+    #[cfg(target_os = "windows")]
+    if let Some(relay) = windows_preview_relay.take() {
+        relay.shutdown().await;
+    }
     if let Err(error) = &cleanup {
         tracing::warn!(%error, "native screen-share pipeline cleanup was incomplete");
     }
@@ -1372,17 +1518,37 @@ fn screen_share_pipeline_metrics(metrics: CapturePipelineMetrics) -> ScreenShare
     }
 }
 
+async fn wait_watch_changed<T>(
+    receiver: &mut watch::Receiver<T>,
+    closed: &mut bool,
+) -> Result<(), watch::error::RecvError> {
+    if *closed {
+        return std::future::pending().await;
+    }
+    match receiver.changed().await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            *closed = true;
+            Err(error)
+        }
+    }
+}
+
 async fn run_local_preview(
     frame_source_id: String,
     codec: VideoCodec,
     mut frames: broadcast::Receiver<EncodedAccessUnit>,
-    mut enabled: watch::Receiver<bool>,
+    mut enabled: watch::Receiver<PreviewControlState>,
+    mut native_preview_active: watch::Receiver<bool>,
     cancellation: CancellationToken,
 ) -> Result<(), NativeScreenShareError> {
     let endpoint = EncodedVideoBridgeEndpoint::from_environment();
     let mut stream: Option<TcpStream> = None;
     let mut next_connect_attempt = TokioInstant::now();
     let mut waiting_for_keyframe = true;
+    let mut native_active_closed = false;
+    let mut encoded_preview_allowed =
+        enabled.borrow_and_update().enabled && !*native_preview_active.borrow_and_update();
 
     loop {
         tokio::select! {
@@ -1395,17 +1561,40 @@ async fn run_local_preview(
             }
             changed = enabled.changed() => {
                 if changed.is_err() {
+                    if let Some(stream) = stream.as_mut() {
+                        end_local_preview(stream, &frame_source_id).await;
+                    }
                     return Ok(());
                 }
-                if *enabled.borrow_and_update() {
+                let next_allowed =
+                    enabled.borrow_and_update().enabled && !*native_preview_active.borrow();
+                if next_allowed && !encoded_preview_allowed {
                     waiting_for_keyframe = true;
                     next_connect_attempt = TokioInstant::now();
-                } else {
+                } else if !next_allowed && encoded_preview_allowed {
                     if let Some(stream) = stream.as_mut() {
                         end_local_preview(stream, &frame_source_id).await;
                     }
                     stream = None;
                     waiting_for_keyframe = true;
+                }
+                encoded_preview_allowed = next_allowed;
+            }
+            changed = wait_watch_changed(&mut native_preview_active, &mut native_active_closed) => {
+                if changed.is_ok() {
+                    let next_allowed =
+                        enabled.borrow().enabled && !*native_preview_active.borrow_and_update();
+                    if next_allowed && !encoded_preview_allowed {
+                        waiting_for_keyframe = true;
+                        next_connect_attempt = TokioInstant::now();
+                    } else if !next_allowed && encoded_preview_allowed {
+                        if let Some(stream) = stream.as_mut() {
+                            end_local_preview(stream, &frame_source_id).await;
+                        }
+                        stream = None;
+                        waiting_for_keyframe = true;
+                    }
+                    encoded_preview_allowed = next_allowed;
                 }
             }
             received = frames.recv() => {
@@ -1417,7 +1606,7 @@ async fn run_local_preview(
                     }
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 };
-                if !*enabled.borrow() {
+                if !encoded_preview_allowed {
                     continue;
                 }
                 let key_frame = frame.frame_type() == EncodedFrameType::Key;
@@ -1517,7 +1706,8 @@ struct ScreenSharePump<'a> {
     screen_audio: &'a mut Option<ScreenAudioPumpHandle>,
     latest_video_pts: &'a LatestVideoPtsUs,
     preview_tx: &'a broadcast::Sender<EncodedAccessUnit>,
-    preview_enabled: &'a mut watch::Receiver<bool>,
+    preview_enabled: &'a mut watch::Receiver<PreviewControlState>,
+    native_preview_active: &'a mut watch::Receiver<bool>,
     cancellation: &'a CancellationToken,
 }
 
@@ -1532,13 +1722,31 @@ impl ScreenSharePump<'_> {
             latest_video_pts,
             preview_tx,
             preview_enabled,
+            native_preview_active,
             cancellation,
         } = self;
         let mut snapshots = worker.subscribe();
         let mut publisher_controls = tokio::time::interval(PUBLISHER_CONTROL_POLL_INTERVAL);
         let mut keyframe_request_sequence = 0_u64;
         let mut pending_keyframe = None;
+        let mut preview_keyframe_guard = PreviewKeyframeGuard::new();
+        let mut native_active_closed = false;
         publisher_controls.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        let initial_native_active = *native_preview_active.borrow_and_update();
+        let initial_preview_state = *preview_enabled.borrow_and_update();
+        preview_keyframe_guard.on_preview_state(initial_preview_state, initial_native_active);
+        if preview_keyframe_guard.take_due(
+            Instant::now(),
+            initial_native_active,
+            &mut publisher.keyframe_coalescer,
+        ) {
+            worker
+                .request_keyframe(publisher.request.capture_id())
+                .await?;
+            keyframe_request_sequence = keyframe_request_sequence.saturating_add(1);
+            pending_keyframe = Some((keyframe_request_sequence, Instant::now()));
+        }
 
         let initial_audio_fault = snapshots.borrow().screen_audio_fault();
         if let Some(fault) = initial_audio_fault
@@ -1560,14 +1768,48 @@ impl ScreenSharePump<'_> {
                 () = cancellation.cancelled() => return Err(NativeScreenShareError::Cancelled),
                 changed = preview_enabled.changed() => {
                     changed.map_err(|_| NativeScreenShareError::PipelineStopped)?;
-                    if *preview_enabled.borrow_and_update() {
+                    let state = *preview_enabled.borrow_and_update();
+                    let native_active = *native_preview_active.borrow();
+                    preview_keyframe_guard.on_preview_state(state, native_active);
+                    if preview_keyframe_guard.take_due(
+                        Instant::now(),
+                        native_active,
+                        &mut publisher.keyframe_coalescer,
+                    ) {
                         worker.request_keyframe(publisher.request.capture_id()).await?;
+                        keyframe_request_sequence = keyframe_request_sequence.saturating_add(1);
+                        pending_keyframe = Some((keyframe_request_sequence, Instant::now()));
+                    }
+                }
+                changed = wait_watch_changed(native_preview_active, &mut native_active_closed) => {
+                    if changed.is_ok() {
+                        let native_active = *native_preview_active.borrow_and_update();
+                        preview_keyframe_guard.on_native_preview_active_changed(native_active);
+                        if preview_keyframe_guard.take_due(
+                            Instant::now(),
+                            native_active,
+                            &mut publisher.keyframe_coalescer,
+                        ) {
+                            worker.request_keyframe(publisher.request.capture_id()).await?;
+                            keyframe_request_sequence = keyframe_request_sequence.saturating_add(1);
+                            pending_keyframe = Some((keyframe_request_sequence, Instant::now()));
+                        }
                     }
                 }
                 _ = publisher_controls.tick() => {
-                    if forward_publisher_controls(worker, publisher).await? {
+                    let now = Instant::now();
+                    let mut forwarded = forward_publisher_controls_at(worker, publisher, now).await?;
+                    if preview_keyframe_guard.take_due(
+                        now,
+                        *native_preview_active.borrow(),
+                        &mut publisher.keyframe_coalescer,
+                    ) {
+                        worker.request_keyframe(publisher.request.capture_id()).await?;
+                        forwarded = true;
+                    }
+                    if forwarded {
                         keyframe_request_sequence = keyframe_request_sequence.saturating_add(1);
-                        pending_keyframe = Some((keyframe_request_sequence, Instant::now()));
+                        pending_keyframe = Some((keyframe_request_sequence, now));
                     }
                 }
                 changed = snapshots.changed() => {
@@ -1603,6 +1845,7 @@ impl ScreenSharePump<'_> {
                     let frame = frame.ok_or(NativeScreenShareError::PipelineStopped)?;
                     validate_access_unit(&frame, publisher.request.codec())?;
                     latest_video_pts.record(frame.timestamp().as_micros());
+                    preview_keyframe_guard.on_encoded_frame(frame.frame_type());
                     publisher.source.capture(&frame)?;
                     let _ = preview_tx.send(frame.clone());
                     if frame.frame_type() == EncodedFrameType::Key
@@ -2004,12 +2247,13 @@ mod tests {
 
     use super::{
         AV_OFFSET_TELEMETRY_LOG_INTERVAL_FRAMES, ActiveVideoPublisher, AvOffsetReport,
-        AvOffsetTelemetry, ControllerState, InitialSilenceObserver, KeyframeCoalescer,
-        LatestVideoPtsUs, NativeScreenShareController, NativeScreenShareError, PublisherRateState,
-        RateAdaptationFilter, ScreenAudioContinuity, ScreenAudioPumpExit, ScreenAudioPumpHandle,
-        ScreenAudioSink, ScreenSharePhase, ScreenSharePump, combine_pipeline_and_cleanup,
-        fps_to_millihertz, join_pipeline_with_failsafe_cleanup, resolve_video_worker_sibling,
-        wait_screen_audio_exit, worker_snapshot_error,
+        AvOffsetTelemetry, ControllerState, InitialSilenceObserver, KEYFRAME_COALESCE_INTERVAL,
+        KeyframeCoalescer, LatestVideoPtsUs, NativeScreenShareController, NativeScreenShareError,
+        PREVIEW_KEYFRAME_MIN_INTERVAL, PreviewControlState, PreviewKeyframeGuard,
+        PublisherRateState, RateAdaptationFilter, ScreenAudioContinuity, ScreenAudioPumpExit,
+        ScreenAudioPumpHandle, ScreenAudioSink, ScreenSharePhase, ScreenSharePump,
+        combine_pipeline_and_cleanup, fps_to_millihertz, join_pipeline_with_failsafe_cleanup,
+        resolve_video_worker_sibling, wait_screen_audio_exit, worker_snapshot_error,
     };
     use crate::voip::{
         livekit_media::LiveKitEncodedVideoSource,
@@ -2276,7 +2520,8 @@ mod tests {
 
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
-        let (preview_enabled, mut preview_enabled_rx) = watch::channel(false);
+        let (preview_enabled, mut preview_enabled_rx) =
+            watch::channel(PreviewControlState::default());
         let task = tokio::spawn(async move {
             task_cancellation.cancelled().await;
             Err(NativeScreenShareError::Cancelled)
@@ -2289,6 +2534,16 @@ mod tests {
             task,
         };
 
+        // Calling set_preview_enabled(false) when already false must be a no-op (send_if_modified).
+        controller
+            .set_preview_enabled(false)
+            .await
+            .expect("redundant disable is a no-op");
+        assert!(
+            !preview_enabled_rx.has_changed().expect("watch open"),
+            "redundant disable must not notify receivers"
+        );
+
         controller
             .set_preview_enabled(true)
             .await
@@ -2297,7 +2552,52 @@ mod tests {
             .changed()
             .await
             .expect("preview receiver remains active");
-        assert!(*preview_enabled_rx.borrow_and_update());
+        assert_eq!(
+            *preview_enabled_rx.borrow_and_update(),
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 1,
+            }
+        );
+
+        // Repeated enable increments keyframe_request_seq even while already enabled.
+        controller
+            .set_preview_enabled(true)
+            .await
+            .expect("re-enable increments seq");
+        preview_enabled_rx
+            .changed()
+            .await
+            .expect("preview receiver remains active");
+        assert_eq!(
+            *preview_enabled_rx.borrow_and_update(),
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 2,
+            }
+        );
+
+        controller
+            .set_preview_enabled(false)
+            .await
+            .expect("disable notifies once");
+        preview_enabled_rx
+            .changed()
+            .await
+            .expect("preview receiver remains active");
+        assert_eq!(
+            *preview_enabled_rx.borrow_and_update(),
+            PreviewControlState {
+                enabled: false,
+                keyframe_request_seq: 2,
+            }
+        );
+        controller
+            .set_preview_enabled(false)
+            .await
+            .expect("second disable is a no-op");
+        assert!(!preview_enabled_rx.has_changed().expect("watch open"));
+
         controller
             .stop()
             .await
@@ -2486,7 +2786,9 @@ mod tests {
             Duration::from_secs(1),
         ));
         let (preview_tx, mut preview_rx) = broadcast::channel(8);
-        let (_preview_enabled_tx, mut preview_enabled_rx) = watch::channel(false);
+        let (_preview_enabled_tx, mut preview_enabled_rx) =
+            watch::channel(PreviewControlState::default());
+        let (_native_preview_active_tx, mut native_preview_active_rx) = watch::channel(false);
         let cancellation = CancellationToken::new();
         let pump_cancellation = cancellation.clone();
         let pump_media = media.clone();
@@ -2503,6 +2805,7 @@ mod tests {
                 latest_video_pts: &pump_video_pts,
                 preview_tx: &preview_tx,
                 preview_enabled: &mut preview_enabled_rx,
+                native_preview_active: &mut native_preview_active_rx,
                 cancellation: &pump_cancellation,
             }
             .run()
@@ -2839,7 +3142,9 @@ mod tests {
         let latest_video_pts = LatestVideoPtsUs::new();
         let mut screen_audio = None;
         let (preview_tx, mut preview_rx) = broadcast::channel(8);
-        let (_preview_enabled_tx, mut preview_enabled_rx) = watch::channel(false);
+        let (_preview_enabled_tx, mut preview_enabled_rx) =
+            watch::channel(PreviewControlState::default());
+        let (_native_preview_active_tx, mut native_preview_active_rx) = watch::channel(false);
         let cancellation = CancellationToken::new();
         let pump_cancellation = cancellation.clone();
         let pump_media = media.clone();
@@ -2856,6 +3161,7 @@ mod tests {
                 latest_video_pts: &pump_video_pts,
                 preview_tx: &preview_tx,
                 preview_enabled: &mut preview_enabled_rx,
+                native_preview_active: &mut native_preview_active_rx,
                 cancellation: &pump_cancellation,
             }
             .run()
@@ -3093,5 +3399,244 @@ mod tests {
         assert!(coalescer.take_due(t2, true));
         assert!(!coalescer.take_due(t2 + Duration::from_millis(100), true));
         assert!(coalescer.take_due(t2 + Duration::from_millis(400), false));
+    }
+
+    #[test]
+    fn preview_keyframe_guard_first_resume_immediate_and_five_rapid_toggles_capped() {
+        let t0 = Instant::now();
+        let mut guard = PreviewKeyframeGuard::new();
+        let mut coalescer = KeyframeCoalescer::new();
+
+        // First resume fires immediately on the leading edge.
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 1,
+            },
+            false,
+        );
+        assert!(guard.take_due(t0, false, &mut coalescer));
+        assert!(!guard.take_due(t0 + Duration::from_millis(25), false, &mut coalescer));
+
+        // 5 rapid toggles (off/on cycles across 200 ms): max 1 immediate (already fired) + 1 at 3 s.
+        let mut forwarded_during_burst = 0_u32;
+        for step in 2..=6_u64 {
+            let off_t = t0 + Duration::from_millis((step - 1) * 40);
+            guard.on_preview_state(
+                PreviewControlState {
+                    enabled: false,
+                    keyframe_request_seq: step - 1,
+                },
+                false,
+            );
+            assert!(!guard.take_due(off_t, false, &mut coalescer));
+
+            let on_t = off_t + Duration::from_millis(20);
+            guard.on_preview_state(
+                PreviewControlState {
+                    enabled: true,
+                    keyframe_request_seq: step,
+                },
+                false,
+            );
+            if guard.take_due(on_t, false, &mut coalescer) {
+                forwarded_during_burst += 1;
+            }
+        }
+        assert_eq!(forwarded_during_burst, 0);
+
+        // No firing before the full 3 s minimum interval elapses.
+        assert!(!guard.take_due(
+            t0 + PREVIEW_KEYFRAME_MIN_INTERVAL - Duration::from_millis(1),
+            false,
+            &mut coalescer,
+        ));
+        // Exactly 1 trailing-edge keyframe fires at t0 + 3 s.
+        assert!(guard.take_due(t0 + PREVIEW_KEYFRAME_MIN_INTERVAL, false, &mut coalescer,));
+        // Subsequent ticks do not refire.
+        assert!(!guard.take_due(
+            t0 + PREVIEW_KEYFRAME_MIN_INTERVAL + Duration::from_secs(5),
+            false,
+            &mut coalescer,
+        ));
+    }
+
+    #[test]
+    fn preview_keyframe_guard_disable_and_natural_idr_cancel_pending() {
+        let t0 = Instant::now();
+        let mut guard = PreviewKeyframeGuard::new();
+        let mut coalescer = KeyframeCoalescer::new();
+
+        // Trigger initial immediate keyframe so subsequent requests wait for the 3 s interval.
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 1,
+            },
+            false,
+        );
+        assert!(guard.take_due(t0, false, &mut coalescer));
+
+        // Scenario A: disable cancels pending request.
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 2,
+            },
+            false,
+        );
+        assert!(!guard.take_due(t0 + Duration::from_millis(500), false, &mut coalescer));
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: false,
+                keyframe_request_seq: 2,
+            },
+            false,
+        );
+        assert!(!guard.take_due(
+            t0 + PREVIEW_KEYFRAME_MIN_INTERVAL + Duration::from_secs(1),
+            false,
+            &mut coalescer,
+        ));
+
+        // Scenario B: natural / remote-PLI IDR arriving while enabled cancels pending request.
+        let t1 = t0 + Duration::from_secs(10);
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 3,
+            },
+            false,
+        );
+        assert!(guard.take_due(t1, false, &mut coalescer));
+
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 4,
+            },
+            false,
+        );
+        assert!(!guard.take_due(t1 + Duration::from_millis(500), false, &mut coalescer));
+        // Delta frames do not cancel pending; Key frame while enabled does.
+        guard.on_encoded_frame(EncodedFrameType::Delta);
+        guard.on_encoded_frame(EncodedFrameType::Key);
+        assert!(!guard.take_due(
+            t1 + PREVIEW_KEYFRAME_MIN_INTERVAL + Duration::from_secs(1),
+            false,
+            &mut coalescer,
+        ));
+    }
+
+    #[test]
+    fn preview_keyframe_guard_shares_400ms_coalescer_with_remote_pli() {
+        let t0 = Instant::now();
+        let mut guard = PreviewKeyframeGuard::new();
+        let mut coalescer = KeyframeCoalescer::new();
+
+        // Remote PLI fires at t0 -> global 400 ms coalescer blocks preview until t0 + 400 ms.
+        assert!(coalescer.take_due(t0, true));
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 1,
+            },
+            false,
+        );
+        assert!(!guard.take_due(t0 + Duration::from_millis(100), false, &mut coalescer));
+        assert!(!guard.take_due(
+            t0 + KEYFRAME_COALESCE_INTERVAL - Duration::from_millis(1),
+            false,
+            &mut coalescer,
+        ));
+        // At t0 + 400 ms preview fires and updates the shared coalescer timestamp.
+        let t_preview = t0 + KEYFRAME_COALESCE_INTERVAL;
+        assert!(guard.take_due(t_preview, false, &mut coalescer));
+
+        // A remote PLI arriving 100 ms after preview's IDR is coalesced until t_preview + 400 ms.
+        assert!(!coalescer.take_due(t_preview + Duration::from_millis(100), true));
+        assert!(coalescer.take_due(t_preview + KEYFRAME_COALESCE_INTERVAL, false));
+
+        // Verify disabling preview while deferred behind remote PLI's 400 ms cooldown does NOT
+        // poison `coalescer.pending` into firing a spurious IDR after 400 ms.
+        let t2 = t0 + Duration::from_secs(10);
+        assert!(coalescer.take_due(t2, true));
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 2,
+            },
+            false,
+        );
+        assert!(!guard.take_due(t2 + Duration::from_millis(100), false, &mut coalescer));
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: false,
+                keyframe_request_seq: 2,
+            },
+            false,
+        );
+        assert!(!coalescer.take_due(t2 + KEYFRAME_COALESCE_INTERVAL, false));
+        assert!(!guard.take_due(t2 + KEYFRAME_COALESCE_INTERVAL, false, &mut coalescer));
+    }
+
+    #[test]
+    fn preview_keyframe_guard_emits_zero_idrs_when_native_preview_active_and_arms_on_fallback() {
+        let t0 = Instant::now();
+        let mut guard = PreviewKeyframeGuard::new();
+        let mut coalescer = KeyframeCoalescer::new();
+
+        // Native preview active: toggling preview repeatedly emits 0 encoder IDRs.
+        for seq in 1..=5_u64 {
+            let t = t0 + Duration::from_secs(seq * 4);
+            guard.on_preview_state(
+                PreviewControlState {
+                    enabled: true,
+                    keyframe_request_seq: seq,
+                },
+                true,
+            );
+            assert!(!guard.take_due(t, true, &mut coalescer));
+            guard.on_preview_state(
+                PreviewControlState {
+                    enabled: false,
+                    keyframe_request_seq: seq,
+                },
+                true,
+            );
+            assert!(!guard.take_due(t + Duration::from_millis(50), true, &mut coalescer));
+        }
+
+        // Falling back while disabled emits 0 IDRs.
+        let t_fallback_disabled = t0 + Duration::from_secs(30);
+        guard.on_native_preview_active_changed(false);
+        assert!(!guard.take_due(t_fallback_disabled, false, &mut coalescer));
+
+        // Re-activate native preview, enable preview, then drop native preview (true -> false):
+        // must immediately arm and emit 1 coalesced keyframe for Tier 2 encoded fallback!
+        let t_fallback_enabled = t0 + Duration::from_secs(35);
+        guard.on_native_preview_active_changed(true);
+        guard.on_preview_state(
+            PreviewControlState {
+                enabled: true,
+                keyframe_request_seq: 6,
+            },
+            true,
+        );
+        assert!(!guard.take_due(t_fallback_enabled, true, &mut coalescer));
+        guard.on_native_preview_active_changed(false);
+        assert!(guard.take_due(t_fallback_enabled, false, &mut coalescer));
+        assert!(!guard.take_due(
+            t_fallback_enabled + Duration::from_millis(25),
+            false,
+            &mut coalescer,
+        ));
+        // A redundant false -> false notification must NOT re-arm a keyframe request.
+        guard.on_native_preview_active_changed(false);
+        assert!(!guard.take_due(
+            t_fallback_enabled + PREVIEW_KEYFRAME_MIN_INTERVAL + Duration::from_secs(1),
+            false,
+            &mut coalescer,
+        ));
     }
 }

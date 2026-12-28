@@ -138,6 +138,7 @@ function clearSubscriberFocusConsentState(sessionId?: string): void {
 export function __resetVoiceStoreRuntimeStateForTests(): void {
   clearSubscriberFocusConsentState();
   _remoteMuteSyncByKey.clear();
+  useVoiceStore.setState({ isLocalPreviewPaused: false });
 }
 
 function advanceSubscriberConsentQueue(activeSessionId: string | null): void {
@@ -418,15 +419,25 @@ export async function detectAvailableVoiceVideoCodecs(): Promise<CodecDetectionR
   );
 }
 
-export const useVoiceStore = create<VoiceState>((_set, get) => ({
+interface LocalPreviewPauseState {
+  isLocalPreviewPaused: boolean;
+  setLocalPreviewPaused: (paused: boolean) => void;
+}
+
+export const useVoiceStore = create<VoiceState & LocalPreviewPauseState>((_set, get) => ({
   joinState: { status: "uninitialized" },
   pendingFocusConsent: null,
   voiceConnectionStats: null,
   outgoingCall: null,
+  isLocalPreviewPaused: false,
+  setLocalPreviewPaused: (paused) => {
+    if (get().isLocalPreviewPaused === paused) return;
+    useVoiceStore.setState({ isLocalPreviewPaused: paused });
+  },
   refreshVoiceConnectionStats: () => _connectionStatsActions.refreshVoiceConnectionStats(),
 
   joinRoom: async (clientId, roomId, options) => {
-    useVoiceStore.setState({ voiceConnectionStats: null });
+    useVoiceStore.setState({ voiceConnectionStats: null, isLocalPreviewPaused: false });
     await _sessionJoinActions.joinRoom(clientId, roomId, options);
     const state = get().joinState;
     if (
@@ -509,7 +520,7 @@ export const useVoiceStore = create<VoiceState>((_set, get) => ({
 
   cancelJoin: async () => {
     clearSubscriberFocusConsentState();
-    useVoiceStore.setState({ voiceConnectionStats: null });
+    useVoiceStore.setState({ voiceConnectionStats: null, isLocalPreviewPaused: false });
     await _sessionJoinActions.cancelJoin();
   },
 
@@ -518,7 +529,7 @@ export const useVoiceStore = create<VoiceState>((_set, get) => ({
     const sessionId = state.status === "success" ? state.data.sessionId : null;
     clearSubscriberFocusConsentState(sessionId ?? undefined);
     _sessionJoinActions.cancelExternalFocusConsent();
-    useVoiceStore.setState({ voiceConnectionStats: null });
+    useVoiceStore.setState({ voiceConnectionStats: null, isLocalPreviewPaused: false });
     if (state.status === "loading") {
       await _sessionJoinActions.cancelJoin();
       return;
@@ -768,8 +779,17 @@ export const useVoiceStore = create<VoiceState>((_set, get) => ({
   applySessionEnded: (sessionId) => {
     clearSubscriberFocusConsentState(sessionId);
     _sessionJoinActions.abandonSessionSetup(sessionId);
-    if (get().voiceConnectionStats?.sessionId === sessionId)
-      useVoiceStore.setState({ voiceConnectionStats: null });
+    const state = get().joinState;
+    const resetPreviewPause =
+      state.status === "success" && state.data.sessionId === sessionId;
+    const resetConnectionStats =
+      get().voiceConnectionStats?.sessionId === sessionId;
+    if (resetConnectionStats || resetPreviewPause) {
+      useVoiceStore.setState({
+        ...(resetConnectionStats ? { voiceConnectionStats: null } : {}),
+        ...(resetPreviewPause ? { isLocalPreviewPaused: false } : {}),
+      });
+    }
     _sessionLifecycleActions.applySessionEnded(sessionId);
   },
 

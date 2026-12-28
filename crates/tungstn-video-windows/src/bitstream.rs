@@ -1,7 +1,11 @@
 //! Normalize hardware MFT Annex B output into self-contained constrained-baseline units.
 use crate::WindowsVideoError;
 use bytes::Bytes;
+use memchr::memmem::Finder;
+use std::sync::LazyLock;
 use tungstn_media::EncodedFrameType;
+
+static START_CODE_FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(&[0, 0, 1]));
 
 #[derive(Default)]
 pub(crate) struct H264 {
@@ -34,7 +38,7 @@ impl H264 {
         let mut changed = false;
         let mut slices = Vec::new();
         loop {
-            let next = rest.windows(3).position(|p| p == [0, 0, 1]);
+            let next = START_CODE_FINDER.find(rest);
             let mut nal = &rest[..next.unwrap_or(rest.len())];
             while nal.last() == Some(&0) {
                 nal = &nal[..nal.len() - 1];
@@ -99,13 +103,10 @@ impl H264 {
             }
             self.epoch = self.epoch.checked_add(1).ok_or_else(invalid)?;
         }
-        let mut output = Vec::new();
-        let parameter_sets = if key {
-            vec![self.sps.as_slice(), self.pps.as_slice()]
-        } else {
-            Vec::new()
-        };
-        for nal in parameter_sets.into_iter().chain(slices) {
+        let mut output = Vec::with_capacity(sample.len());
+        let cached_headers = [self.sps.as_slice(), self.pps.as_slice()];
+        let parameter_sets: &[&[u8]] = if key { &cached_headers } else { &[] };
+        for nal in parameter_sets.iter().copied().chain(slices) {
             if output.len() + nal.len() + 4 > 8 * 1024 * 1024 {
                 return Err(invalid());
             }
@@ -198,6 +199,53 @@ mod tests {
             padded
                 .normalize(&[0, 0, 1, 0x41, 0x88, 0, 0, 1, 0x2c, 0xff, 0x80])
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn start_code_finder_matches_naive_window_scan_across_annex_b_patterns() {
+        let corpus: &[&[u8]] = &[
+            &[],
+            &[0, 0],
+            &[0, 0, 1],
+            &[0, 0, 0, 1],
+            &[0, 0, 0, 0, 1],
+            &[0x67, 0x42, 0xe0, 0x34, 0, 0, 3, 1, 0, 0, 1, 0x68, 0xce],
+            &[
+                0x41, 0, 0, 0, 3, 0, 0, 1, 0x41, 0, 0, 0, 1, 0x0c, 0xff, 0x80,
+            ],
+            &[0, 1, 0, 0, 2, 0, 0, 3, 1, 0, 0, 0, 0, 0, 1, 0x65, 0, 0],
+        ];
+        for bytes in corpus {
+            let mut offset = 0_usize;
+            while offset <= bytes.len() {
+                let rest = &bytes[offset..];
+                let simd = START_CODE_FINDER.find(rest);
+                let naive = rest.windows(3).position(|p| p == [0, 0, 1]);
+                assert_eq!(simd, naive, "mismatch at offset {offset} in {bytes:02x?}");
+                let Some(pos) = simd else {
+                    break;
+                };
+                offset += pos + 3;
+            }
+        }
+
+        // End-to-end normalization with 3/4/5-byte separators, emulation prevention, and trailing zeros.
+        let mut parser = H264::default();
+        let sample = [
+            0, 0, 1, 0x67, 0x42, 0xe0, 0x34, 0, 0, 3, 1, // SPS with EPB
+            0, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, // 5-byte separator + PPS
+            0, 0, 0, 1, 0x65, 0x88, 0, 0, 3, 1, 0xaa, 0, 0, // IDR + EPB + trailing zeros
+        ];
+        let (au, kind) = parser.normalize(&sample).expect("normalized");
+        assert_eq!(kind, EncodedFrameType::Key);
+        assert_eq!(
+            au.as_ref(),
+            &[
+                0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x34, 0, 0, 3, 1, //
+                0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, //
+                0, 0, 0, 1, 0x65, 0x88, 0, 0, 3, 1, 0xaa,
+            ]
         );
     }
 }

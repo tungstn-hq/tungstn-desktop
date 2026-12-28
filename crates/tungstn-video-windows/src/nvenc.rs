@@ -324,14 +324,49 @@ impl NvencD3D11Encoder {
         }
     }
 
+    /// Converts an SDR BGRA8 `input` texture directly into a free pre-registered NV12 ring slot
+    /// via [`Converter::convert_sdr_into_nv12_async`] (`Flush()` only, zero `gpu.wait()`).
+    ///
+    /// Returns `Ok(None)` when `input` is not `DXGI_FORMAT_B8G8R8A8_UNORM`; returns
+    /// `Ok(Some(slot_idx))` ready for [`Self::submit_slot`].
+    pub(crate) fn convert_sdr_into_free_slot(
+        &self,
+        gpu: &Gpu,
+        converter: &Converter,
+        input: &ID3D11Texture2D,
+        completion_query: Option<&ID3D11Query>,
+    ) -> Result<Option<usize>, WindowsVideoError> {
+        let mut state = self.state.borrow_mut();
+        let slot_idx = state
+            .find_free_write_slot()
+            .ok_or(WindowsVideoError::InvalidConfiguration)?;
+        let slot = &mut state.ring[slot_idx];
+        if slot.output_view.is_none() {
+            slot.output_view = Some(converter.create_nv12_output_view(gpu, &slot.texture)?);
+        }
+        let cached_view = slot
+            .output_view
+            .as_ref()
+            .ok_or(WindowsVideoError::EncoderUnavailable)?;
+        let converted =
+            converter.convert_sdr_into_nv12_async(gpu, input, cached_view, completion_query)?;
+        if converted {
+            Ok(Some(slot_idx))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Submits an already-populated NV12 ring slot (`0..NVENC_RING_SLOTS`) to NVENC.
+    ///
+    /// Precondition: callers must invoke [`Self::poll`] beforehand in the current turn to drain
+    /// completed output bitstreams and free in-flight slots before submitting.
     pub(crate) fn submit_slot(
         &self,
         slot_idx: usize,
         timestamp_us: u64,
         force_keyframe: bool,
     ) -> Result<bool, WindowsVideoError> {
-        self.poll()?;
         let mut state = self.state.borrow_mut();
         if state.pending.len() >= MAX_PENDING_ENCODER_FRAMES || !self.output.can_admit() {
             return Ok(false);
@@ -399,16 +434,6 @@ impl NvencD3D11Encoder {
     /// Non-blockingly drains completed NVENC output bitstreams in FIFO order.
     pub(crate) fn poll(&self) -> Result<(), WindowsVideoError> {
         let mut state = self.state.borrow_mut();
-        if state
-            .pending
-            .front()
-            .is_some_and(|entry| entry.submitted_at.elapsed() > NVENC_COMPLETION_TIMEOUT)
-        {
-            self.log_device_removed_reason("NVENC poll timeout");
-            state.session.mark_poisoned();
-            return Err(WindowsVideoError::Timeout);
-        }
-
         for _ in 0..OUTPUT_SLOT_COUNT {
             let Some(front) = state.pending.front().copied() else {
                 break;
@@ -422,6 +447,16 @@ impl NvencD3D11Encoder {
                     return Err(self.handle_session_error(&mut state, error));
                 }
             }
+        }
+
+        if state
+            .pending
+            .front()
+            .is_some_and(|entry| entry.submitted_at.elapsed() > NVENC_COMPLETION_TIMEOUT)
+        {
+            self.log_device_removed_reason("NVENC poll timeout");
+            state.session.mark_poisoned();
+            return Err(WindowsVideoError::Timeout);
         }
         Ok(())
     }
@@ -535,9 +570,20 @@ impl EncoderSession for NvencD3D11Encoder {
                 .checked_sub(front.submitted_at.elapsed())
                 .unwrap_or(Duration::ZERO);
             if remaining.is_zero() {
-                self.log_device_removed_reason("NVENC complete timeout");
-                state.session.mark_poisoned();
-                return Err(WindowsVideoError::Timeout);
+                match state.session.try_lock_ready(front.token) {
+                    Ok(Some(unit)) => {
+                        self.complete_front_entry(&mut state, front, unit)?;
+                        continue;
+                    }
+                    Ok(None) => {
+                        self.log_device_removed_reason("NVENC complete timeout");
+                        state.session.mark_poisoned();
+                        return Err(WindowsVideoError::Timeout);
+                    }
+                    Err(error) => {
+                        return Err(self.handle_session_error(&mut state, error));
+                    }
+                }
             }
             match state.session.wait_and_lock(front.token, remaining) {
                 Ok(unit) => {
@@ -599,6 +645,264 @@ fn map_nvenc_error(error: NvencError, gpu: Option<&Gpu>) -> WindowsVideoError {
         }
         NvencError::Api { op, status, detail } => {
             WindowsVideoError::Platform(format!("NVENC {op} failed (status {status}): {detail}"))
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod gpu_tests {
+    use super::*;
+    use crate::{
+        gpu::{enumerate_hardware_adapters, select_nvidia_adapter},
+        runtime::Runtime,
+    };
+    use std::num::NonZeroU64;
+    use tungstn_media::{
+        EncodedAccessUnit, EncodedFrameReceiver, EncodedFrameType, VideoResolution,
+        encoded_frame_channel,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{
+        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    };
+
+    fn drain_encoded(receiver: &mut EncodedFrameReceiver, out: &mut Vec<EncodedAccessUnit>) {
+        while let Ok(unit) = receiver.try_recv() {
+            out.push(unit);
+        }
+    }
+
+    fn retire_ready_queries(
+        gpu: &Gpu,
+        pending: &mut VecDeque<(ID3D11Query, Instant)>,
+        pool: &mut Vec<ID3D11Query>,
+    ) -> usize {
+        let mut retired = 0;
+        while let Some((done, elapsed)) = pending.front().map(|(query, submitted_at)| {
+            (
+                gpu.poll_event_query(query).expect("poll pending query"),
+                submitted_at.elapsed(),
+            )
+        }) {
+            if done {
+                if let Some((done_query, _)) = pending.pop_front() {
+                    pool.push(done_query);
+                    retired += 1;
+                }
+            } else {
+                assert!(
+                    elapsed < Duration::from_secs(1),
+                    "GPU conversion query stalled without retiring"
+                );
+                break;
+            }
+        }
+        retired
+    }
+
+    fn drain_all_queries(
+        gpu: &Gpu,
+        pending: &mut VecDeque<(ID3D11Query, Instant)>,
+        pool: &mut Vec<ID3D11Query>,
+    ) -> usize {
+        let mut retired = 0;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !pending.is_empty() {
+            retired += retire_ready_queries(gpu, pending, pool);
+            if pending.is_empty() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out draining {} pending GPU queries",
+                pending.len()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        retired
+    }
+
+    fn wait_for_admission(
+        gpu: &Gpu,
+        encoder: &NvencD3D11Encoder,
+        receiver: &mut EncodedFrameReceiver,
+        encoded: &mut Vec<EncodedAccessUnit>,
+        pending: &mut VecDeque<(ID3D11Query, Instant)>,
+        pool: &mut Vec<ID3D11Query>,
+    ) -> usize {
+        let mut retired = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            encoder.poll().expect("poll encoder");
+            drain_encoded(receiver, encoded);
+            retired += retire_ready_queries(gpu, pending, pool);
+            if encoder.can_admit() && pending.len() < 4 {
+                return retired;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for NVENC admission (pending_queries={})",
+                pending.len()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn gpu_nvenc_pipelined_120_frame_sdr_hdr_and_retained_keyframe() {
+        let _runtime = Runtime::new().expect("runtime");
+        let adapters = enumerate_hardware_adapters().expect("enumerate adapters");
+        let Some(nvidia) = select_nvidia_adapter(&adapters, None) else {
+            return;
+        };
+        if NvencLibrary::load().is_err() {
+            return;
+        }
+
+        let gpu = Gpu::new_for_luid(nvidia.luid).expect("NVIDIA D3D11 GPU");
+        let resolution = VideoResolution::new(640, 360).expect("640x360");
+        let (sender, mut receiver) = encoded_frame_channel(4).expect("channel");
+        let output = Arc::new(EncoderOutput::new(sender));
+        let mut encoder = NvencD3D11Encoder::new(
+            &gpu,
+            EncoderConfig {
+                codec: VideoCodec::H264,
+                resolution,
+                bitrate_bps: 2_000_000,
+                fps_millihertz: 60_000,
+            },
+            output,
+        )
+        .expect("open NVENC H.264 encoder");
+
+        let mut converter = Converter::new(&gpu, resolution, resolution).expect("converter");
+        encoder
+            .attach_converter_views(&gpu, &converter)
+            .expect("attach converter views");
+
+        let bgra_tex = gpu
+            .texture(resolution, DXGI_FORMAT_B8G8R8A8_UNORM)
+            .expect("BGRA8 texture");
+        let fp16_tex = gpu
+            .texture(resolution, DXGI_FORMAT_R16G16B16A16_FLOAT)
+            .expect("FP16 texture");
+        let source = ScreenShareSource::WindowsDisplay {
+            monitor: NonZeroU64::new(1).expect("nonzero"),
+            device_name_hash: 0,
+        };
+        let hdr_mode = DisplayColorMode::Hdr {
+            sdr_white_level_milli: 2_500,
+            max_luminance_nits: 1_000,
+        };
+
+        assert!(
+            encoder
+                .convert_sdr_into_free_slot(&gpu, &converter, &fp16_tex, None)
+                .expect("SDR mismatch check")
+                .is_none()
+        );
+
+        let mut query_pool: Vec<ID3D11Query> = Vec::new();
+        let mut pending_queries: VecDeque<(ID3D11Query, Instant)> = VecDeque::new();
+        let mut encoded_units: Vec<EncodedAccessUnit> = Vec::with_capacity(121);
+        let mut retired_queries = 0_usize;
+        let mut mode = DisplayColorMode::Sdr;
+
+        for frame_idx in 0_u64..120 {
+            if frame_idx == 40 {
+                encoder
+                    .set_rate(4_000_000, 60_000)
+                    .expect("mid-stream set_rate");
+            }
+            if frame_idx == 60 {
+                retired_queries += drain_all_queries(&gpu, &mut pending_queries, &mut query_pool);
+                converter.set_mode(&gpu, hdr_mode).expect("switch to HDR");
+                encoder.clear_retained();
+                mode = hdr_mode;
+            }
+            if frame_idx == 90 {
+                retired_queries += drain_all_queries(&gpu, &mut pending_queries, &mut query_pool);
+                converter
+                    .set_mode(&gpu, DisplayColorMode::Sdr)
+                    .expect("switch back to SDR");
+                encoder.clear_retained();
+                mode = DisplayColorMode::Sdr;
+            }
+
+            retired_queries += wait_for_admission(
+                &gpu,
+                &encoder,
+                &mut receiver,
+                &mut encoded_units,
+                &mut pending_queries,
+                &mut query_pool,
+            );
+
+            let query = match query_pool.pop() {
+                Some(reused) => reused,
+                None => gpu.create_event_query().expect("create event query"),
+            };
+            let input_tex = if mode.uses_fp16() {
+                &fp16_tex
+            } else {
+                &bgra_tex
+            };
+            let slot_idx = encoder
+                .convert_into_free_slot(&gpu, &mut converter, input_tex, source, mode, Some(&query))
+                .expect("convert into free slot")
+                .expect("matching DXGI format");
+
+            let timestamp_us = 1_000_000 + frame_idx * 16_667;
+            assert!(
+                encoder
+                    .submit_slot(slot_idx, timestamp_us, frame_idx == 0)
+                    .expect("submit slot"),
+                "submit_slot rejected frame {frame_idx} after can_admit"
+            );
+
+            if gpu
+                .poll_event_query(&query)
+                .expect("post-submit poll_event_query")
+            {
+                query_pool.push(query);
+                retired_queries += 1;
+            } else {
+                pending_queries.push_back((query, Instant::now()));
+            }
+
+            encoder.poll().expect("post-submit encoder poll");
+            drain_encoded(&mut receiver, &mut encoded_units);
+            retired_queries += retire_ready_queries(&gpu, &mut pending_queries, &mut query_pool);
+        }
+
+        retired_queries += drain_all_queries(&gpu, &mut pending_queries, &mut query_pool);
+        assert_eq!(
+            retired_queries, 120,
+            "all 120 conversion queries must retire"
+        );
+        encoder.complete().expect("complete 120 pipelined frames");
+        drain_encoded(&mut receiver, &mut encoded_units);
+        assert_eq!(encoded_units.len(), 120, "all 120 frames must be encoded");
+        assert_eq!(encoded_units[0].frame_type(), EncodedFrameType::Key);
+
+        assert!(encoder.has_retained());
+        let retained_ts = 1_000_000 + 120 * 16_667;
+        assert!(
+            encoder
+                .encode_retained_keyframe(retained_ts)
+                .expect("encode retained keyframe")
+        );
+        encoder.complete().expect("complete retained keyframe");
+        drain_encoded(&mut receiver, &mut encoded_units);
+        assert_eq!(encoded_units.len(), 121);
+        let retained_unit = encoded_units.last().expect("retained access unit");
+        assert_eq!(retained_unit.frame_type(), EncodedFrameType::Key);
+        assert_eq!(retained_unit.timestamp().as_micros(), retained_ts);
+
+        for pair in encoded_units.windows(2) {
+            assert!(
+                pair[1].timestamp().as_micros() > pair[0].timestamp().as_micros(),
+                "encoded timestamps must strictly increase"
+            );
         }
     }
 }

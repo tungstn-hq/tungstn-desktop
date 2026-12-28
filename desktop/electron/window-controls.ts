@@ -14,6 +14,7 @@ import {
 interface WindowControlIpcOptions {
   isDev: boolean;
   getMainWindow: () => BrowserWindow | null;
+  isMainWindowVisible: () => boolean;
   isTrustedIpcSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
 }
 
@@ -37,6 +38,17 @@ export function registerWindowControlIpc(options: WindowControlIpcOptions): void
         && !mainWindow.isMinimized()
         && mainWindow.isFocused()
       );
+    },
+  );
+
+  registerAllowedIpcHandler(
+    (allowedChannel, listener) => {
+      ipcMain.handle(allowedChannel, listener);
+    },
+    "get-window-visible",
+    (event) => {
+      if (!options.isTrustedIpcSender(event)) return false;
+      return options.isMainWindowVisible();
     },
   );
 

@@ -19,17 +19,19 @@ required-features = ["qualification"]
 [dependencies]
 cros-codecs = { workspace = true, optional = true }
 tungstn-media = { path = "../tungstn-media", features = ["av1-parser"] }
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
 tungstn-nvenc = { path = "../tungstn-nvenc" }
 thiserror.workspace = true
 tracing.workspace = true
 bytes.workspace = true
+memchr.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 uuid = { workspace = true, features = ["v4"] }
-tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-core = "=0.62.2"

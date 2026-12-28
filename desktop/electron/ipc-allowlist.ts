@@ -40,6 +40,7 @@ export const IPC_INVOKE_CHANNELS = [
   "screen-share-picker-cancel",
   "screen-share-picker-stop",
   "get-window-active",
+  "get-window-visible",
   "get-window-shortcuts",
   "clipboard-write-text",
   "clipboard-write-image",

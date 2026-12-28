@@ -20,6 +20,7 @@ export { BoundedPresentationPump, type PresentationPumpItem } from "./bounded-pr
 const MACH_SERVICE_PREFIX = "chat.tungstn.presenter.";
 const MAX_PRESENTATION_FRAMES_PER_TRACK = 2;
 const MAX_TRACK_PUMPS = 64;
+const WINDOWS_GPU_INFO_TIMEOUT_MS = 500;
 
 interface NativePresentationReceiver {
   readonly socketPath?: string;
@@ -48,6 +49,7 @@ interface NativeVideoPresentationOptions {
   addonPath: string;
   getMainWindow: () => BrowserWindow | null;
   isRendererReady: () => boolean;
+  loadAddon?: (addonPath: string) => NativePresentationAddon;
 }
 
 export type { NativeVideoFrameMetadata } from "./native-video-presentation-metadata";
@@ -81,9 +83,9 @@ export class NativeVideoPresentationService {
 
   constructor(private readonly options: NativeVideoPresentationOptions) {}
 
-  start(): void {
+  async start(): Promise<void> {
     if (!["darwin", "linux", "win32"].includes(process.platform) || this.receiver) return;
-    if (!existsSync(this.options.addonPath)) {
+    if (!this.options.loadAddon && !existsSync(this.options.addonPath)) {
       console.warn(
         `[native-video] Presentation addon is unavailable at ${this.options.addonPath}`,
       );
@@ -91,7 +93,9 @@ export class NativeVideoPresentationService {
     }
 
     try {
-      const addon = require(this.loadableAddonPath()) as NativePresentationAddon;
+      const addon = this.options.loadAddon
+        ? this.options.loadAddon(this.options.addonPath)
+        : (require(this.loadableAddonPath()) as NativePresentationAddon);
       const supported = process.platform === "darwin" ? addon.isMacosPresentationSupported()
         : process.platform === "win32" ? addon.isWindowsPresentationSupported()
         : addon.isLinuxPresentationSupported();
@@ -106,15 +110,39 @@ export class NativeVideoPresentationService {
       }
       receiver.start((frame) => this.present(frame));
       this.receiver = receiver;
-      if (process.platform === "linux") {
-        void app.getGPUInfo("basic").then((info) => { this.importDevice = activeGpuIdentity(info); }).catch(() => undefined);
-      }
       const register = ipcMain.on.bind(ipcMain);
       registerAllowedIpcListener(register, "native-video-cpu-release", this.onCpuRelease);
       registerAllowedIpcListener(register, "native-video-renderer-ready", this.onRendererReady);
+      if (process.platform === "linux") {
+        void app.getGPUInfo("basic").then((info) => { this.importDevice = activeGpuIdentity(info); }).catch(() => undefined);
+      } else if (process.platform === "win32") {
+        this.importDevice = await this.queryActiveGpuIdentityWithTimeout(WINDOWS_GPU_INFO_TIMEOUT_MS);
+      }
       console.info(`[native-video] ${process.platform} presentation bridge started`);
     } catch (error) {
       console.error("[native-video] Failed to start presentation bridge:", error);
+    }
+  }
+
+  private async queryActiveGpuIdentityWithTimeout(timeoutMs: number): Promise<string | undefined> {
+    if (typeof app?.getGPUInfo !== "function") return undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const query = Promise.resolve()
+      .then(() => app.getGPUInfo("basic"))
+      .then((info) => {
+        const identity = activeGpuIdentity(info);
+        if (identity) this.importDevice = identity;
+        return identity;
+      })
+      .catch(() => undefined);
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([query, timeout]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
     }
   }
 
@@ -133,13 +161,20 @@ export class NativeVideoPresentationService {
 
   sidecarEnvironment(): NodeJS.ProcessEnv {
     if (!this.receiver) return {};
-    return {
-      ...(process.platform === "darwin"
-        ? { TUNGSTN_PRESENTATION_MACH_SERVICE: this.serviceName }
-        : process.platform === "win32"
-        ? { TUNGSTN_PRESENTATION_PIPE: this.receiver.pipePath, TUNGSTN_PRESENTATION_PID: String(process.pid) }
-        : { TUNGSTN_PRESENTATION_SOCKET: this.receiver.socketPath }),
-    };
+    if (process.platform === "darwin") {
+      return { TUNGSTN_PRESENTATION_MACH_SERVICE: this.serviceName };
+    }
+    if (process.platform === "win32") {
+      const env: NodeJS.ProcessEnv = {
+        TUNGSTN_PRESENTATION_PIPE: this.receiver.pipePath,
+        TUNGSTN_PRESENTATION_PID: String(process.pid),
+      };
+      if (this.importDevice) {
+        env.TUNGSTN_PRESENTATION_GPU_DEVICE = this.importDevice;
+      }
+      return env;
+    }
+    return { TUNGSTN_PRESENTATION_SOCKET: this.receiver.socketPath };
   }
 
   setSidecarPid(pid: number): void {
@@ -170,7 +205,11 @@ export class NativeVideoPresentationService {
       if (released) return;
       released = true;
       try {
-        if (importFailed && frame.platform === "linux" && receiver.rejectImport) {
+        if (
+          importFailed
+          && (frame.platform === "linux" || frame.platform === "windows")
+          && receiver.rejectImport
+        ) {
           receiver.rejectImport(frame.frameToken);
         } else {
           receiver.release(frame.frameToken);

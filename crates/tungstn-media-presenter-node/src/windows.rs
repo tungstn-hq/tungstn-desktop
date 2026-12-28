@@ -136,6 +136,12 @@ impl WindowsPresentationReceiver {
             .get_mut(&frame_token)
         {
             lease.release.import_failed = true;
+            lease.release.import_succeeded = false;
+            lease.release.import_device = None;
+            lease.released = true;
+        }
+        if self.state.closed.load(Ordering::Acquire) {
+            flush_releases(&self.state);
         }
         Ok(())
     }
@@ -150,7 +156,7 @@ impl WindowsPresentationReceiver {
             .get_mut(&frame_token)
         {
             lease.release.import_succeeded = true;
-            lease.release.import_device = device.filter(|id| id.len() <= 128);
+            lease.release.import_device = device.filter(|id| id.len() <= 128 && id.is_ascii());
         }
         Ok(())
     }

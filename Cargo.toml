@@ -124,6 +124,7 @@ schemars = "1.2.1"
 
 # Utilities
 bytes = "1"
+memchr = "2"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
 mime = "0.3"
@@ -133,6 +134,9 @@ parking_lot = "0.12"
 ammonia = "4"
 sha2 = "0.10"
 zeroize = "1"
+
+[profile.dev.package.memchr]
+opt-level = 3
 
 [profile.release]
 lto = true

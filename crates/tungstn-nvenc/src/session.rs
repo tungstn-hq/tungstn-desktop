@@ -742,7 +742,7 @@ impl NvencSession {
 
         let resolution = self.session_config.resolution;
         let (payload, frame_type, epoch) = match &mut self.normalizer {
-            CodecNormalizer::H264(norm) => norm.normalize(&locked.bytes)?,
+            CodecNormalizer::H264(norm) => norm.normalize_owned(locked.bytes)?,
             CodecNormalizer::Av1(norm) => {
                 let is_key = matches!(
                     locked.picture_type,

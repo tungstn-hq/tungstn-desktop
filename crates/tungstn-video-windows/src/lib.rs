@@ -14,6 +14,8 @@ mod display_color;
 mod encoder;
 #[cfg(any(target_os = "windows", test))]
 mod gpu;
+#[cfg(any(target_os = "windows", test))]
+mod local_preview;
 #[cfg(target_os = "windows")]
 mod nvenc;
 #[cfg(target_os = "windows")]
@@ -32,6 +34,8 @@ pub use capabilities::{WindowsEncoderCapabilities, probe_encoder_capabilities};
 pub use capabilities::{probe_access_units, probe_codec_access_units};
 #[cfg(target_os = "windows")]
 pub use capture::{WindowsCaptureSession, WindowsCaptureSnapshot};
+#[cfg(target_os = "windows")]
+pub use local_preview::WindowsLocalPreviewChannel;
 
 use thiserror::Error;
 use tungstn_media::{ScreenShareSource, VideoCodec, VideoResolution, codec::EncoderConfig};

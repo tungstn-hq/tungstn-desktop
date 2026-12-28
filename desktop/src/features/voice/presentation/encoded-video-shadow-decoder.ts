@@ -73,7 +73,10 @@ const pendingAccessUnits = new Map<string, PendingAccessUnit>();
 const reportedDecodeErrors = new Set<string>();
 const previewListeners = new Map<string, Set<PreviewSubscription>>();
 const lastPreviewKeyFrameRequestMs = new Map<string, number>();
+export const LOCAL_PREVIEW_MAX_DECODE_QUEUE_SIZE = 8;
+const REMOTE_SHADOW_MAX_DECODE_QUEUE_SIZE = 4;
 const PREVIEW_KEY_FRAME_RETRY_MS = 1_000;
+const PREVIEW_STEADY_KEY_FRAME_RETRY_MS = 5_000;
 const ACCESS_UNIT_SETTLE_MS = 100;
 let listening = false;
 let nextPresentationEpoch = 1;
@@ -231,22 +234,32 @@ function processAccessUnit(message: EncodedVideoFrameMessage, chunkCount: number
   let state = decoderStates.get(message.trackId);
   if (!state) {
     if (!keyFrame) {
-      if (message.localPreview) requestPreviewKeyFrame(message.trackId);
+      if (message.localPreview) requestPreviewKeyFrame(message.trackId, false);
       return;
     }
-    state = createDecoder(message.trackId, message.mimeType, message.localPreview) ?? undefined;
+    state = createDecoder(
+      message.trackId,
+      message.mimeType,
+      message.localPreview,
+      message.data,
+    ) ?? undefined;
   }
   if (!state) return;
   if (state.waitingForKeyFrame && !keyFrame) {
-    if (message.localPreview) requestPreviewKeyFrame(message.trackId);
+    if (message.localPreview) {
+      requestPreviewKeyFrame(message.trackId, state.firstOutputReported);
+    }
     return;
   }
-  if (state.decoder.decodeQueueSize >= 4 && (!keyFrame || message.localPreview)) {
+  const maxDecodeQueueSize = message.localPreview
+    ? LOCAL_PREVIEW_MAX_DECODE_QUEUE_SIZE
+    : REMOTE_SHADOW_MAX_DECODE_QUEUE_SIZE;
+  if (state.decoder.decodeQueueSize >= maxDecodeQueueSize && (!keyFrame || message.localPreview)) {
     if (message.localPreview) {
       // Dropping an encoded reference frame invalidates subsequent deltas.
       // Keep the decoder queue bounded, then resume only on a fresh keyframe.
       state.waitingForKeyFrame = true;
-      requestPreviewKeyFrame(message.trackId);
+      requestPreviewKeyFrame(message.trackId, state.firstOutputReported);
     }
     return;
   }
@@ -261,22 +274,26 @@ function processAccessUnit(message: EncodedVideoFrameMessage, chunkCount: number
     }));
     updateDecoderProgress(message.trackId, state);
   } catch (error) {
+    const steadyState = state.firstOutputReported;
     reportDecodeError(message, inspection, keyFrame, chunkCount, error);
     closeDecoder(message.trackId);
     if (message.localPreview) {
       reportedDecodeErrors.delete(message.trackId);
-      requestPreviewKeyFrame(message.trackId);
+      requestPreviewKeyFrame(message.trackId, steadyState);
     }
   }
 }
 
-function requestPreviewKeyFrame(trackId: string): void {
+function requestPreviewKeyFrame(trackId: string, steadyState: boolean): void {
   const request = [...(previewListeners.get(trackId) ?? [])]
     .find((subscription) => subscription.requestKeyFrame)?.requestKeyFrame;
   if (!request) return;
   const now = performance.now();
   const previous = lastPreviewKeyFrameRequestMs.get(trackId);
-  if (previous !== undefined && now - previous < PREVIEW_KEY_FRAME_RETRY_MS) return;
+  const retryIntervalMs = steadyState
+    ? PREVIEW_STEADY_KEY_FRAME_RETRY_MS
+    : PREVIEW_KEY_FRAME_RETRY_MS;
+  if (previous !== undefined && now - previous < retryIntervalMs) return;
   lastPreviewKeyFrameRequestMs.set(trackId, now);
   request();
 }
@@ -385,6 +402,7 @@ function createDecoder(
   trackId: string,
   mimeType: string,
   localPreview: boolean,
+  initialData: ArrayBuffer,
 ): DecoderState | null {
   if (typeof VideoDecoder === "undefined") {
     console.warn("[encoded-video] WebCodecs VideoDecoder is unavailable");
@@ -394,11 +412,12 @@ function createDecoder(
   const decoder = new VideoDecoder({
     error(error) {
       if (decoderStates.get(trackId) !== state) return;
+      const steadyState = state.firstOutputReported;
       if (!localPreview) reportedDecodeErrors.add(trackId);
       updateDiagnosticDetail(trackId, `DecoderError: ${error.message}`);
       console.debug(`[encoded-video] decoder failed track=${trackId}`, error);
       closeDecoder(trackId);
-      if (localPreview) requestPreviewKeyFrame(trackId);
+      if (localPreview) requestPreviewKeyFrame(trackId, steadyState);
     },
     output(frame) {
       if (decoderStates.get(trackId) !== state) {
@@ -454,7 +473,7 @@ function createDecoder(
   state.presentationEpoch = `preview-${nextPresentationEpoch++}`;
   try {
     decoder.configure({
-      codec: webCodecsCodec(mimeType),
+      codec: webCodecsCodec(mimeType, initialData),
       hardwareAcceleration: "prefer-hardware",
       optimizeForLatency: true,
     });
@@ -530,13 +549,75 @@ function isPreviewCodec(mimeType: string): boolean {
     || normalized.includes("vp9");
 }
 
-function webCodecsCodec(mimeType: string): string {
+function webCodecsCodec(mimeType: string, initialData?: ArrayBuffer): string {
   const normalized = mimeType.toLowerCase();
   if (normalized.includes("av1")) return "av01.0.12M.08";
-  if (normalized.includes("h264")) return "avc1.42E033";
+  if (normalized.includes("h264")) {
+    return (initialData ? extractH264Avc1Codec(initialData) : null) ?? "avc1.42E033";
+  }
   if (normalized.includes("vp9")) return "vp09.00.41.08";
   if (normalized.includes("vp8")) return "vp8";
   throw new Error(`Unsupported preview codec: ${mimeType}`);
+}
+
+const MAX_H264_SPS_SCAN_BYTES = 65_536;
+
+export function extractH264Avc1Codec(data: ArrayBuffer): string | null {
+  const bytes = new Uint8Array(data);
+  const scanLimit = Math.min(bytes.length, MAX_H264_SPS_SCAN_BYTES);
+  let offset = 0;
+  while (offset + 3 < scanLimit) {
+    let nalStart = -1;
+    for (let i = offset; i + 2 < scanLimit; i += 1) {
+      if (bytes[i] === 0 && bytes[i + 1] === 0) {
+        if (bytes[i + 2] === 1) {
+          nalStart = i + 3;
+          break;
+        }
+        if (i + 3 < scanLimit && bytes[i + 2] === 0 && bytes[i + 3] === 1) {
+          nalStart = i + 4;
+          break;
+        }
+      }
+    }
+    if (nalStart === -1 || nalStart >= scanLimit) break;
+
+    const header = bytes[nalStart]!;
+    const forbiddenZero = (header & 0x80) === 0;
+    const kind = header & 0x1F;
+    if (forbiddenZero && kind >= 1 && kind <= 5) {
+      // Reached VCL picture slice before finding an SPS; stop immediately.
+      return null;
+    }
+
+    let nalEnd = scanLimit;
+    for (let i = nalStart; i + 2 < scanLimit; i += 1) {
+      if (
+        bytes[i] === 0
+        && bytes[i + 1] === 0
+        && (bytes[i + 2] === 1
+          || (i + 3 < scanLimit && bytes[i + 2] === 0 && bytes[i + 3] === 1))
+      ) {
+        nalEnd = i;
+        break;
+      }
+    }
+    let trimmedEnd = nalEnd;
+    while (trimmedEnd > nalStart && bytes[trimmedEnd - 1] === 0) {
+      trimmedEnd -= 1;
+    }
+    if (forbiddenZero && kind === 7 && trimmedEnd - nalStart >= 4) {
+      const profileIdc = bytes[nalStart + 1]!;
+      const constraints = bytes[nalStart + 2]!;
+      const levelIdc = bytes[nalStart + 3]!;
+      if (profileIdc > 0 && levelIdc >= 10 && levelIdc <= 62) {
+        const hex = (value: number) => value.toString(16).toUpperCase().padStart(2, "0");
+        return `avc1.${hex(profileIdc)}${hex(constraints)}${hex(levelIdc)}`;
+      }
+    }
+    offset = nalEnd;
+  }
+  return null;
 }
 
 function emptyInspection(): Av1FrameInspection {

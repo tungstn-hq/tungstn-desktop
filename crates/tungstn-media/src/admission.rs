@@ -5,6 +5,8 @@
 
 // Source microseconds × output millihertz per one nominal output slot.
 const SLOT_UNITS: u128 = 1_000_000_000;
+// EWMA divisor for crystal-drift phase-error tracking (1/16 smoothing factor).
+const PHASE_AVG_DIVISOR: i64 = 16;
 
 #[derive(Default)]
 pub struct SourceFrameAdmission {
@@ -84,28 +86,34 @@ impl SourceFrameAdmission {
             let err_us = (i128::try_from(actual_elapsed_us).unwrap_or(i128::MAX)
                 - i128::try_from(expected_elapsed_us).unwrap_or(i128::MAX))
             .clamp(i128::from(-period_us), i128::from(period_us)) as i64;
-            let prev_avg_us = epoch.avg_phase_error_scaled / 8;
-            if prev_avg_us < -(period_us / 4) && err_us > 0 {
+            let prev_avg_us = epoch.avg_phase_error_scaled / PHASE_AVG_DIVISOR;
+            if prev_avg_us < -(period_us * 5 / 16) && err_us > 0 && err_us <= period_us / 4 {
                 // Fast source crystal drifted down past the -16/37-slot edge and just wrapped
-                // onto the next tick with positive phase error. Advance origin forward to
-                // center the new phase cleanly without chattering back or triggering on
-                // steady negative quantization offsets (e.g. 180/240/360/480 Hz).
-                let step = u64::try_from(err_us.min((period_us / 2).max(1))).unwrap_or(1);
+                // onto the next tick with a small positive phase error. Advance origin forward
+                // to center the new phase cleanly without chattering back or triggering on
+                // steady negative quantization offsets (e.g. 180/240/360/480 Hz) or
+                // non-harmonic 62-95 FPS sources.
+                let step = u64::try_from(err_us).unwrap_or(1);
                 epoch.origin_pts_us = epoch.origin_pts_us.saturating_add(step).min(source_pts_us);
                 epoch.avg_phase_error_scaled = 0;
             } else {
-                epoch.avg_phase_error_scaled =
-                    epoch.avg_phase_error_scaled - (epoch.avg_phase_error_scaled / 8) + err_us;
-                let avg_err_us = epoch.avg_phase_error_scaled / 8;
-                let deadband = (period_us / 64).max(1);
-                if avg_err_us > deadband {
-                    let max_step = (period_us / 32).max(1);
+                epoch.avg_phase_error_scaled = epoch.avg_phase_error_scaled
+                    - (epoch.avg_phase_error_scaled / PHASE_AVG_DIVISOR)
+                    + err_us;
+                let avg_err_us = epoch.avg_phase_error_scaled / PHASE_AVG_DIVISOR;
+                // Keep deadband + 16-frame EWMA lag well inside the 1126 us clearance between
+                // a 120 Hz midpoint (+8333 us) and the 21/37 slot boundary (+9459 us) so
+                // slow-crystal drift (119.96/119.88 Hz with +/-600 us jitter) tracks cleanly
+                // while gating out >period/4 non-harmonic/mixed-refresh jumps.
+                let deadband = (period_us / 128).max(1);
+                if avg_err_us > deadband && err_us > 0 && err_us <= period_us / 4 {
+                    let max_step = (period_us / 256).max(1);
                     let step =
                         u64::try_from((avg_err_us - deadband / 2).min(max_step)).unwrap_or(1);
                     let new_origin = epoch.origin_pts_us.saturating_add(step).min(source_pts_us);
                     let applied = i64::try_from(new_origin - epoch.origin_pts_us).unwrap_or(0);
                     epoch.origin_pts_us = new_origin;
-                    epoch.avg_phase_error_scaled -= applied * 8;
+                    epoch.avg_phase_error_scaled -= applied * PHASE_AVG_DIVISOR;
                 }
             }
         } else {
@@ -481,6 +489,103 @@ mod tests {
                     "unexpected steady step {step} for {source_rate} -> {output_rate}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn mixed_120hz_60hz_80fps_pattern_sustains_full_60fps() {
+        // Repeating [8.333, 16.667] ms intervals (80 FPS average over 10 s -> 800 frames).
+        let mut source = Vec::with_capacity(801);
+        let mut pts = 1_000_000_u64;
+        source.push(pts);
+        for index in 0..800_usize {
+            pts += if index % 2 == 0 { 8_333 } else { 16_667 };
+            source.push(pts);
+        }
+        let selected = select(&source, 60_000);
+        // 10.0 s of 80 FPS source must sustain exact 60.0 FPS without PLL ratcheting.
+        assert!(
+            (600..=601).contains(&selected.len()),
+            "expected exact 60.0 FPS (600..=601 frames), got {}",
+            selected.len()
+        );
+        for interval in selected.windows(2).map(|pair| pair[1] - pair[0]) {
+            assert!(
+                interval <= 25_100,
+                "unexpected dropped-slot interval {interval} us in mixed 120Hz/60Hz 80 FPS pattern"
+            );
+        }
+    }
+
+    #[test]
+    fn non_harmonic_62_to_95fps_sources_sustain_full_60fps() {
+        for source_rate in [62_500_u32, 66_700, 75_000, 82_500, 95_000] {
+            let count = u64::from(source_rate) * 10 / 1_000;
+            for (label, source) in [
+                ("steady", source_timestamps(source_rate, count)),
+                (
+                    "jittered",
+                    jittered_source_timestamps(source_rate, count, 600),
+                ),
+            ] {
+                let selected = select(&source, 60_000);
+                assert!(
+                    (595..=602).contains(&selected.len()),
+                    "unexpected selected count {} for {label} {source_rate} mHz source",
+                    selected.len()
+                );
+                for interval in selected.windows(2).map(|pair| pair[1] - pair[0]) {
+                    assert!(
+                        interval < 33_000,
+                        "unexpected wrap deletion interval {interval} us for {label} {source_rate} mHz source"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jittered_mixed_refresh_82_5fps_wgc_profile_sustains_60fps() {
+        // Mixed-refresh WGC delivery averaging ~82.5 FPS (120 Hz / 60 Hz mix: 11x 8.333 ms +
+        // 9x 16.667 ms per 241.666 ms cycle = 82.76 FPS) with bounded deterministic QPC jitter.
+        let pattern = [
+            8_333_u64, 16_667, 8_333, 8_334, 16_666, 8_333, 16_667, 8_333, 8_334, 16_666, 8_333,
+            16_667, 8_333, 16_667, 8_333, 8_334, 16_666, 8_333, 16_667, 16_666,
+        ];
+        // 20 frames sum to 241_666 us (~82.76 FPS). 41 cycles = ~9.908 s (~594.5 output slots).
+        // Run 42 cycles (~10.15 s) and measure selected rate directly against elapsed duration.
+        let mut seed = 0x517c_c1b7_2722_0a95_u64;
+        let max_jitter_us = 1_200_i64;
+        let span = u64::try_from(max_jitter_us * 2 + 1).expect("positive jitter span");
+        let mut source = Vec::with_capacity(841);
+        let mut nominal = 10_000_000_u64;
+        source.push(nominal);
+        for index in 0..840_usize {
+            nominal += pattern[index % pattern.len()];
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let jitter =
+                i64::try_from((seed >> 33) % span).expect("bounded jitter") - max_jitter_us;
+            let pts = if jitter >= 0 {
+                nominal + u64::try_from(jitter).expect("non-negative jitter")
+            } else {
+                nominal.saturating_sub(u64::try_from(-jitter).expect("positive magnitude"))
+            };
+            let prev = *source.last().expect("non-empty source");
+            source.push(pts.max(prev + 1));
+        }
+        let elapsed_us = *source.last().expect("last") - source[0];
+        let expected_60fps = (u128::from(elapsed_us) * 60_000 / 1_000_000_000) as usize;
+        let selected = select(&source, 60_000);
+        assert!(
+            ((expected_60fps - 4)..=(expected_60fps + 2)).contains(&selected.len()),
+            "expected ~60 FPS ({expected_60fps} frames over {elapsed_us} us), got {}",
+            selected.len()
+        );
+        for interval in selected.windows(2).map(|pair| pair[1] - pair[0]) {
+            assert!(
+                interval < 34_000,
+                "unexpected wrap/ratchet skip interval {interval} us in 82.5 FPS WGC profile"
+            );
         }
     }
 

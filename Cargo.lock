@@ -6460,6 +6460,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "libc",
+ "memchr",
  "thiserror 2.0.21",
  "tracing",
  "tungstn-media",
@@ -6553,6 +6554,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "cros-codecs",
+ "memchr",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6564,6 +6566,7 @@ dependencies = [
  "uuid",
  "windows",
  "windows-core",
+ "zeroize",
 ]
 
 [[package]]
@@ -6583,10 +6586,12 @@ dependencies = [
  "tungstn-audio-windows",
  "tungstn-core",
  "tungstn-media",
+ "tungstn-media-presentation-protocol",
  "tungstn-media-worker-protocol",
  "tungstn-video-linux",
  "tungstn-video-macos",
  "tungstn-video-windows",
+ "zeroize",
 ]
 
 [[package]]

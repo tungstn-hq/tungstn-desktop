@@ -91,7 +91,21 @@ pub(crate) trait CapturePlatform: Send + Sync + 'static {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct NativeCapturePlatform;
+pub(crate) struct NativeCapturePlatform {
+    #[cfg(target_os = "windows")]
+    local_preview: std::sync::Mutex<Option<tungstn_video_windows::WindowsLocalPreviewChannel>>,
+}
+
+#[cfg(target_os = "windows")]
+impl NativeCapturePlatform {
+    pub(crate) fn with_local_preview(
+        local_preview: Option<tungstn_video_windows::WindowsLocalPreviewChannel>,
+    ) -> Self {
+        Self {
+            local_preview: std::sync::Mutex::new(local_preview),
+        }
+    }
+}
 
 impl CapturePlatform for NativeCapturePlatform {
     fn run_capture(
@@ -102,13 +116,32 @@ impl CapturePlatform for NativeCapturePlatform {
         control_rx: mpsc::Receiver<CaptureControl>,
         event_tx: mpsc::Sender<CaptureTaskEvent>,
     ) -> CaptureFuture {
-        Box::pin(run_native_capture(
-            generation,
-            request,
-            cancellation,
-            control_rx,
-            event_tx,
-        ))
+        #[cfg(target_os = "windows")]
+        {
+            let local_preview = self
+                .local_preview
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            Box::pin(run_native_capture(
+                generation,
+                request,
+                cancellation,
+                control_rx,
+                event_tx,
+                local_preview,
+            ))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Box::pin(run_native_capture(
+                generation,
+                request,
+                cancellation,
+                control_rx,
+                event_tx,
+            ))
+        }
     }
 }
 

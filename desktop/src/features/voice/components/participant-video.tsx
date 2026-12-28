@@ -1,8 +1,11 @@
 import { memo, useEffect, useRef, type RefObject } from "react";
+import { Eye } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { useWindowActive } from "@/hooks/use-window-active";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
 import { cn } from "@/lib/utils";
+import { useLocalPreviewVisibility } from "../hooks/use-local-preview-visibility";
 import { NativeVideoRenderer } from "../presentation/native-video-renderer";
 import { NativeLocalVideoPreview } from "./native-local-video-preview";
 import type { VoiceAudioTrack, VoiceVideoTrack } from "../state/voice-store";
@@ -78,14 +81,10 @@ export const ParticipantVideo = memo(function ParticipantVideo({
     showDebugOverlay,
 }: ParticipantVideoProps) {
     const localPreview = track.native ? track.local : isLocal;
-    const windowActive = useWindowActive();
     const pauseLocalPreviewWhenUnfocused = usePreference<boolean>(
         preferenceKeys.voipPauseLocalPreviewWhenUnfocused,
         true,
     );
-    const shouldRender = !localPreview
-        || !pauseLocalPreviewWhenUnfocused.value
-        || windowActive;
     const className = cn(
         "h-full w-full bg-background",
         track.source === "screen_share" ? "object-contain" : "object-cover",
@@ -98,7 +97,7 @@ export const ParticipantVideo = memo(function ParticipantVideo({
                 compact={compact}
                 showDebugOverlay={showDebugOverlay}
                 className={className}
-                shouldRender={shouldRender}
+                pauseWhenUnfocused={pauseLocalPreviewWhenUnfocused.value}
             />
         );
     }
@@ -109,7 +108,8 @@ export const ParticipantVideo = memo(function ParticipantVideo({
             compact={compact}
             showDebugOverlay={showDebugOverlay}
             className={className}
-            shouldRender={shouldRender}
+            localPreview={localPreview}
+            pauseWhenUnfocused={pauseLocalPreviewWhenUnfocused.value}
         />
     );
 }, areParticipantVideoPropsEqual);
@@ -117,32 +117,50 @@ export const ParticipantVideo = memo(function ParticipantVideo({
 interface NativeParticipantVideoProps {
     className: string;
     compact: boolean;
+    pauseWhenUnfocused: boolean;
     showDebugOverlay: boolean;
-    shouldRender: boolean;
     track: Extract<VoiceVideoTrack, { native: true }>;
 }
 
 function NativeParticipantVideo({
     className,
     compact,
+    pauseWhenUnfocused,
     showDebugOverlay,
-    shouldRender,
     track,
 }: NativeParticipantVideoProps) {
     const presentationRef = useRef<HTMLCanvasElement | HTMLVideoElement | null>(null);
     const sessionId = useVoiceStore((state) =>
         state.joinState.status === "success" ? state.joinState.data.sessionId : null
     );
+    const isLocalPreviewPaused = useVoiceStore((state) => state.isLocalPreviewPaused);
+    const setLocalPreviewPaused = useVoiceStore((state) => state.setLocalPreviewPaused);
     const localPreview = track.local;
+    const visibility = useLocalPreviewVisibility({
+        enabled: localPreview,
+        manuallyPaused: isLocalPreviewPaused,
+        pauseWhenUnfocused,
+        targetRef: presentationRef,
+    });
+    const showSuspendedPlaceholder = localPreview && visibility.showSuspendedPlaceholder;
+    const isPaused = localPreview && visibility.paused;
     const stats = useNativeVideoStatsForNerds({
         canvasRef: presentationRef,
-        enabled: showDebugOverlay && !compact && shouldRender,
+        enabled: showDebugOverlay && !compact && !isPaused,
         track,
     });
 
-    if (!shouldRender) {
+    if (showSuspendedPlaceholder) {
         return (
-            <LocalPreviewSuspended compact={compact} />
+            <LocalPreviewSuspended
+                compact={compact}
+                manuallyPaused={visibility.reason === "manual"}
+                onShowPreview={
+                    visibility.reason === "manual"
+                        ? () => setLocalPreviewPaused(false)
+                        : undefined
+                }
+            />
         );
     }
 
@@ -154,6 +172,7 @@ function NativeParticipantVideo({
                     className={className}
                     compact={compact}
                     onFramePresented={stats.onFramePresented}
+                    paused={isPaused}
                     sessionId={sessionId}
                     track={track}
                 />
@@ -170,13 +189,23 @@ function NativeParticipantVideo({
     );
 }
 
-function LocalPreviewSuspended({ compact }: { compact: boolean }) {
+interface LocalPreviewSuspendedProps {
+    compact: boolean;
+    manuallyPaused?: boolean;
+    onShowPreview?: () => void;
+}
+
+function LocalPreviewSuspended({
+    compact,
+    manuallyPaused = false,
+    onShowPreview,
+}: LocalPreviewSuspendedProps) {
     const { t } = useTranslation();
     return (
         <div
             className={cn(
-                "flex h-full w-full items-center justify-center bg-background",
-                compact && "rounded-xl",
+                "flex h-full w-full flex-col items-center justify-center gap-3 bg-background",
+                compact && "gap-1.5 rounded-xl",
             )}
             data-local-video-preview-suspended="true"
             role="status"
@@ -191,6 +220,25 @@ function LocalPreviewSuspended({ compact }: { compact: boolean }) {
                     defaultValue: "Your stream is still running! Preview paused to save resources.",
                 })}
             </p>
+            {manuallyPaused && onShowPreview && (
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size={compact ? "sm" : "default"}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onShowPreview();
+                    }}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    className={cn(
+                        "pointer-events-auto rounded-lg shadow-sm ring-1 ring-border/60",
+                        compact && "h-6 px-2 text-[11px]",
+                    )}
+                >
+                    <Eye className={compact ? "h-3 w-3" : "h-4 w-4"} aria-hidden="true" />
+                    <span>Show preview</span>
+                </Button>
+            )}
         </div>
     );
 }
@@ -199,7 +247,8 @@ interface BrowserParticipantVideoProps
     extends Omit<ParticipantVideoProps, "isLocal" | "track"> {
     track: Extract<VoiceVideoTrack, { native?: false }>;
     className: string;
-    shouldRender: boolean;
+    localPreview: boolean;
+    pauseWhenUnfocused: boolean;
 }
 
 function BrowserParticipantVideo({
@@ -208,14 +257,28 @@ function BrowserParticipantVideo({
     compact = false,
     showDebugOverlay,
     className,
-    shouldRender,
+    localPreview,
+    pauseWhenUnfocused,
 }: BrowserParticipantVideoProps) {
     const ref = useRef<HTMLVideoElement | null>(null);
+    const windowActive = useWindowActive();
+    const isLocalPreviewPaused = useVoiceStore((state) => state.isLocalPreviewPaused);
+    const setLocalPreviewPaused = useVoiceStore((state) => state.setLocalPreviewPaused);
+    const visibility = useLocalPreviewVisibility({
+        enabled: localPreview,
+        manuallyPaused: isLocalPreviewPaused,
+        pauseWhenUnfocused: false,
+        targetRef: ref,
+    });
+    const unfocusedSuspended = localPreview && pauseWhenUnfocused && !windowActive;
+    const showSuspendedPlaceholder =
+        localPreview && (visibility.showSuspendedPlaceholder || unfocusedSuspended);
+    const isPaused = localPreview && (visibility.paused || unfocusedSuspended);
     const mediaTrack = track.track;
 
     useEffect(() => {
         const element = ref.current;
-        if (!element || !shouldRender) return;
+        if (!element || isPaused) return;
         element.autoplay = true;
         element.muted = true;
         element.playsInline = true;
@@ -225,10 +288,20 @@ function BrowserParticipantVideo({
             mediaTrack.detach(element);
             element.srcObject = null;
         };
-    }, [mediaTrack, shouldRender]);
+    }, [mediaTrack, isPaused]);
 
-    if (!shouldRender) {
-        return <LocalPreviewSuspended compact={compact} />;
+    if (showSuspendedPlaceholder) {
+        return (
+            <LocalPreviewSuspended
+                compact={compact}
+                manuallyPaused={visibility.reason === "manual"}
+                onShowPreview={
+                    visibility.reason === "manual"
+                        ? () => setLocalPreviewPaused(false)
+                        : undefined
+                }
+            />
+        );
     }
 
     return (
@@ -238,7 +311,7 @@ function BrowserParticipantVideo({
                 track={track}
                 audioTracks={audioTracks}
                 videoRef={ref}
-                enabled={showDebugOverlay && !compact}
+                enabled={showDebugOverlay && !compact && !isPaused}
             />
         </>
     );

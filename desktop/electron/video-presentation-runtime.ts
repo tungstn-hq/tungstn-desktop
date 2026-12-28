@@ -11,6 +11,7 @@ interface VideoPresentationRuntimeOptions {
   getMainWindow: () => BrowserWindow | null;
   isDev: boolean;
   isRendererReady: () => boolean;
+  isWindowVisible?: () => boolean;
   resourcesPath: string;
 }
 
@@ -23,7 +24,10 @@ export class VideoPresentationRuntime {
       getMainWindow: options.getMainWindow,
       isRendererReady: options.isRendererReady,
     };
-    this.encodedBridge = new EncodedVideoBridgeService(rendererOptions);
+    this.encodedBridge = new EncodedVideoBridgeService({
+      ...rendererOptions,
+      isWindowVisible: options.isWindowVisible,
+    });
     this.nativePresentation = new NativeVideoPresentationService({
       ...rendererOptions,
       addonPath: resolveNativeVideoPresentationAddonPath({
@@ -35,7 +39,7 @@ export class VideoPresentationRuntime {
   }
 
   async start(): Promise<void> {
-    this.nativePresentation.start();
+    await this.nativePresentation.start();
     try {
       await this.encodedBridge.start();
     } catch (error) {

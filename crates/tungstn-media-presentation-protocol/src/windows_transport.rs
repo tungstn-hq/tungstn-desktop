@@ -184,6 +184,32 @@ impl Connection {
         }
         owned(raw)
     }
+
+    /// Transfer a read-only file-mapping handle from the OS-authenticated peer without copying
+    /// pixel bytes in an intermediate relay process.
+    pub fn duplicate_mapping(&self, source: u64) -> io::Result<OwnedHandle> {
+        if source == 0 || source > isize::MAX as u64 {
+            return Err(io::Error::other("invalid mapping handle"));
+        }
+        let mut raw = ptr::null_mut();
+        // SAFETY: source names an object in the OS-authenticated peer. Request only
+        // FILE_MAP_READ so the duplicated non-inheritable handle is strictly read-only.
+        if unsafe {
+            DuplicateHandle(
+                self.peer.as_raw_handle(),
+                source as usize as *mut _,
+                GetCurrentProcess(),
+                &mut raw,
+                FILE_MAP_READ,
+                0,
+                0,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        owned(raw)
+    }
     pub fn connect(path: &str, server_pid: u32) -> io::Result<Self> {
         if !path.starts_with(r"\\.\pipe\tungstn-present-") || server_pid == 0 {
             return Err(io::Error::other("invalid presentation endpoint"));
@@ -288,36 +314,27 @@ impl Connection {
         {
             return Err(io::Error::other("invalid mapping"));
         }
-        let mut raw = ptr::null_mut();
-        // SAFETY: source names an object in the OS-authenticated peer. Request only mapping
-        // read access. DuplicateHandle validates the handle; MapViewOfFile validates its type.
-        if unsafe {
-            DuplicateHandle(
-                self.peer.as_raw_handle(),
-                source as usize as *mut _,
-                GetCurrentProcess(),
-                &mut raw,
-                FILE_MAP_READ,
-                0,
-                0,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let mapping = owned(raw)?;
+        let mapping = self.duplicate_mapping(source)?;
         // SAFETY: owned mapping, bounded length, read-only view; rejected for wrong object types.
         let view =
             unsafe { MapViewOfFile(mapping.as_raw_handle(), FILE_MAP_READ, 0, 0, size as usize) };
         if view.Value.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let bytes = copy_pagefile_view(view.Value.cast(), size as usize);
-        // SAFETY: this function owns the only view and no references escape the copy.
+        let view = MappedViewGuard(view);
+        copy_pagefile_view(view.0.Value.cast(), size as usize)
+    }
+}
+
+struct MappedViewGuard(windows_sys::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS);
+
+impl Drop for MappedViewGuard {
+    fn drop(&mut self) {
+        // SAFETY: this guard owns the unique MapViewOfFile view and unmaps it on all exit paths,
+        // including unwind/OOM, while no references into the view escape.
         unsafe {
-            UnmapViewOfFile(view);
+            UnmapViewOfFile(self.0);
         }
-        bytes
     }
 }
 
@@ -355,13 +372,27 @@ fn copy_pagefile_view(base: *const u8, size: usize) -> io::Result<Vec<u8>> {
     {
         return Err(io::Error::other("invalid pixel mapping range or backing"));
     }
-    let bytes = (0..size)
-        .map(|offset| {
-            // SAFETY: each address is in the validated committed read-only view. The
-            // peer may still write there, so never form a shared slice over these bytes.
-            unsafe { ptr::read_volatile(base.add(offset)) }
-        })
-        .collect();
+    // MapViewOfFile returns 64 KiB-aligned allocation-granularity bases; verify 8-byte alignment
+    // explicitly without panicking before performing bulk volatile u64 reads.
+    if base.align_offset(align_of::<u64>()) != 0 {
+        return Err(io::Error::other("unaligned pixel mapping base"));
+    }
+    let mut bytes = Vec::with_capacity(size);
+    let word_count = size / size_of::<u64>();
+    let words = base.cast::<u64>();
+    for index in 0..word_count {
+        // SAFETY: `base` is 8-byte aligned and each 8-byte word lies within `0..size <=
+        // pages.RegionSize` of the validated committed read-only view. Volatile reads prevent
+        // forming a shared Rust slice over peer-accessible memory (TOCTOU safe).
+        let word = unsafe { ptr::read_volatile(words.add(index)) };
+        bytes.extend_from_slice(&word.to_ne_bytes());
+    }
+    for offset in (word_count * size_of::<u64>())..size {
+        // SAFETY: each remaining tail byte lies within `0..size <= pages.RegionSize` of the
+        // validated committed read-only view; volatile read avoids aliasing peer memory.
+        let byte = unsafe { ptr::read_volatile(base.add(offset)) };
+        bytes.push(byte);
+    }
     Ok(bytes)
 }
 
@@ -569,5 +600,52 @@ mod tests {
         );
         assert!(client.send(&"x".repeat(MAX_RECORD_BYTES)).is_err());
         assert!(monotonic_us() > 0);
+    }
+
+    #[test]
+    fn duplicate_mapping_relays_read_only_handle_across_two_hops() {
+        let (_worker_client, relay_from_worker) = pair();
+        let (_relay_to_electron, electron_server) = pair();
+        let pattern: Vec<u8> = (0..4_099_usize)
+            .map(|i| (i.wrapping_mul(37).wrapping_add(11)) as u8)
+            .collect();
+        let pixels = Pixels::new(&pattern).expect("worker pixels");
+        assert!(relay_from_worker.duplicate_mapping(0).is_err());
+        assert!(relay_from_worker.duplicate_mapping(u64::MAX).is_err());
+
+        let duplicated = relay_from_worker
+            .duplicate_mapping(pixels.handle())
+            .expect("relay duplicate_mapping");
+        // Drop the worker's original handle before the downstream receiver maps the duplicate.
+        drop(pixels);
+
+        let copied = electron_server
+            .read_pixels(
+                duplicated.as_raw_handle() as usize as u64,
+                pattern.len() as u64,
+            )
+            .expect("downstream read_pixels from relayed duplicate");
+        assert_eq!(copied, pattern);
+    }
+
+    #[test]
+    fn copy_pagefile_view_u64_aligned_and_odd_tails_preserve_exact_bytes() {
+        let (_client, server) = pair();
+        // Cover 0-tail (multiples of 8), every 1..=7 odd tail, and large buffers including exact
+        // 960x540 I420 frame size (777_600 bytes).
+        let sizes = [
+            1_usize, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 63, 64, 65, 1_025,
+            1_031, 65_536, 777_600,
+        ];
+        for size in sizes {
+            let expected: Vec<u8> = (0..size)
+                .map(|i| (i.wrapping_mul(31).wrapping_add(17) ^ (i >> 8)) as u8)
+                .collect();
+            let pixels = Pixels::new(&expected).expect("mapping");
+            let actual = server
+                .read_pixels(pixels.handle(), size as u64)
+                .unwrap_or_else(|err| panic!("read_pixels failed for size={size}: {err}"));
+            assert_eq!(actual, expected, "byte mismatch for size={size}");
+        }
     }
 }

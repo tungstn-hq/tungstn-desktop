@@ -521,6 +521,8 @@ export interface ElectronAPI {
   getWindowShortcuts(): Promise<DesktopShortcut[]>;
   getWindowActive(): Promise<boolean>;
   onWindowActiveChanged(callback: (active: boolean) => void): () => void;
+  getWindowVisible(): Promise<boolean>;
+  onWindowVisibleChanged(callback: (visible: boolean) => void): () => void;
   windowMinimize(): void;
   windowMaximize(): void;
   windowClose(): void;

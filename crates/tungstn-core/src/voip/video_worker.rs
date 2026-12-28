@@ -346,6 +346,30 @@ impl VideoWorkerClient {
     pub async fn spawn(
         config: VideoWorkerLaunchConfig,
     ) -> Result<(Self, EncodedFrameReceiver, ScreenAudioFrameReceiver), VideoWorkerStartError> {
+        #[cfg(target_os = "windows")]
+        {
+            Self::spawn_with_windows_preview(config, None).await
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Self::spawn_inner(config).await
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) async fn spawn_with_windows_preview(
+        config: VideoWorkerLaunchConfig,
+        preview: Option<super::local_preview_windows::WindowsPreviewBootstrap>,
+    ) -> Result<(Self, EncodedFrameReceiver, ScreenAudioFrameReceiver), VideoWorkerStartError> {
+        Self::spawn_inner(config, preview).await
+    }
+
+    async fn spawn_inner(
+        config: VideoWorkerLaunchConfig,
+        #[cfg(target_os = "windows")] preview: Option<
+            super::local_preview_windows::WindowsPreviewBootstrap,
+        >,
+    ) -> Result<(Self, EncodedFrameReceiver, ScreenAudioFrameReceiver), VideoWorkerStartError> {
         let generation = config.generation();
         let (frame_tx, frame_rx) = encoded_frame_channel(config.encoded_queue_capacity())
             .map_err(|_| VideoWorkerStartError::InvalidConfiguration)?;
@@ -357,6 +381,8 @@ impl VideoWorkerClient {
         let actor_cancellation = cancellation.clone();
         let task = tokio::spawn(run_supervisor(
             config,
+            #[cfg(target_os = "windows")]
+            preview,
             command_rx,
             actor_cancellation,
             frame_tx,
@@ -755,8 +781,15 @@ enum SupervisorCommand {
     },
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "supervisor actor receives explicit process, channel, snapshot, and Windows preview bootstrap owners"
+)]
 async fn run_supervisor(
     config: VideoWorkerLaunchConfig,
+    #[cfg(target_os = "windows")] preview: Option<
+        super::local_preview_windows::WindowsPreviewBootstrap,
+    >,
     commands: mpsc::Receiver<SupervisorCommand>,
     cancellation: CancellationToken,
     frame_tx: EncodedFrameSender,
@@ -767,6 +800,8 @@ async fn run_supervisor(
     let mut screen_audio = ScreenAudioSupervisorState::new(screen_audio_tx);
     let exit = launch_and_run(
         &config,
+        #[cfg(target_os = "windows")]
+        preview,
         commands,
         cancellation,
         &frame_tx,
@@ -794,24 +829,27 @@ async fn run_supervisor(
     });
 }
 
-async fn launch_and_run(
+struct StartedWorker {
+    child: Child,
+    writer: WorkerWriter,
+    reader: WorkerReader,
+    #[cfg(target_os = "windows")]
+    _job: tungstn_media_presentation_protocol::windows_transport::ProcessJob,
+}
+
+async fn start_worker_session(
     config: &VideoWorkerLaunchConfig,
-    mut commands: mpsc::Receiver<SupervisorCommand>,
-    cancellation: CancellationToken,
-    frame_tx: &EncodedFrameSender,
-    screen_audio: &mut ScreenAudioSupervisorState,
+    #[cfg(target_os = "windows")] preview: Option<
+        super::local_preview_windows::WindowsPreviewBootstrap,
+    >,
     snapshot_tx: &watch::Sender<VideoWorkerSnapshot>,
-    ready_tx: oneshot::Sender<Result<(), VideoWorkerStartError>>,
-) -> SupervisorExit {
-    let launched = launch_worker(config);
-    let (mut child, mut writer, mut reader) = match launched {
-        Ok(launched) => launched,
-        Err(error) => {
-            let failure = error.failure();
-            let _ = ready_tx.send(Err(error));
-            return SupervisorExit::Failed(failure);
-        }
-    };
+) -> Result<StartedWorker, VideoWorkerStartError> {
+    let (mut child, mut writer, mut reader) = launch_worker(
+        config,
+        #[cfg(target_os = "windows")]
+        preview,
+    )
+    .await?;
     snapshot_tx.send_modify(|snapshot| snapshot.process_id = child.id());
 
     #[cfg(target_os = "windows")]
@@ -824,20 +862,61 @@ async fn launch_and_run(
         Err(error) => {
             tracing::warn!(%error, "failed to bind video worker lifetime to its owner");
             kill_and_reap(&mut child).await;
-            let error = VideoWorkerStartError::SpawnFailed;
+            return Err(VideoWorkerStartError::SpawnFailed);
+        }
+    };
+
+    if let Err(error) = perform_handshake(config, &mut writer, &mut reader).await {
+        kill_and_reap(&mut child).await;
+        return Err(error);
+    }
+
+    Ok(StartedWorker {
+        child,
+        writer,
+        reader,
+        #[cfg(target_os = "windows")]
+        _job,
+    })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "worker lifecycle runner explicitly threads launch config, preview bootstrap, and channel state"
+)]
+async fn launch_and_run(
+    config: &VideoWorkerLaunchConfig,
+    #[cfg(target_os = "windows")] preview: Option<
+        super::local_preview_windows::WindowsPreviewBootstrap,
+    >,
+    mut commands: mpsc::Receiver<SupervisorCommand>,
+    cancellation: CancellationToken,
+    frame_tx: &EncodedFrameSender,
+    screen_audio: &mut ScreenAudioSupervisorState,
+    snapshot_tx: &watch::Sender<VideoWorkerSnapshot>,
+    ready_tx: oneshot::Sender<Result<(), VideoWorkerStartError>>,
+) -> SupervisorExit {
+    let StartedWorker {
+        mut child,
+        mut writer,
+        mut reader,
+        #[cfg(target_os = "windows")]
+        _job,
+    } = match start_worker_session(
+        config,
+        #[cfg(target_os = "windows")]
+        preview,
+        snapshot_tx,
+    )
+    .await
+    {
+        Ok(started) => started,
+        Err(error) => {
             let failure = error.failure();
             let _ = ready_tx.send(Err(error));
             return SupervisorExit::Failed(failure);
         }
     };
-
-    let handshake = perform_handshake(config, &mut writer, &mut reader).await;
-    if let Err(error) = handshake {
-        let failure = error.failure();
-        let _ = ready_tx.send(Err(error));
-        kill_and_reap(&mut child).await;
-        return SupervisorExit::Failed(failure);
-    }
     snapshot_tx.send_modify(|snapshot| snapshot.lifecycle = VideoWorkerLifecycle::Idle);
     if ready_tx.send(Ok(())).is_err() {
         let _ = stop_worker(config.generation(), &mut writer, &mut reader, &mut child).await;
@@ -977,8 +1056,18 @@ impl AsyncWrite for WorkerOutput {
 type WorkerWriter = FramedWrite<WorkerOutput, RoomWorkerCodec>;
 type WorkerReader = FramedRead<ChildStdout, RoomWorkerCodec>;
 
-fn launch_worker(
+#[cfg_attr(
+    not(target_os = "windows"),
+    allow(
+        clippy::unused_async,
+        reason = "Windows writes the 24-byte local preview stdin prefix asynchronously before protocol framing starts"
+    )
+)]
+async fn launch_worker(
     config: &VideoWorkerLaunchConfig,
+    #[cfg(target_os = "windows")] preview: Option<
+        super::local_preview_windows::WindowsPreviewBootstrap,
+    >,
 ) -> Result<(Child, WorkerWriter, WorkerReader), VideoWorkerStartError> {
     let mut command = Command::new(config.executable());
     crate::worker_environment::configure(
@@ -987,7 +1076,17 @@ fn launch_worker(
     );
     // The worker speaks framed stdio; it must not create a console during GUI startup.
     #[cfg(target_os = "windows")]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    {
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        if let Some(preview) = preview.as_ref() {
+            command.args([
+                "--preview-pipe",
+                &preview.pipe_path,
+                "--preview-owner",
+                &preview.owner_pid.to_string(),
+            ]);
+        }
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -998,6 +1097,12 @@ fn launch_worker(
             tracing::warn!(%error, "failed to spawn video worker");
             VideoWorkerStartError::SpawnFailed
         })?;
+    #[cfg(target_os = "windows")]
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or(VideoWorkerStartError::MissingProcessPipe)?;
+    #[cfg(not(target_os = "windows"))]
     let stdin = child
         .stdin
         .take()
@@ -1006,6 +1111,31 @@ fn launch_worker(
         .stdout
         .take()
         .ok_or(VideoWorkerStartError::MissingProcessPipe)?;
+
+    #[cfg(target_os = "windows")]
+    if let Some(preview) = preview {
+        if let Some(child_pid) = child.id() {
+            let _ = preview.child_pid_tx.send(child_pid);
+        }
+        use tokio::io::AsyncWriteExt;
+        if let Err(error) = stdin.write_all(preview.stdin_prefix.as_ref()).await {
+            tracing::warn!(
+                %error,
+                "failed to write Windows local preview bootstrap prefix to video worker stdin"
+            );
+            kill_and_reap(&mut child).await;
+            return Err(VideoWorkerStartError::HandshakeFailed);
+        }
+        if let Err(error) = stdin.flush().await {
+            tracing::warn!(
+                %error,
+                "failed to flush Windows local preview bootstrap prefix to video worker stdin"
+            );
+            kill_and_reap(&mut child).await;
+            return Err(VideoWorkerStartError::HandshakeFailed);
+        }
+    }
+
     Ok((
         child,
         FramedWrite::new(WorkerOutput::Child(stdin), RoomWorkerCodec),

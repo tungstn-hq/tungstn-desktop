@@ -49,6 +49,8 @@ fn configure_with_lookup(
             ]);
             #[cfg(target_os = "macos")]
             include(&["TUNGSTN_MACOS_ENCODER"]);
+            #[cfg(windows)]
+            include(&["TUNGSTN_WINDOWS_LOCAL_PREVIEW"]);
         }
         WorkerRole::Shortcuts => {
             #[cfg(target_os = "linux")]
@@ -60,7 +62,7 @@ fn configure_with_lookup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     use std::collections::BTreeMap;
 
     #[test]
@@ -222,6 +224,47 @@ mod tests {
                         && name != "TUNGSTN_AUDIO_INSTANCE_ID"
                         && name != "PULSE_PROP_OVERRIDE"
                         && name != "PULSE_PROP"
+                );
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_capture_forwards_local_preview_override_only_for_capture_role() {
+        let ambient = BTreeMap::from([
+            ("TUNGSTN_WINDOWS_LOCAL_PREVIEW", "tier1"),
+            ("TUNGSTN_PRESENTATION_NONCE", "secret"),
+        ]);
+
+        let mut capture_cmd = Command::new("cmd.exe");
+        configure_with_lookup(&mut capture_cmd, WorkerRole::Capture, |name| {
+            ambient.get(name).map(OsString::from)
+        });
+        let capture_env: BTreeMap<String, Option<String>> = capture_cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|val| val.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            capture_env
+                .get("TUNGSTN_WINDOWS_LOCAL_PREVIEW")
+                .and_then(|v| v.as_deref()),
+            Some("tier1")
+        );
+        assert!(!capture_env.contains_key("TUNGSTN_PRESENTATION_NONCE"));
+
+        for role in [WorkerRole::Decode, WorkerRole::Shortcuts] {
+            let mut cmd = Command::new("cmd.exe");
+            configure_with_lookup(&mut cmd, role, |name| ambient.get(name).map(OsString::from));
+            for (name, _) in cmd.get_envs() {
+                let name = name.to_string_lossy();
+                assert!(
+                    name != "TUNGSTN_WINDOWS_LOCAL_PREVIEW" && name != "TUNGSTN_PRESENTATION_NONCE"
                 );
             }
         }

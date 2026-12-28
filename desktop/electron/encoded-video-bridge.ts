@@ -21,6 +21,7 @@ const FRAME_CHANNEL = "native-encoded-video-frame";
 interface EncodedVideoBridgeOptions {
   getMainWindow: () => BrowserWindow | null;
   isRendererReady: () => boolean;
+  isWindowVisible?: () => boolean;
 }
 
 interface EncodedVideoFrameMessage {
@@ -104,29 +105,29 @@ export class EncodedVideoBridgeService {
     const authDeadline = setTimeout(() => socket.destroy(), 5_000);
     authDeadline.unref();
     let authenticated = false;
-    let pending: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const pending = new ChunkQueue();
     socket.on("data", (chunk) => {
       if (pending.length + chunk.length > MAX_PENDING_BYTES) {
         socket.destroy();
         return;
       }
-      pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
+      pending.push(chunk);
 
       if (!authenticated) {
         if (pending.length < AUTH_BYTES) return;
-        const magic = pending.subarray(0, AUTH_MAGIC.length);
-        const nonce = pending.subarray(AUTH_MAGIC.length, AUTH_BYTES);
+        const handshake = pending.consume(AUTH_BYTES);
+        const magic = handshake.subarray(0, AUTH_MAGIC.length);
+        const nonce = handshake.subarray(AUTH_MAGIC.length, AUTH_BYTES);
         if (!magic.equals(AUTH_MAGIC) || !timingSafeEqual(nonce, this.nonce)) {
           socket.destroy();
           return;
         }
         clearTimeout(authDeadline);
         authenticated = true;
-        pending = pending.subarray(AUTH_BYTES);
       }
 
       try {
-        pending = this.parseFrames(pending);
+        this.parseFrames(pending);
       } catch {
         socket.destroy();
       }
@@ -136,10 +137,9 @@ export class EncodedVideoBridgeService {
     socket.once("error", discard);
   }
 
-  private parseFrames(source: Buffer<ArrayBufferLike>): Buffer<ArrayBufferLike> {
-    let offset = 0;
-    while (source.length - offset >= FRAME_PREFIX_BYTES) {
-      const bodyLength = source.readUInt32LE(offset);
+  private parseFrames(pending: ChunkQueue): void {
+    while (pending.length >= FRAME_PREFIX_BYTES) {
+      const bodyLength = pending.peekUInt32LE();
       if (
         bodyLength < FRAME_FIXED_BODY_BYTES
         || bodyLength > MAX_FRAME_BODY_BYTES
@@ -147,9 +147,10 @@ export class EncodedVideoBridgeService {
         throw new Error("invalid encoded-video frame length");
       }
       const messageLength = FRAME_PREFIX_BYTES + bodyLength;
-      if (source.length - offset < messageLength) break;
+      if (pending.length < messageLength) break;
 
-      const header = offset + FRAME_PREFIX_BYTES;
+      const source = pending.consume(messageLength);
+      const header = FRAME_PREFIX_BYTES;
       const version = source[header];
       const flags = source[header + 1];
       const mimeLength = source.readUInt16LE(header + 2);
@@ -191,9 +192,7 @@ export class EncodedVideoBridgeService {
         ssrc,
         trackId,
       });
-      offset += messageLength;
     }
-    return offset === 0 ? source : source.subarray(offset);
   }
 
   private present(frame: EncodedVideoFrameMessage): void {
@@ -208,6 +207,14 @@ export class EncodedVideoBridgeService {
     ) {
       return;
     }
+    if (
+      frame.localPreview
+      && !frame.ended
+      && this.options.isWindowVisible
+      && !this.options.isWindowVisible()
+    ) {
+      return;
+    }
     if (!this.reportedFirstFrame && !frame.ended) {
       this.reportedFirstFrame = true;
       console.info(
@@ -215,5 +222,105 @@ export class EncodedVideoBridgeService {
       );
     }
     window.webContents.send(FRAME_CHANNEL, frame);
+  }
+}
+
+export class ChunkQueue {
+  private chunks: (Buffer<ArrayBufferLike> | undefined)[] = [];
+  private headIndex = 0;
+  private headOffset = 0;
+  private totalBytes = 0;
+
+  get length(): number {
+    return this.totalBytes;
+  }
+
+  push(chunk: Buffer<ArrayBufferLike>): void {
+    if (chunk.length === 0) return;
+    this.chunks.push(chunk);
+    this.totalBytes += chunk.length;
+  }
+
+  peekUInt32LE(): number {
+    if (this.totalBytes < 4) {
+      throw new RangeError("ChunkQueue has fewer than 4 bytes available");
+    }
+    const first = this.chunks[this.headIndex]!;
+    if (first.length - this.headOffset >= 4) {
+      return first.readUInt32LE(this.headOffset);
+    }
+    let value = 0;
+    let remaining = 4;
+    let shift = 0;
+    let idx = this.headIndex;
+    let offset = this.headOffset;
+    while (remaining > 0) {
+      const chunk = this.chunks[idx]!;
+      const available = chunk.length - offset;
+      const take = Math.min(remaining, available);
+      for (let i = 0; i < take; i += 1) {
+        value |= chunk[offset + i]! << shift;
+        shift += 8;
+      }
+      remaining -= take;
+      idx += 1;
+      offset = 0;
+    }
+    return value >>> 0;
+  }
+
+  consume(byteLength: number): Buffer<ArrayBufferLike> {
+    if (
+      !Number.isInteger(byteLength)
+      || byteLength < 0
+      || byteLength > this.totalBytes
+    ) {
+      throw new RangeError(
+        `ChunkQueue.consume(${byteLength}) out of bounds for ${this.totalBytes} buffered bytes`,
+      );
+    }
+    if (byteLength === 0) return Buffer.alloc(0);
+
+    const first = this.chunks[this.headIndex]!;
+    const firstAvailable = first.length - this.headOffset;
+    if (firstAvailable >= byteLength) {
+      const start = this.headOffset;
+      const view = first.subarray(start, start + byteLength);
+      this.headOffset += byteLength;
+      this.totalBytes -= byteLength;
+      if (this.headOffset === first.length) {
+        this.advanceHeadChunk();
+      }
+      return view;
+    }
+
+    const assembled = Buffer.allocUnsafe(byteLength);
+    let written = 0;
+    while (written < byteLength) {
+      const chunk = this.chunks[this.headIndex]!;
+      const available = chunk.length - this.headOffset;
+      const take = Math.min(byteLength - written, available);
+      chunk.copy(assembled, written, this.headOffset, this.headOffset + take);
+      written += take;
+      this.headOffset += take;
+      this.totalBytes -= take;
+      if (this.headOffset === chunk.length) {
+        this.advanceHeadChunk();
+      }
+    }
+    return assembled;
+  }
+
+  private advanceHeadChunk(): void {
+    this.chunks[this.headIndex] = undefined;
+    this.headIndex += 1;
+    this.headOffset = 0;
+    if (this.headIndex === this.chunks.length) {
+      this.chunks.length = 0;
+      this.headIndex = 0;
+    } else if (this.headIndex >= 64 && this.headIndex * 2 >= this.chunks.length) {
+      this.chunks = this.chunks.slice(this.headIndex);
+      this.headIndex = 0;
+    }
   }
 }
