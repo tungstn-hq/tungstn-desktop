@@ -15,22 +15,13 @@ use crate::gpu::{AdapterLuid, HardwareAdapterInfo};
 use tungstn_media::VideoResolution;
 use tungstn_media_presentation_protocol::windows::i420_size;
 
-pub(crate) const TIER0_MAX_WIDTH: u32 = 1_280;
-pub(crate) const TIER0_MAX_HEIGHT: u32 = 720;
-pub(crate) const TIER0_MAX_FPS_MILLIHERTZ: u32 = 60_000;
+const TIER0_MAX_WIDTH: u32 = 1_280;
+const TIER0_MAX_HEIGHT: u32 = 720;
+const TIER0_MAX_FPS_MILLIHERTZ: u32 = 60_000;
 
-pub(crate) const TIER1_MAX_WIDTH: u32 = 960;
-pub(crate) const TIER1_MAX_HEIGHT: u32 = 540;
-pub(crate) const TIER1_MAX_FPS_MILLIHERTZ: u32 = 30_000;
-
-#[cfg_attr(
-    not(target_os = "windows"),
-    allow(
-        dead_code,
-        reason = "used by Windows-only frame descriptor construction"
-    )
-)]
-pub(crate) const LOCAL_PREVIEW_TRACK_ID: &str = "screen_share";
+const TIER1_MAX_WIDTH: u32 = 960;
+const TIER1_MAX_HEIGHT: u32 = 540;
+const TIER1_MAX_FPS_MILLIHERTZ: u32 = 30_000;
 
 /// Diagnostic override parsed from `TUNGSTN_WINDOWS_LOCAL_PREVIEW`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +37,31 @@ pub(crate) enum PreviewModeOverride {
 pub(crate) enum PreviewTier {
     Tier0SameAdapter,
     Tier1CrossAdapterCpu,
+}
+
+impl PreviewTier {
+    /// Maximum `(width, height)` local-preview resolution for this tier.
+    pub(crate) const fn max_dimensions(self) -> (u32, u32) {
+        match self {
+            Self::Tier0SameAdapter => (TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            Self::Tier1CrossAdapterCpu => (TIER1_MAX_WIDTH, TIER1_MAX_HEIGHT),
+        }
+    }
+
+    /// Maximum local-preview frame admission rate in millihertz for this tier.
+    pub(crate) const fn max_fps_millihertz(self) -> u32 {
+        match self {
+            Self::Tier0SameAdapter => TIER0_MAX_FPS_MILLIHERTZ,
+            Self::Tier1CrossAdapterCpu => TIER1_MAX_FPS_MILLIHERTZ,
+        }
+    }
+
+    /// Computes an aspect-preserving, even-dimension preview resolution bounded by this tier's
+    /// [`Self::max_dimensions`].
+    pub(crate) fn fit_resolution(self, source: VideoResolution) -> VideoResolution {
+        let (max_width, max_height) = self.max_dimensions();
+        fit_preview_resolution(source, max_width, max_height)
+    }
 }
 
 /// Resource class owned by an exported local-preview lease.
@@ -272,11 +288,9 @@ mod imp {
     )]
 
     use super::{
-        ImportFailureAction, LOCAL_PREVIEW_TRACK_ID, LeaseKind, PreviewModeOverride, PreviewTier,
-        TIER0_MAX_FPS_MILLIHERTZ, TIER0_MAX_HEIGHT, TIER0_MAX_WIDTH, TIER1_MAX_FPS_MILLIHERTZ,
-        TIER1_MAX_HEIGHT, TIER1_MAX_WIDTH, decide_import_failure_action, fit_preview_resolution,
-        pack_nv12_to_i420, parse_preview_mode_override, resolve_target_adapter_luid,
-        select_preview_tier,
+        ImportFailureAction, LeaseKind, PreviewModeOverride, PreviewTier,
+        decide_import_failure_action, pack_nv12_to_i420, parse_preview_mode_override,
+        resolve_target_adapter_luid, select_preview_tier,
     };
     use crate::{
         WindowsVideoError,
@@ -309,6 +323,7 @@ mod imp {
     };
     use zeroize::Zeroizing;
 
+    const LOCAL_PREVIEW_TRACK_ID: &str = "screen_share";
     const TIER1_STAGING_SLOTS: usize = 2;
     const PREVIEW_GPU_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
     const MAX_CONTROL_DRAIN_PER_TICK: usize = 16;
@@ -835,7 +850,7 @@ mod imp {
                     if self.tier0.in_flight.is_some() {
                         return;
                     }
-                    if !self.admission.select(pts, None, TIER0_MAX_FPS_MILLIHERTZ) {
+                    if !self.admission.select(pts, None, tier.max_fps_millihertz()) {
                         return;
                     }
                     if let Err(error) = self.submit_tier0_blit(gpu, input, input_size, flush) {
@@ -857,7 +872,7 @@ mod imp {
                     if packer_busy || staging_full {
                         return;
                     }
-                    if !self.admission.select(pts, None, TIER1_MAX_FPS_MILLIHERTZ) {
+                    if !self.admission.select(pts, None, tier.max_fps_millihertz()) {
                         return;
                     }
                     if let Err(error) = self.submit_tier1_blit(gpu, input, input_size, flush) {
@@ -878,7 +893,7 @@ mod imp {
             input_size: VideoResolution,
             flush: bool,
         ) -> Result<(), WindowsVideoError> {
-            let out_size = fit_preview_resolution(input_size, TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT);
+            let out_size = PreviewTier::Tier0SameAdapter.fit_resolution(input_size);
             let needs_vp = self
                 .tier0
                 .vp
@@ -924,7 +939,7 @@ mod imp {
             input_size: VideoResolution,
             flush: bool,
         ) -> Result<(), WindowsVideoError> {
-            let out_size = fit_preview_resolution(input_size, TIER1_MAX_WIDTH, TIER1_MAX_HEIGHT);
+            let out_size = PreviewTier::Tier1CrossAdapterCpu.fit_resolution(input_size);
             self.tier1.ensure_pipeline(gpu, input_size, out_size)?;
             let Some(slot_idx) = self.tier1.find_idle_staging_slot() else {
                 return Ok(());
@@ -1597,45 +1612,110 @@ mod tests {
         let res = |w, h| VideoResolution::new(w, h).expect("valid resolution");
 
         assert_eq!(
-            fit_preview_resolution(res(3840, 2160), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(3840, 2160)),
             res(1280, 720)
         );
         assert_eq!(
-            fit_preview_resolution(res(3840, 2160), TIER1_MAX_WIDTH, TIER1_MAX_HEIGHT),
+            PreviewTier::Tier1CrossAdapterCpu.fit_resolution(res(3840, 2160)),
             res(960, 540)
         );
         assert_eq!(
-            fit_preview_resolution(res(2560, 1440), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(2560, 1440)),
             res(1280, 720)
         );
         // 16:10 laptop display.
         assert_eq!(
-            fit_preview_resolution(res(1920, 1200), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(1920, 1200)),
             res(1152, 720)
         );
         assert_eq!(
-            fit_preview_resolution(res(1920, 1200), TIER1_MAX_WIDTH, TIER1_MAX_HEIGHT),
+            PreviewTier::Tier1CrossAdapterCpu.fit_resolution(res(1920, 1200)),
             res(864, 540)
         );
         // Portrait monitor.
         assert_eq!(
-            fit_preview_resolution(res(1440, 2560), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(1440, 2560)),
             res(404, 720)
         );
         // Never upscales small windows.
         assert_eq!(
-            fit_preview_resolution(res(640, 360), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(640, 360)),
             res(640, 360)
         );
         // Odd small dimensions round down to even.
         assert_eq!(
-            fit_preview_resolution(res(641, 361), TIER0_MAX_WIDTH, TIER0_MAX_HEIGHT),
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(641, 361)),
             res(640, 360)
         );
         // Extreme aspect ratio still clamps to >= 2.
         assert_eq!(
-            fit_preview_resolution(res(3840, 4), TIER1_MAX_WIDTH, TIER1_MAX_HEIGHT),
+            PreviewTier::Tier1CrossAdapterCpu.fit_resolution(res(3840, 4)),
             res(960, 2)
+        );
+    }
+
+    #[test]
+    fn preview_tier_budgets_pace_120hz_wgc_timestamps_and_bound_dimensions() {
+        use tungstn_media::admission::SourceFrameAdmission;
+
+        let res = |w, h| VideoResolution::new(w, h).expect("valid resolution");
+        assert_eq!(PreviewTier::Tier0SameAdapter.max_dimensions(), (1_280, 720));
+        assert_eq!(
+            PreviewTier::Tier1CrossAdapterCpu.max_dimensions(),
+            (960, 540)
+        );
+        assert_eq!(
+            PreviewTier::Tier0SameAdapter.fit_resolution(res(3840, 2160)),
+            res(1280, 720)
+        );
+        assert_eq!(
+            PreviewTier::Tier1CrossAdapterCpu.fit_resolution(res(3840, 2160)),
+            res(960, 540)
+        );
+        assert_eq!(PreviewTier::Tier0SameAdapter.max_fps_millihertz(), 60_000);
+        assert_eq!(
+            PreviewTier::Tier1CrossAdapterCpu.max_fps_millihertz(),
+            30_000
+        );
+
+        // 2 seconds of synthetic 120 Hz WGC capture timestamps (240 frames).
+        let source_120hz: Vec<u64> = (0_u64..240)
+            .map(|index| 1_000_000 + index * 1_000_000_000 / 120_000)
+            .collect();
+
+        let select_for_tier = |tier: PreviewTier| -> Vec<u64> {
+            let mut admission = SourceFrameAdmission::default();
+            source_120hz
+                .iter()
+                .copied()
+                .filter(|&pts| admission.select(pts, None, tier.max_fps_millihertz()))
+                .collect()
+        };
+
+        let tier0_selected = select_for_tier(PreviewTier::Tier0SameAdapter);
+        let expected_tier0: Vec<u64> = source_120hz.iter().step_by(2).copied().collect();
+        assert_eq!(tier0_selected.len(), 120);
+        assert_eq!(tier0_selected, expected_tier0);
+
+        let tier1_selected = select_for_tier(PreviewTier::Tier1CrossAdapterCpu);
+        assert!(
+            (60..=61).contains(&tier1_selected.len()),
+            "expected Tier 1 to pace 2 s of 120 Hz capture to ~30 FPS (60..=61 frames), got {}",
+            tier1_selected.len()
+        );
+        let tier1_indices: Vec<usize> = tier1_selected
+            .iter()
+            .map(|pts| {
+                source_120hz
+                    .binary_search(pts)
+                    .expect("selected original 120 Hz timestamp")
+            })
+            .collect();
+        assert!(
+            tier1_indices[1..]
+                .windows(2)
+                .all(|pair| pair[1] - pair[0] == 4),
+            "expected steady 4-refresh (30 FPS) steps for Tier 1, got {tier1_indices:?}"
         );
     }
 
