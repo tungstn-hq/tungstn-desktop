@@ -263,6 +263,16 @@ jobs:
       - name: Run Rust formatting, Clippy, and rustdoc checks
         run: cargo xtask check-rust --only lint
 
+      - name: Set up Node.js for Cargo license notice check
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Verify Cargo third-party license notices
+        run: |
+          cargo fetch --locked
+          node desktop/scripts/generate-third-party-notices.mjs --check --cargo-only
+
   rust_tests:
     name: Rust tests
     needs: plan

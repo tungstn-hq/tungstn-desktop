@@ -22,7 +22,18 @@ is_full_ci_ref() {
 
 is_rust_path() {
   case "$1" in
-    Cargo.toml|Cargo.lock|clippy.toml|rust-toolchain.toml|.cargo/*|crates/*|patches/*|*.rs)
+    Cargo.toml|Cargo.lock|clippy.toml|rust-toolchain.toml|.cargo/*|crates/*|patches/*|*.rs|LICENSES/third-party-cargo.json)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+is_cargo_notice_path() {
+  case "$1" in
+    Cargo.toml|Cargo.lock|crates/*/Cargo.toml|patches/*/Cargo.toml|LICENSES/third-party-cargo.json|desktop/scripts/generate-third-party-notices.mjs)
       return 0
       ;;
     *)
@@ -73,6 +84,7 @@ fi
 
 full_ci_push=0
 rust_changed=0
+cargo_notice_changed=0
 frontend_changed=0
 workflow_changed=0
 pushed_non_head=0
@@ -116,6 +128,9 @@ while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
       if is_rust_path "$path"; then
         rust_changed=1
       fi
+      if is_cargo_notice_path "$path"; then
+        cargo_notice_changed=1
+      fi
       if is_frontend_path "$path"; then
         frontend_changed=1
         if [[ "$path" == desktop/* ]]; then
@@ -129,7 +144,7 @@ while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
   fi
 done
 
-if [[ "$workflow_changed" -eq 0 && "$rust_changed" -eq 0 && "$frontend_changed" -eq 0 ]]; then
+if [[ "$workflow_changed" -eq 0 && "$rust_changed" -eq 0 && "$cargo_notice_changed" -eq 0 && "$frontend_changed" -eq 0 ]]; then
   exit 0
 fi
 
@@ -150,7 +165,7 @@ if [[ "$rust_changed" -eq 1 ]]; then
     exit 1
   fi
 
-  dirty_rust="$(git status --porcelain -- Cargo.toml Cargo.lock clippy.toml rust-toolchain.toml .cargo crates patches '*.rs')"
+  dirty_rust="$(git status --porcelain -- Cargo.toml Cargo.lock clippy.toml rust-toolchain.toml .cargo crates patches '*.rs' LICENSES/third-party-cargo.json)"
   if [[ "$pushed_non_head" -eq 1 || -n "$dirty_rust" ]]; then
     echo "pre-push: note — running Rust checks against the current working tree." >&2
   fi
@@ -164,6 +179,20 @@ if [[ "$rust_changed" -eq 1 ]]; then
     echo "pre-push: (bypass once with 'git push --no-verify')" >&2
     CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint
   fi
+fi
+
+if [[ "$cargo_notice_changed" -eq 1 || ( "$rust_changed" -eq 1 && "$full_ci_push" -eq 1 ) ]]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-push: cargo not found in PATH." >&2
+    exit 1
+  fi
+  if ! command -v node >/dev/null 2>&1; then
+    echo "pre-push: node not found in PATH." >&2
+    exit 1
+  fi
+
+  echo "pre-push: Verifying Cargo third-party license notices..." >&2
+  node desktop/scripts/generate-third-party-notices.mjs --check --cargo-only
 fi
 
 if [[ "$frontend_changed" -eq 1 ]]; then

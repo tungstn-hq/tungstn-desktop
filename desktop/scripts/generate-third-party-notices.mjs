@@ -2,7 +2,7 @@
 // Generate or verify bundled offline open-source notices under LICENSES/.
 //
 // Usage:
-//   node scripts/generate-third-party-notices.mjs [--check] [--skip-cargo]
+//   node scripts/generate-third-party-notices.mjs [--check] [--skip-cargo | --cargo-only]
 //
 // Outputs (all committed under ../LICENSES/ and bundled into packaged builds):
 //   - LICENSES/openmpt/LICENSE.txt     Verbatim version, BSD-3-Clause license, and credits
@@ -18,7 +18,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { load as loadYaml } from "js-yaml";
 
 const DESKTOP_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(DESKTOP_ROOT, "..");
@@ -65,15 +64,21 @@ const SUPPORTED_SHARP_BY_NAME = new Map(
 
 function parseArgs(argv) {
   const args = new Set(argv.slice(2));
-  const allowed = new Set(["--check", "--skip-cargo"]);
+  const allowed = new Set(["--check", "--skip-cargo", "--cargo-only"]);
   for (const arg of args) {
     if (!allowed.has(arg)) {
       throw new Error(`Unsupported argument: ${arg}`);
     }
   }
+  const skipCargo = args.has("--skip-cargo");
+  const cargoOnly = args.has("--cargo-only");
+  if (skipCargo && cargoOnly) {
+    throw new Error("Cannot combine --skip-cargo and --cargo-only.");
+  }
   return {
     check: args.has("--check"),
-    skipCargo: args.has("--skip-cargo"),
+    skipCargo,
+    cargoOnly,
   };
 }
 
@@ -217,7 +222,8 @@ async function generateOpenMptNotice() {
   }
 }
 
-function generateNpmInventory() {
+async function generateNpmInventory() {
+  const { load: loadYaml } = await import("js-yaml");
   const desktopPkg = JSON.parse(readFileSync(path.join(DESKTOP_ROOT, "package.json"), "utf8"));
   const lockfile = loadYaml(readFileSync(path.join(DESKTOP_ROOT, "pnpm-lock.yaml"), "utf8"));
   const workspaceConfig = loadYaml(readFileSync(path.join(DESKTOP_ROOT, "pnpm-workspace.yaml"), "utf8"));
@@ -384,13 +390,21 @@ function generateNpmInventory() {
 }
 
 function generateCargoInventory() {
-  const metadata = JSON.parse(
-    execFileSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1"], {
+  let metadataRaw;
+  try {
+    metadataRaw = execFileSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       maxBuffer: 128 * 1024 * 1024,
-    }),
-  );
+    });
+  } catch (error) {
+    const stderr = typeof error?.stderr === "string" ? error.stderr.trim() : "";
+    const detail = stderr ? `\n${stderr}` : "";
+    throw new Error(
+      `Failed to read offline Cargo metadata. Run 'cargo fetch --locked' to populate cross-target crates in $CARGO_HOME and retry.${detail}`,
+    );
+  }
+  const metadata = JSON.parse(metadataRaw);
 
   const packagesById = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
   const nodesById = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
@@ -553,14 +567,16 @@ function writeOrCheck(filePath, expected, check, staleFiles) {
 }
 
 async function main() {
-  const { check, skipCargo } = parseArgs(process.argv);
+  const { check, skipCargo, cargoOnly } = parseArgs(process.argv);
   const staleFiles = [];
 
-  const openmptText = await generateOpenMptNotice();
-  writeOrCheck(OPENMPT_OUTPUT, openmptText, check, staleFiles);
+  if (!cargoOnly) {
+    const openmptText = await generateOpenMptNotice();
+    writeOrCheck(OPENMPT_OUTPUT, openmptText, check, staleFiles);
 
-  const npmJson = generateNpmInventory();
-  writeOrCheck(NPM_OUTPUT, npmJson, check, staleFiles);
+    const npmJson = await generateNpmInventory();
+    writeOrCheck(NPM_OUTPUT, npmJson, check, staleFiles);
+  }
 
   if (skipCargo) {
     if (check) {
@@ -579,7 +595,12 @@ async function main() {
       );
       process.exit(1);
     }
-    const modeLabel = skipCargo ? "OpenMPT + npm + Cargo.lock consistency" : "OpenMPT + npm + Cargo metadata";
+    let modeLabel = "OpenMPT + npm + Cargo metadata";
+    if (cargoOnly) {
+      modeLabel = "Cargo metadata";
+    } else if (skipCargo) {
+      modeLabel = "OpenMPT + npm + Cargo.lock consistency";
+    }
     console.log(`Verified bundled third-party notices (${modeLabel}).`);
   }
 }
