@@ -34,6 +34,40 @@ pub(crate) const MF_RING_SLOTS: usize = 4;
 
 const _: () = assert!(MF_RING_SLOTS > MAX_PENDING_ENCODER_FRAMES);
 
+/// Submission plan for re-encoding the pinned `retained_slot` on static-desktop PLI recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RetainedSlotPlan {
+    /// `retained_slot` is idle (`!is_in_use`): re-submit directly with zero GPU copy.
+    Direct(usize),
+    /// `retained_slot` is still retained by a deferred-release MFT after output completion
+    /// (for example, NVIDIA's H.264 MFT holding the last submitted `IMFSample` until the next
+    /// `ProcessInput`): copy its immutable NV12 surface into disjoint idle slot `dst`.
+    CopyToFree { src: usize, dst: usize },
+}
+
+/// Policy decision for `ICodecAPI::IsSupported(&CODECAPI_AVEncMPVDefaultBPictureCount)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DefaultBPictureSupport {
+    /// `S_OK`: property is supported and `SetValue(0_u32)` must return `S_OK`.
+    MustSetZero,
+    /// `E_NOTIMPL`: property is not implemented by this MFT; skip `SetValue` and defensively
+    /// verify `GetValue` does not report a positive count.
+    AllowIfNotPositive,
+    /// Any other HRESULT (including `S_FALSE` or COM/device errors): fail closed.
+    Reject,
+}
+
+/// Classifies an `ICodecAPI::IsSupported` HRESULT for `CODECAPI_AVEncMPVDefaultBPictureCount`.
+pub(crate) const fn classify_default_b_picture_support(hresult: i32) -> DefaultBPictureSupport {
+    const HR_S_OK: i32 = 0;
+    const HR_E_NOTIMPL: i32 = 0x8000_4001_u32 as i32;
+    match hresult {
+        HR_S_OK => DefaultBPictureSupport::MustSetZero,
+        HR_E_NOTIMPL => DefaultBPictureSupport::AllowIfNotPositive,
+        _ => DefaultBPictureSupport::Reject,
+    }
+}
+
 /// Pure-Rust slot-ownership tracker for the 4-slot Media Foundation NV12 ring.
 ///
 /// Per-slot `in_use` flags are shared with `InputReleased` and cleared strictly when the MFT
@@ -117,14 +151,23 @@ impl MfSlotTracker {
         self.staged_slot.take().is_some()
     }
 
-    /// Returns the pinned `retained_slot` index when present, not currently `in_use` by the MFT,
-    /// and not superseded by a fresher `staged_slot` handoff frame.
-    pub(crate) fn retained_slot_if_idle(&self) -> Option<usize> {
+    /// Plans static-desktop PLI keyframe recovery from the pinned `retained_slot`, returning
+    /// `None` when a fresher `staged_slot` handoff frame is pending, no retained frame exists,
+    /// or the retained slot is busy while the MFT is still actively encoding (`!mft_idle`).
+    pub(crate) fn plan_retained_submission(&self, mft_idle: bool) -> Option<RetainedSlotPlan> {
         if self.staged_slot.is_some() {
             return None;
         }
-        let idx = self.retained_slot?;
-        (!self.is_in_use(idx)).then_some(idx)
+        let src = self.retained_slot?;
+        if !self.is_in_use(src) {
+            return Some(RetainedSlotPlan::Direct(src));
+        }
+        if !mft_idle {
+            return None;
+        }
+        let dst = self.find_free_write_slot()?;
+        debug_assert_ne!(src, dst);
+        Some(RetainedSlotPlan::CopyToFree { src, dst })
     }
 }
 
@@ -296,7 +339,8 @@ mod imp {
     )]
 
     use super::{
-        MAX_MF_INPUT_CREDITS, MF_RING_SLOTS, MfSlotTracker, clamp_stepped_u32,
+        DefaultBPictureSupport, MAX_MF_INPUT_CREDITS, MF_RING_SLOTS, MfSlotTracker,
+        RetainedSlotPlan, clamp_stepped_u32, classify_default_b_picture_support,
         compute_mf_rate_control, mf_gop_size_frames, mf_max_num_ref_frames, mf_quality_vs_speed,
     };
     use crate::{
@@ -327,7 +371,7 @@ mod imp {
         Win32::{
             Foundation::{E_NOTIMPL, HANDLE, S_OK},
             Graphics::{
-                Direct3D11::{ID3D11Query, ID3D11Texture2D},
+                Direct3D11::{ID3D11DeviceContext, ID3D11Query, ID3D11Texture2D},
                 Dxgi::Common::DXGI_FORMAT_NV12,
             },
             Media::MediaFoundation::*,
@@ -717,13 +761,16 @@ mod imp {
         armed: Cell<bool>,
     }
 
+    const _: () = assert!(S_OK.0 == 0 && E_NOTIMPL.0 == 0x8000_4001_u32 as i32);
+
     /// Asynchronous hardware Media Foundation MFT encoder with a 4-slot pre-allocated NV12 ring
     /// and capture-thread-only `BeginGetEvent`/`EndGetEvent` wakeup pump. MF owns accepted input
     /// samples; output is bounded by the shared `EncoderOutput` contract. No synchronous/software
     /// transforms are enumerated.
     ///
     /// Field declaration order is load-bearing: MFT COM interfaces and `event_pump` drop BEFORE
-    /// `state` (ring NV12 textures and cached output views) and BEFORE `_manager`.
+    /// `state` (ring NV12 textures and cached output views), BEFORE `_manager`, and BEFORE
+    /// `context`.
     pub(crate) struct MfEncoder {
         transform: IMFTransform,
         activation: IMFActivate,
@@ -732,6 +779,7 @@ mod imp {
         event_pump: Option<MfEventPump>,
         state: RefCell<Box<MfState>>,
         _manager: IMFDXGIDeviceManager,
+        context: ID3D11DeviceContext,
         configured_fps_millihertz: u32,
         id: String,
         inputs: Arc<AtomicU64>,
@@ -796,6 +844,12 @@ mod imp {
                 match Self::open(gpu, config, output.clone(), activation.clone()) {
                     Ok(encoder) => return Ok(encoder),
                     Err(error) => {
+                        tracing::debug!(
+                            codec = ?config.codec,
+                            luid = %gpu.luid,
+                            error = %error,
+                            "hardware Media Foundation encoder candidate failed; trying next activation"
+                        );
                         failure = error;
                         // SAFETY: shutdown the failed instance before trying another hardware MFT.
                         unsafe {
@@ -870,11 +924,7 @@ mod imp {
                 VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32),
             )?;
             set(&controls, &CODECAPI_AVLowLatencyMode, VARIANT::from(true))?;
-            set(
-                &controls,
-                &CODECAPI_AVEncMPVDefaultBPictureCount,
-                VARIANT::from(0_u32),
-            )?;
+            let b_pictures_control = configure_zero_b_pictures(&controls)?;
             let mean_bitrate = set_u32_clamped(
                 &controls,
                 &CODECAPI_AVEncCommonMeanBitRate,
@@ -998,6 +1048,7 @@ mod imp {
                 encoder_bps = rate.encoder_bps,
                 mean_bitrate,
                 buffer_size_bytes,
+                b_pictures_control,
                 gop_requested,
                 gop_applied = ?gop_applied,
                 gop_readback = ?gop_readback,
@@ -1031,6 +1082,7 @@ mod imp {
                     epoch: 0,
                 })),
                 _manager: manager,
+                context: gpu.context.clone(),
                 configured_fps_millihertz: config.fps_millihertz,
                 id,
                 inputs: Arc::default(),
@@ -1320,17 +1372,22 @@ mod imp {
                 .as_ref()
                 .map(|pump| pump.state.signal.clone());
             let sample_duration = 10_000_000_000_i64 / i64::from(state.config.fps_millihertz);
-            // SAFETY: `texture` is an owned pre-allocated NV12 ring texture. `slot_in_use` and
-            // `self.inputs` are marked immediately before constructing `InputReleased`, so any
-            // failure in `SetAllocator`, `AddBuffer`, `SetSampleTime`, `SetSampleDuration`, or
-            // `ProcessInput` drops `released` and automatically rolls back both flags. Once
-            // accepted by `ProcessInput`, `slot_in_use` stays `true` until MF invokes or drops
-            // `InputReleased`.
+            // SAFETY: `texture` is an owned pre-allocated NV12 ring texture. `slot_in_use` is
+            // acquired via `compare_exchange(false, true)` and `self.inputs` is incremented
+            // immediately before constructing `InputReleased`, so any failure in `SetAllocator`,
+            // `AddBuffer`, `SetSampleTime`, `SetSampleDuration`, or `ProcessInput` drops
+            // `released` and automatically rolls back both flags. Once accepted by `ProcessInput`,
+            // `slot_in_use` stays `true` until MF invokes or drops `InputReleased`.
             unsafe {
                 let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &texture, 0, false)?;
                 let tracked = MFCreateTrackedSample()?;
                 let sample: IMFSample = tracked.cast()?;
-                slot_in_use.store(true, Ordering::Release);
+                if slot_in_use
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return Err(WindowsVideoError::InvalidConfiguration);
+                }
                 self.inputs.fetch_add(1, Ordering::AcqRel);
                 let released: IMFAsyncCallback = InputReleased {
                     slots: self.inputs.clone(),
@@ -1353,19 +1410,60 @@ mod imp {
             Ok(true)
         }
 
-        /// Re-encodes the pinned `retained_slot` directly as a keyframe for static-desktop PLI
-        /// recovery without any GPU copy or conversion, refusing while the MFT still holds the
-        /// retained slot (`in_use == true`) or while a fresher staged frame is pending handoff.
+        /// Re-encodes the pinned `retained_slot` as a keyframe for static-desktop PLI recovery.
+        ///
+        /// Uses zero-copy direct re-submission when the MFT has already released `retained_slot`,
+        /// and falls back to a same-device VRAM-to-VRAM `CopyResource` into a disjoint idle ring
+        /// slot when a deferred-release MFT (such as NVIDIA's H.264 MFT) retains its COM
+        /// reference to the previous completed `IMFSample` until the next `ProcessInput`.
         pub(crate) fn encode_retained_keyframe(
             &self,
             timestamp_us: u64,
         ) -> Result<bool, WindowsVideoError> {
             self.poll()?;
             let mut state = self.state.borrow_mut();
-            let Some(slot_idx) = state.slots.retained_slot_if_idle() else {
+            if state.input_credits == 0
+                || self.inputs.load(Ordering::Acquire) >= MAX_PENDING_ENCODER_FRAMES as u64
+                || !self.output.can_admit()
+            {
+                return Ok(false);
+            }
+            let Some(plan) = state
+                .slots
+                .plan_retained_submission(state.pending.is_empty())
+            else {
                 return Ok(false);
             };
-            self.submit_slot_locked(&mut state, slot_idx, timestamp_us, true)
+            let timestamp = timestamp_us
+                .checked_mul(10)
+                .and_then(|v| i64::try_from(v).ok())
+                .ok_or(WindowsVideoError::InvalidConfiguration)?;
+            if state.last_output.is_some_and(|last| timestamp <= last)
+                || state
+                    .pending
+                    .keys()
+                    .any(|&pending_ts| timestamp <= pending_ts)
+            {
+                return Err(WindowsVideoError::InvalidConfiguration);
+            }
+            let target_slot = match plan {
+                RetainedSlotPlan::Direct(idx) => idx,
+                RetainedSlotPlan::CopyToFree { src, dst } => {
+                    // SAFETY: `src` and `dst` are distinct pre-allocated NV12 textures of
+                    // identical dimensions on the same multithread-protected D3D11 device shared
+                    // via `IMFDXGIDeviceManager`. `state.pending.is_empty()` guarantees the MFT
+                    // has finished encoding `src`, `src` is read-only/immutable, and `dst` is
+                    // idle (`!in_use`). `Flush()` ensures the copy is visible before
+                    // `ProcessInput`.
+                    unsafe {
+                        self.context
+                            .CopyResource(&state.ring[dst].texture, &state.ring[src].texture);
+                        self.context.Flush();
+                    }
+                    dst
+                }
+            };
+            self.submit_slot_locked(&mut state, target_slot, timestamp_us, true)
         }
 
         pub fn poll(&self) -> Result<(), WindowsVideoError> {
@@ -1801,6 +1899,48 @@ mod imp {
         clamp_stepped_u32(requested, min, max, delta)
     }
 
+    fn configure_zero_b_pictures(api: &ICodecAPI) -> Result<&'static str, WindowsVideoError> {
+        // SAFETY: synchronous `ICodecAPI::IsSupported` check on valid owned COM interface.
+        let support = unsafe {
+            (Interface::vtable(api).IsSupported)(
+                api.as_raw(),
+                &CODECAPI_AVEncMPVDefaultBPictureCount,
+            )
+        };
+        match classify_default_b_picture_support(support.0) {
+            DefaultBPictureSupport::MustSetZero => {
+                let value = VARIANT::from(0_u32);
+                // SAFETY: `value` owns its `VT_UI4` payload across synchronous `SetValue`.
+                let result = unsafe {
+                    (Interface::vtable(api).SetValue)(
+                        api.as_raw(),
+                        &CODECAPI_AVEncMPVDefaultBPictureCount,
+                        &value,
+                    )
+                };
+                if result != S_OK {
+                    return Err(WindowsVideoError::Platform(format!(
+                        "encoder property {CODECAPI_AVEncMPVDefaultBPictureCount:?}: {result:?}"
+                    )));
+                }
+                Ok("set_zero")
+            }
+            DefaultBPictureSupport::AllowIfNotPositive => {
+                if let Some(count) = read_optional_u32(api, &CODECAPI_AVEncMPVDefaultBPictureCount)
+                    && count > 0
+                {
+                    return Err(WindowsVideoError::Platform(format!(
+                        "encoder reported non-zero default B-picture count ({count}) despite E_NOTIMPL"
+                    )));
+                }
+                Ok("not_implemented")
+            }
+            DefaultBPictureSupport::Reject => Err(WindowsVideoError::Platform(format!(
+                "unsupported encoder property {CODECAPI_AVEncMPVDefaultBPictureCount:?}: {support:?}"
+            ))),
+        }
+    }
+
     fn set(api: &ICodecAPI, property: &GUID, value: VARIANT) -> Result<(), WindowsVideoError> {
         // SAFETY: VARIANT owns its payload and remains live across synchronous property access.
         unsafe {
@@ -1865,8 +2005,8 @@ mod imp {
         }
         // SAFETY: synchronous `ICodecAPI::IsModifiable` check on valid COM interface.
         let modifiable = unsafe { (Interface::vtable(api).IsModifiable)(api.as_raw(), property) };
-        // AMD hardware MFTs return `E_NOTIMPL` from `IsModifiable` even for writable controls.
-        // Still respect `S_FALSE` (explicitly read-only) and other failing HRESULTs.
+        // AMD and NVIDIA hardware MFTs return `E_NOTIMPL` from `IsModifiable` even for writable
+        // controls. Still respect `S_FALSE` (explicitly read-only) and other failing HRESULTs.
         if modifiable != S_OK && modifiable != E_NOTIMPL {
             tracing::debug!(
                 property = name,
@@ -2211,12 +2351,39 @@ mod tests {
     #[cfg(target_os = "windows")]
     static MF_GPU_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    #[test]
+    fn default_b_picture_support_classifies_s_ok_e_notimpl_and_rejects_others() {
+        assert_eq!(
+            classify_default_b_picture_support(0),
+            DefaultBPictureSupport::MustSetZero
+        );
+        assert_eq!(
+            classify_default_b_picture_support(0x8000_4001_u32 as i32),
+            DefaultBPictureSupport::AllowIfNotPositive
+        );
+        // S_FALSE, E_FAIL, E_INVALIDARG, DXGI_ERROR_DEVICE_REMOVED all fail closed.
+        for rejected in [
+            1_i32,
+            0x8000_4005_u32 as i32,
+            0x8007_0057_u32 as i32,
+            0x887A_0005_u32 as i32,
+        ] {
+            assert_eq!(
+                classify_default_b_picture_support(rejected),
+                DefaultBPictureSupport::Reject,
+                "expected Reject for HRESULT 0x{:08x}",
+                rejected as u32
+            );
+        }
+    }
+
     #[cfg(target_os = "windows")]
     #[allow(
         unsafe_code,
         reason = "audited upload of synthetic BGRA test pixels via D3D11 UpdateSubresource"
     )]
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_mf_av1_90_frame_gop_backstop_and_capabilities_probe() {
         let _gpu_guard = MF_GPU_TEST_LOCK
             .lock()
@@ -2418,7 +2585,8 @@ mod tests {
         let mut tracker = MfSlotTracker::new();
         assert!(!tracker.has_retained());
         assert_eq!(tracker.retained_slot(), None);
-        assert_eq!(tracker.retained_slot_if_idle(), None);
+        assert_eq!(tracker.plan_retained_submission(false), None);
+        assert_eq!(tracker.plan_retained_submission(true), None);
         assert_eq!(tracker.find_free_write_slot(), Some(0));
 
         // Exhaustively verify every (in_use_mask, retained_slot) configuration across 4 slots.
@@ -2456,16 +2624,49 @@ mod tests {
                 match retained {
                     Some(r) if (in_use_mask & (1 << r)) != 0 => {
                         assert_eq!(
-                            t.retained_slot_if_idle(),
+                            t.plan_retained_submission(false),
                             None,
-                            "retained keyframe must refuse while retained_slot is in_use"
+                            "busy retained slot must refuse while MFT still has pending frames"
                         );
+                        match t.plan_retained_submission(true) {
+                            Some(RetainedSlotPlan::CopyToFree { src, dst }) => {
+                                assert_eq!(src, r);
+                                assert_ne!(dst, r);
+                                assert!(!t.is_in_use(dst));
+                            }
+                            Some(RetainedSlotPlan::Direct(_)) => {
+                                panic!("busy retained slot must never plan Direct reuse");
+                            }
+                            None => {
+                                assert_eq!(
+                                    free, None,
+                                    "busy retained slot with idle MFT must plan CopyToFree whenever a free write slot exists"
+                                );
+                            }
+                        }
+                        if in_use_mask.count_ones() <= 2 {
+                            assert!(
+                                matches!(
+                                    t.plan_retained_submission(true),
+                                    Some(RetainedSlotPlan::CopyToFree { .. })
+                                ),
+                                "with <= 2 busy slots and idle MFT, CopyToFree must always succeed"
+                            );
+                        }
                     }
                     Some(r) => {
-                        assert_eq!(t.retained_slot_if_idle(), Some(r));
+                        assert_eq!(
+                            t.plan_retained_submission(false),
+                            Some(RetainedSlotPlan::Direct(r))
+                        );
+                        assert_eq!(
+                            t.plan_retained_submission(true),
+                            Some(RetainedSlotPlan::Direct(r))
+                        );
                     }
                     None => {
-                        assert_eq!(t.retained_slot_if_idle(), None);
+                        assert_eq!(t.plan_retained_submission(false), None);
+                        assert_eq!(t.plan_retained_submission(true), None);
                     }
                 }
             }
@@ -2480,33 +2681,80 @@ mod tests {
         f1.store(true, Ordering::Release);
         tracker.set_retained(2);
         assert_eq!(tracker.find_free_write_slot(), Some(3));
-        assert_eq!(tracker.retained_slot_if_idle(), Some(2));
+        assert_eq!(
+            tracker.plan_retained_submission(false),
+            Some(RetainedSlotPlan::Direct(2))
+        );
 
-        // Marking retained slot 2 in_use blocks both write-slot reuse and retained keyframe reuse.
+        // Marking retained slot 2 in_use blocks active-MFT reuse and switches idle-MFT PLI to
+        // CopyToFree into free slot 3.
         f2.store(true, Ordering::Release);
-        assert_eq!(tracker.retained_slot_if_idle(), None);
+        assert_eq!(tracker.plan_retained_submission(false), None);
+        assert_eq!(
+            tracker.plan_retained_submission(true),
+            Some(RetainedSlotPlan::CopyToFree { src: 2, dst: 3 })
+        );
         assert_eq!(tracker.find_free_write_slot(), Some(3));
 
-        // Marking slot 3 in_use too leaves zero free write slots.
+        // Marking slot 3 in_use too leaves zero free write slots for normal writes or CopyToFree.
         f3.store(true, Ordering::Release);
         assert_eq!(tracker.find_free_write_slot(), None);
+        assert_eq!(tracker.plan_retained_submission(true), None);
 
-        // Releasing slot 2 (simulating InputReleased) unlocks retained keyframe while still
+        // Releasing slot 2 (simulating InputReleased) unlocks zero-copy Direct reuse while still
         // keeping slot 2 pinned against normal writes until clear_retained().
         f2.store(false, Ordering::Release);
-        assert_eq!(tracker.retained_slot_if_idle(), Some(2));
+        assert_eq!(
+            tracker.plan_retained_submission(false),
+            Some(RetainedSlotPlan::Direct(2))
+        );
         assert_eq!(tracker.find_free_write_slot(), None);
 
         // Clearing retained frees the idle pinned slot for normal writes.
         tracker.clear_retained();
         assert!(!tracker.has_retained());
         assert_eq!(tracker.retained_slot(), None);
-        assert_eq!(tracker.retained_slot_if_idle(), None);
+        assert_eq!(tracker.plan_retained_submission(true), None);
         assert_eq!(tracker.find_free_write_slot(), Some(2));
+    }
+
+    #[test]
+    fn mf_slot_tracker_deferred_release_pli_ping_pong_preserves_write_exclusion() {
+        // Simulate a deferred-release MFT (e.g. NVIDIA H.264 MFT retaining the last IMFSample
+        // until the next ProcessInput): back-to-back PLIs ping-pong across disjoint slots and
+        // clear_retained() keeps the still-held slot protected from writes.
+        let mut deferred = MfSlotTracker::new();
+        let d0 = deferred.slot_in_use_flag(0).expect("d0");
+        let d1 = deferred.slot_in_use_flag(1).expect("d1");
+        let d2 = deferred.slot_in_use_flag(2).expect("d2");
+        d2.store(true, Ordering::Release);
+        deferred.set_retained(2);
+        assert_eq!(
+            deferred.plan_retained_submission(true),
+            Some(RetainedSlotPlan::CopyToFree { src: 2, dst: 0 })
+        );
+        // Submit slot 0; MFT subsequently releases slot 2 while holding slot 0.
+        d0.store(true, Ordering::Release);
+        deferred.set_retained(0);
+        d2.store(false, Ordering::Release);
+        assert_eq!(
+            deferred.plan_retained_submission(true),
+            Some(RetainedSlotPlan::CopyToFree { src: 0, dst: 1 })
+        );
+        d1.store(true, Ordering::Release);
+        deferred.set_retained(1);
+        d0.store(false, Ordering::Release);
+        // Color-mode switch clears retained_slot while slot 1 is still held by the MFT: slot 1
+        // must remain excluded from find_free_write_slot() until InputReleased clears d1.
+        deferred.clear_retained();
+        assert_eq!(deferred.find_free_write_slot(), Some(0));
+        assert!(deferred.is_in_use(1));
+        assert_eq!(deferred.plan_retained_submission(true), None);
     }
 
     #[cfg(target_os = "windows")]
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_mf_pipelined_120_frame_sdr_hdr_and_retained_keyframe() {
         let _gpu_guard = MF_GPU_TEST_LOCK
             .lock()
@@ -2835,31 +3083,36 @@ mod tests {
             assert_eq!(encoded_units[0].frame_type(), EncodedFrameType::Key);
 
             assert!(encoder.has_retained());
-            let retained_ts = 1_000_000 + 120 * 16_667;
-            let retained_deadline = Instant::now() + Duration::from_secs(2);
-            loop {
-                if encoder
-                    .encode_retained_keyframe(retained_ts)
-                    .expect("encode retained keyframe")
-                {
-                    break;
+            // Issue two consecutive static-desktop retained keyframes to exercise both
+            // immediate-release Direct reuse (AMD) and deferred-release CopyToFree ping-pong
+            // (NVIDIA).
+            for retained_idx in 0_u64..2 {
+                let retained_ts = 1_000_000 + (120 + retained_idx) * 16_667;
+                let retained_deadline = Instant::now() + Duration::from_secs(2);
+                loop {
+                    if encoder
+                        .encode_retained_keyframe(retained_ts)
+                        .expect("encode retained keyframe")
+                    {
+                        break;
+                    }
+                    drain_encoded(&mut receiver, &mut encoded_units);
+                    assert!(
+                        Instant::now() < retained_deadline,
+                        "timed out waiting for {codec:?} retained keyframe #{retained_idx} admission"
+                    );
+                    wait_for_mf_step(&encoder);
                 }
+                encoder.complete().unwrap_or_else(|err| {
+                    panic!("complete {codec:?} retained keyframe #{retained_idx}: {err}")
+                });
+                assert!(!encoder.has_pending());
                 drain_encoded(&mut receiver, &mut encoded_units);
-                assert!(
-                    Instant::now() < retained_deadline,
-                    "timed out waiting for {codec:?} retained keyframe admission"
-                );
-                wait_for_mf_step(&encoder);
+                assert_eq!(encoded_units.len(), 121 + retained_idx as usize);
+                let retained_unit = encoded_units.last().expect("retained access unit");
+                assert_eq!(retained_unit.frame_type(), EncodedFrameType::Key);
+                assert_eq!(retained_unit.timestamp().as_micros(), retained_ts);
             }
-            encoder
-                .complete()
-                .unwrap_or_else(|err| panic!("complete {codec:?} retained keyframe: {err}"));
-            assert!(!encoder.has_pending());
-            drain_encoded(&mut receiver, &mut encoded_units);
-            assert_eq!(encoded_units.len(), 121);
-            let retained_unit = encoded_units.last().expect("retained access unit");
-            assert_eq!(retained_unit.frame_type(), EncodedFrameType::Key);
-            assert_eq!(retained_unit.timestamp().as_micros(), retained_ts);
 
             for pair in encoded_units.windows(2) {
                 assert!(
@@ -2952,7 +3205,8 @@ mod tests {
                         // A staged frame always supersedes retained_slot recovery and guarantees a
                         // write slot via latest-wins replacement even when all 4 slots are full.
                         assert!(tracker.has_write_slot_for_stage());
-                        assert_eq!(tracker.retained_slot_if_idle(), None);
+                        assert_eq!(tracker.plan_retained_submission(false), None);
+                        assert_eq!(tracker.plan_retained_submission(true), None);
 
                         // Superseding via clear_staged() must immediately expose a free write slot.
                         assert!(tracker.clear_staged());
@@ -2972,7 +3226,7 @@ mod tests {
 
         // Canonical 4-slot full-occupancy case: 2 in_use (0, 1) + 1 disjoint retained (2) +
         // 1 staged (3) -> find_free_write_slot() == None, has_write_slot_for_stage() == true,
-        // retained_slot_if_idle() == None, and take_staged() frees slot 3 for flush without
+        // plan_retained_submission(..) == None, and take_staged() frees slot 3 for flush without
         // requiring an extra free write slot.
         let mut tracker = MfSlotTracker::new();
         tracker
@@ -2988,12 +3242,16 @@ mod tests {
 
         assert_eq!(tracker.find_free_write_slot(), None);
         assert!(tracker.has_write_slot_for_stage());
-        assert_eq!(tracker.retained_slot_if_idle(), None);
+        assert_eq!(tracker.plan_retained_submission(false), None);
+        assert_eq!(tracker.plan_retained_submission(true), None);
         assert_eq!(tracker.staged_slot(), Some(3));
 
         assert_eq!(tracker.take_staged(), Some(3));
         assert_eq!(tracker.staged_slot(), None);
-        assert_eq!(tracker.retained_slot_if_idle(), Some(2));
+        assert_eq!(
+            tracker.plan_retained_submission(false),
+            Some(RetainedSlotPlan::Direct(2))
+        );
         assert_eq!(tracker.find_free_write_slot(), Some(3));
     }
 
@@ -3003,6 +3261,7 @@ mod tests {
         reason = "audited D3D11 UpdateSubresource upload and Win32 WaitForSingleObject in 4K60 GPU benchmark test"
     )]
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_mf_av1_4k60_160hz_cadence_staged_handoff() {
         use crate::{
             display_color::DisplayColorMode,

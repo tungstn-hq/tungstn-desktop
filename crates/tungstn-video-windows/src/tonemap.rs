@@ -762,6 +762,7 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
         fn gpu_tonemapper_synthetic_fp16_bands_match_exact_srgb_reference() {
             let _runtime = Runtime::new().expect("runtime");
             let gpu = Gpu::new().expect("D3D11 GPU");
@@ -857,6 +858,7 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
         fn gpu_full_pipeline_roundtrip_and_mode_switching() {
             let _runtime = Runtime::new().expect("runtime");
             let gpu = Gpu::new().expect("D3D11 GPU");
@@ -1011,6 +1013,7 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
         fn gpu_4k_fp16_to_4k_and_1080p_nv12_throughput() {
             let _runtime = Runtime::new().expect("runtime");
             let gpu = Gpu::new().expect("D3D11 GPU");

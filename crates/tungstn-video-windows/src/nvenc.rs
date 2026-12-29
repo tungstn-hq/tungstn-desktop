@@ -748,6 +748,7 @@ mod gpu_tests {
     }
 
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_nvenc_pipelined_120_frame_sdr_hdr_and_retained_keyframe() {
         let _runtime = Runtime::new().expect("runtime");
         let adapters = enumerate_hardware_adapters().expect("enumerate adapters");

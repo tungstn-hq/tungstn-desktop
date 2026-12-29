@@ -2047,6 +2047,7 @@ mod gpu_tests {
     }
 
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_local_preview_tier0_static_resume_and_dynamic_downgrade_to_tier1() {
         let _runtime = Runtime::new().expect("runtime");
         let gpu = Gpu::new().expect("default D3D11 GPU");

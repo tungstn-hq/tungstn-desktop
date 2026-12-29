@@ -1393,6 +1393,7 @@ mod gpu_tests {
     }
 
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_event_query_retirement_on_default_adapter() {
         let _runtime = Runtime::new().expect("runtime");
         let gpu = Gpu::new().expect("default D3D11 GPU");
@@ -1400,6 +1401,7 @@ mod gpu_tests {
     }
 
     #[test]
+    #[ignore = "requires Windows hardware GPU / Media Foundation hardware codecs; run with -- --ignored --test-threads=1"]
     fn gpu_event_query_retirement_on_nvidia_adapter() {
         let _runtime = Runtime::new().expect("runtime");
         let adapters = enumerate_hardware_adapters().expect("enumerate adapters");
