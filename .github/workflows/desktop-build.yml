@@ -253,6 +253,10 @@ jobs:
         if: needs.plan.outputs.release != 'true'
         run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
 
+      - name: Pin native WebRTC input for the release
+        if: needs.plan.outputs.release == 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
       - name: Cache Linux FFmpeg build
         if: needs.plan.outputs.release != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -318,6 +322,10 @@ jobs:
       - name: Stage pinned WebRTC SDK
         if: needs.plan.outputs.release != 'true'
         run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Pin native WebRTC input for the release
+        if: needs.plan.outputs.release == 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
 
       - name: Cache Linux FFmpeg build
         if: needs.plan.outputs.release != 'true'
@@ -426,6 +434,10 @@ jobs:
       - name: Stage pinned WebRTC SDK
         if: needs.plan.outputs.release != 'true'
         run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc --reuse-staged "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
+
+      - name: Pin native WebRTC input for the release
+        if: needs.plan.outputs.release == 'true'
+        run: python3 desktop/scripts/collect-desktop-sources.py stage-webrtc "$RUNNER_TEMP/tungstn-webrtc" "$GITHUB_ENV"
 
       - name: Cache macOS FFmpeg build
         if: runner.os == 'macOS' && needs.plan.outputs.release != 'true'
