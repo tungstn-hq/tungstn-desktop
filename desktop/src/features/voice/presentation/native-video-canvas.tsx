@@ -1,6 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { NativeVoiceVideoTrack } from "../model/voice-types";
 import {
+  hasScheduledRenderDeadline,
+  isUnscheduledLocalFrame,
   releasePresentedVideoFrame,
   subscribeNativeVideoFrames,
   type NativePresentedVideoFrame,
@@ -66,6 +68,55 @@ const FRAME_LEASE_GRACE_MS = 1_000;
 export interface PresentationSurfaceBounds {
   height: number;
   width: number;
+}
+
+export interface LocalPreviewPresentationOverloadInput {
+  unscheduledLocal: boolean;
+  scheduledDeadline: boolean;
+  deadlineLatenessMs: number;
+  drawDurationMs: number;
+  oneRefreshMs: number;
+  cadenceStepMs: number | null;
+  effectiveRateMillihertz: number | null;
+}
+
+export function isLocalPreviewPresentationOverloaded({
+  unscheduledLocal,
+  scheduledDeadline,
+  deadlineLatenessMs,
+  drawDurationMs,
+  oneRefreshMs,
+  cadenceStepMs,
+  effectiveRateMillihertz,
+}: LocalPreviewPresentationOverloadInput): boolean {
+  const effectiveMediaIntervalMs =
+    effectiveRateMillihertz !== null
+    && Number.isFinite(effectiveRateMillihertz)
+    && effectiveRateMillihertz > 0
+      ? 1_000_000 / effectiveRateMillihertz
+      : null;
+  const slowDraw =
+    effectiveMediaIntervalMs !== null
+    && Number.isFinite(drawDurationMs)
+    && drawDurationMs > effectiveMediaIntervalMs;
+  if (unscheduledLocal || !scheduledDeadline) {
+    return slowDraw;
+  }
+  if (
+    !Number.isFinite(deadlineLatenessMs)
+    || !Number.isFinite(oneRefreshMs)
+    || oneRefreshMs <= 0
+  ) {
+    return slowDraw;
+  }
+  if (
+    cadenceStepMs !== null
+    && Number.isFinite(cadenceStepMs)
+    && cadenceStepMs > 0
+  ) {
+    return slowDraw || deadlineLatenessMs > cadenceStepMs + oneRefreshMs;
+  }
+  return slowDraw || deadlineLatenessMs > oneRefreshMs;
 }
 
 /**
@@ -295,6 +346,7 @@ export function NativeVideoCanvas({
     );
     let localPreviewUsesNativeLeases = false;
     let localPreviewClampRateTo30Fps = false;
+    let localPreviewUnscheduled = false;
     let animationFrameId: number | null = null;
     let cancelled = false;
     let isPaused = pausedRef.current;
@@ -439,6 +491,14 @@ export function NativeVideoCanvas({
         localPreviewClampRateTo30Fps =
           presented.preparationPath !== "webcodecs"
           && presented.preparationPath !== "direct";
+        const nextUnscheduled =
+          usesNativeLeases && isUnscheduledLocalFrame(presented);
+        if (nextUnscheduled !== localPreviewUnscheduled) {
+          localPreviewUnscheduled = nextUnscheduled;
+          if (localPreviewUnscheduled) {
+            localDisplayCadence?.resetStream();
+          }
+        }
       }
       if (presentationEpoch !== presented.presentationEpoch) {
         presentationEpoch = presented.presentationEpoch;
@@ -452,10 +512,12 @@ export function NativeVideoCanvas({
       }
       // Apply rate changes on the next real frame without replacing the
       // subscriber, decoder, presenter, or borrowed frame ownership.
-      localDisplayCadence?.setFrameRateMillihertz(
-        adaptiveThinner.effectiveFrameRateMillihertz(targetRate),
-      );
-      localDisplayCadence?.observeFrame(presented.frame.timestamp);
+      if (!localPreviewUnscheduled) {
+        localDisplayCadence?.setFrameRateMillihertz(
+          adaptiveThinner.effectiveFrameRateMillihertz(targetRate),
+        );
+        localDisplayCadence?.observeFrame(presented.frame.timestamp);
+      }
       timeline.push(presented);
       scheduleFrameLeaseCheck();
     };
@@ -483,6 +545,7 @@ export function NativeVideoCanvas({
       telemetry.resetRefreshTracking();
       localDisplayCadence?.resetStream();
       localPreviewClampRateTo30Fps = false;
+      localPreviewUnscheduled = false;
       timeline.discard();
       clearFrameLeaseTimer();
     };
@@ -536,7 +599,11 @@ export function NativeVideoCanvas({
       if (isPaused || document.hidden) return;
       recordRefresh(track.frameSourceId, now);
       telemetry.recordRefresh(now);
-      const cadenceDecision = localDisplayCadence?.onRefresh(now) ?? null;
+      const useDisplayCadence =
+        localDisplayCadence !== null && !localPreviewUnscheduled;
+      const cadenceDecision = useDisplayCadence
+        ? localDisplayCadence.onRefresh(now)
+        : null;
       const localTargetDepth = localPreviewUsesNativeLeases
         ? NATIVE_LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES
         : LOCAL_PREVIEW_TARGET_BUFFERED_FRAMES;
@@ -549,7 +616,9 @@ export function NativeVideoCanvas({
         presented = timeline.takeDue(now);
       }
       if (presented) {
-        localDisplayCadence?.start();
+        if (useDisplayCadence) {
+          localDisplayCadence.start();
+        }
         const drawStartedAtMs = performance.now();
         let localScreenShareMaxBounds: PresentationSurfaceBounds | undefined;
         if (isLocalScreenShare && !compact) {
@@ -589,11 +658,28 @@ export function NativeVideoCanvas({
         const targetRate = effectiveLocalPreviewTargetRate();
         if (presentationResult === "presented") {
           const deadlineLatenessMs = Math.max(0, now - presented.renderDeadlineMs);
-          const lateOverOneRefresh =
-            deadlineLatenessMs > telemetry.oneRefreshThresholdMs();
-          telemetry.record(now, presented);
+          const drawDurationMs = Math.max(0, drawFinishedAtMs - drawStartedAtMs);
+          const oneRefreshMs = telemetry.oneRefreshThresholdMs();
+          const effectiveRate =
+            adaptiveThinner.effectiveFrameRateMillihertz(targetRate);
+          const cadenceStepMs = useDisplayCadence && cadenceDecision !== null
+            ? localDisplayCadence.maxCadenceStepMs()
+            : null;
+          const telemetryThresholdMs = cadenceStepMs !== null
+            ? cadenceStepMs + oneRefreshMs
+            : undefined;
+          telemetry.record(now, presented, undefined, telemetryThresholdMs);
           recordPresented(now, presented);
-          if (lateOverOneRefresh) {
+          const overloaded = isLocalPreviewPresentationOverloaded({
+            unscheduledLocal: isUnscheduledLocalFrame(presented),
+            scheduledDeadline: hasScheduledRenderDeadline(presented),
+            deadlineLatenessMs,
+            drawDurationMs,
+            oneRefreshMs,
+            cadenceStepMs,
+            effectiveRateMillihertz: effectiveRate,
+          });
+          if (overloaded) {
             adaptiveThinner.recordOverload(
               "late",
               drawFinishedAtMs,

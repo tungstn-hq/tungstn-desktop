@@ -141,6 +141,19 @@ pub(crate) const fn startup_first_frame_timeout(plan: CaptureBackendPlan) -> Dur
     }
 }
 
+/// Returns `true` when `snapshot.encoder_id` must wait until the first encoded frame is produced
+/// so any pre-first-frame NVENC -> Media Foundation fallback (cross-adapter or same-adapter)
+/// never announces an NVENC ID that is subsequently replaced.
+pub(crate) const fn should_defer_encoder_announcement(plan: CaptureBackendPlan) -> bool {
+    matches!(
+        plan,
+        CaptureBackendPlan::Nvenc {
+            allow_mf_fallback: true,
+            ..
+        }
+    )
+}
+
 /// Decides whether an NVIDIA NVENC startup failure may cleanly tear down dGPU resources and retry
 /// on `Gpu::new()` (adapter 0) + `MfEncoder`.
 ///
@@ -187,6 +200,14 @@ impl ColorModeTransition {
         }
     }
 
+    fn apply_snapshot(self, next: DisplayColorMode, snapshot: &mut WindowsCaptureSnapshot) {
+        if self.count_hdr_transition {
+            snapshot.hdr_transitions = snapshot.hdr_transitions.saturating_add(1);
+        }
+        snapshot.hdr_active = next.is_hdr();
+    }
+
+    #[cfg(test)]
     fn apply<T>(
         self,
         next: DisplayColorMode,
@@ -196,10 +217,7 @@ impl ColorModeTransition {
         if self.clear_retained {
             *retained = None;
         }
-        if self.count_hdr_transition {
-            snapshot.hdr_transitions = snapshot.hdr_transitions.saturating_add(1);
-        }
-        snapshot.hdr_active = next.is_hdr();
+        self.apply_snapshot(next, snapshot);
     }
 }
 
@@ -355,6 +373,8 @@ impl<F, Q> PendingFrameQueue<F, Q> {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) use imp::Win32Event;
+#[cfg(target_os = "windows")]
 pub use imp::WindowsCaptureSession;
 
 #[cfg(target_os = "windows")]
@@ -367,8 +387,8 @@ mod imp {
     use super::{
         CaptureBackendPlan, ColorModeTransition, PendingFrameQueue, WGC_QUERY_MIN_REPOLL_INTERVAL,
         WGC_RECREATE_DRAIN_TIMEOUT, WGC_RETIREMENT_TIMEOUT, WindowsCaptureSnapshot,
-        plan_capture_backend, should_fallback_nvenc_to_mf_before_first_frame,
-        startup_first_frame_timeout,
+        plan_capture_backend, should_defer_encoder_announcement,
+        should_fallback_nvenc_to_mf_before_first_frame, startup_first_frame_timeout,
     };
     use crate::{
         WindowsCaptureOptions, WindowsVideoError,
@@ -377,7 +397,6 @@ mod imp {
         fit_resolution,
         gpu::{AdapterLuid, Converter, Gpu, enumerate_hardware_adapters, monitor_adapter_luid},
         local_preview::{LocalPreviewTap, WindowsLocalPreviewChannel},
-        nvenc::NvencD3D11Encoder,
         runtime::Runtime,
         sources,
     };
@@ -428,16 +447,15 @@ mod imp {
         core::{Interface, factory},
     };
 
-    const NVENC_WGC_POOL_FRAMES: i32 = 4;
-    const MF_WGC_POOL_FRAMES: i32 = 2;
+    const WGC_POOL_FRAMES: i32 = 4;
     const MODESET_RETRY_INTERVAL: Duration = Duration::from_millis(50);
     const MODESET_UNRESOLVED_TIMEOUT: Duration = Duration::from_secs(2);
     const PERIODIC_TELEMETRY_LOG_INTERVAL: Duration = Duration::from_secs(5);
 
     /// Ref-counted Win32 auto-reset event handle shared safely between the WinRT `FrameArrived`
-    /// threadpool callback, session control methods, and the capture loop's
-    /// `WaitForMultipleObjects`.
-    struct Win32Event(HANDLE);
+    /// threadpool callback, Media Foundation async callbacks, session control methods, and the
+    /// capture loop's `WaitForMultipleObjects`.
+    pub(crate) struct Win32Event(HANDLE);
 
     // SAFETY: Win32 event kernel objects are explicitly designed for cross-thread signaling and
     // waiting (`SetEvent` / `WaitForMultipleObjects`).
@@ -447,20 +465,20 @@ mod imp {
     unsafe impl Sync for Win32Event {}
 
     impl Win32Event {
-        fn new_auto_reset() -> Result<Self, WindowsVideoError> {
+        pub(crate) fn new() -> Result<Self, WindowsVideoError> {
             // SAFETY: unnamed auto-reset Win32 event with default security attributes.
             let handle = unsafe { CreateEventW(None, false, false, None)? };
             Ok(Self(handle))
         }
 
-        fn signal(&self) {
+        pub(crate) fn signal(&self) {
             // SAFETY: `self.0` is a live owned Win32 event handle.
             unsafe {
                 let _ = SetEvent(self.0);
             }
         }
 
-        fn handle(&self) -> HANDLE {
+        pub(crate) fn handle(&self) -> HANDLE {
             self.0
         }
     }
@@ -500,7 +518,7 @@ mod imp {
                 encoded_frame_channel(3).map_err(|_| WindowsVideoError::InvalidConfiguration)?;
             let output = Arc::new(EncoderOutput::new(sender));
             let rate = Arc::new(Mutex::new(None));
-            let control_event = Arc::new(Win32Event::new_auto_reset()?);
+            let control_event = Arc::new(Win32Event::new()?);
             let (snapshots, state) = watch::channel(WindowsCaptureSnapshot::default());
             let worker_output = output.clone();
             let worker_rate = rate.clone();
@@ -652,7 +670,7 @@ mod imp {
                 pool_frames,
                 size,
             )?;
-            let frame_arrived_event = Arc::new(Win32Event::new_auto_reset()?);
+            let frame_arrived_event = Arc::new(Win32Event::new()?);
             let arrived_signal = frame_arrived_event.clone();
             let frame_arrived_token = pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
                 arrived_signal.signal();
@@ -1004,11 +1022,7 @@ mod imp {
             CaptureBackendPlan::MediaFoundation => Gpu::new()?,
         };
         let mut color_monitor = DisplayColorMonitor::new(options.source)?;
-        let pool_frames = match plan {
-            CaptureBackendPlan::Nvenc { .. } => NVENC_WGC_POOL_FRAMES,
-            CaptureBackendPlan::MediaFoundation => MF_WGC_POOL_FRAMES,
-        };
-        let capture = Capture::new(&gpu, options, color_monitor.mode(), pool_frames)?;
+        let capture = Capture::new(&gpu, options, color_monitor.mode(), WGC_POOL_FRAMES)?;
         let size = capture.item.Size()?;
         let source_size = VideoResolution::new(size.Width as u32, size.Height as u32)
             .map_err(|_| WindowsVideoError::SourceUnavailable)?;
@@ -1028,25 +1042,15 @@ mod imp {
         };
         let mut encoder = match plan {
             CaptureBackendPlan::Nvenc { .. } => {
-                let enc = Encoder::new_nvenc(&gpu, encoder_config, output.clone())?;
-                if let Some(nvenc) = enc.as_nvenc() {
-                    nvenc.attach_converter_views(&gpu, &converter)?;
-                }
-                enc
+                Encoder::new_nvenc(&gpu, encoder_config, output.clone())?
             }
             CaptureBackendPlan::MediaFoundation => {
                 Encoder::new_mf(&gpu, encoder_config, output.clone())?
             }
         };
+        encoder.attach_converter_views(&gpu, &converter)?;
 
-        let defer_encoder_announcement = matches!(
-            plan,
-            CaptureBackendPlan::Nvenc {
-                cross_adapter: true,
-                allow_mf_fallback: true,
-                ..
-            }
-        );
+        let defer_encoder_announcement = should_defer_encoder_announcement(plan);
         if !defer_encoder_announcement {
             snapshot.encoder_id = Some(encoder.implementation_id().to_owned());
         }
@@ -1059,7 +1063,6 @@ mod imp {
         snapshots.send_replace(snapshot.clone());
 
         let first_frame_timeout = startup_first_frame_timeout(plan);
-        let mut retained = None;
         let mut pending_wgc = PendingWgcFrames::default();
         let mut already_quarantined = false;
         let mut preview_tap = local_preview
@@ -1069,6 +1072,8 @@ mod imp {
         let loop_result = (|| -> Result<(), WindowsVideoError> {
             let mut admission = SourceFrameAdmission::default();
             let mut last_submitted = None;
+            let mut staged_handoffs = 0_u64;
+            let mut staged_supersedes = 0_u64;
             let start = Instant::now();
             let mut sampled = start;
             let mut last_turn = start;
@@ -1136,18 +1141,20 @@ mod imp {
                     output.force_keyframe.store(true, Ordering::Release);
                 }
 
-                let periodic_due = now.duration_since(sampled) >= Duration::from_millis(500);
-                if periodic_due {
-                    let check_started = Instant::now();
-                    sources::revalidate(options.source)?;
-                    sources::require_interactive(options.source)?;
-                    record_timing(
-                        &mut snapshot.source_check,
-                        check_started.elapsed(),
-                        options.max_fps,
+                // Enforce startup first-frame timeout in the main loop so nonstop high-refresh WGC
+                // arrivals cannot starve the timeout when an encoder fails to grant initial credit.
+                if last_submitted.is_none() && now.duration_since(start) >= first_frame_timeout {
+                    let err = WindowsVideoError::Timeout;
+                    already_quarantined |= log_and_quarantine_fatal(
+                        &gpu,
+                        &encoder,
+                        "capture startup timed out before first frame",
+                        &err,
                     );
+                    return Err(err);
                 }
 
+                let periodic_due = now.duration_since(sampled) >= Duration::from_millis(500);
                 if let Some((previous, next_mode)) = color_monitor.poll(
                     now,
                     periodic_due,
@@ -1157,6 +1164,9 @@ mod imp {
                 )? {
                     let transition =
                         ColorModeTransition::plan(previous, next_mode, snapshot.hdr_active);
+                    if transition.recreate_pool || transition.clear_retained {
+                        let _ = encoder.clear_staged();
+                    }
                     if transition.recreate_pool {
                         if let Err(error) = pending_wgc.drain_bounded(&gpu) {
                             already_quarantined |= log_and_quarantine_wgc_failure(
@@ -1174,14 +1184,12 @@ mod imp {
                         converter.set_mode(&gpu, next_mode)?;
                     }
                     if transition.clear_retained {
-                        if let Some(nvenc) = encoder.as_nvenc() {
-                            nvenc.clear_retained();
-                        }
+                        encoder.clear_retained();
                         if let Some(preview) = preview_tap.as_mut() {
                             preview.on_color_mode_changed();
                         }
                     }
-                    transition.apply(next_mode, snapshot, &mut retained);
+                    transition.apply_snapshot(next_mode, snapshot);
                     tracing::info!(
                         ?previous,
                         next = ?next_mode,
@@ -1191,7 +1199,26 @@ mod imp {
                     snapshots.send_replace(snapshot.clone());
                 }
 
+                try_flush_staged(
+                    &gpu,
+                    &encoder,
+                    output,
+                    snapshot,
+                    options.max_fps,
+                    &mut last_submitted,
+                    &mut staged_handoffs,
+                    &mut already_quarantined,
+                )?;
+
                 if periodic_due {
+                    let check_started = Instant::now();
+                    sources::revalidate(options.source)?;
+                    sources::require_interactive(options.source)?;
+                    record_timing(
+                        &mut snapshot.source_check,
+                        check_started.elapsed(),
+                        options.max_fps,
+                    );
                     update_output_stats(snapshot, output);
                     snapshot.actual_fps_millihertz = ((snapshot.encoded - last_count)
                         * 1_000_000_000
@@ -1199,7 +1226,13 @@ mod imp {
                         as u32;
                     last_count = snapshot.encoded;
                     sampled = now;
-                    periodic_debug.maybe_log(now, snapshot, pending_wgc.len());
+                    periodic_debug.maybe_log(
+                        now,
+                        snapshot,
+                        pending_wgc.len(),
+                        staged_handoffs,
+                        staged_supersedes,
+                    );
                     snapshots.send_replace(snapshot.clone());
                 }
 
@@ -1213,8 +1246,7 @@ mod imp {
                         }
                         let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
                         // SAFETY: the capture frame owns this texture through format check and
-                        // GPU conversion (either `gpu.wait()` on MF or deferred query retirement
-                        // on NVENC).
+                        // deferred D3D11_QUERY_EVENT retirement on both NVENC and Media Foundation.
                         let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
                         let mut tex_desc = D3D11_TEXTURE2D_DESC::default();
                         // SAFETY: owned D3D11 texture with valid output descriptor pointer.
@@ -1236,152 +1268,152 @@ mod imp {
                             Duration::from_micros(sources::monotonic_us()?.saturating_sub(pts)),
                             options.max_fps,
                         );
-                        let selected =
-                            admission.select(pts, last_submitted, encoder.config().fps_millihertz);
-                        if selected && encoder.can_admit() {
-                            if let Some(nvenc) = encoder.as_nvenc() {
-                                let query = pending_wgc.take_query(&gpu)?;
-                                if !current_mode.uses_fp16()
-                                    && let Some(preview) = preview_tap.as_mut()
-                                {
-                                    // SDR: run preview blit reading WGC `texture` BEFORE
-                                    // `convert_into_free_slot` so the single `End(&query)` +
-                                    // `Flush()` fences BOTH NV12 encode and preview before
-                                    // `Direct3D11CaptureFrame` closes.
-                                    preview.submit_bgra(&gpu, &texture, source_size, pts, false);
-                                }
-                                let conversion_started = Instant::now();
-                                let slot_opt = match nvenc.convert_into_free_slot(
+                        let last_admitted_pts = encoder.staged_pts().or(last_submitted);
+                        let selected = admission.select(
+                            pts,
+                            last_admitted_pts,
+                            encoder.config().fps_millihertz,
+                        );
+                        if selected && (!encoder.can_admit() || encoder.has_staged()) {
+                            let poll_started = Instant::now();
+                            if let Err(error) = encoder.poll() {
+                                already_quarantined |= log_and_quarantine_fatal(
                                     &gpu,
-                                    &mut converter,
-                                    &texture,
-                                    options.source,
-                                    current_mode,
-                                    Some(&query),
-                                ) {
-                                    Ok(slot_opt) => slot_opt,
-                                    Err(error) => {
-                                        // Drop error-tainted queries instead of recycling them.
-                                        already_quarantined |= log_and_quarantine_fatal(
-                                            &gpu,
-                                            &encoder,
-                                            "async NV12 conversion failed",
-                                            &error,
-                                        );
-                                        return Err(error);
-                                    }
-                                };
-                                let Some(slot_idx) = slot_opt else {
-                                    // Stale pre-Recreate format returned before `End(query)` ran.
-                                    pending_wgc.return_query(query);
-                                    continue;
-                                };
-                                // Retain the WGC frame until its GPU event query signals
-                                // completion; push BEFORE submit so a submit error never drops
-                                // an un-fenced frame.
-                                pending_wgc.push(frame, query);
-                                if current_mode.uses_fp16()
-                                    && let Some(preview) = preview_tap.as_mut()
-                                    && let Some(tonemapped) = converter.tonemapped_bgra()
-                                {
-                                    // HDR/WCG: tap the already-tonemapped BGRA8 sRGB output of
-                                    // `HdrToneMapper` on the same immediate context (zero
-                                    // duplicate tone-mapping, OBS-parity SDR colors).
-                                    preview.submit_bgra(&gpu, tonemapped, resolution, pts, true);
-                                }
-                                record_timing(
-                                    &mut snapshot.gpu_conversion,
-                                    conversion_started.elapsed(),
-                                    options.max_fps,
+                                    &encoder,
+                                    "encoder pre-admit poll failed",
+                                    &error,
                                 );
-                                snapshot.conversions += 1;
-                                let force = output.force_keyframe.load(Ordering::Acquire);
-                                let submit_started = Instant::now();
-                                let accepted = match nvenc.submit_slot(slot_idx, pts, force) {
-                                    Ok(accepted) => accepted,
-                                    Err(error) => {
-                                        already_quarantined |= log_and_quarantine_fatal(
-                                            &gpu,
-                                            &encoder,
-                                            "NVENC submit_slot failed",
-                                            &error,
-                                        );
-                                        return Err(error);
-                                    }
-                                };
-                                record_timing(
-                                    &mut snapshot.encoder_submit,
-                                    submit_started.elapsed(),
-                                    options.max_fps,
-                                );
-                                if accepted {
-                                    if force {
-                                        output.force_keyframe.store(false, Ordering::Release);
-                                    }
-                                    last_submitted = Some(pts);
-                                } else {
-                                    snapshot.encoder_pressure_drops += 1;
-                                }
-                                if let Err(error) = pending_wgc.kick_back(&gpu) {
-                                    already_quarantined |= log_and_quarantine_wgc_failure(
+                                return Err(error);
+                            }
+                            record_timing(
+                                &mut snapshot.encoder_poll,
+                                poll_started.elapsed(),
+                                options.max_fps,
+                            );
+                        }
+                        if selected && encoder.can_flush_staged() {
+                            try_flush_staged(
+                                &gpu,
+                                &encoder,
+                                output,
+                                snapshot,
+                                options.max_fps,
+                                &mut last_submitted,
+                                &mut staged_handoffs,
+                                &mut already_quarantined,
+                            )?;
+                        }
+                        if selected && !encoder.has_staged() && encoder.can_admit() {
+                            let Some(slot_idx) = convert_wgc_frame_to_slot(
+                                &gpu,
+                                &encoder,
+                                &mut converter,
+                                &mut pending_wgc,
+                                &mut preview_tap,
+                                frame,
+                                &texture,
+                                options.source,
+                                source_size,
+                                resolution,
+                                current_mode,
+                                pts,
+                                options.max_fps,
+                                snapshot,
+                                &mut already_quarantined,
+                            )?
+                            else {
+                                continue;
+                            };
+                            let force = output.force_keyframe.load(Ordering::Acquire);
+                            let submit_started = Instant::now();
+                            let accepted = match encoder.submit_slot(slot_idx, pts, force) {
+                                Ok(accepted) => accepted,
+                                Err(error) => {
+                                    already_quarantined |= log_and_quarantine_fatal(
                                         &gpu,
                                         &encoder,
-                                        &pending_wgc,
-                                        current_mode,
-                                        output,
-                                        "WGC post-submit kick_back failed",
+                                        "encoder submit_slot failed",
                                         &error,
                                     );
                                     return Err(error);
                                 }
+                            };
+                            record_timing(
+                                &mut snapshot.encoder_submit,
+                                submit_started.elapsed(),
+                                options.max_fps,
+                            );
+                            if accepted {
+                                if force {
+                                    output.force_keyframe.store(false, Ordering::Release);
+                                }
+                                last_submitted = Some(pts);
                             } else {
-                                if !current_mode.uses_fp16()
-                                    && let Some(preview) = preview_tap.as_mut()
-                                {
-                                    // MF SDR: submit preview read of WGC `texture` BEFORE
-                                    // `convert_frame` (whose `gpu.wait()` fences both preview and
-                                    // MF NV12 conversion before the WGC frame drops).
-                                    preview.submit_bgra(&gpu, &texture, source_size, pts, false);
-                                }
-                                let conversion_started = Instant::now();
-                                let Some(converted) = converter.convert_frame(
+                                snapshot.encoder_pressure_drops += 1;
+                            }
+                            if let Err(error) = pending_wgc.kick_back(&gpu) {
+                                already_quarantined |= log_and_quarantine_wgc_failure(
                                     &gpu,
-                                    &texture,
-                                    options.source,
+                                    &encoder,
+                                    &pending_wgc,
                                     current_mode,
-                                )?
-                                else {
-                                    continue;
-                                };
-                                if current_mode.uses_fp16()
-                                    && let Some(preview) = preview_tap.as_mut()
-                                    && let Some(tonemapped) = converter.tonemapped_bgra()
-                                {
-                                    preview.submit_bgra(&gpu, tonemapped, resolution, pts, true);
-                                }
-                                record_timing(
-                                    &mut snapshot.gpu_conversion,
-                                    conversion_started.elapsed(),
-                                    options.max_fps,
+                                    output,
+                                    "WGC post-submit kick_back failed",
+                                    &error,
                                 );
-                                snapshot.conversions += 1;
-                                let force = output.force_keyframe.load(Ordering::Acquire);
-                                let submit_started = Instant::now();
-                                let accepted = encoder.encode(&converted, pts, force)?;
-                                record_timing(
-                                    &mut snapshot.encoder_submit,
-                                    submit_started.elapsed(),
-                                    options.max_fps,
+                                return Err(error);
+                            }
+                            if let Some(preview) = preview_tap.as_mut() {
+                                preview.poll(&gpu);
+                            }
+                        } else if selected && encoder.can_stage() {
+                            if encoder.clear_staged() {
+                                snapshot.encoder_pressure_drops += 1;
+                                staged_supersedes = staged_supersedes.saturating_add(1);
+                            }
+                            let Some(slot_idx) = convert_wgc_frame_to_slot(
+                                &gpu,
+                                &encoder,
+                                &mut converter,
+                                &mut pending_wgc,
+                                &mut preview_tap,
+                                frame,
+                                &texture,
+                                options.source,
+                                source_size,
+                                resolution,
+                                current_mode,
+                                pts,
+                                options.max_fps,
+                                snapshot,
+                                &mut already_quarantined,
+                            )?
+                            else {
+                                continue;
+                            };
+                            if let Err(error) = encoder.stage_slot(slot_idx, pts) {
+                                already_quarantined |= log_and_quarantine_fatal(
+                                    &gpu,
+                                    &encoder,
+                                    "encoder stage_slot failed",
+                                    &error,
                                 );
-                                if accepted {
-                                    if force {
-                                        output.force_keyframe.store(false, Ordering::Release);
-                                    }
-                                    last_submitted = Some(pts);
-                                    retained = Some(converted);
-                                } else {
-                                    snapshot.encoder_pressure_drops += 1;
-                                }
+                                return Err(error);
+                            }
+                            if let Err(error) = pending_wgc.kick_back(&gpu) {
+                                already_quarantined |= log_and_quarantine_wgc_failure(
+                                    &gpu,
+                                    &encoder,
+                                    &pending_wgc,
+                                    current_mode,
+                                    output,
+                                    "WGC post-stage kick_back failed",
+                                    &error,
+                                );
+                                return Err(error);
+                            }
+                            if let Some(preview) = preview_tap.as_mut() {
+                                preview.poll(&gpu);
                             }
                         } else if selected {
                             snapshot.encoder_pressure_drops += 1;
@@ -1393,86 +1425,62 @@ mod imp {
                     // 0.62's Type::from_abi maps null to Error::empty (code S_OK). A real
                     // failing HRESULT, including E_POINTER, remains fatal.
                     Err(error) if error.code().0 == 0 => {
-                        if let Some(nvenc) = encoder.as_nvenc() {
-                            if nvenc.has_retained() {
-                                if output.force_keyframe.load(Ordering::Acquire)
-                                    && nvenc.can_admit()
-                                {
-                                    let pts = sources::monotonic_us()?;
-                                    if last_submitted.is_none_or(|last| pts > last) {
-                                        match nvenc.encode_retained_keyframe(pts) {
-                                            Ok(true) => {
-                                                last_submitted = Some(pts);
-                                                output
-                                                    .force_keyframe
-                                                    .store(false, Ordering::Release);
-                                            }
-                                            Ok(false) => {}
-                                            Err(err) => {
-                                                already_quarantined |= log_and_quarantine_fatal(
-                                                    &gpu,
-                                                    &encoder,
-                                                    "NVENC retained keyframe recovery failed",
-                                                    &err,
-                                                );
-                                                return Err(err);
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if last_submitted.is_none()
-                                && now.duration_since(start) >= first_frame_timeout
-                            {
-                                let err = WindowsVideoError::Timeout;
-                                already_quarantined |= log_and_quarantine_fatal(
-                                    &gpu,
-                                    &encoder,
-                                    "NVENC startup timed out before first frame",
-                                    &err,
-                                );
-                                return Err(err);
-                            }
-
-                            if let Some(preview) = preview_tap.as_mut() {
-                                preview.poll(&gpu);
-                            }
-                            let preview_in_flight = preview_tap
-                                .as_ref()
-                                .is_some_and(LocalPreviewTap::has_in_flight_work);
-                            wait_for_nvenc_work(
-                                &capture,
-                                control_event,
-                                nvenc,
-                                &pending_wgc,
-                                pool_frames,
-                                preview_in_flight,
-                            );
-                        } else {
-                            if let Some(texture) = retained.as_ref() {
-                                if output.force_keyframe.load(Ordering::Acquire)
-                                    && encoder.can_admit()
-                                {
-                                    // Explicit recovery only: sample the same QPC clock as WGC.
-                                    // Normal admission never repeats an image or manufactures
-                                    // source timestamps.
-                                    let pts = sources::monotonic_us()?;
-                                    if last_submitted.is_none_or(|last| pts > last)
-                                        && encoder.encode(texture, pts, true)?
-                                    {
+                        try_flush_staged(
+                            &gpu,
+                            &encoder,
+                            output,
+                            snapshot,
+                            options.max_fps,
+                            &mut last_submitted,
+                            &mut staged_handoffs,
+                            &mut already_quarantined,
+                        )?;
+                        if !encoder.has_staged()
+                            && encoder.has_retained()
+                            && output.force_keyframe.load(Ordering::Acquire)
+                            && encoder.can_admit()
+                        {
+                            // Explicit recovery only: sample the same QPC clock as WGC.
+                            // Normal admission never repeats an image or manufactures source
+                            // timestamps.
+                            let pts = sources::monotonic_us()?;
+                            if last_submitted.is_none_or(|last| pts > last) {
+                                match encoder.encode_retained_keyframe(pts) {
+                                    Ok(true) => {
                                         last_submitted = Some(pts);
                                         output.force_keyframe.store(false, Ordering::Release);
                                     }
+                                    Ok(false) => {}
+                                    Err(err) => {
+                                        already_quarantined |= log_and_quarantine_fatal(
+                                            &gpu,
+                                            &encoder,
+                                            "encoder retained keyframe recovery failed",
+                                            &err,
+                                        );
+                                        return Err(err);
+                                    }
                                 }
-                            } else if last_submitted.is_none()
-                                && now.duration_since(start) > first_frame_timeout
-                            {
-                                // Only enforce the startup timeout before the first submitted
-                                // frame; `retained` is intentionally cleared across display
-                                // color-mode transitions.
-                                return Err(WindowsVideoError::Timeout);
                             }
-                            std::thread::sleep(Duration::from_millis(2));
                         }
+
+                        if let Some(preview) = preview_tap.as_mut() {
+                            preview.poll(&gpu);
+                        }
+                        let preview_in_flight = preview_tap
+                            .as_ref()
+                            .is_some_and(LocalPreviewTap::has_in_flight_work);
+                        let preview_control_handle = preview_tap
+                            .as_ref()
+                            .and_then(LocalPreviewTap::control_wait_handle);
+                        wait_for_capture_work(
+                            &capture,
+                            control_event,
+                            &encoder,
+                            &pending_wgc,
+                            preview_in_flight,
+                            preview_control_handle,
+                        );
                     }
                     Err(error) => {
                         let converted = WindowsVideoError::from(error);
@@ -1495,6 +1503,7 @@ mod imp {
         if let Some(tap) = preview_tap.take() {
             *local_preview = tap.into_channel();
         }
+        let _ = encoder.clear_staged();
 
         let outcome = match loop_result {
             Ok(()) => CaptureLoopOutcome::Stopped,
@@ -1514,6 +1523,120 @@ mod imp {
         )
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "capture-loop helper threads GPU/encoder quarantine, keyframe flag, timing, and staged handoff counters"
+    )]
+    fn try_flush_staged(
+        gpu: &Gpu,
+        encoder: &Encoder,
+        output: &EncoderOutput<WindowsVideoError>,
+        snapshot: &mut WindowsCaptureSnapshot,
+        max_fps: u16,
+        last_submitted: &mut Option<u64>,
+        staged_handoffs: &mut u64,
+        already_quarantined: &mut bool,
+    ) -> Result<(), WindowsVideoError> {
+        if !encoder.can_flush_staged() {
+            return Ok(());
+        }
+        let force = output.force_keyframe.load(Ordering::Acquire);
+        let submit_started = Instant::now();
+        let flushed = match encoder.flush_staged(force) {
+            Ok(flushed) => flushed,
+            Err(error) => {
+                *already_quarantined |=
+                    log_and_quarantine_fatal(gpu, encoder, "encoder flush_staged failed", &error);
+                return Err(error);
+            }
+        };
+        record_timing(
+            &mut snapshot.encoder_submit,
+            submit_started.elapsed(),
+            max_fps,
+        );
+        if let Some(flushed_pts) = flushed {
+            if force {
+                output.force_keyframe.store(false, Ordering::Release);
+            }
+            *last_submitted = Some(flushed_pts);
+            *staged_handoffs = staged_handoffs.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared zero-copy WGC frame conversion + preview tap helper used by both direct submit and 1-deep staged handoff"
+    )]
+    fn convert_wgc_frame_to_slot(
+        gpu: &Gpu,
+        encoder: &Encoder,
+        converter: &mut Converter,
+        pending_wgc: &mut PendingWgcFrames,
+        preview_tap: &mut Option<LocalPreviewTap>,
+        frame: Frame,
+        texture: &ID3D11Texture2D,
+        source: ScreenShareSource,
+        source_size: VideoResolution,
+        resolution: VideoResolution,
+        current_mode: DisplayColorMode,
+        pts: u64,
+        max_fps: u16,
+        snapshot: &mut WindowsCaptureSnapshot,
+        already_quarantined: &mut bool,
+    ) -> Result<Option<usize>, WindowsVideoError> {
+        let query = pending_wgc.take_query(gpu)?;
+        if !current_mode.uses_fp16()
+            && let Some(preview) = preview_tap.as_mut()
+        {
+            // SDR: run preview blit reading WGC `texture` BEFORE `convert_into_free_slot` so the
+            // single `End(&query)` + `Flush()` fences BOTH NV12 encode and preview before
+            // `Direct3D11CaptureFrame` closes.
+            preview.submit_bgra(gpu, texture, source_size, pts, false);
+        }
+        let conversion_started = Instant::now();
+        let slot_opt = match encoder.convert_into_free_slot(
+            gpu,
+            converter,
+            texture,
+            source,
+            current_mode,
+            Some(&query),
+        ) {
+            Ok(slot_opt) => slot_opt,
+            Err(error) => {
+                // Drop error-tainted queries instead of recycling them.
+                *already_quarantined |=
+                    log_and_quarantine_fatal(gpu, encoder, "async NV12 conversion failed", &error);
+                return Err(error);
+            }
+        };
+        let Some(slot_idx) = slot_opt else {
+            // Stale pre-Recreate format returned before `End(query)` ran.
+            pending_wgc.return_query(query);
+            return Ok(None);
+        };
+        // Retain the WGC frame until its GPU event query signals completion; push BEFORE
+        // submit/stage so a subsequent error never drops an un-fenced frame.
+        pending_wgc.push(frame, query);
+        if current_mode.uses_fp16()
+            && let Some(preview) = preview_tap.as_mut()
+            && let Some(tonemapped) = converter.tonemapped_bgra()
+        {
+            // HDR/WCG: tap the already-tonemapped BGRA8 sRGB output of `HdrToneMapper` on the same
+            // immediate context (zero duplicate tone-mapping, OBS-parity SDR colors).
+            preview.submit_bgra(gpu, tonemapped, resolution, pts, true);
+        }
+        record_timing(
+            &mut snapshot.gpu_conversion,
+            conversion_started.elapsed(),
+            max_fps,
+        );
+        snapshot.conversions += 1;
+        Ok(Some(slot_idx))
+    }
+
     enum CaptureLoopOutcome {
         Stopped,
         Failed {
@@ -1522,40 +1645,49 @@ mod imp {
         },
     }
 
-    fn wait_for_nvenc_work(
+    fn wait_for_capture_work(
         capture: &Capture,
         control_event: &Win32Event,
-        nvenc: &NvencD3D11Encoder,
+        encoder: &Encoder,
         pending_wgc: &PendingWgcFrames,
-        pool_frames: i32,
         preview_in_flight: bool,
+        preview_control_handle: Option<HANDLE>,
     ) {
-        let nvenc_event = nvenc.oldest_async_event();
-        let wgc_near_full = pending_wgc.len() >= (pool_frames as usize).saturating_sub(1);
-        let wait_ms = if preview_in_flight
-            || (!pending_wgc.is_empty() && (nvenc_event.is_none() || wgc_near_full))
-            || (nvenc.has_pending() && !nvenc.is_async_enabled())
+        let enc_event = encoder.wakeup_event();
+        let wgc_near_full = pending_wgc.len() >= (WGC_POOL_FRAMES as usize).saturating_sub(1);
+        let wait_ms =
+            if preview_in_flight || (encoder.has_staged() && !encoder.is_async_event_driven()) {
+                1
+            } else if (!pending_wgc.is_empty() && (enc_event.is_none() || wgc_near_full))
+                || (encoder.has_pending() && !encoder.is_async_event_driven())
+            {
+                2
+            } else {
+                16
+            };
+
+        let mut handles = [HANDLE::default(); 4];
+        let mut count = 0;
+        handles[count] = capture.frame_arrived_event.handle();
+        count += 1;
+        handles[count] = control_event.handle();
+        count += 1;
+        if let Some(handle) = enc_event
+            && !handle.is_invalid()
         {
-            2
-        } else {
-            16
-        };
-        if let Some(nvenc_event) = nvenc_event {
-            let handles = [
-                capture.frame_arrived_event.handle(),
-                control_event.handle(),
-                nvenc_event,
-            ];
-            // SAFETY: all three event handles remain live across the bounded wait.
-            unsafe {
-                let _ = WaitForMultipleObjects(&handles, false, wait_ms);
-            }
-        } else {
-            let handles = [capture.frame_arrived_event.handle(), control_event.handle()];
-            // SAFETY: both event handles remain live across the bounded wait.
-            unsafe {
-                let _ = WaitForMultipleObjects(&handles, false, wait_ms);
-            }
+            handles[count] = handle;
+            count += 1;
+        }
+        if let Some(handle) = preview_control_handle
+            && !handle.is_invalid()
+        {
+            handles[count] = handle;
+            count += 1;
+        }
+        // SAFETY: all `count` handles in `handles[..count]` are live Win32 waitable handles owned
+        // by `capture`, `control_event`, `encoder`, or `preview_tap` across this bounded wait.
+        unsafe {
+            let _ = WaitForMultipleObjects(&handles[..count], false, wait_ms);
         }
     }
 
@@ -1576,7 +1708,7 @@ mod imp {
                 in_flight_wgc = pending_wgc.len(),
                 oldest_age_ms = ?pending_wgc.oldest_age_ms(),
                 color_mode = ?color_mode,
-                nvenc_pending = output.stats.pending.load(Ordering::Acquire),
+                encoder_pending = output.stats.pending.load(Ordering::Acquire),
                 error = %drain_err,
                 "{stage}"
             );
@@ -1743,7 +1875,7 @@ mod imp {
             in_flight_wgc = pending_wgc.len(),
             oldest_age_ms = ?pending_wgc.oldest_age_ms(),
             color_mode = ?color_mode,
-            nvenc_pending = output.stats.pending.load(Ordering::Acquire),
+            encoder_pending = output.stats.pending.load(Ordering::Acquire),
             error = %error,
             "{stage}"
         );
@@ -1785,6 +1917,8 @@ mod imp {
         prev_conversions: u64,
         prev_encoded: u64,
         prev_delivery_drops: u64,
+        prev_staged_handoffs: u64,
+        prev_staged_supersedes: u64,
         prev_gpu_conversion: ScreenShareStageTiming,
         prev_encoder_submit: ScreenShareStageTiming,
         prev_encoder_poll: ScreenShareStageTiming,
@@ -1801,6 +1935,8 @@ mod imp {
                 prev_conversions: 0,
                 prev_encoded: 0,
                 prev_delivery_drops: 0,
+                prev_staged_handoffs: 0,
+                prev_staged_supersedes: 0,
                 prev_gpu_conversion: ScreenShareStageTiming::default(),
                 prev_encoder_submit: ScreenShareStageTiming::default(),
                 prev_encoder_poll: ScreenShareStageTiming::default(),
@@ -1813,6 +1949,8 @@ mod imp {
             now: Instant,
             snapshot: &WindowsCaptureSnapshot,
             pending_wgc: usize,
+            total_staged_handoffs: u64,
+            total_staged_supersedes: u64,
         ) {
             if now.duration_since(self.last_logged_at) < PERIODIC_TELEMETRY_LOG_INTERVAL {
                 return;
@@ -1829,6 +1967,9 @@ mod imp {
             let delivery_drops = snapshot
                 .delivery_drops
                 .saturating_sub(self.prev_delivery_drops);
+            let staged_handoffs = total_staged_handoffs.saturating_sub(self.prev_staged_handoffs);
+            let staged_supersedes =
+                total_staged_supersedes.saturating_sub(self.prev_staged_supersedes);
 
             let gpu_conversion_avg_us =
                 stage_window_avg_us(snapshot.gpu_conversion, self.prev_gpu_conversion);
@@ -1845,6 +1986,8 @@ mod imp {
                 conversions,
                 encoded,
                 delivery_drops,
+                staged_handoffs,
+                staged_supersedes,
                 gpu_conversion_avg_us,
                 gpu_conversion_max_us = snapshot.gpu_conversion.max_us,
                 encoder_submit_avg_us,
@@ -1865,6 +2008,8 @@ mod imp {
             self.prev_conversions = snapshot.conversions;
             self.prev_encoded = snapshot.encoded;
             self.prev_delivery_drops = snapshot.delivery_drops;
+            self.prev_staged_handoffs = total_staged_handoffs;
+            self.prev_staged_supersedes = total_staged_supersedes;
             self.prev_gpu_conversion = snapshot.gpu_conversion;
             self.prev_encoder_submit = snapshot.encoder_submit;
             self.prev_encoder_poll = snapshot.encoder_poll;
@@ -1934,8 +2079,10 @@ mod tests {
             startup_first_frame_timeout(plan),
             OPTIMUS_CROSS_ADAPTER_FIRST_FRAME_TIMEOUT
         );
+        assert!(should_defer_encoder_announcement(plan));
 
-        // Same-adapter monitor on dGPU keeps standard 5 s startup timeout.
+        // Same-adapter monitor on dGPU keeps standard 5 s startup timeout, and still defers
+        // encoder announcement until the first encoded frame whenever MF fallback is allowed.
         let same_gpu_plan = plan_capture_backend(
             WindowsEncoderPreference::Auto,
             VideoCodec::H264,
@@ -1957,6 +2104,26 @@ mod tests {
             startup_first_frame_timeout(same_gpu_plan),
             STARTUP_FIRST_FRAME_TIMEOUT
         );
+        assert!(should_defer_encoder_announcement(same_gpu_plan));
+
+        // Forced NVENC (no MF fallback) and direct Media Foundation announce immediately.
+        assert!(!should_defer_encoder_announcement(
+            CaptureBackendPlan::Nvenc {
+                adapter_luid: dgpu.luid,
+                cross_adapter: true,
+                allow_mf_fallback: false,
+            }
+        ));
+        assert!(!should_defer_encoder_announcement(
+            CaptureBackendPlan::Nvenc {
+                adapter_luid: dgpu.luid,
+                cross_adapter: false,
+                allow_mf_fallback: false,
+            }
+        ));
+        assert!(!should_defer_encoder_announcement(
+            CaptureBackendPlan::MediaFoundation
+        ));
     }
 
     #[test]
@@ -2661,5 +2828,311 @@ mod tests {
         assert!(edge.is_empty());
         assert_eq!(*dropped.borrow(), vec![4]);
         assert_eq!(edge_sleeps, 5);
+    }
+
+    #[derive(Debug)]
+    struct SimSubmitted {
+        pts_us: u64,
+        submitted_at_us: u64,
+        keyframe: bool,
+        from_staged: bool,
+    }
+
+    /// Pure-Rust discrete-event simulator modeling the capture loop's `SourceFrameAdmission` +
+    /// 1-deep MFT short-interval staged handoff contract (including latest-wins supersession,
+    /// static-tail flush, `force_keyframe` precedence over `retained`, and color-mode clear).
+    struct OneDeepMftSimulator {
+        encode_time_us: u64,
+        fps_millihertz: u32,
+        admission: tungstn_media::admission::SourceFrameAdmission,
+        input_credits: u32,
+        mft_free_at_us: Option<u64>,
+        staged: Option<(u64, u64)>, // (pts_us, staged_at_us)
+        retained: Option<u64>,
+        last_submitted: Option<u64>,
+        force_keyframe: bool,
+        submitted: Vec<SimSubmitted>,
+        admission_skips: u64,
+        encoder_pressure_drops: u64,
+        staged_handoffs: u64,
+        staged_supersedes: u64,
+        max_staged_depth: usize,
+        max_handoff_wait_us: u64,
+    }
+
+    impl OneDeepMftSimulator {
+        fn new(encode_time_us: u64, fps_millihertz: u32) -> Self {
+            Self {
+                encode_time_us,
+                fps_millihertz,
+                admission: tungstn_media::admission::SourceFrameAdmission::default(),
+                input_credits: 1,
+                mft_free_at_us: None,
+                staged: None,
+                retained: None,
+                last_submitted: None,
+                force_keyframe: false,
+                submitted: Vec::new(),
+                admission_skips: 0,
+                encoder_pressure_drops: 0,
+                staged_handoffs: 0,
+                staged_supersedes: 0,
+                max_staged_depth: 0,
+                max_handoff_wait_us: 0,
+            }
+        }
+
+        fn advance_mft_to(&mut self, now_us: u64) {
+            if let Some(done_at) = self.mft_free_at_us
+                && now_us >= done_at
+            {
+                self.mft_free_at_us = None;
+                self.input_credits = 1;
+                // Wakeup fires immediately at `done_at` -> flush staged before any later arrival.
+                self.try_flush_staged(done_at);
+            }
+        }
+
+        fn try_flush_staged(&mut self, now_us: u64) -> bool {
+            if self.input_credits == 0 {
+                return false;
+            }
+            let Some((pts_us, staged_at_us)) = self.staged.take() else {
+                return false;
+            };
+            let keyframe = self.force_keyframe;
+            self.force_keyframe = false;
+            self.input_credits = 0;
+            self.mft_free_at_us = Some(now_us + self.encode_time_us);
+            self.last_submitted = Some(pts_us);
+            self.retained = Some(pts_us);
+            self.staged_handoffs += 1;
+            self.max_handoff_wait_us = self
+                .max_handoff_wait_us
+                .max(now_us.saturating_sub(staged_at_us));
+            self.submitted.push(SimSubmitted {
+                pts_us,
+                submitted_at_us: now_us,
+                keyframe,
+                from_staged: true,
+            });
+            true
+        }
+
+        fn on_wgc_frame(&mut self, arrival_us: u64) {
+            self.advance_mft_to(arrival_us);
+            let last_admitted_pts = self.staged.map(|(pts, _)| pts).or(self.last_submitted);
+            let selected =
+                self.admission
+                    .select(arrival_us, last_admitted_pts, self.fps_millihertz);
+            if !selected {
+                self.admission_skips += 1;
+                return;
+            }
+            if self.staged.is_some() && self.input_credits > 0 {
+                self.try_flush_staged(arrival_us);
+            }
+            if self.staged.is_none() && self.input_credits > 0 {
+                let keyframe = self.force_keyframe;
+                self.force_keyframe = false;
+                self.input_credits = 0;
+                self.mft_free_at_us = Some(arrival_us + self.encode_time_us);
+                self.last_submitted = Some(arrival_us);
+                self.retained = Some(arrival_us);
+                self.submitted.push(SimSubmitted {
+                    pts_us: arrival_us,
+                    submitted_at_us: arrival_us,
+                    keyframe,
+                    from_staged: false,
+                });
+            } else {
+                // 1-deep stage (latest-wins supersession under sustained overload).
+                if self.staged.take().is_some() {
+                    self.encoder_pressure_drops += 1;
+                    self.staged_supersedes += 1;
+                }
+                self.staged = Some((arrival_us, arrival_us));
+                self.max_staged_depth = self.max_staged_depth.max(1);
+            }
+        }
+
+        fn on_idle_tick(&mut self, now_us: u64) {
+            self.advance_mft_to(now_us);
+            self.try_flush_staged(now_us);
+            if self.staged.is_none()
+                && self.retained.is_some()
+                && self.force_keyframe
+                && self.input_credits > 0
+                && self.last_submitted.is_none_or(|last| now_us > last)
+            {
+                self.force_keyframe = false;
+                self.input_credits = 0;
+                self.mft_free_at_us = Some(now_us + self.encode_time_us);
+                self.last_submitted = Some(now_us);
+                self.submitted.push(SimSubmitted {
+                    pts_us: now_us,
+                    submitted_at_us: now_us,
+                    keyframe: true,
+                    from_staged: false,
+                });
+            }
+        }
+
+        fn on_color_mode_transition(
+            &mut self,
+            previous: DisplayColorMode,
+            next: DisplayColorMode,
+            snapshot: &mut WindowsCaptureSnapshot,
+        ) {
+            let transition = ColorModeTransition::plan(previous, next, snapshot.hdr_active);
+            if transition.recreate_pool || transition.clear_retained {
+                self.staged = None;
+            }
+            if transition.clear_retained {
+                self.retained = None;
+            }
+            transition.apply_snapshot(next, snapshot);
+        }
+    }
+
+    #[test]
+    fn staged_handoff_eliminates_short_interval_drops_across_refresh_rates() {
+        for encode_time_us in [13_500_u64, 15_500] {
+            for refresh_hz in [160_u64, 144, 90, 75] {
+                let mut sim = OneDeepMftSimulator::new(encode_time_us, 60_000);
+                let total_duration_us = 3_000_000_u64;
+                let total_ticks = (total_duration_us * refresh_hz) / 1_000_000;
+                let mut source_pts = std::collections::HashSet::new();
+
+                for tick in 0..total_ticks {
+                    let pts_us = 1_000_000 + (tick * 1_000_000 + refresh_hz / 2) / refresh_hz;
+                    source_pts.insert(pts_us);
+                    sim.on_wgc_frame(pts_us);
+                }
+                // Let the final staged frame (if any) flush after the 3.0 s burst.
+                sim.on_idle_tick(1_000_000 + total_duration_us + encode_time_us * 2);
+
+                assert_eq!(
+                    sim.encoder_pressure_drops, 0,
+                    "expected 0 drops at {refresh_hz} Hz -> 60 Hz with T_enc={encode_time_us} us"
+                );
+                assert_eq!(sim.staged_supersedes, 0);
+                // At 144 Hz, the shortest selected interval is 2/144 s = 13_889 us, so T_enc = 13.5 ms
+                // finishes before every arrival; all other (refresh_hz, T_enc) pairs require staging.
+                let min_interval_us = match refresh_hz {
+                    160 => 12_500,
+                    144 => 13_889,
+                    90 => 11_111,
+                    75 => 13_333,
+                    _ => unreachable!(),
+                };
+                if encode_time_us > min_interval_us {
+                    assert!(
+                        sim.staged_handoffs > 0,
+                        "expected staged handoffs to bridge short intervals at {refresh_hz} Hz -> 60 Hz (T_enc={encode_time_us} us)"
+                    );
+                } else {
+                    assert_eq!(sim.staged_handoffs, 0);
+                }
+                assert!(
+                    sim.submitted.len() >= 179,
+                    "expected ~180 frames over 3.0 s at {refresh_hz} Hz, got {}",
+                    sim.submitted.len()
+                );
+                assert!(
+                    sim.max_handoff_wait_us <= encode_time_us,
+                    "handoff wait {} us exceeded encode_time {} us at {refresh_hz} Hz",
+                    sim.max_handoff_wait_us,
+                    encode_time_us
+                );
+                assert!(sim.staged.is_none());
+
+                for entry in &sim.submitted {
+                    assert!(
+                        source_pts.contains(&entry.pts_us),
+                        "submitted PTS {} must be an original source timestamp",
+                        entry.pts_us
+                    );
+                }
+                for pair in sim.submitted.windows(2) {
+                    assert!(
+                        pair[1].pts_us > pair[0].pts_us,
+                        "submitted PTS must strictly increase at {refresh_hz} Hz"
+                    );
+                    assert!(
+                        pair[1].submitted_at_us >= pair[0].submitted_at_us + encode_time_us,
+                        "1-deep MFT submissions must be spaced by at least T_enc"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn staged_handoff_overload_supersession_static_tail_keyframe_and_color_transition() {
+        // 1. Sustained overload (T_enc = 40 ms @ 160 Hz -> 60 Hz): bounded depth <= 1, supersession
+        //    accounting, monotonic original PTS, and static-tail preservation.
+        let mut sim = OneDeepMftSimulator::new(40_000, 60_000);
+        let mut last_selected_pts = 0_u64;
+        for tick in 0..80_u64 {
+            let pts_us = 1_000_000 + tick * 6_250;
+            let prev_skips = sim.admission_skips;
+            sim.on_wgc_frame(pts_us);
+            if sim.admission_skips == prev_skips {
+                last_selected_pts = pts_us;
+            }
+        }
+        assert!(sim.staged_supersedes > 0);
+        assert_eq!(sim.encoder_pressure_drops, sim.staged_supersedes);
+        assert_eq!(sim.max_staged_depth, 1);
+        assert!(
+            sim.staged.is_some(),
+            "latest selected frame should remain staged at end of overload burst"
+        );
+        // Source goes static: MFT completion must flush the final staged frame so viewer sees it.
+        sim.on_idle_tick(1_000_000 + 80 * 6_250 + 50_000);
+        assert!(sim.staged.is_none());
+        assert_eq!(
+            sim.submitted.last().map(|s| s.pts_us),
+            Some(last_selected_pts),
+            "static-tail preservation must flush the freshest staged frame"
+        );
+        for pair in sim.submitted.windows(2) {
+            assert!(pair[1].pts_us > pair[0].pts_us);
+        }
+
+        // 2. `force_keyframe` precedence: fresher staged frame takes priority over stale retained.
+        let mut kf_sim = OneDeepMftSimulator::new(15_000, 60_000);
+        kf_sim.on_wgc_frame(1_000_000); // submitted immediately; MFT busy until 1_015_000.
+        kf_sim.on_wgc_frame(1_012_500); // short interval -> staged (pts = 1_012_500).
+        assert_eq!(kf_sim.staged.map(|(pts, _)| pts), Some(1_012_500));
+        kf_sim.force_keyframe = true;
+        // Idle tick before MFT finishes must NOT emit a stale retained keyframe while staged exists.
+        kf_sim.on_idle_tick(1_013_000);
+        assert_eq!(kf_sim.submitted.len(), 1);
+        assert!(kf_sim.force_keyframe);
+        // When MFT finishes at 1_015_000, the fresher staged frame flushes WITH keyframe=true!
+        kf_sim.on_idle_tick(1_015_000);
+        assert_eq!(kf_sim.submitted.len(), 2);
+        let flushed = &kf_sim.submitted[1];
+        assert_eq!(flushed.pts_us, 1_012_500);
+        assert!(flushed.keyframe);
+        assert!(flushed.from_staged);
+        assert!(!kf_sim.force_keyframe);
+
+        // 3. `ColorModeTransition` clears staged SDR frame so it is never flushed into HDR mode.
+        let mut cm_sim = OneDeepMftSimulator::new(15_000, 60_000);
+        let mut snapshot = WindowsCaptureSnapshot::default();
+        cm_sim.on_wgc_frame(2_000_000); // submitted SDR; MFT busy until 2_015_000.
+        cm_sim.on_wgc_frame(2_012_500); // staged SDR frame.
+        assert_eq!(cm_sim.staged.map(|(pts, _)| pts), Some(2_012_500));
+        cm_sim.on_color_mode_transition(DisplayColorMode::Sdr, HDR_200, &mut snapshot);
+        assert!(cm_sim.staged.is_none());
+        assert!(cm_sim.retained.is_none());
+        assert!(snapshot.hdr_active);
+        assert_eq!(snapshot.hdr_transitions, 1);
+        // When MFT credit returns at 2_015_000, the cleared SDR frame must NOT be flushed.
+        cm_sim.on_idle_tick(2_015_000);
+        assert_eq!(cm_sim.submitted.len(), 1);
     }
 }

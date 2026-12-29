@@ -7,7 +7,7 @@
 //! when `TUNGSTN_NVENC_AV1=1`, falling back per codec to Media Foundation hardware MFT.
 #![allow(
     unsafe_code,
-    reason = "audited upload of bounded synthetic probe pixels to D3D11"
+    reason = "audited upload of bounded synthetic probe pixels to D3D11 and bounded Win32 event waits"
 )]
 use crate::{
     WindowsVideoError,
@@ -35,7 +35,10 @@ use tungstn_media::{
 use tungstn_nvenc::{NvencCapabilities, av1_opt_in_enabled};
 use windows::{
     Graphics::Capture::GraphicsCaptureSession,
-    Win32::Graphics::{Direct3D11::ID3D11Texture2D, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM},
+    Win32::{
+        Graphics::{Direct3D11::ID3D11Texture2D, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM},
+        System::Threading::WaitForSingleObject,
+    },
 };
 
 #[derive(Default, Debug)]
@@ -386,8 +389,8 @@ fn upload_probe_bgra_texture(
     let texture = gpu.texture(resolution, DXGI_FORMAT_B8G8R8A8_UNORM)?;
     // SAFETY: `pixels` holds `row_pitch * height` tightly packed BGRA8 bytes covering every texel
     // of `texture` (`resolution`). `UpdateSubresource` copies the data before returning; both
-    // NVENC (event query) and MF (`gpu.wait`) fence conversion completion before the probe frame
-    // finishes.
+    // NVENC and Media Foundation fence conversion completion with `D3D11_QUERY_EVENT` before the
+    // probe frame finishes.
     unsafe {
         gpu.context
             .UpdateSubresource(&texture, 0, None, pixels.as_ptr().cast(), row_pitch, 0);
@@ -395,41 +398,57 @@ fn upload_probe_bgra_texture(
     Ok(texture)
 }
 
-fn probe_nvenc_frame(
+fn wait_probe_step(encoder: &Encoder) {
+    if let Some(handle) = encoder.wakeup_event()
+        && !handle.is_invalid()
+    {
+        // SAFETY: `handle` is owned by `encoder` for the duration of this bounded 1 ms wait.
+        unsafe {
+            let _ = WaitForSingleObject(handle, 1);
+        }
+    } else {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn probe_frame(
     ctx: &mut ProbeContext<'_>,
-    nvenc: &NvencD3D11Encoder,
+    encoder: &Encoder,
     texture: &ID3D11Texture2D,
     timestamp: u64,
     force_keyframe: bool,
 ) -> Result<EncodedAccessUnit, WindowsVideoError> {
     let deadline = Instant::now() + Duration::from_secs(2);
-    nvenc.poll()?;
-    while !nvenc.can_admit() {
-        nvenc.poll()?;
-        if nvenc.can_admit() {
+    // Media Foundation starts with 0 input credits until the initial METransformNeedInput arrives,
+    // so poll/wait up to deadline until the encoder can admit the probe frame.
+    encoder.poll()?;
+    while !encoder.can_admit() {
+        encoder.poll()?;
+        if encoder.can_admit() {
             break;
         }
         if Instant::now() >= deadline {
-            nvenc.mark_poisoned();
+            encoder.mark_poisoned();
             return Err(WindowsVideoError::Timeout);
         }
-        std::thread::sleep(Duration::from_millis(1));
+        wait_probe_step(encoder);
     }
 
     let query = ctx.gpu.create_event_query()?;
-    let slot_idx = nvenc
+    let slot_idx = encoder
         .convert_sdr_into_free_slot(ctx.gpu, &ctx.converter, texture, Some(&query))?
         .ok_or(WindowsVideoError::EncoderUnavailable)?;
-    if !nvenc.submit_slot(slot_idx, timestamp, force_keyframe)? {
+    if !encoder.submit_slot(slot_idx, timestamp, force_keyframe)? {
         return Err(WindowsVideoError::EncoderUnavailable);
     }
     let mut query_done = ctx.gpu.poll_event_query(&query)?;
 
-    // No extra input to unstick first-frame buffering. Also gates D3D11_QUERY_EVENT retirement
-    // on the same zero-copy async conversion path used by live WGC capture.
+    // No extra input to unstick first-frame buffering. This is also the quiet-source gate, and
+    // gates D3D11_QUERY_EVENT retirement on the exact zero-copy async conversion path used by live
+    // WGC capture for both NVENC and Media Foundation.
     let mut received = None;
     loop {
-        nvenc.poll()?;
+        encoder.poll()?;
         if !query_done {
             query_done = ctx.gpu.poll_event_query(&query)?;
         }
@@ -443,41 +462,10 @@ fn probe_nvenc_frame(
             return Ok(unit);
         }
         if Instant::now() >= deadline {
-            nvenc.mark_poisoned();
-            return Err(WindowsVideoError::Timeout);
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
-fn probe_mf_frame(
-    ctx: &mut ProbeContext<'_>,
-    encoder: &mut Encoder,
-    texture: &ID3D11Texture2D,
-    timestamp: u64,
-    force_keyframe: bool,
-) -> Result<EncodedAccessUnit, WindowsVideoError> {
-    let converted = ctx.converter.convert(ctx.gpu, texture)?;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !encoder.encode(&converted, timestamp, force_keyframe)? {
-        if Instant::now() >= deadline {
             encoder.mark_poisoned();
             return Err(WindowsVideoError::Timeout);
         }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    // No extra input to unstick first-frame buffering. This is also the quiet-source gate.
-    loop {
-        encoder.poll()?;
-        if let Ok(unit) = ctx.receiver.try_recv() {
-            ctx.validate_unit(&unit, timestamp, force_keyframe)?;
-            return Ok(unit);
-        }
-        if Instant::now() >= deadline {
-            encoder.mark_poisoned();
-            return Err(WindowsVideoError::Timeout);
-        }
-        std::thread::sleep(Duration::from_millis(1));
+        wait_probe_step(encoder);
     }
 }
 
@@ -494,9 +482,7 @@ fn run_four_frame_probe(
     require_stable_epoch: bool,
 ) -> Result<Vec<EncodedAccessUnit>, WindowsVideoError> {
     let converter = Converter::new(gpu, resolution, resolution)?;
-    if let Some(nvenc) = encoder.as_nvenc() {
-        nvenc.attach_converter_views(gpu, &converter)?;
-    }
+    encoder.attach_converter_views(gpu, &converter)?;
     let mut ctx = ProbeContext {
         gpu,
         converter,
@@ -516,11 +502,7 @@ fn run_four_frame_probe(
         let texture = upload_probe_bgra_texture(ctx.gpu, resolution, index)?;
         let timestamp = 1_000_000 + index as u64 * 33_333;
         let force_keyframe = index == 0 || index == 2;
-        let unit = if let Some(nvenc) = encoder.as_nvenc() {
-            probe_nvenc_frame(&mut ctx, nvenc, &texture, timestamp, force_keyframe)?
-        } else {
-            probe_mf_frame(&mut ctx, encoder, &texture, timestamp, force_keyframe)?
-        };
+        let unit = probe_frame(&mut ctx, encoder, &texture, timestamp, force_keyframe)?;
         units.push(unit);
         encoder.complete()?;
     }

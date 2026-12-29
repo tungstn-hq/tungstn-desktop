@@ -643,6 +643,8 @@ function presentPreviewFrame(
     frame.close();
     return;
   }
+  const hasPlayoutDeadline = Number.isFinite(renderDeadlineMs)
+    && Number.isFinite(decodeOutputMs);
   const decodeOutputEpochUs = Math.round(
     (performance.timeOrigin + decodeOutputMs) * 1_000,
   );
@@ -657,7 +659,7 @@ function presentPreviewFrame(
     const delivered = index === listeners.length - 1 ? frame : frame.clone();
     try {
       listener({
-        deadlineFallback: true,
+        deadlineFallback: !hasPlayoutDeadline,
         decodeOutputMonotonicUs: 0,
         decodeOutputEpochUs,
         decodeOutputWebrtcClockUs: 0,

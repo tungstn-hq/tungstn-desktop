@@ -18,7 +18,7 @@ import { BoundedPresentationPump, type PresentationPumpItem } from "./bounded-pr
 export { BoundedPresentationPump, type PresentationPumpItem } from "./bounded-presentation-pump";
 
 const MACH_SERVICE_PREFIX = "chat.tungstn.presenter.";
-const MAX_PRESENTATION_FRAMES_PER_TRACK = 2;
+const MAX_PRESENTATION_FRAMES_PER_TRACK = 3;
 const MAX_TRACK_PUMPS = 64;
 const WINDOWS_GPU_INFO_TIMEOUT_MS = 500;
 

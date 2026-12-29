@@ -142,6 +142,75 @@ describe("LocalPreviewDisplayCadence", () => {
     expect(cadence.onRefresh(3_000 / 120)).toBe(false);
     expect(cadence.onRefresh(4_000 / 120)).toBe(true);
   });
+
+  it("computes maxCadenceStepMs() accurately across 60/120/144/160/240 Hz at 60, 59.94, and 30 FPS", () => {
+    // Inactive or missing media interval returns null.
+    const unconfigured = new LocalPreviewDisplayCadence();
+    expect(unconfigured.maxCadenceStepMs()).toBeNull();
+    unconfigured.start();
+    expect(unconfigured.maxCadenceStepMs()).toBeNull();
+
+    // Active with configured rate but no observed display interval falls back to mediaIntervalMs.
+    const noDisplay = new LocalPreviewDisplayCadence(60_000);
+    expect(noDisplay.maxCadenceStepMs()).toBeNull();
+    noDisplay.start();
+    expect(noDisplay.maxCadenceStepMs()).toBeCloseTo(1_000 / 60, 6);
+    noDisplay.resetStream();
+    expect(noDisplay.maxCadenceStepMs()).toBeNull();
+
+    const cases: Array<{
+      displayHz: number;
+      rateMillihertz: number;
+      expectedTicks: number;
+    }> = [
+      // 60 FPS
+      { displayHz: 60, rateMillihertz: 60_000, expectedTicks: 1 },
+      { displayHz: 120, rateMillihertz: 60_000, expectedTicks: 2 },
+      { displayHz: 144, rateMillihertz: 60_000, expectedTicks: 3 },
+      { displayHz: 160, rateMillihertz: 60_000, expectedTicks: 3 },
+      { displayHz: 240, rateMillihertz: 60_000, expectedTicks: 4 },
+      // 59.94 FPS (fractional lock never snaps to integer)
+      { displayHz: 60, rateMillihertz: 59_940, expectedTicks: 2 },
+      { displayHz: 120, rateMillihertz: 59_940, expectedTicks: 3 },
+      { displayHz: 144, rateMillihertz: 59_940, expectedTicks: 3 },
+      { displayHz: 160, rateMillihertz: 59_940, expectedTicks: 3 },
+      { displayHz: 240, rateMillihertz: 59_940, expectedTicks: 5 },
+      // 30 FPS
+      { displayHz: 60, rateMillihertz: 30_000, expectedTicks: 2 },
+      { displayHz: 120, rateMillihertz: 30_000, expectedTicks: 4 },
+      { displayHz: 144, rateMillihertz: 30_000, expectedTicks: 5 },
+      { displayHz: 160, rateMillihertz: 30_000, expectedTicks: 6 },
+      { displayHz: 240, rateMillihertz: 30_000, expectedTicks: 8 },
+    ];
+
+    for (const { displayHz, rateMillihertz, expectedTicks } of cases) {
+      const cadence = new LocalPreviewDisplayCadence(rateMillihertz);
+      const displayIntervalMs = 1_000 / displayHz;
+      cadence.onRefresh(0);
+      cadence.start();
+      for (let tick = 1; tick <= 5; tick += 1) {
+        cadence.onRefresh(tick * displayIntervalMs);
+      }
+      expect(
+        cadence.maxCadenceStepMs(),
+        `display=${displayHz}Hz rate=${rateMillihertz}mHz`,
+      ).toBeCloseTo(expectedTicks * displayIntervalMs, 5);
+    }
+
+    // Media rate faster than display clamps refreshesPerFrame to >= 1.
+    const fasterThanDisplay = new LocalPreviewDisplayCadence(60_000);
+    fasterThanDisplay.onRefresh(0);
+    fasterThanDisplay.start();
+    fasterThanDisplay.onRefresh(1_000 / 30);
+    expect(fasterThanDisplay.maxCadenceStepMs()).toBeCloseTo(1_000 / 30, 5);
+
+    // Ratio above MAX_INTEGER_REFRESH_RATIO (16) uses ceil(refreshesPerFrame) * displayIntervalMs.
+    const veryLowFps = new LocalPreviewDisplayCadence(10_000);
+    veryLowFps.onRefresh(0);
+    veryLowFps.start();
+    veryLowFps.onRefresh(1_000 / 240);
+    expect(veryLowFps.maxCadenceStepMs()).toBeCloseTo(24 * (1_000 / 240), 5);
+  });
 });
 
 function presentationTicks(cadence: LocalPreviewDisplayCadence, refreshRate: number, count: number) {

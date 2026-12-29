@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Track } from "livekit-client";
 import type { NativeVoiceVideoTrack } from "../model/voice-types";
 import {
+  isLocalPreviewPresentationOverloaded,
   LocalPreviewAdaptiveThinner,
   NativeVideoCanvas,
   presentationSurfaceSize,
   type NativeVideoFrameSubscriber,
 } from "./native-video-canvas";
+import { LocalPreviewDisplayCadence } from "./local-preview-display-cadence";
 import type { NativePresentedVideoFrame } from "./native-video-frames";
 import type {
   NativeWebGpuPresenter,
@@ -819,5 +821,755 @@ describe("NativeVideoCanvas local 4K60 preview protections", () => {
     frameListener!(nextB.presented);
     expect(nextA.close).not.toHaveBeenCalled();
     expect(nextB.close).not.toHaveBeenCalled();
+  });
+});
+
+function installDeterministicRafClock(initialMs = 0) {
+  let nowMs = initialMs;
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+
+  const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+  const rafSpy = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+    const id = nextId++;
+    callbacks.set(id, cb);
+    return id;
+  });
+  const cancelSpy = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+    callbacks.delete(id);
+  });
+
+  return {
+    get now() {
+      return nowMs;
+    },
+    setNow(ms: number) {
+      nowMs = ms;
+    },
+    advance(deltaMs: number) {
+      nowMs += deltaMs;
+    },
+    tickAt(ms: number) {
+      nowMs = ms;
+      const pending = [...callbacks.entries()];
+      callbacks.clear();
+      for (const [, cb] of pending) {
+        cb(nowMs);
+      }
+    },
+    restore() {
+      callbacks.clear();
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    },
+  };
+}
+
+describe("isLocalPreviewPresentationOverloaded", () => {
+  it("ignores deadline lateness for unscheduled local and non-scheduled frames while catching slow draws", () => {
+    // Unscheduled Tier 0 native frame: huge queue/deadline lateness with fast draw is healthy.
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: true,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 50,
+      drawDurationMs: 2,
+      oneRefreshMs: 1_000 / 160,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(false);
+
+    // Exact media interval boundary is not slow (strictly greater than).
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: true,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 50,
+      drawDurationMs: 1_000_000 / 60_000,
+      oneRefreshMs: 1_000 / 160,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(false);
+
+    // Synchronous draw exceeding media interval (> 16.67 ms at 60 FPS) triggers overload.
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: true,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 0,
+      drawDurationMs: 17,
+      oneRefreshMs: 1_000 / 160,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(true);
+
+    // Thinned 30 FPS expands slow-draw threshold to 33.33 ms.
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: true,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 0,
+      drawDurationMs: 25,
+      oneRefreshMs: 1_000 / 160,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 30_000,
+    })).toBe(false);
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: true,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 0,
+      drawDurationMs: 34,
+      oneRefreshMs: 1_000 / 160,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 30_000,
+    })).toBe(true);
+
+    // Non-scheduled fallback frame (scheduledDeadline: false) also checks only slowDraw.
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: false,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 100,
+      drawDurationMs: 1,
+      oneRefreshMs: 1_000 / 240,
+      cadenceStepMs: 16.67,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(false);
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: false,
+      scheduledDeadline: false,
+      deadlineLatenessMs: 0,
+      drawDurationMs: 20,
+      oneRefreshMs: 1_000 / 240,
+      cadenceStepMs: 16.67,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(true);
+  });
+
+  it("uses cadenceStepMs + oneRefreshMs for scheduled WebCodecs frames across 60/120/144/160/240 Hz and thinned 30 Hz", () => {
+    for (const refreshHz of [60, 120, 144, 160, 240]) {
+      const oneRefreshMs = 1_000 / refreshHz;
+      for (const effectiveRateMillihertz of [60_000, 30_000]) {
+        const cadence = new LocalPreviewDisplayCadence(effectiveRateMillihertz);
+        cadence.onRefresh(0);
+        cadence.start();
+        for (let tick = 1; tick <= 5; tick += 1) {
+          cadence.onRefresh(tick * oneRefreshMs);
+        }
+        const cadenceStepMs = cadence.maxCadenceStepMs();
+        expect(cadenceStepMs).not.toBeNull();
+        const thresholdMs = cadenceStepMs! + oneRefreshMs;
+
+        expect(
+          isLocalPreviewPresentationOverloaded({
+            unscheduledLocal: false,
+            scheduledDeadline: true,
+            deadlineLatenessMs: thresholdMs - 0.01,
+            drawDurationMs: 1,
+            oneRefreshMs,
+            cadenceStepMs,
+            effectiveRateMillihertz,
+          }),
+          `below threshold ${refreshHz}Hz @ ${effectiveRateMillihertz}mHz`,
+        ).toBe(false);
+
+        expect(
+          isLocalPreviewPresentationOverloaded({
+            unscheduledLocal: false,
+            scheduledDeadline: true,
+            deadlineLatenessMs: thresholdMs + 0.01,
+            drawDurationMs: 1,
+            oneRefreshMs,
+            cadenceStepMs,
+            effectiveRateMillihertz,
+          }),
+          `above threshold ${refreshHz}Hz @ ${effectiveRateMillihertz}mHz`,
+        ).toBe(true);
+      }
+    }
+
+    // Without active cadence (cadenceStepMs: null), falls back to oneRefreshMs.
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: false,
+      scheduledDeadline: true,
+      deadlineLatenessMs: 6.25,
+      drawDurationMs: 1,
+      oneRefreshMs: 6.25,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(false);
+    expect(isLocalPreviewPresentationOverloaded({
+      unscheduledLocal: false,
+      scheduledDeadline: true,
+      deadlineLatenessMs: 6.3,
+      drawDurationMs: 1,
+      oneRefreshMs: 6.25,
+      cadenceStepMs: null,
+      effectiveRateMillihertz: 60_000,
+    })).toBe(true);
+  });
+
+  it("handles NaN, Infinity, negative, zero, and null inputs safely", () => {
+    for (const badRate of [null, 0, -60_000, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLocalPreviewPresentationOverloaded({
+        unscheduledLocal: true,
+        scheduledDeadline: false,
+        deadlineLatenessMs: 0,
+        drawDurationMs: 100,
+        oneRefreshMs: 6.25,
+        cadenceStepMs: null,
+        effectiveRateMillihertz: badRate,
+      })).toBe(false);
+    }
+    for (const badDraw of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLocalPreviewPresentationOverloaded({
+        unscheduledLocal: true,
+        scheduledDeadline: false,
+        deadlineLatenessMs: 0,
+        drawDurationMs: badDraw,
+        oneRefreshMs: 6.25,
+        cadenceStepMs: null,
+        effectiveRateMillihertz: 60_000,
+      })).toBe(false);
+    }
+    for (const badLateness of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLocalPreviewPresentationOverloaded({
+        unscheduledLocal: false,
+        scheduledDeadline: true,
+        deadlineLatenessMs: badLateness,
+        drawDurationMs: 1,
+        oneRefreshMs: 6.25,
+        cadenceStepMs: 18.75,
+        effectiveRateMillihertz: 60_000,
+      })).toBe(false);
+    }
+    for (const badRefresh of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLocalPreviewPresentationOverloaded({
+        unscheduledLocal: false,
+        scheduledDeadline: true,
+        deadlineLatenessMs: 100,
+        drawDurationMs: 1,
+        oneRefreshMs: badRefresh,
+        cadenceStepMs: 18.75,
+        effectiveRateMillihertz: 60_000,
+      })).toBe(false);
+    }
+    // Invalid cadenceStepMs falls back to oneRefreshMs threshold safely.
+    for (const badCadence of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLocalPreviewPresentationOverloaded({
+        unscheduledLocal: false,
+        scheduledDeadline: true,
+        deadlineLatenessMs: 10,
+        drawDurationMs: 1,
+        oneRefreshMs: 6.25,
+        cadenceStepMs: badCadence,
+        effectiveRateMillihertz: 60_000,
+      })).toBe(true);
+    }
+  });
+});
+
+describe("NativeVideoCanvas high-refresh local preview thinner & cadence", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  function makeLocalFrame(
+    index: number,
+    arrivalMs: number,
+    overrides: Partial<NativePresentedVideoFrame> = {},
+  ): {
+    presented: NativePresentedVideoFrame;
+    close: ReturnType<typeof vi.fn>;
+    releaseImportedTexture: ReturnType<typeof vi.fn>;
+  } {
+    const close = vi.fn();
+    const releaseImportedTexture = vi.fn();
+    const frame = {
+      close,
+      clone: vi.fn(),
+      codedHeight: 2160,
+      codedWidth: 3840,
+      displayHeight: 2160,
+      displayWidth: 3840,
+      timestamp: index * 16_667,
+    } as unknown as VideoFrame;
+    return {
+      close,
+      releaseImportedTexture,
+      presented: {
+        deadlineFallback: true,
+        decodeOutputEpochUs: Math.round(arrivalMs * 1_000),
+        decodeOutputMonotonicUs: 0,
+        decodeOutputWebrtcClockUs: 0,
+        electronDeliveryMeasurementUnavailable: true,
+        electronDeliveryUs: 0,
+        electronImportUs: 0,
+        electronQueueWaitUs: 0,
+        frame,
+        frameId: `frame-${index}`,
+        nativeBridgeElapsedUs: 0,
+        preparationDurationUs: 0,
+        preparationPath: "direct",
+        presentationEpoch: "tier0-1",
+        remainingRenderLeadUs: 0,
+        renderDeadlineEpochUs: Math.round(arrivalMs * 1_000),
+        renderDeadlineMs: arrivalMs,
+        renderLeadUs: 0,
+        rendererArrivalMs: arrivalMs,
+        releaseImportedTexture,
+        rotationDegrees: 0,
+        sourcePixelFormat: 0,
+        surfacePixelFormat: 0,
+        trackId: "screen_share",
+        webrtcRenderDeadlineUs: 0,
+        zeroCpuReadback: true,
+        ...overrides,
+      },
+    };
+  }
+
+  for (const refreshHz of [160, 240]) {
+    it(`presents all 120 Tier 0 frames on immediate next rAF with zero thinner drops at ${refreshHz} Hz`, async () => {
+      const clock = installDeterministicRafClock(0);
+      const refreshIntervalMs = 1_000 / refreshHz;
+      let frameListener: ((frame: NativePresentedVideoFrame) => void) | null = null;
+      const subscribeFrames: NativeVideoFrameSubscriber = (_trackId, listener) => {
+        frameListener = listener;
+        return () => { frameListener = null; };
+      };
+      const presentedIds: string[] = [];
+      const presenter: NativeWebGpuPresenter = {
+        checkHealth: vi.fn(async () => undefined),
+        dispose: vi.fn(),
+        lost: new Promise(() => undefined),
+        present: vi.fn((frame) => {
+          presentedIds.push(frame.frameId);
+          return "presented" as const;
+        }),
+      };
+      const createPresenter = vi.fn(async () => presenter);
+
+      try {
+        await act(async () => {
+          root.render(
+            <NativeVideoCanvas
+              createPresenter={createPresenter}
+              localPreviewFrameRateMillihertz={60_000}
+              subscribeFrames={subscribeFrames}
+              track={track("screen-1", "screen_share")}
+            />,
+          );
+          await Promise.resolve();
+        });
+        expect(frameListener).not.toBeNull();
+
+        // Warm up telemetry refresh estimator to exact display interval.
+        let rafMs = 0;
+        for (let tick = 1; tick <= 20; tick += 1) {
+          rafMs = tick * refreshIntervalMs;
+          clock.tickAt(rafMs);
+        }
+
+        const frameIntervalMs = 1_000 / 60;
+        for (let i = 0; i < 120; i += 1) {
+          // Deliver frame slightly after previous rAF, then advance to the very next rAF
+          // (including occasional > 1 refresh jitter to verify zero false-late thinning).
+          const arrivalMs = rafMs + 0.5;
+          clock.setNow(arrivalMs);
+          const item = makeLocalFrame(i, arrivalMs);
+          frameListener!(item.presented);
+
+          // Must never be dropped on arrival by the thinner.
+          expect(item.close).not.toHaveBeenCalled();
+          expect(item.releaseImportedTexture).not.toHaveBeenCalled();
+
+          // Very next rAF must present this exact frame immediately (bypassing display cadence).
+          const jitterMs = i % 3 === 0 ? 2.5 : 0;
+          rafMs = arrivalMs + refreshIntervalMs + jitterMs;
+          clock.tickAt(rafMs);
+
+          expect(presentedIds).toHaveLength(i + 1);
+          expect(presentedIds[i]).toBe(item.presented.frameId);
+          expect(item.close).toHaveBeenCalledOnce();
+          expect(item.releaseImportedTexture).toHaveBeenCalledOnce();
+
+          // Run remaining idle rAF ticks until the next 60 FPS frame arrival.
+          const nextFrameDueMs = arrivalMs + frameIntervalMs;
+          while (rafMs + refreshIntervalMs < nextFrameDueMs) {
+            rafMs += refreshIntervalMs;
+            clock.tickAt(rafMs);
+          }
+        }
+
+        expect(presentedIds).toHaveLength(120);
+      } finally {
+        clock.restore();
+      }
+    });
+  }
+
+  it("activates 2:1 thinning on 3 backpressured Tier 0 frames and recovers cleanly after 15s healthy at 160 Hz", async () => {
+    const clock = installDeterministicRafClock(0);
+    const refreshIntervalMs = 1_000 / 160;
+    let frameListener: ((frame: NativePresentedVideoFrame) => void) | null = null;
+    const subscribeFrames: NativeVideoFrameSubscriber = (_trackId, listener) => {
+      frameListener = listener;
+      return () => { frameListener = null; };
+    };
+    let backpressureRemaining = 3;
+    const present = vi.fn(() => {
+      if (backpressureRemaining > 0) {
+        backpressureRemaining -= 1;
+        return "backpressured" as const;
+      }
+      return "presented" as const;
+    });
+    const presenter: NativeWebGpuPresenter = {
+      checkHealth: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+      lost: new Promise(() => undefined),
+      present,
+    };
+    const createPresenter = vi.fn(async () => presenter);
+
+    try {
+      await act(async () => {
+        root.render(
+          <NativeVideoCanvas
+            createPresenter={createPresenter}
+            localPreviewFrameRateMillihertz={60_000}
+            subscribeFrames={subscribeFrames}
+            track={track("screen-1", "screen_share")}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      let rafMs = 0;
+      for (let tick = 1; tick <= 20; tick += 1) {
+        rafMs = tick * refreshIntervalMs;
+        clock.tickAt(rafMs);
+      }
+
+      const frameIntervalMs = 1_000 / 60;
+      let frameIndex = 0;
+      const sendAndPresentFrame = (waitMs = refreshIntervalMs + 2.5) => {
+        const arrivalMs = rafMs + 0.5;
+        clock.setNow(arrivalMs);
+        const item = makeLocalFrame(frameIndex++, arrivalMs);
+        frameListener!(item.presented);
+        const droppedOnArrival = item.close.mock.calls.length > 0;
+        rafMs = arrivalMs + waitMs;
+        clock.tickAt(rafMs);
+        const nextFrameDueMs = arrivalMs + frameIntervalMs;
+        while (rafMs + refreshIntervalMs < nextFrameDueMs) {
+          rafMs += refreshIntervalMs;
+          clock.tickAt(rafMs);
+        }
+        return droppedOnArrival;
+      };
+
+      // Trigger 3 backpressured frames to activate 2:1 thinning.
+      for (let i = 0; i < 3; i += 1) {
+        expect(sendAndPresentFrame(refreshIntervalMs)).toBe(false);
+      }
+      expect(present).toHaveBeenCalledTimes(3);
+
+      // Verify 2:1 thinning is active immediately after backpressure.
+      let droppedDuringThinning = 0;
+      for (let i = 0; i < 10; i += 1) {
+        if (sendAndPresentFrame()) droppedDuringThinning += 1;
+      }
+      expect(droppedDuringThinning).toBe(5);
+
+      // Feed 15.5 seconds of healthy Tier 0 frames even with > 1 refresh wait (8.75 ms > 6.25 ms).
+      // Previously this falsely tripped lateOverOneRefresh and permanently locked thinning.
+      const recoveryEndMs = rafMs + 15_500;
+      while (rafMs < recoveryEndMs) {
+        sendAndPresentFrame();
+      }
+
+      // After recovery, zero incoming frames are dropped.
+      let droppedAfterRecovery = 0;
+      for (let i = 0; i < 20; i += 1) {
+        if (sendAndPresentFrame()) droppedAfterRecovery += 1;
+      }
+      expect(droppedAfterRecovery).toBe(0);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it("triggers thinning on slow synchronous Tier 0 draws (> 16.67 ms) and recovers once fast again", async () => {
+    const clock = installDeterministicRafClock(0);
+    const refreshIntervalMs = 1_000 / 160;
+    let frameListener: ((frame: NativePresentedVideoFrame) => void) | null = null;
+    const subscribeFrames: NativeVideoFrameSubscriber = (_trackId, listener) => {
+      frameListener = listener;
+      return () => { frameListener = null; };
+    };
+    let simulatedDrawMs = 20;
+    const presenter: NativeWebGpuPresenter = {
+      checkHealth: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+      lost: new Promise(() => undefined),
+      present: vi.fn(() => {
+        clock.advance(simulatedDrawMs);
+        return "presented" as const;
+      }),
+    };
+    const createPresenter = vi.fn(async () => presenter);
+
+    try {
+      await act(async () => {
+        root.render(
+          <NativeVideoCanvas
+            createPresenter={createPresenter}
+            localPreviewFrameRateMillihertz={60_000}
+            subscribeFrames={subscribeFrames}
+            track={track("screen-1", "screen_share")}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      let rafMs = 0;
+      for (let tick = 1; tick <= 20; tick += 1) {
+        rafMs = tick * refreshIntervalMs;
+        clock.tickAt(rafMs);
+      }
+
+      // 10 slow draws (> 16.67 ms) inside 2s trigger 2:1 thinning.
+      let frameIndex = 0;
+      for (let i = 0; i < 10; i += 1) {
+        const arrivalMs = rafMs + 1;
+        clock.setNow(arrivalMs);
+        const item = makeLocalFrame(frameIndex++, arrivalMs);
+        frameListener!(item.presented);
+        expect(item.close).not.toHaveBeenCalled();
+        rafMs = arrivalMs + refreshIntervalMs;
+        clock.tickAt(rafMs);
+        rafMs = clock.now;
+      }
+
+      // Thinning is now active: every alternate frame is dropped immediately on arrival.
+      simulatedDrawMs = 1;
+      const arrivalA = rafMs + 5;
+      clock.setNow(arrivalA);
+      const kept = makeLocalFrame(frameIndex++, arrivalA);
+      const dropped = makeLocalFrame(frameIndex++, arrivalA + 16.67);
+      frameListener!(kept.presented);
+      clock.setNow(arrivalA + 16.67);
+      frameListener!(dropped.presented);
+      expect(kept.close).not.toHaveBeenCalled();
+      expect(dropped.close).toHaveBeenCalledOnce();
+      expect(dropped.releaseImportedTexture).toHaveBeenCalledOnce();
+    } finally {
+      clock.restore();
+    }
+  });
+
+  for (const refreshHz of [144, 160, 240]) {
+    it(`keeps scheduled WebCodecs unthinned under normal cadence jitter, trips above threshold, and recovers at 30 Hz on ${refreshHz} Hz`, async () => {
+      const clock = installDeterministicRafClock(0);
+      const refreshIntervalMs = 1_000 / refreshHz;
+      const frameIntervalMs = 1_000 / 60;
+      let frameListener: ((frame: NativePresentedVideoFrame) => void) | null = null;
+      const subscribeFrames: NativeVideoFrameSubscriber = (_trackId, listener) => {
+        frameListener = listener;
+        return () => { frameListener = null; };
+      };
+      const presenter: NativeWebGpuPresenter = {
+        checkHealth: vi.fn(async () => undefined),
+        dispose: vi.fn(),
+        lost: new Promise(() => undefined),
+        present: vi.fn(() => "presented" as const),
+      };
+      const createPresenter = vi.fn(async () => presenter);
+
+      try {
+        await act(async () => {
+          root.render(
+            <NativeVideoCanvas
+              createPresenter={createPresenter}
+              localPreviewFrameRateMillihertz={60_000}
+              subscribeFrames={subscribeFrames}
+              track={track("screen-1", "screen_share")}
+            />,
+          );
+          await Promise.resolve();
+        });
+
+        // Warm up refresh estimator and display cadence interval estimate.
+        let nextRafMs = refreshIntervalMs;
+        for (let tick = 1; tick <= 20; tick += 1) {
+          clock.tickAt(nextRafMs);
+          nextRafMs += refreshIntervalMs;
+        }
+
+        let frameIndex = 0;
+        let nextFrameMs = clock.now + 1;
+
+        const runWindow = (
+          frameCount: number,
+          deadlineOffsetForFrame: (indexInWindow: number) => number,
+        ): { droppedOnArrival: number } => {
+          let droppedOnArrival = 0;
+          let sent = 0;
+          while (sent < frameCount) {
+            if (nextFrameMs <= nextRafMs) {
+              const arrivalMs = nextFrameMs;
+              const deadlineMs = arrivalMs + deadlineOffsetForFrame(sent);
+              clock.setNow(arrivalMs);
+              const item = makeLocalFrame(frameIndex++, arrivalMs, {
+                deadlineFallback: false,
+                preparationPath: "webcodecs",
+                presentationEpoch: "webcodecs-1",
+                renderDeadlineMs: deadlineMs,
+                renderLeadUs: Math.max(0, Math.round((deadlineMs - arrivalMs) * 1_000)),
+                remainingRenderLeadUs: Math.max(0, Math.round((deadlineMs - arrivalMs) * 1_000)),
+              });
+              frameListener!(item.presented);
+              if (item.close.mock.calls.length > 0) droppedOnArrival += 1;
+              sent += 1;
+              nextFrameMs += frameIntervalMs;
+            } else {
+              clock.tickAt(nextRafMs);
+              nextRafMs += refreshIntervalMs;
+            }
+          }
+          return { droppedOnArrival };
+        };
+
+        // Phase 1: Normal cadence jitter (deadline offset +20 ms means presented ~13-20 ms after
+        // renderDeadlineMs: > oneRefreshMs for 144/160/240 Hz, but <= cadenceStepMs + oneRefreshMs).
+        const phase1 = runWindow(120, (i) => (i === 0 ? 100 / 3 : 20));
+        expect(phase1.droppedOnArrival).toBe(0);
+
+        // Phase 2: Stale deadlines (50+ ms late, > cadenceStepMs + oneRefreshMs) trip thinning.
+        runWindow(20, () => -20);
+        // Drain any stale queued frames before testing thinned state.
+        for (let i = 0; i < 15; i += 1) {
+          clock.tickAt(nextRafMs);
+          nextRafMs += refreshIntervalMs;
+        }
+        nextFrameMs = clock.now + 1;
+
+        // Confirm 2:1 thinning is active right now.
+        const checkThinned = runWindow(10, () => 100 / 3);
+        expect(checkThinned.droppedOnArrival).toBe(5);
+
+        // Phase 3: While thinned to 30 Hz, frames experience ~22-31 ms cadence lateness
+        // (above 160 Hz/240 Hz 60-FPS thresholds of 25.0/20.83 ms, but within 30-FPS
+        // cadenceStepMs + oneRefreshMs of 41.67/43.75/37.5 ms). After > 15s quiet,
+        // thinner must recover cleanly.
+        runWindow(960, (i) => (i < 4 ? 100 / 3 : 1));
+
+        // Verify full 60 FPS rate has recovered (zero drops on arrival).
+        const afterRecovery = runWindow(20, () => 20);
+        expect(afterRecovery.droppedOnArrival).toBe(0);
+      } finally {
+        clock.restore();
+      }
+    });
+  }
+
+  it("switches cleanly between scheduled WebCodecs cadence and unscheduled Tier 0 direct frames", async () => {
+    const clock = installDeterministicRafClock(0);
+    const refreshIntervalMs = 1_000 / 160;
+    let frameListener: ((frame: NativePresentedVideoFrame) => void) | null = null;
+    const subscribeFrames: NativeVideoFrameSubscriber = (_trackId, listener) => {
+      frameListener = listener;
+      return () => { frameListener = null; };
+    };
+    const presentedIds: string[] = [];
+    const presenter: NativeWebGpuPresenter = {
+      checkHealth: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+      lost: new Promise(() => undefined),
+      present: vi.fn((frame) => {
+        presentedIds.push(frame.frameId);
+        return "presented" as const;
+      }),
+    };
+    const createPresenter = vi.fn(async () => presenter);
+
+    try {
+      await act(async () => {
+        root.render(
+          <NativeVideoCanvas
+            createPresenter={createPresenter}
+            localPreviewFrameRateMillihertz={60_000}
+            subscribeFrames={subscribeFrames}
+            track={track("screen-1", "screen_share")}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      let rafMs = 0;
+      for (let tick = 1; tick <= 20; tick += 1) {
+        rafMs = tick * refreshIntervalMs;
+        clock.tickAt(rafMs);
+      }
+
+      // Start on scheduled WebCodecs so LocalPreviewDisplayCadence becomes active.
+      const wcStartMs = rafMs + 1;
+      clock.setNow(wcStartMs);
+      const wc0 = makeLocalFrame(0, wcStartMs, {
+        deadlineFallback: false,
+        preparationPath: "webcodecs",
+        presentationEpoch: "wc-epoch",
+        renderDeadlineMs: wcStartMs + 10,
+      });
+      frameListener!(wc0.presented);
+      rafMs = wcStartMs + 12;
+      clock.tickAt(rafMs);
+      expect(presentedIds).toEqual(["frame-0"]);
+
+      // Now switch to unscheduled Tier 0 direct frames: cadence must reset so the very next
+      // rAF presents immediately rather than waiting 2-3 refreshes.
+      const tier0Ms = rafMs + 1;
+      clock.setNow(tier0Ms);
+      const t0 = makeLocalFrame(1, tier0Ms, {
+        deadlineFallback: true,
+        preparationPath: "direct",
+        presentationEpoch: "tier0-epoch",
+        renderDeadlineMs: tier0Ms,
+      });
+      frameListener!(t0.presented);
+      rafMs = tier0Ms + refreshIntervalMs;
+      clock.tickAt(rafMs);
+      expect(presentedIds).toEqual(["frame-0", "frame-1"]);
+      expect(t0.close).toHaveBeenCalledOnce();
+      expect(t0.releaseImportedTexture).toHaveBeenCalledOnce();
+
+      // Switch back to scheduled WebCodecs: future deadline is respected (not shown early).
+      const wcBackMs = rafMs + 1;
+      clock.setNow(wcBackMs);
+      const wc1 = makeLocalFrame(2, wcBackMs, {
+        deadlineFallback: false,
+        preparationPath: "webcodecs",
+        presentationEpoch: "wc-epoch-2",
+        renderDeadlineMs: wcBackMs + 25,
+      });
+      frameListener!(wc1.presented);
+      rafMs = wcBackMs + refreshIntervalMs;
+      clock.tickAt(rafMs);
+      expect(presentedIds).toEqual(["frame-0", "frame-1"]);
+
+      rafMs = wcBackMs + 26;
+      clock.tickAt(rafMs);
+      expect(presentedIds).toEqual(["frame-0", "frame-1", "frame-2"]);
+    } finally {
+      clock.restore();
+    }
   });
 });

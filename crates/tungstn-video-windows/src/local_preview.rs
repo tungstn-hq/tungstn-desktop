@@ -300,6 +300,7 @@ mod imp {
     use std::{
         collections::{HashMap, VecDeque},
         fmt, io,
+        os::windows::io::AsRawHandle,
         sync::mpsc::{self, Receiver, SyncSender, TrySendError},
         thread::{self, JoinHandle},
         time::{Duration, Instant},
@@ -800,6 +801,17 @@ mod imp {
                 return false;
             }
             self.tier0.in_flight.is_some() || self.tier1.has_in_flight_work()
+        }
+
+        #[allow(
+            dead_code,
+            reason = "exposed for event-driven capture wait loop integration"
+        )]
+        pub(crate) fn control_wait_handle(&self) -> Option<windows::Win32::Foundation::HANDLE> {
+            self.channel
+                .as_ref()
+                .and_then(|ch| ch.connection.read_event().ok())
+                .map(|handle| windows::Win32::Foundation::HANDLE(handle.as_raw_handle()))
         }
 
         pub(crate) fn on_color_mode_changed(&mut self) {
@@ -1961,6 +1973,7 @@ mod tests {
     fn tier1_packer_drop_never_deadlocks_when_result_channel_is_full() {
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
+        use tungstn_media_presentation_protocol::windows_preview::MAX_LOCAL_PREVIEW_LEASES;
 
         let packer = imp::Tier1Packer::spawn().expect("spawn Tier1Packer");
         let make_job = || imp::PackJob::PackNv12 {
@@ -1971,14 +1984,16 @@ mod tests {
             started: Instant::now(),
         };
         let tx = packer.tx.as_ref().expect("job tx");
-        // Fill the 2-slot result channel without draining it, then enqueue a 3rd job so the
-        // packer thread is parked in a blocking `res_tx.send(...)` call.
-        for _ in 0..3 {
+        // Fill the `MAX_LOCAL_PREVIEW_LEASES`-slot result channel without draining it, then enqueue
+        // one additional job (`MAX_LOCAL_PREVIEW_LEASES + 1` total) so the packer thread is parked
+        // in a blocking `res_tx.send(...)` call.
+        for _ in 0..(MAX_LOCAL_PREVIEW_LEASES + 1) {
             tx.send(make_job()).expect("enqueue pack job");
         }
-        // Enqueue a 4th job into the 1-slot job channel to guarantee the worker already popped
-        // job #3 and reached `res_tx.send(...)` on the full 2-slot result channel.
-        tx.send(make_job()).expect("enqueue 4th pack job");
+        // Enqueue one final job (`MAX_LOCAL_PREVIEW_LEASES + 2` total) into the 1-slot job channel
+        // to guarantee the worker already popped job #(MAX_LOCAL_PREVIEW_LEASES + 1) and reached
+        // `res_tx.send(...)` on the full result channel.
+        tx.send(make_job()).expect("enqueue final pack job");
 
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -2060,6 +2075,10 @@ mod gpu_tests {
             &gpu,
             WindowsLocalPreviewChannel::new(client, zeroize::Zeroizing::new(nonce)),
         );
+        let control_handle = tap
+            .control_wait_handle()
+            .expect("active local preview tap exposes control wait handle");
+        assert!(!control_handle.is_invalid());
         let src_size = VideoResolution::new(1920, 1080).expect("1080p");
         let bgra = gpu
             .texture(src_size, DXGI_FORMAT_B8G8R8A8_UNORM)

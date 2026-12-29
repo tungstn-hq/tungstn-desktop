@@ -1,4 +1,7 @@
-import type { NativePresentedVideoFrame } from "./native-video-frames";
+import {
+  isUnscheduledLocalFrame,
+  type NativePresentedVideoFrame,
+} from "./native-video-frames";
 import { RollingNumberSamples } from "./rolling-number-samples";
 
 const REPORT_INTERVAL_MS = 5_000;
@@ -78,8 +81,13 @@ export class PresentationDeadlineTelemetry {
     nowMs: number,
     frame: NativePresentedVideoFrame,
     refreshIntervalMs?: number | null,
+    latenessThresholdMs?: number | null,
   ): void {
-    const deadlineLatenessMs = Math.max(0, nowMs - frame.renderDeadlineMs);
+    if (!Number.isFinite(nowMs)) return;
+    const unscheduledLocal = isUnscheduledLocalFrame(frame);
+    const deadlineLatenessMs = unscheduledLocal
+      ? 0
+      : Math.max(0, nowMs - frame.renderDeadlineMs);
     const arrivalLeadMs = frame.renderDeadlineMs - frame.rendererArrivalMs;
     const bridgeLatencyMs = Math.max(
       0,
@@ -96,8 +104,16 @@ export class PresentationDeadlineTelemetry {
       this.maxDeadlineLatenessMs,
       deadlineLatenessMs,
     );
-    if (deadlineLatenessMs > this.oneRefreshThresholdMs(refreshIntervalMs)) {
-      this.lateOverOneRefresh += 1;
+    if (!unscheduledLocal) {
+      const thresholdMs =
+        typeof latenessThresholdMs === "number"
+        && Number.isFinite(latenessThresholdMs)
+        && latenessThresholdMs > 0
+          ? latenessThresholdMs
+          : this.oneRefreshThresholdMs(refreshIntervalMs);
+      if (deadlineLatenessMs > thresholdMs) {
+        this.lateOverOneRefresh += 1;
+      }
     }
     if (arrivalLeadMs < 0) this.lateAtRenderer += 1;
     if (frame.deadlineFallback) this.deadlineFallbacks += 1;

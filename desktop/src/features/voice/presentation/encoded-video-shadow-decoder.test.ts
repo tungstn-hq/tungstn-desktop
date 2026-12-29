@@ -5,7 +5,12 @@ import {
   extractH264Avc1Codec,
   LOCAL_PREVIEW_MAX_DECODE_QUEUE_SIZE,
   subscribeEncodedVideoPreviewFrames,
+  type EncodedVideoPreviewFrame,
 } from "./encoded-video-shadow-decoder";
+import {
+  hasScheduledRenderDeadline,
+  isUnscheduledLocalFrame,
+} from "./native-video-frames";
 
 class StubVideoDecoder {
   static instances: StubVideoDecoder[] = [];
@@ -270,6 +275,67 @@ describe("encoded local-preview decoder lifetime", () => {
       // Late callbacks from a closed decoder must not close its replacement.
       failed.init.error(new DOMException("stale decode failure"));
       expect(recovered.close).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("emits deadlineFallback: false with finite renderDeadlineMs for local preview frames", () => {
+    Object.defineProperty(globalThis, "VideoDecoder", { configurable: true, value: StubVideoDecoder });
+    Object.defineProperty(globalThis, "EncodedVideoChunk", {
+      configurable: true,
+      value: class { constructor(_init: EncodedVideoChunkInit) {} },
+    });
+    const trackId = "screen_share_playout_deadline";
+    const receivedFrames: EncodedVideoPreviewFrame[] = [];
+    const unsubscribe = subscribeEncodedVideoPreviewFrames(
+      trackId,
+      (presented) => {
+        receivedFrames.push(presented);
+        presented.frame.close();
+      },
+    );
+    try {
+      dispatchPreviewFrame(trackId);
+      const decoder = StubVideoDecoder.instances[0]!;
+      decoder.init.output({
+        close: vi.fn(),
+        clone: vi.fn(),
+        codedHeight: 1080,
+        codedWidth: 1920,
+        displayHeight: 1080,
+        displayWidth: 1920,
+        timestamp: 16_667,
+      } as unknown as VideoFrame);
+
+      expect(receivedFrames).toHaveLength(1);
+      const first = receivedFrames[0]!;
+      expect(first.deadlineFallback).toBe(false);
+      expect(Number.isFinite(first.renderDeadlineMs)).toBe(true);
+      expect(first.renderDeadlineMs).toBeGreaterThanOrEqual(first.rendererArrivalMs);
+      expect(first.webrtcRenderDeadlineUs).toBe(0);
+      expect(first.decodeOutputWebrtcClockUs).toBe(0);
+      expect(hasScheduledRenderDeadline(first)).toBe(true);
+      expect(isUnscheduledLocalFrame(first)).toBe(false);
+
+      // Non-finite decode output timestamp falls back to deadlineFallback: true.
+      const perfNowSpy = vi.spyOn(performance, "now").mockReturnValueOnce(Number.NaN);
+      try {
+        decoder.init.output({
+          close: vi.fn(),
+          clone: vi.fn(),
+          codedHeight: 1080,
+          codedWidth: 1920,
+          displayHeight: 1080,
+          displayWidth: 1920,
+          timestamp: 33_334,
+        } as unknown as VideoFrame);
+      } finally {
+        perfNowSpy.mockRestore();
+      }
+      expect(receivedFrames).toHaveLength(2);
+      expect(receivedFrames[1]?.deadlineFallback).toBe(true);
+      expect(receivedFrames[1]?.webrtcRenderDeadlineUs).toBe(0);
     } finally {
       unsubscribe();
     }

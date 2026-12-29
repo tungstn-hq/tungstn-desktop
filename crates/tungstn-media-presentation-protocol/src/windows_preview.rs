@@ -14,7 +14,9 @@ pub const PREVIEW_STDIN_PREFIX_LEN: usize = PREVIEW_STDIN_MAGIC.len() + PRESENTA
 
 /// Maximum concurrent immutable local-preview leases held in flight between worker, `tungstn-node`,
 /// and Electron's presenter.
-pub const MAX_LOCAL_PREVIEW_LEASES: usize = 2;
+pub const MAX_LOCAL_PREVIEW_LEASES: usize = 3;
+
+const _: () = assert!(MAX_LOCAL_PREVIEW_LEASES <= crate::leases::MAX_TRACK_LEASES);
 
 /// Maximum ASCII byte length accepted for `target_gpu_device` (for example `pci:10de:2520`).
 pub const MAX_TARGET_GPU_DEVICE_LEN: usize = 128;
@@ -105,7 +107,7 @@ mod tests {
     fn constants_match_wire_contract() {
         assert_eq!(PREVIEW_STDIN_MAGIC, b"TGPREV01");
         assert_eq!(PREVIEW_STDIN_PREFIX_LEN, 24);
-        assert_eq!(MAX_LOCAL_PREVIEW_LEASES, 2);
+        assert_eq!(MAX_LOCAL_PREVIEW_LEASES, 3);
     }
 
     #[test]

@@ -103,6 +103,32 @@ export class LocalPreviewDisplayCadence {
     return true;
   }
 
+  maxCadenceStepMs(): number | null {
+    if (!this.active || this.mediaIntervalMs === null) {
+      return null;
+    }
+    if (this.displayIntervalMs === null) {
+      return this.mediaIntervalMs;
+    }
+    const refreshesPerFrame = Math.max(
+      1,
+      this.mediaIntervalMs / this.displayIntervalMs,
+    );
+    const integerRatio = Math.round(refreshesPerFrame);
+    const allowIntegerLock = this.configuredFrameRateMillihertz === null
+      || this.configuredFrameRateMillihertz % 1_000 === 0;
+    if (
+      allowIntegerLock
+      && integerRatio >= 1
+      && integerRatio <= MAX_INTEGER_REFRESH_RATIO
+      && Math.abs(refreshesPerFrame - integerRatio)
+        <= INTEGER_REFRESH_RATIO_TOLERANCE
+    ) {
+      return integerRatio * this.displayIntervalMs;
+    }
+    return Math.ceil(refreshesPerFrame) * this.displayIntervalMs;
+  }
+
   start(): void {
     if (this.active) return;
     this.active = true;

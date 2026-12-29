@@ -915,6 +915,7 @@ mod d3d {
             Ok(true)
         }
 
+        #[cfg(test)]
         pub(crate) fn convert_frame(
             &mut self,
             gpu: &Gpu,
@@ -963,6 +964,7 @@ mod d3d {
             Ok(Some(output))
         }
 
+        #[cfg(any(test, feature = "qualification"))]
         pub fn convert(
             &self,
             gpu: &Gpu,

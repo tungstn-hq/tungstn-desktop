@@ -4,7 +4,9 @@ import type { BrowserWindow } from "electron";
 const electronMocks = vi.hoisted(() => ({
   getGPUInfo: vi.fn<() => Promise<unknown>>(async () => ({})),
   importSharedTexture: vi.fn(),
-  sendSharedTexture: vi.fn(async () => undefined),
+  sendSharedTexture: vi.fn<
+    (target?: unknown, metadata?: { frameId: string }) => Promise<void>
+  >(async () => undefined),
   ipcOn: vi.fn(),
   ipcRemoveListener: vi.fn(),
 }));
@@ -418,6 +420,104 @@ describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () 
       await startPromise;
       expect(settled).toBe(true);
       expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBeUndefined();
+    } finally {
+      service.close();
+    }
+  });
+
+  it("pipelines 3 concurrent in-flight frames per track without prematurely replacing frame #2", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    electronMocks.getGPUInfo.mockResolvedValueOnce({
+      gpuDevice: [{ active: true, vendorId: 0x10de, deviceId: 0x2684 }],
+    });
+
+    const releaseCallbacks = new Map<string, () => void>();
+    const sendDeferreds: Array<{ promise: Promise<void>; resolve: () => void }> = [];
+    const sentFrameIds: string[] = [];
+
+    electronMocks.importSharedTexture.mockImplementation(
+      (options: { allReferencesReleased: () => void }) => {
+        const idx = releaseCallbacks.size + 1;
+        releaseCallbacks.set(`import-${idx}`, options.allReferencesReleased);
+        return { release: vi.fn() };
+      },
+    );
+    electronMocks.sendSharedTexture.mockImplementation(
+      (_target?: unknown, metadata?: { frameId: string }) => {
+        const next = deferred();
+        sendDeferreds.push(next);
+        if (metadata) sentFrameIds.push(metadata.frameId);
+        return next.promise;
+      },
+    );
+
+    const { addon, emitFrame, release, rejectImport } = makeWindowsAddon();
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        isCrashed: () => false,
+        isDestroyed: () => false,
+        isLoadingMainFrame: () => false,
+        mainFrame: { detached: false, isDestroyed: () => false },
+      },
+    } as unknown as BrowserWindow;
+
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => mainWindow,
+      isRendererReady: () => true,
+      loadAddon: () => addon,
+    });
+
+    const windowsBgraFrame = (token: string) =>
+      nativeFrame({
+        platform: "windows",
+        formatNamespace: "dxgi",
+        ioSurface: undefined,
+        ntHandle: Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+        adapterLuid: "00000000000123de",
+        pixelFormat: "bgra",
+        sourcePixelFormat: 87,
+        surfacePixelFormat: 87,
+        zeroCpuReadback: true,
+        preparationPath: "direct",
+        trackId: "screen_share",
+        frameToken: token,
+        color: { primaries: 1, transfer: 13, matrix: 0, fullRange: true },
+      });
+
+    try {
+      await service.start();
+
+      emitFrame(windowsBgraFrame("1:1"));
+      emitFrame(windowsBgraFrame("1:2"));
+      emitFrame(windowsBgraFrame("1:3"));
+
+      await vi.waitFor(() => expect(sentFrameIds).toEqual(["1:1", "1:2", "1:3"]));
+      expect(release).not.toHaveBeenCalled();
+      expect(rejectImport).not.toHaveBeenCalled();
+
+      // Frame #4 waits in the single pending slot; frame #5 replaces frame #4 (never frame #2).
+      emitFrame(windowsBgraFrame("1:4"));
+      expect(sentFrameIds).toEqual(["1:1", "1:2", "1:3"]);
+      expect(release).not.toHaveBeenCalled();
+
+      emitFrame(windowsBgraFrame("1:5"));
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(release).toHaveBeenCalledWith("1:4");
+      expect(sentFrameIds).toEqual(["1:1", "1:2", "1:3"]);
+
+      // Completing frame #2 frees one of the 3 in-flight slots so frame #5 starts delivering.
+      sendDeferreds[1]?.resolve();
+      await vi.waitFor(() => expect(sentFrameIds).toEqual(["1:1", "1:2", "1:3", "1:5"]));
+
+      for (const pending of sendDeferreds) pending.resolve();
+      for (const cb of releaseCallbacks.values()) cb();
+      await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(5));
+      expect(rejectImport).not.toHaveBeenCalled();
     } finally {
       service.close();
     }

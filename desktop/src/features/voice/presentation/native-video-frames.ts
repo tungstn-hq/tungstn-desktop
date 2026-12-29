@@ -384,3 +384,20 @@ export function rendererDeadlineFromRemainingLead(
     remainingLeadUs: remainingRenderLeadUs,
   };
 }
+
+export function hasScheduledRenderDeadline(
+  frame: Pick<NativePresentedVideoFrame, "deadlineFallback">,
+): boolean {
+  return !frame.deadlineFallback;
+}
+
+export function isUnscheduledLocalFrame(
+  frame: Pick<
+    NativePresentedVideoFrame,
+    "deadlineFallback" | "webrtcRenderDeadlineUs" | "decodeOutputWebrtcClockUs"
+  >,
+): boolean {
+  return frame.deadlineFallback
+    && frame.webrtcRenderDeadlineUs === 0
+    && frame.decodeOutputWebrtcClockUs === 0;
+}

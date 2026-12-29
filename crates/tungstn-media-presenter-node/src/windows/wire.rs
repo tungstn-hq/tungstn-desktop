@@ -60,7 +60,11 @@ pub fn project(
     let lead = frame
         .webrtc_deadline_us
         .saturating_sub(frame.webrtc_clock_us);
-    let remaining = adjusted_remaining_render_lead_us(lead, frame.decode_monotonic_us, received);
+    let remaining = if frame.webrtc_deadline_us == 0 && frame.webrtc_clock_us == 0 {
+        None
+    } else {
+        adjusted_remaining_render_lead_us(lead, frame.decode_monotonic_us, received)
+    };
     WindowsPresentationFrame {
         protocol_version: u32::from(frame.version),
         platform: "windows".into(),
@@ -140,5 +144,66 @@ pub fn project(
             .texture
             .as_ref()
             .map(|texture| texture.adapter_luid.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tungstn_media_presentation_protocol::{
+        PRESENTATION_PROTOCOL_VERSION,
+        windows::{Color, i420_size},
+    };
+
+    fn sample_frame(
+        webrtc_deadline_us: i64,
+        webrtc_clock_us: i64,
+        decode_monotonic_us: i64,
+    ) -> Frame {
+        Frame {
+            version: PRESENTATION_PROTOCOL_VERSION,
+            nonce: [0x42; 16],
+            generation: 1,
+            token: 7,
+            track_id: "screen_share".into(),
+            width: 8,
+            height: 4,
+            rotation: 0,
+            color: Color {
+                primaries: 1,
+                transfer: 1,
+                matrix: 1,
+                full_range: Some(false),
+            },
+            preparation_us: 250,
+            cpu_readback: true,
+            webrtc_deadline_us,
+            webrtc_clock_us,
+            decode_monotonic_us,
+            decode_epoch_us: 0,
+            mapping_handle: 0,
+            size: i420_size(8, 4),
+            texture: None,
+        }
+    }
+
+    #[test]
+    fn unscheduled_zero_deadline_frame_always_sets_deadline_fallback_even_with_zero_elapsed() {
+        let frame = sample_frame(0, 0, 1_000_000);
+        let projected = project(&frame, None, None, 1_000_000);
+        assert!(projected.deadline_fallback);
+        assert_eq!(projected.remaining_render_lead_us, 0);
+        assert_eq!(projected.render_lead_us, 0);
+        assert_eq!(projected.native_bridge_elapsed_us, 0);
+    }
+
+    #[test]
+    fn scheduled_frame_preserves_adjusted_remaining_render_lead() {
+        let frame = sample_frame(20_000, 10_000, 1_000_000);
+        let projected = project(&frame, None, None, 1_002_500);
+        assert!(!projected.deadline_fallback);
+        assert_eq!(projected.render_lead_us, 10_000);
+        assert_eq!(projected.native_bridge_elapsed_us, 2_500);
+        assert_eq!(projected.remaining_render_lead_us, 7_500);
     }
 }

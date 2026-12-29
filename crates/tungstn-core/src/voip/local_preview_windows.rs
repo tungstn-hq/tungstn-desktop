@@ -13,6 +13,7 @@ use std::{
     collections::{HashMap, VecDeque},
     env, io,
     os::windows::io::{AsRawHandle, OwnedHandle},
+    sync::Arc,
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -26,7 +27,7 @@ use tungstn_media_presentation_protocol::{
         MAX_LOCAL_PREVIEW_LEASES, MAX_TARGET_GPU_DEVICE_LEN, PREVIEW_STDIN_MAGIC,
         PREVIEW_STDIN_PREFIX_LEN, PreviewControl,
     },
-    windows_transport::{Connection, Listener},
+    windows_transport::{Connection, Listener, Wakeup, wait_many},
 };
 use zeroize::Zeroizing;
 
@@ -40,6 +41,7 @@ const CONTROL_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const LEASE_RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(2);
 const MAX_PENDING_CONTROLS: usize = 16;
+const MAX_DRAIN_PER_TICK: usize = 16;
 
 /// Bootstrap parameters handed to `video_worker::launch_worker` for spawning
 /// `tungstn-video-worker` with its private local preview pipe.
@@ -53,6 +55,7 @@ pub(super) struct WindowsPreviewBootstrap {
 /// Lifecycle owner for the background local preview relay thread.
 pub(super) struct WindowsLocalPreviewRelay {
     cancellation: CancellationToken,
+    wakeup: Arc<Wakeup>,
     initial_ready_rx: Option<oneshot::Receiver<bool>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -70,6 +73,7 @@ impl WindowsLocalPreviewRelay {
 
     pub(super) async fn shutdown(mut self) {
         self.cancellation.cancel();
+        self.wakeup.signal();
         if let Some(thread) = self.thread.take() {
             let _ = tokio::task::spawn_blocking(move || thread.join()).await;
         }
@@ -79,6 +83,7 @@ impl WindowsLocalPreviewRelay {
 impl Drop for WindowsLocalPreviewRelay {
     fn drop(&mut self) {
         self.cancellation.cancel();
+        self.wakeup.signal();
     }
 }
 
@@ -148,6 +153,13 @@ fn prepare_with_endpoint(
             return None;
         }
     };
+    let wakeup = match Wakeup::new() {
+        Ok(wakeup) => Arc::new(wakeup),
+        Err(error) => {
+            tracing::warn!(%error, "failed to create wakeup event for Windows local preview relay");
+            return None;
+        }
+    };
 
     let mut stdin_prefix = Zeroizing::new([0_u8; PREVIEW_STDIN_PREFIX_LEN]);
     stdin_prefix[..PREVIEW_STDIN_MAGIC.len()].copy_from_slice(PREVIEW_STDIN_MAGIC);
@@ -157,6 +169,8 @@ fn prepare_with_endpoint(
     let (initial_ready_tx, initial_ready_rx) = oneshot::channel();
     let cancellation = CancellationToken::new();
     let relay_cancellation = cancellation.clone();
+    let relay_wakeup = Arc::clone(&wakeup);
+    let notify_enabled_rx = preview_enabled_rx.clone();
     let electron_nonce = Zeroizing::new(electron_nonce);
 
     let thread = match thread::Builder::new()
@@ -174,6 +188,7 @@ fn prepare_with_endpoint(
                 native_preview_active_tx,
                 initial_ready_tx,
                 cancellation: relay_cancellation,
+                wakeup: relay_wakeup,
             });
         }) {
         Ok(thread) => thread,
@@ -182,6 +197,28 @@ fn prepare_with_endpoint(
             return None;
         }
     };
+
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let mut notify_enabled_rx = notify_enabled_rx;
+        let notify_cancellation = cancellation.clone();
+        let notify_wakeup = Arc::clone(&wakeup);
+        handle.spawn(async move {
+            loop {
+                tokio::select! {
+                    () = notify_cancellation.cancelled() => {
+                        notify_wakeup.signal();
+                        break;
+                    }
+                    changed = notify_enabled_rx.changed() => {
+                        notify_wakeup.signal();
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
 
     Some((
         WindowsPreviewBootstrap {
@@ -192,6 +229,7 @@ fn prepare_with_endpoint(
         },
         WindowsLocalPreviewRelay {
             cancellation,
+            wakeup,
             initial_ready_rx: Some(initial_ready_rx),
             thread: Some(thread),
         },
@@ -210,6 +248,7 @@ struct RelayConfig {
     native_preview_active_tx: watch::Sender<bool>,
     initial_ready_tx: oneshot::Sender<bool>,
     cancellation: CancellationToken,
+    wakeup: Arc<Wakeup>,
 }
 
 struct InitialReadySignal(Option<oneshot::Sender<bool>>);
@@ -237,10 +276,12 @@ struct RelayedLease {
 
 struct ActiveGuard<'a> {
     tx: &'a watch::Sender<bool>,
+    cancellation: &'a CancellationToken,
 }
 
 impl Drop for ActiveGuard<'_> {
     fn drop(&mut self) {
+        self.cancellation.cancel();
         self.tx.send_if_modified(|active| {
             if *active {
                 *active = false;
@@ -269,16 +310,23 @@ fn random_nonzero_u64() -> u64 {
 fn wait_for_child_pid(
     mut rx: oneshot::Receiver<u32>,
     cancellation: &CancellationToken,
+    wakeup: &Wakeup,
 ) -> Option<u32> {
     let deadline = Instant::now() + CHILD_PID_WAIT_TIMEOUT;
     loop {
-        if cancellation.is_cancelled() || Instant::now() >= deadline {
+        if cancellation.is_cancelled() {
+            return None;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
             return None;
         }
         match rx.try_recv() {
             Ok(pid) if pid != 0 => return Some(pid),
             Ok(_) | Err(oneshot::error::TryRecvError::Closed) => return None,
-            Err(oneshot::error::TryRecvError::Empty) => thread::sleep(IDLE_POLL_INTERVAL),
+            Err(oneshot::error::TryRecvError::Empty) => {
+                let _ = wait_many(&[wakeup.as_handle()], remaining.min(IDLE_POLL_INTERVAL));
+            }
         }
     }
 }
@@ -287,10 +335,15 @@ fn accept_worker_connection(
     mut listener: Listener,
     expected_pid: u32,
     cancellation: &CancellationToken,
+    wakeup: &Wakeup,
 ) -> Option<Connection> {
     let deadline = Instant::now() + WORKER_CONNECT_TIMEOUT;
     loop {
-        if cancellation.is_cancelled() || Instant::now() >= deadline {
+        if cancellation.is_cancelled() {
+            return None;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
             return None;
         }
         match listener.accept() {
@@ -303,9 +356,22 @@ fn accept_worker_connection(
                 );
                 return None;
             }
-            Err((again, error)) if error.kind() == io::ErrorKind::WouldBlock => {
+            Err((mut again, error)) if error.kind() == io::ErrorKind::WouldBlock => {
+                let wait_result = match again.accept_event() {
+                    Ok(accept_ev) => wait_many(
+                        &[accept_ev, wakeup.as_handle()],
+                        remaining.min(Duration::from_millis(50)),
+                    ),
+                    Err(error) => {
+                        tracing::warn!(%error, "Windows local preview pipe accept_event failed");
+                        return None;
+                    }
+                };
+                if let Err(error) = wait_result {
+                    tracing::warn!(%error, "Windows local preview pipe accept wait failed");
+                    return None;
+                }
                 listener = again;
-                thread::sleep(IDLE_POLL_INTERVAL);
             }
             Err((_, error)) => {
                 tracing::warn!(%error, "Windows local preview pipe accept failed");
@@ -319,6 +385,7 @@ fn connect_electron_pipe(
     path: &str,
     pid: u32,
     cancellation: &CancellationToken,
+    wakeup: &Wakeup,
 ) -> Option<Connection> {
     for attempt in 0..ELECTRON_CONNECT_RETRIES {
         if cancellation.is_cancelled() {
@@ -332,7 +399,7 @@ fn connect_electron_pipe(
                     attempt = attempt + 1,
                     "Electron presentation pipe momentarily unavailable for local preview; retrying"
                 );
-                thread::sleep(ELECTRON_CONNECT_RETRY_DELAY);
+                let _ = wait_many(&[wakeup.as_handle()], ELECTRON_CONNECT_RETRY_DELAY);
             }
             Err(error) => {
                 tracing::warn!(
@@ -427,7 +494,7 @@ impl RelaySession {
 
     fn drain_electron_releases(&mut self) -> Result<bool, ()> {
         let mut did_work = false;
-        loop {
+        for _ in 0..MAX_DRAIN_PER_TICK {
             match self.electron_pipe.receive::<Release>() {
                 Ok(release)
                     if release.valid(&self.electron_nonce)
@@ -471,11 +538,12 @@ impl RelaySession {
                 }
             }
         }
+        Ok(did_work)
     }
 
     fn drain_worker_frames(&mut self) -> Result<bool, ()> {
         let mut did_work = false;
-        loop {
+        for _ in 0..MAX_DRAIN_PER_TICK {
             match self.worker_pipe.receive::<Frame>() {
                 Ok(frame) => {
                     did_work = true;
@@ -491,6 +559,7 @@ impl RelaySession {
                 }
             }
         }
+        Ok(did_work)
     }
 
     fn relay_one_worker_frame(&mut self, mut frame: Frame) -> Result<(), ()> {
@@ -627,20 +696,39 @@ impl RelaySession {
             .values()
             .any(|lease| lease.sent_at.elapsed() > LEASE_RELEASE_TIMEOUT)
     }
+
+    fn next_stale_lease_timeout(&self) -> Duration {
+        let mut timeout = Duration::from_millis(100);
+        let now = Instant::now();
+        for lease in self.leases.values() {
+            let remaining =
+                LEASE_RELEASE_TIMEOUT.saturating_sub(now.saturating_duration_since(lease.sent_at));
+            if remaining < timeout {
+                timeout = remaining;
+            }
+        }
+        timeout
+    }
 }
 
 fn run_relay(mut config: RelayConfig) {
     let _active_guard = ActiveGuard {
         tx: &config.native_preview_active_tx,
+        cancellation: &config.cancellation,
     };
     let mut initial_ready = InitialReadySignal(Some(config.initial_ready_tx));
 
-    let Some(child_pid) = wait_for_child_pid(config.child_pid_rx, &config.cancellation) else {
+    let Some(child_pid) =
+        wait_for_child_pid(config.child_pid_rx, &config.cancellation, &config.wakeup)
+    else {
         return;
     };
-    let Some(worker_pipe) =
-        accept_worker_connection(config.listener, child_pid, &config.cancellation)
-    else {
+    let Some(worker_pipe) = accept_worker_connection(
+        config.listener,
+        child_pid,
+        &config.cancellation,
+        &config.wakeup,
+    ) else {
         return;
     };
 
@@ -662,6 +750,7 @@ fn run_relay(mut config: RelayConfig) {
         &config.electron_pipe,
         config.electron_pid,
         &config.cancellation,
+        &config.wakeup,
     ) else {
         return;
     };
@@ -712,7 +801,24 @@ fn run_relay(mut config: RelayConfig) {
             break;
         }
         if !(enabled_changed || flushed_pre || releases_handled || frames_handled || flushed_post) {
-            thread::sleep(IDLE_POLL_INTERVAL);
+            let Ok(worker_ev) = session.worker_pipe.read_event() else {
+                break;
+            };
+            let Ok(electron_ev) = session.electron_pipe.read_event() else {
+                break;
+            };
+            let timeout = if !session.pending_controls.is_empty() {
+                Duration::from_millis(2).min(session.next_stale_lease_timeout())
+            } else {
+                session.next_stale_lease_timeout()
+            };
+            if let Err(error) = wait_many(
+                &[config.wakeup.as_handle(), worker_ev, electron_ev],
+                timeout,
+            ) {
+                tracing::warn!(%error, "Windows local preview relay wait failed");
+                break;
+            }
         }
     }
 }
@@ -909,5 +1015,216 @@ mod tests {
         .expect("native_preview_active should flip false after worker EOF");
 
         relay.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn relays_three_concurrent_leases_rejects_fourth_and_wakes_fast_on_control_and_cancel() {
+        let electron_nonce = [0xCC_u8; 16];
+        let electron_path = format!(
+            r"\\.\pipe\tungstn-present-electron-relay-3lease-{}",
+            uuid::Uuid::new_v4()
+        );
+        let electron_listener = Listener::new(&electron_path, true).expect("electron listener");
+
+        let (preview_enabled_tx, preview_enabled_rx) =
+            watch::channel(PreviewControlState::default());
+        let (native_active_tx, _native_active_rx) = watch::channel(false);
+
+        let (bootstrap, mut relay) = prepare_with_endpoint(
+            electron_path,
+            std::process::id(),
+            electron_nonce,
+            None,
+            preview_enabled_rx,
+            native_active_tx,
+        )
+        .expect("relay prepared");
+
+        let mut worker_nonce = [0_u8; 16];
+        worker_nonce.copy_from_slice(&bootstrap.stdin_prefix[8..]);
+        bootstrap
+            .child_pid_tx
+            .send(std::process::id())
+            .expect("send worker pid");
+        let worker_conn =
+            Connection::connect(&bootstrap.pipe_path, bootstrap.owner_pid).expect("worker connect");
+
+        let _configure: PreviewControl = recv_blocking(&worker_conn, Duration::from_secs(2));
+        let mut listener = electron_listener;
+        let electron_conn = loop {
+            match listener.accept() {
+                Ok(conn) => break conn,
+                Err((again, err)) if err.kind() == io::ErrorKind::WouldBlock => {
+                    listener = again;
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                Err((_, err)) => panic!("electron accept failed: {err}"),
+            }
+        };
+        assert!(relay.wait_initial_ready(Duration::from_secs(2)).await);
+
+        // Let the relay settle into its 100 ms idle wait, then toggle preview_enabled and verify
+        // event-driven wakeup delivers SetEnabled well below the 100 ms idle timeout.
+        // Wait in `spawn_blocking` so the current-thread Tokio test runtime stays free to poll the
+        // spawned `preview_enabled_rx` wakeup notifier task.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let worker_conn = Arc::new(worker_conn);
+        let toggle_started = Instant::now();
+        preview_enabled_tx.send_modify(|s| {
+            s.enabled = true;
+            s.keyframe_request_seq += 1;
+        });
+        let wait_worker = Arc::clone(&worker_conn);
+        let ctrl: PreviewControl = tokio::task::spawn_blocking(move || {
+            let worker_ev = wait_worker.read_event().expect("worker read_event");
+            assert_eq!(
+                wait_many(&[worker_ev], Duration::from_secs(2)).expect("wait for SetEnabled"),
+                Some(0)
+            );
+            wait_worker.receive().expect("receive SetEnabled")
+        })
+        .await
+        .expect("spawn_blocking SetEnabled receive");
+        assert!(
+            matches!(ctrl, PreviewControl::SetEnabled { enabled: true, .. }),
+            "expected SetEnabled(true), got {ctrl:?}"
+        );
+        assert!(
+            toggle_started.elapsed() < Duration::from_millis(50),
+            "SetEnabled wakeup should bypass 100 ms idle timeout (took {:?})",
+            toggle_started.elapsed()
+        );
+
+        let width = 8_u32;
+        let height = 4_u32;
+        let frame_size = i420_size(width, height);
+        let make_frame = |token: u64, pixels: &Pixels| Frame {
+            version: PRESENTATION_PROTOCOL_VERSION,
+            nonce: worker_nonce,
+            generation: 1,
+            token,
+            track_id: SCREEN_SHARE_TRACK_NAME.to_owned(),
+            width,
+            height,
+            rotation: 0,
+            color: Color {
+                primaries: 1,
+                transfer: 1,
+                matrix: 1,
+                full_range: Some(false),
+            },
+            preparation_us: 100,
+            cpu_readback: true,
+            webrtc_deadline_us: 0,
+            webrtc_clock_us: 0,
+            decode_monotonic_us: monotonic_us(),
+            decode_epoch_us: 0,
+            mapping_handle: pixels.handle(),
+            size: frame_size,
+            texture: None,
+        };
+
+        // Relay MAX_LOCAL_PREVIEW_LEASES (3) concurrent frames without releasing any of them.
+        assert_eq!(MAX_LOCAL_PREVIEW_LEASES, 3);
+        let mut held_electron_frames = Vec::new();
+        for token in 1..=3_u64 {
+            let payload = vec![token as u8; frame_size as usize];
+            let pixels = Pixels::new(&payload).expect("worker pixels");
+            worker_conn
+                .send(&make_frame(token, &pixels))
+                .expect("send worker frame");
+            let forwarded: Frame = recv_blocking(&electron_conn, Duration::from_secs(2));
+            drop(pixels);
+            assert_eq!(
+                electron_conn
+                    .read_pixels(forwarded.mapping_handle, forwarded.size)
+                    .expect("electron read duplicated pixels"),
+                payload
+            );
+            held_electron_frames.push(forwarded);
+        }
+        assert_eq!(held_electron_frames.len(), 3);
+
+        // Sending a 4th frame while all 3 leases are held must immediately bounce back a
+        // PreviewControl::Release to the worker and NOT forward to Electron.
+        let fourth_pixels = Pixels::new(&vec![4_u8; frame_size as usize]).expect("4th pixels");
+        worker_conn
+            .send(&make_frame(4, &fourth_pixels))
+            .expect("send 4th worker frame");
+        let rejected_release: PreviewControl = recv_blocking(&worker_conn, Duration::from_secs(2));
+        assert_eq!(
+            rejected_release,
+            PreviewControl::Release {
+                release: Release {
+                    version: PRESENTATION_PROTOCOL_VERSION,
+                    nonce: worker_nonce,
+                    generation: 1,
+                    token: 4,
+                    import_failed: false,
+                    import_succeeded: false,
+                    import_device: None,
+                },
+            }
+        );
+        assert_eq!(
+            electron_conn
+                .receive::<Frame>()
+                .expect_err("4th frame must not reach Electron while 3 leases are held")
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(fourth_pixels);
+
+        // Releasing 1 of the 3 Electron leases frees a slot for token 5.
+        let first_electron = &held_electron_frames[0];
+        electron_conn
+            .send(&Release {
+                version: PRESENTATION_PROTOCOL_VERSION,
+                nonce: electron_nonce,
+                generation: first_electron.generation,
+                token: first_electron.token,
+                import_failed: false,
+                import_succeeded: true,
+                import_device: None,
+            })
+            .expect("release first lease");
+        let released_first: PreviewControl = recv_blocking(&worker_conn, Duration::from_secs(2));
+        assert_eq!(
+            released_first,
+            PreviewControl::Release {
+                release: Release {
+                    version: PRESENTATION_PROTOCOL_VERSION,
+                    nonce: worker_nonce,
+                    generation: 1,
+                    token: 1,
+                    import_failed: false,
+                    import_succeeded: true,
+                    import_device: None,
+                },
+            }
+        );
+
+        let fifth_pixels = Pixels::new(&vec![5_u8; frame_size as usize]).expect("5th pixels");
+        worker_conn
+            .send(&make_frame(5, &fifth_pixels))
+            .expect("send 5th worker frame");
+        let forwarded_fifth: Frame = recv_blocking(&electron_conn, Duration::from_secs(2));
+        drop(fifth_pixels);
+        assert_eq!(
+            electron_conn
+                .read_pixels(forwarded_fifth.mapping_handle, forwarded_fifth.size)
+                .expect("read 5th pixels"),
+            vec![5_u8; frame_size as usize]
+        );
+
+        // Verify cancellation wakeup terminates the idle relay thread well below the 100 ms wait.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let shutdown_started = Instant::now();
+        relay.shutdown().await;
+        assert!(
+            shutdown_started.elapsed() < Duration::from_millis(50),
+            "relay shutdown wakeup should bypass 100 ms idle timeout (took {:?})",
+            shutdown_started.elapsed()
+        );
     }
 }
