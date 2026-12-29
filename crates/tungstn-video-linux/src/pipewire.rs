@@ -36,7 +36,6 @@ mod lease;
 mod modifiers;
 mod nvenc;
 mod params;
-#[path = "pipewire/h264.rs"]
 mod vaapi;
 
 use frame::copy_cpu_frame;

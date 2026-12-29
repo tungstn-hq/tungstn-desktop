@@ -59,7 +59,7 @@ const WORKER_IDLE_WAIT: Duration = Duration::from_millis(25);
 /// Bounded wait for `tungstn-nvenc-encode` to finish GPU teardown before detaching on wedged driver.
 const WORKER_SHUTDOWN_JOIN_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Interval for periodic NVENC capture/encode telemetry summaries (matching VA-API `h264.rs`).
+/// Interval for periodic NVENC capture/encode telemetry summaries (matching VA-API `vaapi.rs`).
 const TELEMETRY_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Validated configuration for a PipeWire -> Linux NVIDIA NVENC hardware pipeline.
