@@ -2417,6 +2417,7 @@ mod tests {
 
         let mut tracker = MfSlotTracker::new();
         assert!(!tracker.has_retained());
+        assert_eq!(tracker.retained_slot(), None);
         assert_eq!(tracker.retained_slot_if_idle(), None);
         assert_eq!(tracker.find_free_write_slot(), Some(0));
 
@@ -2437,6 +2438,7 @@ mod tests {
                     t.clear_retained();
                     assert!(!t.has_retained());
                 }
+                assert_eq!(t.retained_slot(), retained);
 
                 let free = t.find_free_write_slot();
                 if in_use_mask.count_ones() <= 2 {
@@ -2498,6 +2500,7 @@ mod tests {
         // Clearing retained frees the idle pinned slot for normal writes.
         tracker.clear_retained();
         assert!(!tracker.has_retained());
+        assert_eq!(tracker.retained_slot(), None);
         assert_eq!(tracker.retained_slot_if_idle(), None);
         assert_eq!(tracker.find_free_write_slot(), Some(2));
     }
