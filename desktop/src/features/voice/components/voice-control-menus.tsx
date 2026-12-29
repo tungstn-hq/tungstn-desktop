@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import {
   ChevronDown,
   Eye,
@@ -64,15 +64,42 @@ export function ActiveStreamControlMenu({
   align = "center",
   contentClassName,
 }: ActiveStreamControlMenuProps) {
+  const { t } = useTranslation();
+  const isOpenRef = useRef(open ?? false);
+  useLayoutEffect(() => {
+    if (open !== undefined) {
+      isOpenRef.current = open;
+    }
+  }, [open]);
+  useEffect(() => () => {
+    isOpenRef.current = false;
+  }, []);
+
   const storeLocalPreviewPaused = useVoiceStore((state) => state.isLocalPreviewPaused);
   const setStoreLocalPreviewPaused = useVoiceStore((state) => state.setLocalPreviewPaused);
   const localPreviewPaused = isLocalPreviewPaused ?? storeLocalPreviewPaused;
   const handleToggleLocalPreview = onToggleLocalPreview ?? (() => {
     setStoreLocalPreviewPaused(!localPreviewPaused);
   });
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (open === undefined) {
+      isOpenRef.current = nextOpen;
+    }
+    onOpenChange?.(nextOpen);
+  };
+  const handleCloseAutoFocus = (event: Event) => {
+    // Radix FocusScope restores focus asynchronously on setTimeout(..., 0).
+    // If this non-modal menu was reopened before that timer fires, moving
+    // focus back to the trigger triggers focusOutside and dismisses it.
+    if (isOpenRef.current) {
+      event.preventDefault();
+      return;
+    }
+    onCloseAutoFocus?.(event);
+  };
 
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
+    <DropdownMenu modal={false} open={open} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -80,7 +107,7 @@ export function ActiveStreamControlMenu({
         sideOffset={8}
         collisionPadding={8}
         className={cn("w-56", contentClassName)}
-        onCloseAutoFocus={onCloseAutoFocus}
+        onCloseAutoFocus={handleCloseAutoFocus}
       >
         <DropdownMenuItem className="gap-2" onSelect={onChangeSettings}>
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -93,7 +120,13 @@ export function ActiveStreamControlMenu({
             ) : (
               <EyeOff className="h-4 w-4" aria-hidden="true" />
             )}
-            {localPreviewPaused ? "Show local preview" : "Pause local preview"}
+            {localPreviewPaused
+              ? t("voice.controls.showLocalPreview", {
+                defaultValue: "Show local preview",
+              })
+              : t("voice.controls.pauseLocalPreview", {
+                defaultValue: "Pause local preview",
+              })}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

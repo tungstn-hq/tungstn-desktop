@@ -4119,10 +4119,12 @@
       "leaveCall": "Sprachanruf verlassen",
       "mute": "Stummschalten",
       "muted": "Stummgeschaltet",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "Optionen für Bildschirmfreigabe",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Bildschirm teilen",
+      "showLocalPreview": "",
       "soundboard": "Soundboard",
       "startCall": "Sprachanruf starten",
       "startCamera": "Kamera einschalten",
@@ -4311,6 +4313,7 @@
         "viewScreens": "Bildschirme anzeigen"
       },
       "previewPaused": "Dein Stream läuft noch! Die Vorschau wurde pausiert, um Ressourcen zu sparen.",
+      "showPreview": "",
       "source": {
         "empty": "Es sind keine Bildschirme oder Fenster zum Teilen verfügbar.",
         "refresh": "Quellen aktualisieren",

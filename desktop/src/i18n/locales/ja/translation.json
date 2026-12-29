@@ -4041,10 +4041,12 @@
       "leaveCall": "通話から退出",
       "mute": "ミュート",
       "muted": "ミュート中",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "画面共有オプション",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "画面共有",
+      "showLocalPreview": "",
       "soundboard": "サウンドボード",
       "startCall": "音声通話を開始",
       "startCamera": "カメラをオン",
@@ -4231,6 +4233,7 @@
         "viewScreens": "画面を表示"
       },
       "previewPaused": "配信は継続中です！リソースを節約するため、プレビューを一時停止しています。",
+      "showPreview": "",
       "source": {
         "empty": "共有可能な画面やウィンドウがありません。",
         "refresh": "ソースを更新",

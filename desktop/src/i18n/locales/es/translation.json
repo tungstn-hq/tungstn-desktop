@@ -4197,10 +4197,12 @@
       "leaveCall": "Salir de la llamada de voz",
       "mute": "Silenciar",
       "muted": "Silenciado",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "Opciones para compartir pantalla",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Compartir pantalla",
+      "showLocalPreview": "",
       "soundboard": "Panel de sonidos",
       "startCall": "Iniciar llamada de voz",
       "startCamera": "Activar cámara",
@@ -4391,6 +4393,7 @@
         "viewScreens": "Ver pantallas"
       },
       "previewPaused": "¡Tu transmisión sigue activa! La vista previa está en pausa para ahorrar recursos.",
+      "showPreview": "",
       "source": {
         "empty": "No hay pantallas ni ventanas disponibles para compartir.",
         "refresh": "Actualizar fuentes",

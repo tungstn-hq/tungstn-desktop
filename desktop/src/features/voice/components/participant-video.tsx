@@ -236,7 +236,11 @@ function LocalPreviewSuspended({
                     )}
                 >
                     <Eye className={compact ? "h-3 w-3" : "h-4 w-4"} aria-hidden="true" />
-                    <span>Show preview</span>
+                    <span>
+                        {t("voice.screenShare.showPreview", {
+                            defaultValue: "Show preview",
+                        })}
+                    </span>
                 </Button>
             )}
         </div>

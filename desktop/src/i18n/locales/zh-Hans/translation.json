@@ -4041,10 +4041,12 @@
       "leaveCall": "离开语音通话",
       "mute": "静音",
       "muted": "已静音",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "屏幕共享选项",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "共享屏幕",
+      "showLocalPreview": "",
       "soundboard": "音效板",
       "startCall": "发起语音通话",
       "startCamera": "开启摄像头",
@@ -4231,6 +4233,7 @@
         "viewScreens": "查看屏幕"
       },
       "previewPaused": "你的直播仍在进行中！为节省资源，预览已暂停。",
+      "showPreview": "",
       "source": {
         "empty": "没有可共享的屏幕或窗口。",
         "refresh": "刷新共享源",

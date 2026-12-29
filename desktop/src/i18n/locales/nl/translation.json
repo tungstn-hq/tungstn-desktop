@@ -4119,10 +4119,12 @@
       "leaveCall": "Spraakoproep verlaten",
       "mute": "Dempen",
       "muted": "Gedempt",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "Opties voor schermdeling",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Scherm delen",
+      "showLocalPreview": "",
       "soundboard": "Soundboard",
       "startCall": "Spraakoproep starten",
       "startCamera": "Camera starten",
@@ -4311,6 +4313,7 @@
         "viewScreens": "Schermen bekijken"
       },
       "previewPaused": "Je stream loopt nog! Het voorbeeld is gepauzeerd om systeembronnen te besparen.",
+      "showPreview": "",
       "source": {
         "empty": "Er zijn geen schermen of vensters beschikbaar om te delen.",
         "refresh": "Bronnen vernieuwen",

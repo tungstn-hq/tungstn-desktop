@@ -234,6 +234,8 @@ describe("ActiveStreamControlMenu", () => {
       pauseItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(true);
+    expect(menuItem("Pause local preview")).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
 
     await act(async () => pointerDown(trigger));
     const showItem = menuItem("Show local preview");
@@ -243,5 +245,90 @@ describe("ActiveStreamControlMenu", () => {
       showItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+    expect(menuItem("Show local preview")).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("stays open when reopened immediately before deferred close focus runs", async () => {
+    await act(async () => {
+      root.render(
+        <ActiveStreamControlMenu
+          changeSettingsLabel="Change stream settings"
+          stopLabel="Stop screen share"
+          onChangeSettings={vi.fn()}
+          onStop={vi.fn()}
+          trigger={<button type="button" aria-label="Screen share options">Share</button>}
+        />,
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Screen share options"]',
+    )!;
+    await act(async () => pointerDown(trigger));
+    const pauseItem = menuItem("Pause local preview");
+    expect(pauseItem).toBeDefined();
+
+    await act(async () => {
+      pauseItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(true);
+    expect(menuItem("Pause local preview")).toBeUndefined();
+
+    // Reopen in the same turn without waiting for Radix's deferred FocusScope setTimeout(0).
+    await act(async () => pointerDown(trigger));
+    expect(menuItem("Show local preview")).toBeDefined();
+
+    // Allow the stale close's setTimeout(0) focus restoration timer to fire.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const showItem = menuItem("Show local preview");
+    expect(showItem).toBeDefined();
+
+    await act(async () => {
+      showItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useVoiceStore.getState().isLocalPreviewPaused).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("does not suppress onCloseAutoFocus when a controlled parent vetoes reopening", async () => {
+    const onCloseAutoFocus = vi.fn();
+    const onOpenChange = vi.fn();
+    const renderMenu = (open: boolean) => (
+      <ActiveStreamControlMenu
+        open={open}
+        onOpenChange={onOpenChange}
+        onCloseAutoFocus={onCloseAutoFocus}
+        changeSettingsLabel="Change stream settings"
+        stopLabel="Stop screen share"
+        onChangeSettings={vi.fn()}
+        onStop={vi.fn()}
+        trigger={<button type="button" aria-label="Screen share options">Share</button>}
+      />
+    );
+
+    await act(async () => {
+      root.render(renderMenu(true));
+    });
+    expect(menuItem("Pause local preview")).toBeDefined();
+
+    // Parent closes the controlled menu, scheduling FocusScope's deferred setTimeout(0).
+    await act(async () => {
+      root.render(renderMenu(false));
+    });
+    expect(menuItem("Pause local preview")).toBeUndefined();
+
+    // Trigger requests reopen, but the controlled parent ignores/vetoes it (stays open={false}).
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Screen share options"]',
+    )!;
+    await act(async () => pointerDown(trigger));
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+
+    // Deferred close focus handler must still run because the menu never committed open={true}.
+    await vi.waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
   });
 });

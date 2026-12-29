@@ -4122,10 +4122,12 @@ export default interface Resources {
         "leaveCall": "Leave voice call",
         "mute": "Mute",
         "muted": "Muted",
+        "pauseLocalPreview": "Pause local preview",
         "returnToRoom": "Return to {{roomName}}",
         "screenShareOptions": "Screen share options",
         "screenShareOptionsPerformanceLimited": "Screen share options — FPS limited by system performance ({{actualFps}}/{{targetFps}} fps)",
         "shareScreen": "Share screen",
+        "showLocalPreview": "Show local preview",
         "soundboard": "Soundboard",
         "startCall": "Start voice call",
         "startCamera": "Start camera",
@@ -4314,6 +4316,7 @@ export default interface Resources {
           "viewScreens": "View screens"
         },
         "previewPaused": "Your stream is still running! Preview paused to save resources.",
+        "showPreview": "Show preview",
         "source": {
           "empty": "No screens or windows are available to share.",
           "refresh": "Refresh sources",

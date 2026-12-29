@@ -4197,10 +4197,12 @@
       "leaveCall": "Quitter l’appel vocal",
       "mute": "Couper le micro",
       "muted": "Micro coupé",
+      "pauseLocalPreview": "",
       "returnToRoom": "",
       "screenShareOptions": "Options de partage d’écran",
       "screenShareOptionsPerformanceLimited": "",
       "shareScreen": "Partager l’écran",
+      "showLocalPreview": "",
       "soundboard": "Boîte à sons",
       "startCall": "Démarrer un appel vocal",
       "startCamera": "Activer la caméra",
@@ -4391,6 +4393,7 @@
         "viewScreens": "Voir les écrans"
       },
       "previewPaused": "Votre diffusion est toujours en cours ! L’aperçu est en pause pour économiser les ressources.",
+      "showPreview": "",
       "source": {
         "empty": "Aucun écran ni aucune fenêtre disponible pour le partage.",
         "refresh": "Actualiser les sources",
