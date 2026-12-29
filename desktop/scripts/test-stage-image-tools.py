@@ -150,10 +150,35 @@ class ArchiveCacheTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, stage.DOWNLOAD_ATTEMPTS - 1)
         self.assertEqual(list(self.cache.parent.iterdir()), [])
 
+    def test_short_read_against_content_length_retries_and_succeeds(self):
+        class ResponseWithHeaders(io.BytesIO):
+            def __init__(self, body, headers):
+                super().__init__(body)
+                self.headers = headers
+
+        truncated = ResponseWithHeaders(
+            self.contents[:4],
+            {"Content-Length": str(len(self.contents))},
+        )
+        complete = ResponseWithHeaders(
+            self.contents,
+            {"Content-Length": str(len(self.contents))},
+        )
+        with patch.object(
+            stage.urllib.request,
+            "urlopen",
+            side_effect=[truncated, complete],
+        ) as request, patch.object(stage.time, "sleep") as sleep:
+            self.assertEqual(self.download(), self.cache)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(stage.DOWNLOAD_BACKOFF_SECONDS)
+        self.assertEqual(self.cache.read_bytes(), self.contents)
+        self.assertEqual(list(self.cache.parent.iterdir()), [self.cache])
+
     def test_download_with_wrong_checksum_is_not_cached(self):
         with patch.object(stage.urllib.request, "urlopen", return_value=io.BytesIO(b"wrong archive")) as request, \
                 patch.object(stage.time, "sleep") as sleep:
-            with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            with self.assertRaisesRegex(SystemExit, r"checksum mismatch.*13 bytes"):
                 self.download()
         request.assert_called_once()
         sleep.assert_not_called()

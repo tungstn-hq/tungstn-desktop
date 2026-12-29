@@ -99,17 +99,37 @@ def stage(release=False, archive=None):
     print(f"Staged Exiv2 {VERSION}: {size:,} bytes in {destination}")
 
 
-def retry_after_header(headers):
+def header_value(headers, name):
     if not headers:
         return None
-    value = headers.get("Retry-After")
+    value = headers.get(name)
     if value is not None:
         return value
     if hasattr(headers, "items"):
+        lowered = name.lower()
         for key, candidate in headers.items():
-            if key.lower() == "retry-after":
+            if key.lower() == lowered:
                 return candidate
     return None
+
+
+def retry_after_header(headers):
+    return header_value(headers, "Retry-After")
+
+
+def expected_content_length(response):
+    headers = getattr(response, "headers", None)
+    encoding = header_value(headers, "Content-Encoding")
+    if encoding and str(encoding).strip().lower() != "identity":
+        return None
+    raw = header_value(headers, "Content-Length")
+    if raw is None:
+        return None
+    try:
+        parsed = int(str(raw).strip())
+    except ValueError:
+        return None
+    return parsed if parsed >= 0 else None
 
 
 def is_retryable_download_error(error):
@@ -136,7 +156,17 @@ def download_to_path(url, destination, timeout=120):
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(url, timeout=timeout) as response, destination.open("wb") as output:
-                shutil.copyfileobj(response, output)
+                expected = expected_content_length(response)
+                written = 0
+                while chunk := response.read(65536):
+                    output.write(chunk)
+                    written += len(chunk)
+                if expected is not None and written != expected:
+                    if written < expected:
+                        raise http.client.IncompleteRead(b"", expected - written)
+                    raise http.client.HTTPException(
+                        f"unexpected response length: received {written} bytes, expected {expected}"
+                    )
             return
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
             destination.unlink(missing_ok=True)
@@ -159,15 +189,19 @@ def verified_archive(url, cached_path, digest, archive=None):
     if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
         return path
     if archive is not None:
-        raise SystemExit(f"Exiv2 archive is missing or has a checksum mismatch: {path}")
+        raise SystemExit(f"Archive is missing or has a checksum mismatch: {path}")
     if cached_path.exists():
-        print(f"Cached Exiv2 archive failed checksum verification; downloading again: {cached_path}")
+        print(f"Cached archive failed checksum verification; downloading again: {cached_path}")
     cached_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="exiv2-download-", dir=cached_path.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix="archive-download-", dir=cached_path.parent) as temporary:
         downloaded = Path(temporary) / cached_path.name
         download_to_path(url, downloaded, timeout=120)
-        if hashlib.sha256(downloaded.read_bytes()).hexdigest() != digest:
-            raise SystemExit(f"Exiv2 archive checksum mismatch: {url}")
+        data = downloaded.read_bytes()
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != digest:
+            raise SystemExit(
+                f"Archive checksum mismatch for {url}: expected {digest}, got {actual} ({len(data)} bytes)"
+            )
         downloaded.replace(cached_path)
     return cached_path
 
