@@ -515,7 +515,7 @@ jobs:
 
       - name: Run Windows platform tests
         if: runner.os == 'Windows'
-        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-windows -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presentation-protocol -p tungstn-media-presenter-node -p tungstn-video-windows -p tungstn-audio-windows -p tungstn-video-worker --all-features --locked
+        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-windows -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presentation-protocol -p tungstn-media-presenter-node -p tungstn-nvenc -p tungstn-video-windows -p tungstn-audio-windows -p tungstn-video-worker --all-features --locked
 
       - name: Exercise Windows video worker and presenter startup
         if: runner.os == 'Windows'
