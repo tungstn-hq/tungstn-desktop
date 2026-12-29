@@ -85,6 +85,14 @@ describe("StatusPanel", () => {
     expect(icon?.getAttribute("class")).toContain("size-4");
     expect(icon?.getAttribute("class")).toContain("shrink-0");
     expect(icon?.getAttribute("class")).toContain("text-primary");
+
+    const actionWrapper = panel?.lastElementChild as HTMLElement | null;
+    expect(actionWrapper).not.toBe(contentRow);
+    const actionTokens = actionWrapper!.className.split(/\s+/);
+    expect(actionTokens).toContain("flex");
+    expect(actionTokens).toContain("flex-wrap");
+    expect(actionTokens).toContain("items-center");
+    expect(actionTokens).toContain("gap-1.5");
   });
 
   it("renders banner geometry with rounded-none, bottom hairline only, and merges border-b-0 overrides cleanly", async () => {

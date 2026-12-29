@@ -1040,7 +1040,7 @@ export function WindowsScreenSharePickerApp({
         </div>
 
         {activeStatus && activeStatus.message && (
-          <div data-slot="status-slot" className="px-6 pb-3">
+          <div data-slot="status-slot" className="px-6 pb-3 pt-2">
             <StatusPanel
               variant={activeStatus.variant}
               size="compact"

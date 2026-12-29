@@ -39,7 +39,7 @@ export function TimelinePredecessorBanner({
             <div
                 ref={bannerRef}
                 className={cn(
-                    "border-b border-border/60 bg-background motion-reduce:transition-none",
+                    "bg-background motion-reduce:transition-none",
                     initialPresentationPending
                         ? "transition-none"
                         : "transition-transform duration-200 ease-out",
@@ -65,7 +65,7 @@ export function TimelinePredecessorBanner({
                                 })}
                             </Button>
                         ) : (
-                            <span className="text-xs">
+                            <span className="text-xs text-muted-foreground">
                                 {t("timeline.upgrade.newRoom.historyUnavailable", {
                                     defaultValue: "Previous room is unavailable on this account.",
                                 })}

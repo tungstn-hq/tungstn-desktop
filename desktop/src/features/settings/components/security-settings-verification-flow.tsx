@@ -138,7 +138,7 @@ export function SecuritySettingsVerificationFlow({
   }
 
   return (
-    <div>
+    <div className="space-y-4">
       <SasVerificationView
         actionsDisabled={pending}
         state={session.state}

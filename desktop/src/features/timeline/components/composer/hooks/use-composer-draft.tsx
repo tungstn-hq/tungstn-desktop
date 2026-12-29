@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { StatusPanel } from "@/components/ui/status-panel";
+import { cn } from "@/lib/utils";
 import { changeDraft, clearSubmittedDraft, draftKey, flushDraft, loadDraft, recoverDraft, useDraftStore } from "../../../state/draft-store";
 
 export function useDraftEditor(clientId: string, roomId: string, threadRootId?: string) {
@@ -35,10 +36,15 @@ export function ComposerDraftStatus({ clientId, roomId, threadRootId }: { client
     const error = useDraftStore((state) => state.entries[draftKey(clientId, roomId, threadRootId)]?.error ?? false);
     const handoff = useDraftStore((state) => state.entries[draftKey(clientId, roomId, threadRootId)]?.draft.submission);
     if (!error) return null;
-    return <StatusPanel layout="banner" variant="warning" action={<>
-        <Button size="xs" variant="ghost" onClick={() => { void flushDraft(clientId, roomId, threadRootId); }}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>
-        {!handoff && <Button size="xs" variant="ghost" onClick={() => { void recoverDraft(clientId, roomId, threadRootId).catch(() => undefined); }}>{t("timeline.composer.recoverDraft", { defaultValue: "Start a new saved draft" })}</Button>}
-    </>}>
+    return <StatusPanel
+        size="compact"
+        variant="warning"
+        className={cn("mb-1.5", threadRootId && "sm:grid-cols-[minmax(0,1fr)]")}
+        action={<>
+            <Button size="xs" variant="outline" onClick={() => { void flushDraft(clientId, roomId, threadRootId); }}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>
+            {!handoff && <Button size="xs" variant="ghost" onClick={() => { void recoverDraft(clientId, roomId, threadRootId).catch(() => undefined); }}>{t("timeline.composer.recoverDraft", { defaultValue: "Start a new saved draft" })}</Button>}
+        </>}
+    >
         {t("timeline.composer.draftSaveFailed", { defaultValue: "Draft could not be saved securely. Keep this window open and retry." })}
     </StatusPanel>;
 }

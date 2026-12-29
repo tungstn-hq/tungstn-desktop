@@ -132,7 +132,7 @@ export function App() {
           <ExternalVoiceFocusConsentDialog />
           {restoreNeedsRetry && !isLoggedIn ? (
             <main className="grid min-h-screen place-items-center bg-background p-4">
-              <div className="max-w-lg"><SessionRestoreNotice /></div>
+              <div className="w-full max-w-lg"><SessionRestoreNotice layout="panel" /></div>
             </main>
           ) : authResolved && (
             <AppView isLoggedIn={isLoggedIn} activeClientId={activeClientId} sessionRestoreNotice={<SessionRestoreNotice />} />

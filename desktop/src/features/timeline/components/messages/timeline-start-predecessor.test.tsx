@@ -132,6 +132,8 @@ describe("TimelinePanel sticky predecessor banner", () => {
         expect(banner.hasAttribute("inert")).toBe(false);
         expect(banner.textContent).toContain("This room continues an older room");
         expect(banner.firstElementChild?.className).toContain("translate-y-0");
+        expect(banner.firstElementChild?.className.split(/\s+/)).not.toContain("border-b");
+        expect(banner.querySelector<HTMLElement>('[data-slot="status-panel"]')?.className.split(/\s+/)).toContain("border-b");
 
         const button = banner.querySelector("button")!;
         expect(button.textContent).toBe("View previous room");

@@ -283,7 +283,7 @@ function ErrorJobBanner({
           </>
         )}
       >
-        <span className="min-w-0 truncate text-foreground">{message}</span>
+        {message}
       </StatusPanel>
     </div>
   );

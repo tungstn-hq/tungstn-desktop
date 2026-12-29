@@ -74,8 +74,8 @@ export function EventNavigationHost({ inline = false }: { inline?: boolean } = {
     : boundAccount ? t("navigation.event.accountUnavailable", { defaultValue: "This message is unavailable for this account." })
     : t("navigation.event.unavailable", { defaultValue: "This message is unavailable for this account. Retry, or choose another account." });
   return <div className={inline
-    ? "pointer-events-auto w-full bg-background shadow-sm"
-    : "absolute inset-x-2 top-2 z-30 mx-auto max-w-xl bg-background shadow-sm"}><StatusPanel role={failed ? "alert" : "status"} variant={failed ? "warning" : undefined}
+    ? "pointer-events-auto w-full overflow-hidden rounded-sm bg-background shadow-sm"
+    : "absolute inset-x-2 top-2 z-30 mx-auto max-w-xl overflow-hidden rounded-sm bg-background shadow-sm"}><StatusPanel role={failed ? "alert" : "status"} variant={failed ? "warning" : undefined}
     action={<div className="flex flex-wrap gap-2">
       {request.status === "failed" && <Button size="sm" variant="outline" onClick={() => retryEventNavigation()}>
         {t("common.actions.retry", { defaultValue: "Retry" })}

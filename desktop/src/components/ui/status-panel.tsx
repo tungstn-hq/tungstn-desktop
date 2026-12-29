@@ -106,7 +106,7 @@ export function StatusPanel({
           className={
             resolvedLayout === "banner"
               ? "ml-auto flex max-w-full flex-wrap items-center justify-end gap-1"
-              : "justify-self-start sm:justify-self-end"
+              : "flex max-w-full flex-wrap items-center gap-1.5 justify-self-start sm:justify-end sm:justify-self-end"
           }
         >
           {action}

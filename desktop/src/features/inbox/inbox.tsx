@@ -206,13 +206,33 @@ export function Inbox({ onJoinClick }: { onJoinClick: () => void }) {
           <Button variant="ghost" size="icon-md" className="shrink-0 text-muted-foreground" aria-label={t("roomList.sidebar.joinOrCreate", { defaultValue: "Join or Create" })} onClick={onJoinClick}><Plus className="h-5 w-5" /></Button>
         </SimpleTooltip>
       </header>
-      {pending && <StatusPanel>
-        {t("inbox.restorePending", { defaultValue: "Waiting for your previous conversation. You can browse while it reconnects." })}
-        <Button size="sm" variant="ghost" onClick={retry}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>
-        <Button size="sm" variant="ghost" onClick={() => useNavigationStore.getState().showInbox()}>{t("inbox.stay", { defaultValue: "Stay in Inbox" })}</Button>
-      </StatusPanel>}
-      {notice === "unavailable" && <StatusPanel variant="warning">{t("inbox.unavailable", { defaultValue: "That conversation is no longer available." })}</StatusPanel>}
-      <div className="flex flex-wrap items-center gap-2 px-3 pb-2 pt-1.5">
+      {pending && (
+        <StatusPanel
+          layout="banner"
+          action={(
+            <>
+              <Button size="xs" variant="outline" onClick={retry}>
+                {t("common.actions.retry", { defaultValue: "Retry" })}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => useNavigationStore.getState().showInbox()}
+              >
+                {t("inbox.stay", { defaultValue: "Stay in Inbox" })}
+              </Button>
+            </>
+          )}
+        >
+          {t("inbox.restorePending", { defaultValue: "Waiting for your previous conversation. You can browse while it reconnects." })}
+        </StatusPanel>
+      )}
+      {notice === "unavailable" && (
+        <StatusPanel layout="banner" variant="warning">
+          {t("inbox.unavailable", { defaultValue: "That conversation is no longer available." })}
+        </StatusPanel>
+      )}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <div
           role="group"
           aria-label={t("inbox.filters.label", { defaultValue: "Inbox filters" })}
@@ -244,10 +264,20 @@ export function Inbox({ onJoinClick }: { onJoinClick: () => void }) {
           {t("inbox.includeMuted", { defaultValue: "Include muted" })}
         </Label>
       </div>
-      {(error || notificationError || status?.lifecycle === "Offline" || status?.lifecycle === "Error" || status?.lifecycle === "Terminated") && <StatusPanel variant="warning">
-        {t("inbox.connection", { defaultValue: "Unable to refresh. Showing available conversations." })}
-        <Button size="sm" variant="ghost" onClick={retry}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>
-      </StatusPanel>}
+      {(error || notificationError || status?.lifecycle === "Offline" || status?.lifecycle === "Error" || status?.lifecycle === "Terminated") && (
+        <div className="px-3 pb-2">
+          <StatusPanel
+            variant="warning"
+            action={(
+              <Button size="xs" variant="outline" onClick={retry}>
+                {t("common.actions.retry", { defaultValue: "Retry" })}
+              </Button>
+            )}
+          >
+            {t("inbox.connection", { defaultValue: "Unable to refresh. Showing available conversations." })}
+          </StatusPanel>
+        </div>
+      )}
       <ScrollArea ref={containerRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-4" onScroll={() => remember(filter, muted)}
         onFocus={() => setFrozenOrder((current) => current ?? rows.map(inboxRowKey))}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { setFrozenOrder(null); focusedRow.current = null; } }}>

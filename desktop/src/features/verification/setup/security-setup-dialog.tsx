@@ -255,37 +255,41 @@ export function SecuritySetupDialog({ request }: {
           <DialogTitle ref={titleRef} tabIndex={-1} className="pr-8 outline-none">{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {detailsOpen && <>
-          <SecurityDetails clientId={request.clientId} state={setup.security} checking={setup.checking} loadFailed={setup.loadFailed} onRetry={() => { void setup.refresh(); }} />
-          <div className="flex justify-end"><Button variant="outline" onClick={() => {
-            returningFromDetails.current = true;
-            setDetailsOpen(false);
-          }}>{t("common.actions.back", { defaultValue: "Back" })}</Button></div>
-        </>}
-        {setup.screen === "overview" && !detailsOpen && <SetupOverview setup={setup} detailsRef={detailsRef} onDetails={() => setDetailsOpen(true)} />}
-        {!detailsOpen && <>
-        {setup.screen === "recovery_input" && <RecoveryInputStep setup={setup} />}
-        {setup.screen === "create_key" && <RecoveryCreationStep setup={setup} />}
-        {(setup.screen === "show_key" || setup.screen === "confirm_key") && <RecoverySaveStep setup={setup} />}
-        {setup.screen === "verification" && <SetupVerification setup={setup} />}
-        {setup.screen === "identity_reset" && <IdentityResetStep reset={setup.reset} />}
-        {setup.screen === "lost_devices" && (
+        {detailsOpen && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">{t("securitySetup.lostDeviceOptions", { defaultValue: "Look for your recovery key in your password manager or emergency kit. You can use it even when your other devices are offline. Go back if you regain access to another signed-in device." })}</p>
-            <div className="flex flex-wrap gap-2">
-              {canEnterRecovery(setup.security) && <Button disabled={setup.busy || setup.checking} onClick={setup.openRecovery}>{t("securitySetup.useRecovery", { defaultValue: "Use recovery key" })}</Button>}
-              {canResetIdentity(setup.security) && <Button variant="outline" disabled={setup.busy || setup.checking} onClick={setup.reviewIdentityReset}>{t("securitySetup.noRecoveryKey", { defaultValue: "I don't have my recovery key" })}</Button>}
-              {(!setup.security || setup.loadFailed || setup.security.recovery_setup === "unavailable") && <Button variant="outline" disabled={setup.busy || setup.checking} onClick={() => { void setup.refresh(); }}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>}
-              <Button variant="ghost" disabled={setup.busy} onClick={setup.back}>{t("common.actions.back", { defaultValue: "Back" })}</Button>
-            </div>
-            {setup.loadFailed && <StatusPanel variant="error">{t("securitySetup.checkFailed", { defaultValue: "Security options could not be checked. Check your connection and retry." })}</StatusPanel>}
+            <SecurityDetails clientId={request.clientId} state={setup.security} checking={setup.checking} loadFailed={setup.loadFailed} onRetry={() => { void setup.refresh(); }} />
+            <div className="flex justify-end"><Button variant="outline" onClick={() => {
+              returningFromDetails.current = true;
+              setDetailsOpen(false);
+            }}>{t("common.actions.back", { defaultValue: "Back" })}</Button></div>
           </div>
         )}
-        {setup.notice && <StatusPanel variant="warning">{setup.notice}</StatusPanel>}
-        {setup.busy && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />{t("securitySetup.working", { defaultValue: "Updating this device…" })}</p>}
-        {setup.error && <StatusPanel id="setup-error" variant="error">{setup.error}</StatusPanel>}
-        {setup.error && setup.screen === "create_key" && <Button variant="outline" onClick={() => { setup.back(); void setup.refresh(); }}>{t("securitySetup.checkOptions", { defaultValue: "Check recovery options" })}</Button>}
-        </>}
+        {!detailsOpen && (
+          <div className="space-y-4">
+            {setup.screen === "overview" && <SetupOverview setup={setup} detailsRef={detailsRef} onDetails={() => setDetailsOpen(true)} />}
+            {setup.screen === "recovery_input" && <RecoveryInputStep setup={setup} />}
+            {setup.screen === "create_key" && <RecoveryCreationStep setup={setup} />}
+            {(setup.screen === "show_key" || setup.screen === "confirm_key") && <RecoverySaveStep setup={setup} />}
+            {setup.screen === "verification" && <SetupVerification setup={setup} />}
+            {setup.screen === "identity_reset" && <IdentityResetStep reset={setup.reset} />}
+            {setup.screen === "lost_devices" && (
+              <div className="space-y-4">
+                <p className="text-sm text-muted-foreground">{t("securitySetup.lostDeviceOptions", { defaultValue: "Look for your recovery key in your password manager or emergency kit. You can use it even when your other devices are offline. Go back if you regain access to another signed-in device." })}</p>
+                <div className="flex flex-wrap gap-2">
+                  {canEnterRecovery(setup.security) && <Button disabled={setup.busy || setup.checking} onClick={setup.openRecovery}>{t("securitySetup.useRecovery", { defaultValue: "Use recovery key" })}</Button>}
+                  {canResetIdentity(setup.security) && <Button variant="outline" disabled={setup.busy || setup.checking} onClick={setup.reviewIdentityReset}>{t("securitySetup.noRecoveryKey", { defaultValue: "I don't have my recovery key" })}</Button>}
+                  {(!setup.security || setup.loadFailed || setup.security.recovery_setup === "unavailable") && <Button variant="outline" disabled={setup.busy || setup.checking} onClick={() => { void setup.refresh(); }}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>}
+                  <Button variant="ghost" disabled={setup.busy} onClick={setup.back}>{t("common.actions.back", { defaultValue: "Back" })}</Button>
+                </div>
+                {setup.loadFailed && <StatusPanel variant="error">{t("securitySetup.checkFailed", { defaultValue: "Security options could not be checked. Check your connection and retry." })}</StatusPanel>}
+              </div>
+            )}
+            {setup.notice && <StatusPanel variant="warning">{setup.notice}</StatusPanel>}
+            {setup.busy && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />{t("securitySetup.working", { defaultValue: "Updating this device…" })}</p>}
+            {setup.error && <StatusPanel id="setup-error" variant="error">{setup.error}</StatusPanel>}
+            {setup.error && setup.screen === "create_key" && <Button variant="outline" onClick={() => { setup.back(); void setup.refresh(); }}>{t("securitySetup.checkOptions", { defaultValue: "Check recovery options" })}</Button>}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

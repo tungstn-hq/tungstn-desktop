@@ -696,3 +696,40 @@ it("renders an unread dot for explicitly marked-unread rooms when unread_count a
   expect(dot).not.toBeNull();
   expect(dot?.getAttribute("aria-label")).toBe("Marked unread");
 });
+
+it("renders header-adjacent inbox notices as banners and the list connection notice as an inset panel with action buttons separated from message text", async () => {
+  useNavigationStore.setState({
+    pending: {
+      destination: { kind: "room", roomId: "!r:example.org", context: { spaceId: null, otherRooms: false } },
+      automatic: false,
+    },
+    notice: "unavailable",
+    destination: { kind: "inbox" },
+  });
+  useClientSyncStatusStore.setState({ statuses: { a: { ...status, lifecycle: "Offline" } } });
+
+  await render();
+
+  const panels = Array.from(node.querySelectorAll<HTMLElement>('[data-slot="status-panel"]'));
+  expect(panels).toHaveLength(3);
+
+  const [pendingBanner, unavailableBanner, connectionPanel] = panels;
+  for (const banner of [pendingBanner!, unavailableBanner!]) {
+    const tokens = banner.className.split(/\s+/);
+    expect(tokens).toContain("rounded-none");
+    expect(tokens).toContain("border-x-0");
+    expect(tokens).toContain("border-b");
+  }
+
+  // Pending actions live in StatusPanel's action slot, not inside the text wrapper.
+  expect(pendingBanner!.firstElementChild?.querySelector("button")).toBeNull();
+  expect(pendingBanner!.lastElementChild?.querySelectorAll("button")).toHaveLength(2);
+
+  // Connection notice is inset with horizontal/bottom spacing and action slot button.
+  const connectionWrapperTokens = connectionPanel!.parentElement!.className.split(/\s+/);
+  expect(connectionWrapperTokens).toContain("px-3");
+  expect(connectionWrapperTokens).toContain("pb-2");
+  expect(connectionPanel!.className.split(/\s+/)).toContain("rounded-sm");
+  expect(connectionPanel!.firstElementChild?.querySelector("button")).toBeNull();
+  expect(connectionPanel!.lastElementChild?.querySelectorAll("button")).toHaveLength(1);
+});

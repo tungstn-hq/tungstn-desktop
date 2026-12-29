@@ -56,7 +56,10 @@ export function ScreenShareSourceSection({ controller }: ScreenShareSourceSectio
         role="group"
         aria-label={t("voice.screenShare.source.title", { defaultValue: "Source" })}
         aria-busy={controller.isLoadingDisplaySources}
-        className="grid min-h-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3 overflow-y-auto p-1"
+        className={cn(
+          "grid min-h-0 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3 overflow-y-auto",
+          controller.displaySources.length > 0 && "flex-1 p-1",
+        )}
       >
         {controller.displaySources.map((source) => (
           <DisplaySourceButton

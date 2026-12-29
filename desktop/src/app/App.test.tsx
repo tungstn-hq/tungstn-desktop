@@ -110,6 +110,9 @@ describe("App loading screen", () => {
     expect(container.querySelector('[data-testid="app-view"]')).toBeNull();
     const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry");
     expect(retry).toBeDefined();
+    const statusPanel = container.querySelector<HTMLElement>('[data-slot="status-panel"]');
+    expect(statusPanel?.className.split(/\s+/)).toContain("rounded-sm");
+    expect(statusPanel?.className.split(/\s+/)).toContain("border");
     await act(async () => { retry!.click(); });
     expect(mockRestoreSessions).toHaveBeenCalledTimes(2);
     await act(async () => { useClientStore.setState({ isRestoring: true }); });

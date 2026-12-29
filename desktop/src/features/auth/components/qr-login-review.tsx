@@ -91,7 +91,7 @@ export function QrLoginReviewNotice() {
 
   return (
     <>
-      <aside className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg rounded-xl border bg-background p-3 shadow-lg">
+      <aside className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg overflow-hidden rounded-sm bg-background shadow-lg">
         <StatusPanel variant={state.error ? "error" : terminal ? "warning" : "info"} action={(
           <div className="flex flex-wrap gap-2">
             {terminal && (

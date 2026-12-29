@@ -241,10 +241,10 @@ export function ThreadComposer({ target, generation, original, inputRef, fileRef
     <ArchivedThreadSubmissions target={target} drafts={entry?.archived} unreadableIds={entry?.unreadableArchivedIds} />
     {access === "writable" && entry?.draft.reply && !pendingTextClear && <ComposerReplyBanner replyingTo={entry.draft.reply}
       onClearReply={handoff || pendingHandoff ? undefined : () => { clearReply(); focus(); }} />}
-    {submission === "failed" && <StatusPanel layout="banner" variant="warning" role="alert">
+    {submission === "failed" && <StatusPanel size="compact" variant="warning" role="alert" className="mb-1.5">
       {t("timeline.thread.sendFailed", { defaultValue: "Couldn’t send to this thread. Your text is still in the draft." })}
     </StatusPanel>}
-    {(submission === "unknown" || submission === "archiveFailed") && handoff && <StatusPanel layout="banner" variant="warning" role="alert" action={<>
+    {(submission === "unknown" || submission === "archiveFailed") && handoff && <StatusPanel size="compact" variant="warning" role="alert" className="mb-1.5 sm:grid-cols-[minmax(0,1fr)]" action={<>
       <Button size="xs" variant="outline" onClick={() => {
         inputRef.current?.focus({ preventScroll: true });
         void checkSavedThreadSubmission(target);

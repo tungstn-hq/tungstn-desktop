@@ -102,8 +102,22 @@ function NameStyleEditor({ clientId, profile, support, onRetry, onSaved }: Props
   const disabled = !profile || saving || support !== "editable" || unsupportedVersion;
 
   return <SettingsCard setting={settings.account.nameStyle} description={t("settings.account.nameStyle.description", { defaultValue: "Customize how your name appears in chats and profiles." })}>
-    {support !== "editable" && <StatusPanel variant={support === "unknown" ? "warning" : "info"}>{support === "unknown" ? t("settings.account.nameStyle.unknown", { defaultValue: "Profile permissions could not be checked. Retry to enable saving." }) : support === "read_only" ? t("settings.account.nameStyle.readOnly", { defaultValue: "Your homeserver manages this field. Name styles are read-only." }) : t("settings.account.nameStyle.unsupported", { defaultValue: "Your homeserver does not support publishing name styles." })}</StatusPanel>}
-    {support === "unknown" && <Button variant="outline" onClick={onRetry}>{t("common.actions.retry", { defaultValue: "Retry" })}</Button>}
+    {support !== "editable" && (
+      <StatusPanel
+        variant={support === "unknown" ? "warning" : "info"}
+        action={support === "unknown" ? (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            {t("common.actions.retry", { defaultValue: "Retry" })}
+          </Button>
+        ) : undefined}
+      >
+        {support === "unknown"
+          ? t("settings.account.nameStyle.unknown", { defaultValue: "Profile permissions could not be checked. Retry to enable saving." })
+          : support === "read_only"
+            ? t("settings.account.nameStyle.readOnly", { defaultValue: "Your homeserver manages this field. Name styles are read-only." })
+            : t("settings.account.nameStyle.unsupported", { defaultValue: "Your homeserver does not support publishing name styles." })}
+      </StatusPanel>
+    )}
     {unsupportedVersion && <StatusPanel variant="warning">{t("settings.account.nameStyle.newerVersion", { defaultValue: "This style was created by a newer client. You can reset it explicitly, or keep it unchanged." })}</StatusPanel>}
     <div className="grid min-w-0 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <fieldset disabled={disabled} className="min-w-0 divide-y divide-border/70 disabled:opacity-70">

@@ -1,9 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { StatusPanel } from "@/components/ui/status-panel";
+import { StatusPanel, type StatusPanelProps } from "@/components/ui/status-panel";
 import { useClientStore } from "@/stores/client-store";
 
-export function SessionRestoreNotice() {
+export function SessionRestoreNotice({
+  layout = "banner",
+}: {
+  layout?: StatusPanelProps["layout"];
+} = {}) {
   const { t } = useTranslation();
   const needsRetry = useClientStore((state) => state.restoreNeedsRetry);
   const restoring = useClientStore((state) => state.isRestoring);
@@ -13,7 +17,7 @@ export function SessionRestoreNotice() {
   return (
     <StatusPanel
       variant="warning"
-      layout="banner"
+      layout={layout}
       action={<Button size="sm" variant="outline" disabled={restoring} onClick={() => void restore()}>
         {t("common.actions.retry", { defaultValue: "Retry" })}
       </Button>}
