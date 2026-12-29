@@ -1,7 +1,7 @@
 {
     "name": "tungstn-desktop",
     "private": true,
-    "version": "2026.12.0",
+    "version": "2026.12.1",
     "description": "Tungstn desktop client",
     "author": "polyv0x",
     "repository": {
@@ -55,6 +55,7 @@
         "native-video:fixture": "electron scripts/linux-video-harness.cjs",
         "licenses:generate": "node scripts/generate-third-party-notices.mjs",
         "licenses:check": "node scripts/generate-third-party-notices.mjs --check",
+        "licenses:check:cargo": "node scripts/generate-third-party-notices.mjs --check --cargo-only",
         "licenses:check:frontend": "node scripts/generate-third-party-notices.mjs --check --skip-cargo",
         "url-tracking:update": "node scripts/update-url-tracking-rules.mjs",
         "url-tracking:check": "node scripts/update-url-tracking-rules.mjs --check",
