@@ -78,6 +78,7 @@ impl NvencLibrary {
 }
 
 /// Validates a packed driver max version returned by `NvEncodeAPIGetMaxSupportedVersion`.
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) fn check_driver_max_version(packed_version: u32) -> Result<(u32, u32), NvencError> {
     let max_major = packed_version >> 4;
     let max_minor = packed_version & 0xF;
@@ -261,5 +262,14 @@ mod tests {
                 max_minor: 1,
             })
         );
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[test]
+    fn loader_fails_closed_on_unsupported_platforms() {
+        assert!(matches!(
+            NvencLibrary::load(),
+            Err(NvencError::LibraryNotFound(_))
+        ));
     }
 }
