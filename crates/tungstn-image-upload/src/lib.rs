@@ -13,7 +13,7 @@ pub use staging::sweep as sweep_orphaned_staging_dirs;
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -46,8 +46,95 @@ pub fn current_upload_cancellation_token() -> Option<CancellationToken> {
 
 pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 pub const ENGINE_VERSION: &str = "0.28.9";
-static JOBS: Semaphore = Semaphore::const_new(2);
-static ADMISSION: Semaphore = Semaphore::const_new(16);
+const MAX_ACTIVE_JOBS: usize = 2;
+const MAX_ADMITTED_JOBS: usize = 16;
+
+pub(crate) struct PreparationLimiter {
+    jobs: Arc<Semaphore>,
+    admission: Arc<Semaphore>,
+}
+
+impl PreparationLimiter {
+    pub(crate) fn new(max_jobs: usize, max_admitted: usize) -> Self {
+        Self {
+            jobs: Arc::new(Semaphore::new(max_jobs)),
+            admission: Arc::new(Semaphore::new(max_admitted)),
+        }
+    }
+
+    pub(crate) async fn prepare_cancellable(
+        &self,
+        bytes: Vec<u8>,
+        declared_mime: &str,
+        executable: Option<PathBuf>,
+    ) -> Result<PreparedMedia> {
+        if let Ok(token) = UPLOAD_CANCELLATION.try_with(Clone::clone) {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(PreparationError::Cancelled),
+                result = self.prepare(bytes, declared_mime, executable) => result,
+            }
+        } else {
+            self.prepare(bytes, declared_mime, executable).await
+        }
+    }
+
+    pub(crate) async fn prepare(
+        &self,
+        bytes: Vec<u8>,
+        declared_mime: &str,
+        executable: Option<PathBuf>,
+    ) -> Result<PreparedMedia> {
+        let format = container::detect(&bytes, declared_mime)?;
+        let Some(format) = format else {
+            return Ok(PreparedMedia {
+                bytes,
+                mime_type: declared_mime.to_owned(),
+                disposition: Disposition::NonImage,
+                metadata_removal: None,
+            });
+        };
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return Err(PreparationError::TooLarge);
+        }
+        if format == container::Format::Gif {
+            let metadata_removal = Some(container::validate_gif(&bytes)?);
+            return Ok(PreparedMedia {
+                bytes,
+                mime_type: "image/gif".into(),
+                disposition: Disposition::UnchangedGif,
+                metadata_removal,
+            });
+        }
+        // Bound queued buffers as well as active native processes. Dropping a queued
+        // future releases admission; dropping an active future signals its worker.
+        let admission = Arc::clone(&self.admission)
+            .try_acquire_owned()
+            .map_err(|_| PreparationError::Busy)?;
+        let permit = Arc::clone(&self.jobs)
+            .acquire_owned()
+            .await
+            .map_err(|_| PreparationError::Cancelled)?;
+        let executable = executable.map(Ok).unwrap_or_else(bundled_executable)?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let guard = CancelOnDrop(cancelled.clone());
+        let result = tokio::task::spawn_blocking(move || {
+            let _admission = admission;
+            let _permit = permit;
+            process::prepare(bytes, format, &executable, &cancelled)
+        })
+        .await
+        .map_err(|_| PreparationError::Failed)?;
+        drop(guard);
+        result
+    }
+}
+
+fn global_limiter() -> &'static PreparationLimiter {
+    static GLOBAL_LIMITER: LazyLock<PreparationLimiter> =
+        LazyLock::new(|| PreparationLimiter::new(MAX_ACTIVE_JOBS, MAX_ADMITTED_JOBS));
+    &GLOBAL_LIMITER
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PreparationError {
@@ -138,15 +225,9 @@ fn bundled_executable() -> Result<PathBuf> {
 }
 
 pub async fn prepare_image_upload(bytes: Vec<u8>, declared_mime: &str) -> Result<PreparedMedia> {
-    if let Ok(token) = UPLOAD_CANCELLATION.try_with(Clone::clone) {
-        tokio::select! {
-            biased;
-            _ = token.cancelled() => Err(PreparationError::Cancelled),
-            result = prepare(bytes, declared_mime, None) => result,
-        }
-    } else {
-        prepare(bytes, declared_mime, None).await
-    }
+    global_limiter()
+        .prepare_cancellable(bytes, declared_mime, None)
+        .await
 }
 
 /// Prepare an attachment upload according to an explicit metadata policy.
@@ -238,53 +319,15 @@ pub fn inspect_prefix_for_preparation(prefix: &[u8], mime: &str, size: u64) -> R
     Ok(container::detect(prefix, mime)?.is_some())
 }
 
-async fn prepare(
+#[cfg(test)]
+pub(crate) async fn prepare(
     bytes: Vec<u8>,
     declared_mime: &str,
     executable: Option<PathBuf>,
 ) -> Result<PreparedMedia> {
-    let format = container::detect(&bytes, declared_mime)?;
-    let Some(format) = format else {
-        return Ok(PreparedMedia {
-            bytes,
-            mime_type: declared_mime.to_owned(),
-            disposition: Disposition::NonImage,
-            metadata_removal: None,
-        });
-    };
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(PreparationError::TooLarge);
-    }
-    if format == container::Format::Gif {
-        let metadata_removal = Some(container::validate_gif(&bytes)?);
-        return Ok(PreparedMedia {
-            bytes,
-            mime_type: "image/gif".into(),
-            disposition: Disposition::UnchangedGif,
-            metadata_removal,
-        });
-    }
-    // Bound queued buffers as well as active native processes. Dropping a queued
-    // future releases admission; dropping an active future signals its worker.
-    let admission = ADMISSION
-        .try_acquire()
-        .map_err(|_| PreparationError::Busy)?;
-    let permit = JOBS
-        .acquire()
+    PreparationLimiter::new(MAX_ACTIVE_JOBS, MAX_ADMITTED_JOBS)
+        .prepare(bytes, declared_mime, executable)
         .await
-        .map_err(|_| PreparationError::Cancelled)?;
-    let executable = executable.map(Ok).unwrap_or_else(bundled_executable)?;
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let guard = CancelOnDrop(cancelled.clone());
-    let result = tokio::task::spawn_blocking(move || {
-        let _admission = admission;
-        let _permit = permit;
-        process::prepare(bytes, format, &executable, &cancelled)
-    })
-    .await
-    .map_err(|_| PreparationError::Failed)?;
-    drop(guard);
-    result
 }
 
 #[cfg(test)]

@@ -374,17 +374,31 @@ async fn invalid_or_conflicting_orientation_is_rejected() {
 
 #[tokio::test]
 async fn cancellation_removes_queued_work_without_starting_a_process() {
-    let permit = JOBS.acquire_many(2).await.expect("hold workers");
+    let limiter = Arc::new(PreparationLimiter::new(MAX_ACTIVE_JOBS, MAX_ADMITTED_JOBS));
+    let permit = limiter
+        .jobs
+        .acquire_many(MAX_ACTIVE_JOBS as u32)
+        .await
+        .expect("hold workers");
     let token = CancellationToken::new();
     let cancellation = token.clone();
-    let task = tokio::spawn(cancellable_upload(token, async {
-        prepare_image_upload(
-            include_bytes!("../tests/fixtures/plain.jpeg").to_vec(),
-            "image/jpeg",
-        )
-        .await
+    let task_limiter = Arc::clone(&limiter);
+    let task = tokio::spawn(cancellable_upload(token, async move {
+        task_limiter
+            .prepare_cancellable(
+                include_bytes!("../tests/fixtures/plain.jpeg").to_vec(),
+                "image/jpeg",
+                None,
+            )
+            .await
     }));
-    tokio::task::yield_now().await;
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while limiter.admission.available_permits() == MAX_ADMITTED_JOBS {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("queued task acquired admission");
     cancellation.cancel();
     assert_eq!(
         tokio::time::timeout(std::time::Duration::from_secs(1), task)
@@ -394,7 +408,71 @@ async fn cancellation_removes_queued_work_without_starting_a_process() {
             .expect_err("queued preparation cancelled"),
         PreparationError::Cancelled
     );
+    assert_eq!(limiter.admission.available_permits(), MAX_ADMITTED_JOBS);
     drop(permit);
+}
+
+#[tokio::test]
+async fn admission_limit_returns_busy_and_recovers_after_release() {
+    let limiter = Arc::new(PreparationLimiter::new(1, 2));
+    let plain_jpeg = include_bytes!("../tests/fixtures/plain.jpeg").to_vec();
+    let worker_permit = limiter.jobs.acquire().await.expect("hold worker");
+
+    let first_limiter = Arc::clone(&limiter);
+    let first_bytes = plain_jpeg.clone();
+    let queued_first = tokio::spawn(async move {
+        first_limiter
+            .prepare(first_bytes, "image/jpeg", Some(engine()))
+            .await
+    });
+    let second_limiter = Arc::clone(&limiter);
+    let second_bytes = plain_jpeg.clone();
+    let queued_second = tokio::spawn(async move {
+        second_limiter
+            .prepare(second_bytes, "image/jpeg", Some(engine()))
+            .await
+    });
+
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while limiter.admission.available_permits() > 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("queued tasks fill admission");
+
+    assert_eq!(
+        limiter
+            .prepare(plain_jpeg.clone(), "image/jpeg", Some(engine()))
+            .await
+            .expect_err("full admission returns Busy"),
+        PreparationError::Busy
+    );
+
+    queued_first.abort();
+    queued_second.abort();
+    assert!(
+        queued_first
+            .await
+            .expect_err("first queued task aborted")
+            .is_cancelled()
+    );
+    assert!(
+        queued_second
+            .await
+            .expect_err("second queued task aborted")
+            .is_cancelled()
+    );
+    assert_eq!(limiter.admission.available_permits(), 2);
+    drop(worker_permit);
+
+    let prepared = limiter
+        .prepare(plain_jpeg, "image/jpeg", Some(engine()))
+        .await
+        .expect("preparation recovers after release");
+    assert_eq!(prepared.disposition, Disposition::Sanitized);
+    assert_eq!(limiter.admission.available_permits(), 2);
+    assert_eq!(limiter.jobs.available_permits(), 1);
 }
 
 fn extract_webp_chunk(webp: &[u8], target: &[u8; 4]) -> Vec<u8> {

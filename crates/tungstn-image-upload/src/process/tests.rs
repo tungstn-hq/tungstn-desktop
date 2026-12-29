@@ -115,11 +115,17 @@ async fn dropping_preparation_cleans_staging_after_reaping() {
             record.display(),
         ),
     );
-    let task = tokio::spawn(crate::prepare(
-        include_bytes!("../../tests/fixtures/plain.jpeg").to_vec(),
-        "image/jpeg",
-        Some(executable),
-    ));
+    let limiter = Arc::new(crate::PreparationLimiter::new(1, 1));
+    let task_limiter = Arc::clone(&limiter);
+    let task = tokio::spawn(async move {
+        task_limiter
+            .prepare(
+                include_bytes!("../../tests/fixtures/plain.jpeg").to_vec(),
+                "image/jpeg",
+                Some(executable),
+            )
+            .await
+    });
     tokio::time::timeout(Duration::from_secs(5), async {
         while !record.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -127,6 +133,19 @@ async fn dropping_preparation_cleans_staging_after_reaping() {
     })
     .await
     .expect("worker starts");
+    assert_eq!(limiter.jobs.available_permits(), 0);
+    assert_eq!(limiter.admission.available_permits(), 0);
+    assert_eq!(
+        limiter
+            .prepare(
+                include_bytes!("../../tests/fixtures/plain.jpeg").to_vec(),
+                "image/jpeg",
+                None,
+            )
+            .await
+            .expect_err("active worker holds admission permit"),
+        crate::PreparationError::Busy
+    );
     let staging = fs::read_to_string(&record).expect("staging record");
     let staging = Path::new(staging.trim());
     let pid = fs::read_to_string(staging.join("child.pid")).expect("child PID");
@@ -137,12 +156,17 @@ async fn dropping_preparation_cleans_staging_after_reaping() {
             .is_cancelled()
     );
     tokio::time::timeout(Duration::from_secs(3), async {
-        while staging.exists() {
+        while staging.exists()
+            || limiter.jobs.available_permits() == 0
+            || limiter.admission.available_permits() == 0
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("staging cleaned");
+    .expect("staging cleaned and permits released");
+    assert_eq!(limiter.jobs.available_permits(), 1);
+    assert_eq!(limiter.admission.available_permits(), 1);
     #[cfg(target_os = "linux")]
     assert!(
         !Path::new("/proc").join(pid.trim()).exists(),
