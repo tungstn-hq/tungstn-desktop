@@ -55,7 +55,12 @@ export function StyledUserName({ clientId, userId, text, highlightQuery, highlig
   const visibility = useNameVisibility(requested, authoring);
   useEffect(() => { onVisibilityChange?.(visibility.visible && viewer.show); }, [onVisibilityChange, visibility.visible, viewer.show]);
   const presentation = visibility.animated ? buildUsernamePresentation(style, { ...policy, animate: true }) : staticPresentation;
-  const interactionClass = !authoring && (surface.startsWith("timeline") || surface === "footer") ? classes.interactiveName : "";
+  const interactionClass = !authoring && (
+    surface.startsWith("timeline")
+    || surface === "footer"
+    || surface === "member"
+    || surface === "compact"
+  ) ? classes.interactiveName : "";
   const glow = presentation.hoverClass === classes.hoverGlow;
   const layeredHover = [classes.hoverGlow, classes.hoverPrism, classes.hoverTilt, classes.hoverRoll, classes.hoverDimensional, classes.hoverLiquid, classes.hoverDiagonal, classes.hoverDuotone].includes(presentation.hoverClass);
   const beforeBleedClass = [classes.hoverGlow, classes.hoverDuotone].includes(presentation.hoverClass) ? NAME_BEFORE_BLEED_CLASS : "";

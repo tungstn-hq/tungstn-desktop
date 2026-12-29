@@ -113,6 +113,7 @@ export const MemberRow = memo(function MemberRow({
       <Button
         type="button"
         variant="ghost"
+        data-username-hover
         className={cn(
           compact
             ? "group relative flex h-auto min-h-7 min-w-0 w-full justify-start gap-1.5 overflow-hidden rounded-md px-2 py-1 text-left"

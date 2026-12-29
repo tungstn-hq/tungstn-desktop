@@ -326,6 +326,11 @@ describe("LeftPanelFooter", () => {
         const copyButton = Array.from(userRow.querySelectorAll<HTMLButtonElement>("button")).find(
             (btn) => btn.textContent?.includes("@alice:example.org"),
         )!;
+        const copyClasses = copyButton.className.split(/\s+/);
+        expect(copyClasses).toContain("hover:bg-transparent");
+        expect(copyClasses).toContain("hover:text-current");
+        expect(copyClasses).not.toContain("hover:bg-accent");
+        expect(copyClasses).not.toContain("hover:text-accent-foreground");
         await act(async () => {
             copyButton.click();
         });

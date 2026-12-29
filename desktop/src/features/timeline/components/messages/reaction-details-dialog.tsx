@@ -20,7 +20,7 @@ function ReactorRow({ clientId, userId, member }: {
 }) {
   const profile = useCachedProfile(clientId, userId, true);
   const name = member?.displayName || profile?.display_name || localPart(userId);
-  return <div role="listitem" className="flex h-14 min-w-0 items-center gap-3 px-3 sm:px-4">
+  return <div role="listitem" data-username-hover className="flex h-14 min-w-0 items-center gap-3 px-3 sm:px-4">
     <Avatar userId={userId} clientId={clientId} src={member?.avatarUrl ?? profile?.avatar_url} alt=""
       fallback={name} fallbackColor={colorFor(userId)} size="lg" />
     <div className="min-w-0">

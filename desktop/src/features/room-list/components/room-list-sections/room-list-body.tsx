@@ -139,20 +139,17 @@ function InboxRow({
                         aria-current={isActive ? "page" : undefined}
                         aria-label={inboxLabel}
                         className={cn(
-                            "relative mx-2 h-10 w-[calc(100%-1rem)] justify-start gap-2 rounded-md px-2 transition-[width,margin,height] duration-200 ease-linear",
+                            "relative mx-2 h-10 w-[calc(100%-1rem)] justify-start gap-2 rounded-md px-2 transition-[width,margin,height] duration-200 ease-linear [&>svg]:size-5",
                             "group-data-[collapsible=icon]/sidebar:mx-auto group-data-[collapsible=icon]/sidebar:h-10 group-data-[collapsible=icon]/sidebar:w-10 group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0",
                             toneClass,
                         )}
                     >
-                        <span
+                        <Inbox
                             className={cn(
-                                "absolute top-1/2 flex shrink-0 -translate-y-1/2 items-center justify-center rounded-full transition-[left,width,height] duration-200 ease-linear",
-                                "left-2 size-8 group-data-[collapsible=icon]/sidebar:left-1",
-                                isActive ? "bg-primary/15 text-primary" : "bg-muted/40",
+                                "absolute top-1/2 left-3.5 -translate-y-1/2 transition-[left] duration-200 ease-linear group-data-[collapsible=icon]/sidebar:left-2.5",
+                                isActive && "text-primary",
                             )}
-                        >
-                            <Inbox className="h-4 w-4 transition-[width,height] duration-200 ease-linear" />
-                        </span>
+                        />
                         <span
                             className={cn(
                                 "ml-10 flex-1 truncate text-base font-medium leading-none transition-opacity duration-150 ease-out group-data-[collapsible=icon]/sidebar:pointer-events-none group-data-[collapsible=icon]/sidebar:opacity-0",

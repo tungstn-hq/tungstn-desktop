@@ -310,6 +310,8 @@ describe("RoomListBody static rendering", () => {
             .toEqual(["Inbox", "Alice Example", "New chat"]);
         const inboxButton = container.querySelector<HTMLButtonElement>('[data-slot="sidebar-inbox-row"]')!;
         expect(inboxButton.getAttribute("aria-current")).toBe("page");
+        expect(inboxButton.querySelector(":scope > svg")).not.toBeNull();
+        expect(inboxButton.querySelector("span > svg")).toBeNull();
         expect(inboxButton.querySelector('[data-slot="notification-badge"]')?.textContent).toBe("4");
         expect(inboxButton.querySelector('[data-slot="notification-badge"]')?.getAttribute("aria-label")).toBe("4 unread mentions");
     });

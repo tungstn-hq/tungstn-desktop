@@ -6,7 +6,7 @@ import { StyledUserName } from "./styled-user-name";
 
 vi.mock("./name-visibility", () => ({ useNameVisibility: (enabled: boolean) => ({ ref: { current: null }, visible: true, animated: enabled }) }));
 
-vi.mock("./viewer-policy", () => ({ useUsernameViewerPolicy: () => ({ show: true, animate: false, reduced: false, forced: false, active: true, linearGradients: true, backgrounds: { timeline: ["#000000"], popover: ["#000000"], member: ["#000000"] } }) }));
+vi.mock("./viewer-policy", () => ({ useUsernameViewerPolicy: () => ({ show: true, animate: false, reduced: false, forced: false, active: true, linearGradients: true, backgrounds: { timeline: ["#000000"], popover: ["#000000"], member: ["#000000"], compact: ["#000000"] } }) }));
 
 it("previews shine without replacing real text and respects viewer motion settings", async () => {
   const container = document.createElement("div"); document.body.append(container);
@@ -150,6 +150,26 @@ it("highlights fuzzy matches inside gradient and layered-hover names while prese
     />,
   ));
   expect(container.querySelectorAll('mark[data-slot="fuzzy-highlight"]')).toHaveLength(0);
+
+  await act(async () => root.unmount()); container.remove();
+});
+
+it("pauses animated member and compact usernames until hover unless authoring", async () => {
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container);
+  const style = {
+    version: 1,
+    font: "default",
+    paint: { kind: "gradient", colors: ["#45C6DC", "#EE78A9"], angle_deg: 90, animation: { kind: "loop_right", duration_ms: 4000 } },
+  };
+
+  for (const surface of ["member", "compact"] as const) {
+    await act(async () => root.render(<StyledUserName text="Alice" style={style} surface={surface} />));
+    expect((container.firstElementChild as HTMLElement).className).toContain("interactiveName");
+
+    await act(async () => root.render(<StyledUserName text="Alice" style={style} surface={surface} authoring />));
+    expect((container.firstElementChild as HTMLElement).className).not.toContain("interactiveName");
+  }
 
   await act(async () => root.unmount()); container.remove();
 });

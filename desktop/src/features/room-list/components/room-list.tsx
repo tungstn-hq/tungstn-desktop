@@ -275,7 +275,7 @@ export function RoomList({
                 isHomeMode={isHomeMode}
                 isOtherRoomsMode={isOtherRoomsMode}
                 activeSpace={activeSpace}
-                onOpenSummary={isHomeMode ? handleOpenInbox : () => {
+                onOpenSummary={() => {
                     selectRequestIdRef.current += 1;
                     setActiveRoom(null);
                 }}

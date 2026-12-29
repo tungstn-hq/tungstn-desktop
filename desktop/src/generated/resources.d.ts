@@ -404,7 +404,6 @@ export default interface Resources {
       "noPreview": "No preview available",
       "noUnreadMentions": "No unread mentions.",
       "notificationAccount": "Sign in to the notification's account to open this conversation.",
-      "open": "Open Inbox",
       "openLatest": "Open latest messages",
       "restoreFailed": "Your reading position could not be loaded. Check your connection and try again.",
       "restorePending": "Waiting for your previous conversation. You can browse while it reconnects.",

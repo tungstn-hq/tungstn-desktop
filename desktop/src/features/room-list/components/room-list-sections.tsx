@@ -141,12 +141,15 @@ export function RoomListHeader({
 }) {
     const { t } = useTranslation();
 
-    if (isOtherRoomsMode) {
+    if (isOtherRoomsMode || isHomeMode) {
+        const title = isOtherRoomsMode
+            ? t("roomList.sidebar.otherRooms", { defaultValue: "Other rooms" })
+            : t("roomList.sections.messages", { defaultValue: "Messages" });
         return (
             <SidebarHeader className="h-14 border-b border-border p-0">
                 <div className="flex h-full min-w-0 items-center gap-1 px-2 py-2 group-data-[collapsible=icon]/sidebar:hidden">
                     <span className="min-w-0 flex-1 truncate px-2 text-md font-semibold text-foreground group-data-[collapsible=icon]/sidebar:hidden">
-                        {t("roomList.sidebar.otherRooms", { defaultValue: "Other rooms" })}
+                        {title}
                     </span>
                     <div className="flex items-center gap-0.5">
                         <SidebarTrigger className="h-7 w-7 text-muted-foreground" />
@@ -159,42 +162,14 @@ export function RoomListHeader({
         );
     }
 
-    if (!isHomeMode) {
-        return (
-            <SidebarHeader className="border-b border-border p-0 group-data-[collapsible=icon]/sidebar:h-14">
-                <div className="relative group-data-[collapsible=icon]/sidebar:hidden">
-                    <SpaceHeader
-                        space={activeSpace}
-                        onOpenSummary={onOpenSummary}
-                    />
-                    <SidebarTrigger className="absolute right-2 top-2 bg-black/25 text-white hover:bg-black/35 hover:text-white" />
-                </div>
-                <div className="hidden h-full items-center justify-center group-data-[collapsible=icon]/sidebar:flex">
-                    <SidebarTrigger className="h-9 w-9" />
-                </div>
-            </SidebarHeader>
-        );
-    }
-
-    const messagesLabel = t("roomList.sections.messages", { defaultValue: "Messages" });
-    const openInboxLabel = t("inbox.open", { defaultValue: "Open Inbox" });
     return (
-        <SidebarHeader className="h-14 border-b border-border p-0">
-            <div className="flex h-full min-w-0 items-center gap-1 px-2 py-2 group-data-[collapsible=icon]/sidebar:hidden">
-                <SimpleTooltip content={openInboxLabel} side="bottom">
-                    <Button
-                        type="button"
-                        variant="sidebar"
-                        onClick={onOpenSummary}
-                        aria-label={messagesLabel}
-                        className="h-8 min-w-0 flex-1 justify-start truncate px-2 text-md font-semibold text-foreground"
-                    >
-                        <span className="truncate">{messagesLabel}</span>
-                    </Button>
-                </SimpleTooltip>
-                <div className="flex items-center gap-0.5">
-                    <SidebarTrigger className="h-7 w-7 text-muted-foreground" />
-                </div>
+        <SidebarHeader className="border-b border-border p-0 group-data-[collapsible=icon]/sidebar:h-14">
+            <div className="relative group-data-[collapsible=icon]/sidebar:hidden">
+                <SpaceHeader
+                    space={activeSpace}
+                    onOpenSummary={onOpenSummary}
+                />
+                <SidebarTrigger className="absolute right-2 top-2 bg-black/25 text-white hover:bg-black/35 hover:text-white" />
             </div>
             <div className="hidden h-full items-center justify-center group-data-[collapsible=icon]/sidebar:flex">
                 <SidebarTrigger className="h-9 w-9" />

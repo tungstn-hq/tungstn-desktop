@@ -102,6 +102,12 @@ describe("RoomList room filtering", () => {
       harness.renderRoomList();
     });
 
+    const header = harness.container.querySelector('[data-slot="sidebar-header"]')!;
+    expect(header.textContent).toContain("Messages");
+    expect(
+      Array.from(header.querySelectorAll("button")).find((button) => button.textContent?.includes("Messages")),
+    ).toBeUndefined();
+
     const homeSearch = searchInput("Search direct messages");
     expect(homeSearch).not.toBeNull();
     await act(async () => setInputValue(homeSearch!, "alce"));

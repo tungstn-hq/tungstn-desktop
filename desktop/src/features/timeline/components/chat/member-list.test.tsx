@@ -722,6 +722,23 @@ describe("MemberList", () => {
       userId: ["@jade", "star"],
     });
   });
+
+  it("marks member rows with data-username-hover in both default and compact densities", async () => {
+    bridgeMocks.getRoomMembers.mockResolvedValue([
+      member({ user_id: "@alice:example.com", display_name: "Alice" }),
+    ]);
+
+    for (const density of ["default", "compact"] as const) {
+      await act(async () => {
+        renderMemberList(root, false, density);
+      });
+      await settle();
+
+      const rowButton = container.querySelector<HTMLButtonElement>("[data-slot='member-list-row'] button");
+      expect(rowButton).not.toBeNull();
+      expect(rowButton?.hasAttribute("data-username-hover")).toBe(true);
+    }
+  });
 });
 
 function memberSearchInput(container: HTMLElement): HTMLInputElement | null {

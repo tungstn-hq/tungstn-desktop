@@ -118,7 +118,10 @@ export function CopyText({
         variant="ghost"
         size="inline"
         onClick={handleClick}
-        className={cn("cursor-copy", className)}
+        className={cn(
+          "cursor-copy hover:bg-transparent hover:text-current",
+          className,
+        )}
       >
         {phase === "idle" && text}
 
