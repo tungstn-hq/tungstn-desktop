@@ -1,7 +1,7 @@
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { useUserContextMenu } from "@/components/user-context-menu";
 import { useEffect, useState } from "react";
-import { Settings } from "lucide-react";
+import { BellOff, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import {
 import { SPACE_BANNER_ASPECT_CLASS } from "@/shared/space-banner";
 import { colorFor, localPart } from "@/shared/user-presentation";
 import { useClientStore } from "@/stores/client-store";
+import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { SpaceContextMenu } from "@/features/spaces";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 
@@ -49,6 +50,12 @@ export function SpaceHeader({
     onOpenSummary: () => void;
 }) {
     const { t } = useTranslation();
+    const spaceKey = space ? spaceUnreadKey(space.client_id, space.space_id) : null;
+    const isSpaceMuted = useNotificationStore((state) =>
+        spaceKey
+            ? state.spaceNotifications[spaceKey]?.notification_mode === "Muted"
+            : false,
+    );
     const name = space?.display_name ?? t("roomList.spaceFallback", { defaultValue: "Space" });
     const openLabel = t("roomList.spaceHeader.open", { name, defaultValue: "Open {{name}}" });
     const bannerUrl = scopedMediaUrl(space?.client_id, space?.banner_url) ?? null;
@@ -116,10 +123,17 @@ export function SpaceHeader({
 
             <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/35 to-black/10" />
 
-            <div className="relative flex h-full w-full items-end px-4 pb-2.5 text-white">
+            <div className="relative flex h-full w-full items-end gap-1.5 px-4 pb-2.5 text-white">
                 <span className="truncate text-sm font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
                     {name}
                 </span>
+                {isSpaceMuted && (
+                    <BellOff
+                        aria-hidden="true"
+                        data-slot="space-header-muted-icon"
+                        className="mb-0.5 h-3.5 w-3.5 shrink-0 text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
+                    />
+                )}
             </div>
         </Button>
     );

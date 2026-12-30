@@ -74,6 +74,7 @@ export function Sidebar({ onJoinClick }: SidebarProps) {
     const railGeneration = rail?.generation;
     const railGroups = rail?.groups ?? NO_GROUPS;
     const badges = rail?.badge_snapshot.badges;
+    const spaceNotifications = badges?.space_notifications;
     const homeUnread = badges?.home ?? NO_UNREAD;
     const otherRoomsUnread = badges?.other_rooms ?? NO_UNREAD;
     const { expandedGroupIds, toggleGroup } = useSpaceRailExpansion(railGroups, activeSpaceId);
@@ -234,6 +235,7 @@ export function Sidebar({ onJoinClick }: SidebarProps) {
                                                 highlightCount={highlights}
                                                 unreadCount={unread}
                                                 showUnreadDot={false}
+                                                notificationMode={spaceNotifications?.[parent.space_id]?.mode}
                                                 onClick={() => openSpace(parent.space_id)}
                                             />
                                             {railGroups.length > 1 && <SpaceRailReorderHandle name={parent.display_name} />}
@@ -260,6 +262,7 @@ export function Sidebar({ onJoinClick }: SidebarProps) {
                                             ?? { unread: 0, highlights: 0 }
                                         }
                                         unreadBySpaceId={badges?.spaces ?? {}}
+                                        notificationsBySpaceId={spaceNotifications}
                                         onToggle={() => toggleGroup(parent.space_id)}
                                         onOpenSpace={openSpace}
                                     />

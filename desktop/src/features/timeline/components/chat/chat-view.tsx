@@ -637,17 +637,19 @@ export function ChatView({
                             if (thread.active) thread.close();
                             setDirectory("pins");
                         } }}
-                        threads={canList ? {
+                        threads={{
                             open: listOpen || Boolean(thread.active),
+                            disabled: !canList,
                             button: listButton,
                             unreadCount: unreadThreadCount,
                             hasMention: hasUnreadThreadMention,
                             toggle: () => {
+                                if (!canList) return;
                                 if (listOpen && !thread.active) { closeList(); return; }
                                 if (thread.active) thread.close();
                                 setDirectory("threads");
                             },
-                        } : undefined}
+                        }}
                         voiceCallControls={isVoicePanel ? undefined : voiceCallControls}
                     />
                     <ChatMembersPanels

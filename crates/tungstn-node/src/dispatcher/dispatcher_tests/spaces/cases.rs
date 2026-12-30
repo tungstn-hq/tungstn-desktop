@@ -7,8 +7,8 @@ use super::{
     KICK_SPACE_USER, MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
     REMOVE_SPACE_LOCAL_ALIAS, RESET_SPACE_BRANCH, SET_SPACE_AVATAR, SET_SPACE_BANNER,
     SET_SPACE_CANONICAL_ALIAS, SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS,
-    SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, UNBAN_SPACE_USER,
-    UNMUTE_SPACE_USER,
+    SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_NOTIFICATION_SETTING,
+    SET_SPACE_ORDER, UNBAN_SPACE_USER, UNMUTE_SPACE_USER,
 };
 
 fn client_not_found() -> ExpectedOutcome {
@@ -200,7 +200,7 @@ fn member_and_moderation_cases() -> [CommandCase; 8] {
     ]
 }
 
-fn settings_mutation_cases() -> [CommandCase; 9] {
+fn settings_mutation_cases() -> [CommandCase; 10] {
     [
         CommandCase {
             command: SET_SPACE_AVATAR,
@@ -295,6 +295,17 @@ fn settings_mutation_cases() -> [CommandCase; 9] {
                 "visibility": "Private"
             }),
             positional_args: json!(["missing-client", "!space:example.org", "Private"]),
+            arity: 3,
+            outcome: client_not_found(),
+        },
+        CommandCase {
+            command: SET_SPACE_NOTIFICATION_SETTING,
+            object_args: json!({
+                "clientId": "missing-client",
+                "spaceId": "!space:example.org",
+                "mode": "DontNotify"
+            }),
+            positional_args: json!(["missing-client", "!space:example.org", "DontNotify"]),
             arity: 3,
             outcome: client_not_found(),
         },

@@ -11,8 +11,8 @@ use crate::commands::spaces::routing::{
     KICK_SPACE_USER, MUTE_SPACE_USER, OPEN_SPACE_BRANCH, PAGINATE_SPACE_BRANCH, REMOVE_SPACE_CHILD,
     REMOVE_SPACE_LOCAL_ALIAS, RESET_SPACE_BRANCH, SET_SPACE_AVATAR, SET_SPACE_BANNER,
     SET_SPACE_CANONICAL_ALIAS, SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS,
-    SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, UNBAN_SPACE_USER,
-    UNMUTE_SPACE_USER,
+    SET_SPACE_HISTORY_VISIBILITY, SET_SPACE_JOIN_RULE, SET_SPACE_NOTIFICATION_SETTING,
+    SET_SPACE_ORDER, UNBAN_SPACE_USER, UNMUTE_SPACE_USER,
 };
 use crate::dispatcher::dispatch;
 use crate::state::AppState;
@@ -280,6 +280,11 @@ async fn enum_fields_preserve_every_legacy_variant_spelling() {
             SET_SPACE_DIRECTORY_VISIBILITY,
             "visibility",
             &["Public", "Private", "Unsupported", "Unknown"][..],
+        ),
+        (
+            SET_SPACE_NOTIFICATION_SETTING,
+            "mode",
+            &["Default", "Notify", "MentionsOnly", "DontNotify"][..],
         ),
     ] {
         for variant in variants {

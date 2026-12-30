@@ -13,6 +13,7 @@ import { resolveNavigationScopeForRoom } from "@/lib/navigation-room-memory";
 import { preloadAvatar } from "@/shared/avatar-cache";
 import { beginRoomSwitch } from "@/core/performance/room-switch-performance";
 import { retainEqualValue } from "@/lib/retain-equal-value";
+import { createSingleFlightByKey } from "@/lib/single-flight";
 
 interface RoomState {
   rooms: RoomSummary[];
@@ -42,6 +43,7 @@ interface RoomState {
 }
 
 let roomsRequest = 0;
+const roomsFetchSingleFlight = createSingleFlightByKey();
 
 export const useRoomStore = create<RoomState>((set, get) => ({
   rooms: [],
@@ -52,38 +54,43 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
   reset: () => {
     roomsRequest += 1;
+    roomsFetchSingleFlight.clear();
     set({ rooms: [], activeRoomId: null, isLoading: false, hasInitialized: false, error: null });
   },
 
   fetchRooms: async (clientId) => {
     if (!clientId) {
+      roomsRequest += 1;
+      roomsFetchSingleFlight.clear();
       set({ rooms: [], activeRoomId: null, isLoading: false, hasInitialized: false, error: null });
       return;
     }
 
-    const generation = workspaceGeneration();
-    const request = ++roomsRequest;
-    set({ isLoading: true, error: null });
-    try {
-      const rooms = await getRooms(clientId);
-      if (generation !== workspaceGeneration() || request !== roomsRequest) return;
-      set((state) => ({
-        hasInitialized: true,
-        rooms: retainEqualValue(state.rooms, rooms),
-        isLoading: false,
-      }));
-      for (const room of rooms) {
-        if (room.avatar_url) {
-          preloadAvatar(room.avatar_url, {
-            clientId: room.client_id,
-            size: room.is_direct ? "md" : "sm",
-          });
+    await roomsFetchSingleFlight.run(clientId, async () => {
+      const generation = workspaceGeneration();
+      const request = ++roomsRequest;
+      set({ isLoading: true, error: null });
+      try {
+        const rooms = await getRooms(clientId);
+        if (generation !== workspaceGeneration() || request !== roomsRequest) return;
+        set((state) => ({
+          hasInitialized: true,
+          rooms: retainEqualValue(state.rooms, rooms),
+          isLoading: false,
+        }));
+        for (const room of rooms) {
+          if (room.avatar_url) {
+            preloadAvatar(room.avatar_url, {
+              clientId: room.client_id,
+              size: room.is_direct ? "md" : "sm",
+            });
+          }
         }
+      } catch {
+        if (generation !== workspaceGeneration() || request !== roomsRequest) return;
+        set({ isLoading: false, error: "unavailable" });
       }
-    } catch {
-      if (generation !== workspaceGeneration() || request !== roomsRequest) return;
-      set({ isLoading: false, error: "unavailable" });
-    }
+    });
   },
 
   upsertRoom: (room) => {

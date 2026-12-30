@@ -4,17 +4,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{filters::Filters, links::Links};
 use tungstn_ipc_types::{
-    RailUnreadCounts, RoomMembership, SpaceRailBadgeSnapshot, SpaceRailBadges, SpaceRailGroup,
-    SpaceRailSnapshot, SpaceSummary,
+    PushRule, RailUnreadCounts, RoomMembership, SpaceRailBadgeSnapshot, SpaceRailBadges,
+    SpaceRailGroup, SpaceRailSnapshot, SpaceSummary,
 };
 
 use crate::event_bus::{AppEvent, EventBus};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct BadgeRoom {
+    pub(super) joined: bool,
     pub(super) direct: bool,
     pub(super) successor: Option<String>,
     pub(super) counts: RailUnreadCounts,
+    pub(super) push_rule: PushRule,
+    pub(super) is_user_defined_rule: bool,
 }
 
 #[derive(Default)]
@@ -264,6 +267,7 @@ impl RailState {
         for (id, scope) in &self.badge_scopes {
             scope.change_counts(&mut badges, RailUnreadCounts::default(), rooms[id].counts);
         }
+        badges.space_notifications = self.space_notification_summaries();
         badges
     }
 
@@ -338,7 +342,7 @@ impl BadgeScope {
 
 // A successor only replaces a visible room once it is known locally. Keep
 // malformed upgrade cycles accessible under their original IDs.
-fn current_id<'a, T>(
+pub(super) fn current_id<'a, T>(
     id: &'a str,
     rooms: &'a BTreeMap<String, T>,
     successor: impl Fn(&T) -> Option<&str>,

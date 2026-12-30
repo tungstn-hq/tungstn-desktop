@@ -29,7 +29,12 @@ export function getAppBadgeCount(
   let count = 0;
   for (const room of Object.values(roomNotifications)) {
     if (room.client_id !== activeClientId) continue;
-    if (room.unread_count <= 0 && room.highlight_count <= 0) continue;
+    if (room.push_rule === "DontNotify") continue;
+    if (room.push_rule === "MentionsOnly") {
+      if (room.highlight_count <= 0) continue;
+    } else if (room.unread_count <= 0 && room.highlight_count <= 0) {
+      continue;
+    }
     count += 1;
     if (count >= MAX_APP_BADGE_COUNT) return MAX_APP_BADGE_COUNT;
   }

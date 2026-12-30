@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { SpaceNavigationItem } from "@/stores/space-store";
-import { RoomType } from "@/core/types";
+import { RoomType, type RoomSummary, type SpaceSummary } from "@/core/types";
 import type {
   SpaceContentsController,
   SpaceContentsControllerSnapshot,
@@ -94,6 +94,8 @@ export function SpaceContentsSurface({
   controller,
   fallbackJoinedRows = EMPTY_FALLBACK_ROWS,
   joinedRoomIds,
+  joinedRoomsById,
+  joinedSpacesById,
   navigationPath,
   onAdd,
   onNavigateBreadcrumb,
@@ -110,6 +112,8 @@ export function SpaceContentsSurface({
   controller: SpaceContentsController;
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
   joinedRoomIds?: ReadonlySet<string>;
+  joinedRoomsById?: ReadonlyMap<string, RoomSummary>;
+  joinedSpacesById?: ReadonlyMap<string, SpaceSummary>;
   navigationPath: SpaceNavigationItem[];
   onAdd: (() => void) | null;
   onNavigateBreadcrumb: (index: number) => void;
@@ -481,6 +485,12 @@ export function SpaceContentsSurface({
 
     const focused = activeFocusedRowKey === item.key;
     const replacement = getRowReplacement(item);
+    const effectiveId =
+      replacement?.isJoinedToSuccessor && !canEditChildren
+        ? replacement.successorId
+        : item.room.room_id;
+    const joinedSpace = joinedSpacesById?.get(effectiveId) ?? null;
+    const joinedRoom = joinedRoomsById?.get(effectiveId) ?? null;
     return (
       <SpaceContentsRow
         key={item.key}
@@ -492,7 +502,9 @@ export function SpaceContentsSurface({
         canEditChildren={canEditChildren}
         clientId={clientId}
         focused={focused}
+        joinedRoom={joinedRoom}
         joinedRoomIds={joinedRoomIds}
+        joinedSpace={joinedSpace}
         replacement={replacement}
         row={item}
         showExpandColumn={hasExpandableRows}

@@ -17,7 +17,7 @@ vi.mock("@/core/bridge/spaces", () => ({ getSpaceRailSnapshot: bridge.read }));
 function snapshot(client_id: string, generation: number, revision: number): SpaceRailSnapshot {
   return {client_id, generation, revision, groups: [], provisional_parents: [], badge_snapshot: {
     client_id, generation, revision, badges: { home: { unread: 0, highlights: 0 }, other_rooms: { unread: 0, highlights: 0 },
-      has_other_rooms: false, spaces: {}, folders: {} },
+      has_other_rooms: false, spaces: {}, folders: {}, space_notifications: {} },
   }};
 }
 function pendingRead() {

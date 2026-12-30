@@ -218,6 +218,7 @@ export const CORE_COMMAND_IDS = [
   "add_space_local_alias",
   "remove_space_local_alias",
   "set_space_directory_visibility",
+  "set_space_notification_setting",
   "open_space_branch",
   "get_space_branch_snapshot",
   "paginate_space_branch",

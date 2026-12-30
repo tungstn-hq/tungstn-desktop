@@ -125,19 +125,31 @@ pub async fn get_direct_call_eligibility(
         .into_iter()
         .filter_map(|target| target.into_user_id().map(|user_id| user_id.to_string()))
         .collect::<Vec<_>>();
-    let joined_member_user_ids = match room.members(matrix_sdk::RoomMemberships::JOIN).await {
-        Ok(members) => members
-            .into_iter()
-            .map(|member| member.user_id().to_string())
-            .collect(),
-        Err(error) => {
-            tracing::debug!(
-                client_id,
-                room_id,
-                "Direct call eligibility could not read joined members: {error}"
-            );
-            Vec::new()
+    let mut distinct_direct_targets = direct_target_user_ids.clone();
+    distinct_direct_targets.sort();
+    distinct_direct_targets.dedup();
+    let should_read_members = is_joined
+        && is_default_room_type
+        && is_direct
+        && distinct_direct_targets.len() == 1
+        && distinct_direct_targets[0] != own_user_id;
+    let joined_member_user_ids = if should_read_members {
+        match room.members(matrix_sdk::RoomMemberships::JOIN).await {
+            Ok(members) => members
+                .into_iter()
+                .map(|member| member.user_id().to_string())
+                .collect(),
+            Err(error) => {
+                tracing::debug!(
+                    client_id,
+                    room_id,
+                    "Direct call eligibility could not read joined members: {error}"
+                );
+                Vec::new()
+            }
         }
+    } else {
+        Vec::new()
     };
 
     let result = direct_call_eligibility_from_parts(

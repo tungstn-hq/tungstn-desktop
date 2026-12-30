@@ -52,6 +52,7 @@ pub(crate) use self::messaging::{
 pub use self::settings::RoomSettings;
 pub(crate) use self::settings::local_soundboard_policy;
 pub use self::soundboard::{AddSoundboardSoundInput, RoomSoundboard, UpdateSoundboardSoundInput};
+pub(crate) use self::summary::local_push_rule_state_with_settings;
 
 pub(crate) const ROOM_IMAGE_PACK_EVENT_TYPE: &str = "m.image_pack";
 pub(crate) const LEGACY_ROOM_EMOTES_EVENT_TYPE: &str = "im.ponies.room_emotes";

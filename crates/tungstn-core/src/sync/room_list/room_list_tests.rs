@@ -1284,3 +1284,93 @@ async fn own_main_timeline_receipt_refreshes_room_summary_without_clearing_threa
     service.stop_event_handlers().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn room_notification_modes_changed_coalesces_rapid_push_rule_updates() -> crate::Result<()> {
+    use matrix_sdk::ruma::{events::AnyGlobalAccountDataEvent, serde::Raw};
+    use tokio::sync::watch;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (service, events) = test_service(client.clone()).await?;
+    let service = Arc::new(service);
+    let mut receiver = events.subscribe();
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let observer = tokio::spawn(service.clone().observe(shutdown_rx));
+
+    // Wait for observe_inner to attach its notification_settings subscriber (signaled by PresenceChanged).
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if matches!(
+                receiver.recv().await.expect("event channel open"),
+                AppEvent::PresenceChanged { .. }
+            ) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("observer should start and emit initial presence");
+
+    // Emit 4 rapid push-rule account-data updates within < 120ms trailing debounce window.
+    for idx in 0..4 {
+        let push_rules: Raw<AnyGlobalAccountDataEvent> = serde_json::from_value(json!({
+            "type": "m.push_rules",
+            "content": {
+                "global": {
+                    "override": [
+                        {
+                            "rule_id": format!("!coalesce-{idx}:example.org"),
+                            "default": false,
+                            "enabled": true,
+                            "conditions": [
+                                {
+                                    "kind": "event_match",
+                                    "key": "room_id",
+                                    "pattern": format!("!coalesce-{idx}:example.org")
+                                }
+                            ],
+                            "actions": []
+                        }
+                    ],
+                    "content": [],
+                    "room": [],
+                    "sender": [],
+                    "underride": []
+                }
+            }
+        }))?;
+        server
+            .mock_sync()
+            .ok_and_run(&client, move |builder| {
+                builder.add_global_account_data(push_rules);
+            })
+            .await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
+    // Collect RoomNotificationModesChanged events over a 350ms window after the burst.
+    let mut mode_events = 0usize;
+    let _ = tokio::time::timeout(Duration::from_millis(350), async {
+        while let Ok(event) = receiver.recv().await {
+            if matches!(
+                event,
+                AppEvent::RoomNotificationModesChanged { ref client_id }
+                    if client_id == TEST_CLIENT_ID
+            ) {
+                mode_events += 1;
+            }
+        }
+    })
+    .await;
+
+    let _ = shutdown_tx.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(2), observer).await;
+
+    assert_eq!(
+        mode_events, 1,
+        "burst of 4 push-rule updates within debounce window should coalesce into 1 event"
+    );
+    Ok(())
+}

@@ -90,6 +90,9 @@ function bumpClearedRoomEpoch(roomId: string): number {
   return _nextRoomEpoch;
 }
 
+const _inFlightDirectRefreshByRoom = new Map<string, Promise<void>>();
+const _rerunDirectRefreshByRoom = new Map<string, { fromMembershipChange: boolean }>();
+
 function clearRoomEpochState(): void {
   _nextRoomEpoch += 1;
   _resetEpochBaseline = _nextRoomEpoch;
@@ -97,6 +100,8 @@ function clearRoomEpochState(): void {
   _roomClearEpoch.clear();
   _seenMembershipEpoch.clear();
   _inFlightIncomingByRoom.clear();
+  _inFlightDirectRefreshByRoom.clear();
+  _rerunDirectRefreshByRoom.clear();
 }
 
 function clearIncomingExpiryTimer(): void {
@@ -407,149 +412,190 @@ export const useRtcCallStore = create<RtcCallState>((set, get) => ({
   },
 
   refreshDirectRoomCall: async (clientId, roomId, options) => {
-    const voiceState = useVoiceStore.getState().joinState;
-    if (isVoiceJoinActive(voiceState)) {
-      return;
-    }
-
     const key = roomEpochKey(clientId, roomId);
-    const recentlyLeft = wasRoomRecentlyLeft(roomId);
-    const hasActiveOrPendingRoomCall =
-      get().call?.roomId === roomId || _inFlightIncomingByRoom.has(key);
-
-    // Suppress starting a new membership-driven ring while our own leave is
-    // still propagating, but still allow dismissing an active or pending call
-    // if the peer immediately redialed via m.rtc.notification and then cancelled.
-    if (recentlyLeft && !hasActiveOrPendingRoomCall) {
+    const existingRefresh = _inFlightDirectRefreshByRoom.get(key);
+    if (existingRefresh) {
+      const existingRerun = _rerunDirectRefreshByRoom.get(key);
+      _rerunDirectRefreshByRoom.set(key, {
+        fromMembershipChange:
+          (existingRerun?.fromMembershipChange ?? false)
+          || options?.fromMembershipChange === true,
+      });
+      await existingRefresh;
       return;
     }
 
-    if (isKnownSpace(clientId, roomId)) {
-      return;
-    }
-
-    const refreshEpoch = getRoomEpoch(clientId, roomId);
-    const eligibility = await voipBridge
-      .getDirectCallEligibility(clientId, roomId)
-      .catch(() => null);
-    if (!eligibility?.eligible) {
-      return;
-    }
-    const directTargetUserId = eligibility.direct_target_user_ids[0] ?? null;
-    if (!directTargetUserId) return;
-    const room = await getRoomForCall(clientId, roomId);
-
-    const participants = await roomBridge
-      .getRoomVoiceParticipants(clientId, roomId)
-      .catch(() => []);
-    const callerId = participants.find(
-      (participant) => participant.user_id === directTargetUserId,
-    )?.user_id ?? null;
-
-    const isEpochCurrent = getRoomEpoch(clientId, roomId) === refreshEpoch;
-    const active = get().call;
-    if (!callerId) {
-      clearMembershipCallSuppressionsForRoom(clientId, roomId);
-      if (!isEpochCurrent) {
+    const runSingleRefresh = async (
+      runOptions?: { fromMembershipChange?: boolean },
+    ): Promise<void> => {
+      const voiceState = useVoiceStore.getState().joinState;
+      if (isVoiceJoinActive(voiceState)) {
         return;
       }
-      const inFlightMatchesEpoch = _inFlightIncomingByRoom.get(key)?.epoch === refreshEpoch;
-      const membershipWasObserved = _seenMembershipEpoch.get(key) === refreshEpoch;
-      if (
-        inFlightMatchesEpoch
-        && (options?.fromMembershipChange === true || membershipWasObserved)
-      ) {
-        bumpRoomEpoch(clientId, roomId);
-        _inFlightIncomingByRoom.delete(key);
-      } else if (options?.fromMembershipChange === true) {
-        // Invalidate any concurrent standalone membership-discovery refresh.
-        bumpRoomEpoch(clientId, roomId);
-      }
-      const shouldDismissActive =
-        active?.roomId === roomId
-        && (active.notificationEventId === null
-          || active.callerMembershipSeen === true
-          || options?.fromMembershipChange === true);
-      if (shouldDismissActive) {
-        bumpRoomEpoch(clientId, roomId);
-        clearIncomingExpiryTimer();
-        syncIncomingRingtone(null);
-        set({ call: null });
-      }
-      return;
-    }
-    if (_inFlightIncomingByRoom.has(key)) {
-      if (isEpochCurrent && _inFlightIncomingByRoom.get(key)?.epoch === refreshEpoch) {
-        _seenMembershipEpoch.set(key, refreshEpoch);
-      }
-      return;
-    }
-    if (isMembershipCallSuppressed(clientId, roomId, callerId)) {
-      return;
-    }
 
-    if (active) {
-      if (active.roomId !== roomId) return;
-      if (active.notificationEventId !== null) {
-        if (!active.callerMembershipSeen && callerId === active.callerId) {
-          set({
-            call: {
-              ...active,
-              callerMembershipSeen: true,
-            },
-          });
+      const recentlyLeft = wasRoomRecentlyLeft(roomId);
+      const hasActiveOrPendingRoomCall =
+        get().call?.roomId === roomId || _inFlightIncomingByRoom.has(key);
+
+      // Suppress starting a new membership-driven ring while our own leave is
+      // still propagating, but still allow dismissing an active or pending call
+      // if the peer immediately redialed via m.rtc.notification and then cancelled.
+      if (recentlyLeft && !hasActiveOrPendingRoomCall) {
+        return;
+      }
+
+      if (isKnownSpace(clientId, roomId)) {
+        return;
+      }
+
+      const refreshEpoch = getRoomEpoch(clientId, roomId);
+      const eligibility = await voipBridge
+        .getDirectCallEligibility(clientId, roomId)
+        .catch(() => null);
+      if (!eligibility?.eligible) {
+        return;
+      }
+      const directTargetUserId = eligibility.direct_target_user_ids[0] ?? null;
+      if (!directTargetUserId) return;
+      const room = await getRoomForCall(clientId, roomId);
+
+      const participants = await roomBridge
+        .getRoomVoiceParticipants(clientId, roomId)
+        .catch(() => []);
+      const callerId = participants.find(
+        (participant) => participant.user_id === directTargetUserId,
+      )?.user_id ?? null;
+
+      const isEpochCurrent = getRoomEpoch(clientId, roomId) === refreshEpoch;
+      const active = get().call;
+      if (!callerId) {
+        clearMembershipCallSuppressionsForRoom(clientId, roomId);
+        if (!isEpochCurrent) {
+          return;
+        }
+        const inFlightMatchesEpoch = _inFlightIncomingByRoom.get(key)?.epoch === refreshEpoch;
+        const membershipWasObserved = _seenMembershipEpoch.get(key) === refreshEpoch;
+        if (
+          inFlightMatchesEpoch
+          && (runOptions?.fromMembershipChange === true || membershipWasObserved)
+        ) {
+          bumpRoomEpoch(clientId, roomId);
+          _inFlightIncomingByRoom.delete(key);
+        } else if (runOptions?.fromMembershipChange === true) {
+          // Invalidate any concurrent standalone membership-discovery refresh.
+          bumpRoomEpoch(clientId, roomId);
+        }
+        const shouldDismissActive =
+          active?.roomId === roomId
+          && (active.notificationEventId === null
+            || active.callerMembershipSeen === true
+            || runOptions?.fromMembershipChange === true);
+        if (shouldDismissActive) {
+          bumpRoomEpoch(clientId, roomId);
+          clearIncomingExpiryTimer();
+          syncIncomingRingtone(null);
+          set({ call: null });
         }
         return;
       }
-      set({
-        call: {
-          ...active,
-          callerId,
-          callerMembershipSeen: true,
-          directTargetUserId,
-        },
-      });
-      return;
-    }
+      if (_inFlightIncomingByRoom.has(key)) {
+        if (isEpochCurrent && _inFlightIncomingByRoom.get(key)?.epoch === refreshEpoch) {
+          _seenMembershipEpoch.set(key, refreshEpoch);
+        }
+        return;
+      }
+      if (isMembershipCallSuppressed(clientId, roomId, callerId)) {
+        return;
+      }
 
-    if (recentlyLeft || wasRoomRecentlyLeft(roomId) || !isEpochCurrent) {
-      return;
-    }
+      if (active) {
+        if (active.roomId !== roomId) return;
+        if (active.notificationEventId !== null) {
+          if (!active.callerMembershipSeen && callerId === active.callerId) {
+            set({
+              call: {
+                ...active,
+                callerMembershipSeen: true,
+              },
+            });
+          }
+          return;
+        }
+        set({
+          call: {
+            ...active,
+            callerId,
+            callerMembershipSeen: true,
+            directTargetUserId,
+          },
+        });
+        return;
+      }
 
-    const presentation = await resolveCallerPresentation(
-      clientId,
-      roomId,
-      callerId,
-      room,
-    );
-    const settledVoiceState = useVoiceStore.getState().joinState;
-    if (
-      isVoiceJoinActive(settledVoiceState)
-      || get().call
-      || _inFlightIncomingByRoom.has(key)
-      || wasRoomRecentlyLeft(roomId)
-      || getRoomEpoch(clientId, roomId) !== refreshEpoch
-    ) {
-      return;
-    }
-    setIncomingCall(
-      {
+      if (recentlyLeft || wasRoomRecentlyLeft(roomId) || !isEpochCurrent) {
+        return;
+      }
+
+      const presentation = await resolveCallerPresentation(
         clientId,
         roomId,
-        notificationEventId: null,
-        notificationKind: null,
-        callIntent: null,
-        callerMembershipSeen: true,
         callerId,
-        callerDisplayName: presentation.callerDisplayName,
-        callerAvatarUrl: presentation.callerAvatarUrl,
-        roomDisplayName: presentation.roomDisplayName,
-        directTargetUserId,
-        expiresAt: null,
-      },
-      null,
-      set,
-    );
+        room,
+      );
+      const settledVoiceState = useVoiceStore.getState().joinState;
+      if (
+        isVoiceJoinActive(settledVoiceState)
+        || get().call
+        || _inFlightIncomingByRoom.has(key)
+        || wasRoomRecentlyLeft(roomId)
+        || getRoomEpoch(clientId, roomId) !== refreshEpoch
+      ) {
+        return;
+      }
+      setIncomingCall(
+        {
+          clientId,
+          roomId,
+          notificationEventId: null,
+          notificationKind: null,
+          callIntent: null,
+          callerMembershipSeen: true,
+          callerId,
+          callerDisplayName: presentation.callerDisplayName,
+          callerAvatarUrl: presentation.callerAvatarUrl,
+          roomDisplayName: presentation.roomDisplayName,
+          directTargetUserId,
+          expiresAt: null,
+        },
+        null,
+        set,
+      );
+    };
+
+    let runner: Promise<void> | undefined;
+    runner = (async () => {
+      let nextOptions: { fromMembershipChange?: boolean } | undefined = options;
+      try {
+        while (true) {
+          await runSingleRefresh(nextOptions);
+          if (_inFlightDirectRefreshByRoom.get(key) !== runner) break;
+          const pendingRerun = _rerunDirectRefreshByRoom.get(key);
+          if (!pendingRerun) break;
+          _rerunDirectRefreshByRoom.delete(key);
+          nextOptions = pendingRerun.fromMembershipChange
+            ? { fromMembershipChange: true }
+            : undefined;
+        }
+      } finally {
+        if (_inFlightDirectRefreshByRoom.get(key) === runner) {
+          _inFlightDirectRefreshByRoom.delete(key);
+          _rerunDirectRefreshByRoom.delete(key);
+        }
+      }
+    })();
+
+    _inFlightDirectRefreshByRoom.set(key, runner);
+    await runner;
   },
 
   clearRoomCall: (roomId) => {

@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use super::{
     BAN_SPACE_USER, GET_SPACES, KICK_SPACE_USER, SET_SPACE_AVATAR, SET_SPACE_CANONICAL_ALIAS,
     SET_SPACE_DIRECTORY_VISIBILITY, SET_SPACE_GUEST_ACCESS, SET_SPACE_HISTORY_VISIBILITY,
-    SET_SPACE_JOIN_RULE, SET_SPACE_ORDER, assert_invalid_arguments, command_cases, test_state,
+    SET_SPACE_JOIN_RULE, SET_SPACE_NOTIFICATION_SETTING, SET_SPACE_ORDER, assert_invalid_arguments,
+    command_cases, test_state,
 };
 
 #[tokio::test]
@@ -241,6 +242,15 @@ async fn enum_fields_preserve_exact_variant_diagnostics() {
                 "visibility": "private"
             }),
             "Invalid arguments: unknown variant `private`, expected one of `Public`, `Private`, `Unsupported`, `Unknown`",
+        ),
+        (
+            SET_SPACE_NOTIFICATION_SETTING,
+            json!({
+                "clientId": "missing-client",
+                "spaceId": "!space:example.org",
+                "mode": "muted"
+            }),
+            "Invalid arguments: unknown variant `muted`, expected one of `Default`, `Notify`, `MentionsOnly`, `DontNotify`",
         ),
     ] {
         assert_invalid_arguments(&state, command, args, expected_message).await;

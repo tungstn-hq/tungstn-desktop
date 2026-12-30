@@ -220,4 +220,108 @@ describe("room and space event handlers", () => {
     expect(fetchRooms).toHaveBeenCalledTimes(1);
     expect(invalidateRoomPermissions).toHaveBeenCalledWith("client", "!room");
   });
+
+  it("mirrors space rail notification summaries and space notification update progress", () => {
+    const applySpaceRailNotifications = vi.fn();
+    const applySpaceNotificationUpdateProgress = vi.fn();
+    const deps = {
+      fetchSpaces: vi.fn(),
+      upsertSpace: vi.fn(),
+      removeSpace: vi.fn(),
+      hydrateNotifications: vi.fn(),
+      applySpaceRailNotifications,
+      applySpaceNotificationUpdateProgress,
+    };
+
+    const summaryMap = {
+      "!space:example.com": { mode: "Muted" as const, joined_room_count: 3, all_default: false },
+    };
+    const spacesMap = {
+      "!space:example.com": { unread: 0, highlights: 0 },
+    };
+
+    expect(
+      handleSpacesEvent(
+        {
+          domain: "SpaceRailUpdated",
+          payload: {
+            client_id: "client",
+            generation: 2,
+            revision: 4,
+            groups: [],
+            provisional_parents: [],
+            badge_snapshot: {
+              client_id: "client",
+              generation: 2,
+              revision: 9,
+              badges: {
+                home: { unread: 0, highlights: 0 },
+                other_rooms: { unread: 0, highlights: 0 },
+                has_other_rooms: false,
+                spaces: spacesMap,
+                folders: {},
+                space_notifications: summaryMap,
+              },
+            },
+          },
+        },
+        deps,
+      ),
+    ).toBe(true);
+    expect(applySpaceRailNotifications).toHaveBeenCalledWith(
+      "client",
+      2,
+      9,
+      summaryMap,
+      spacesMap,
+      new Set<string>(),
+    );
+
+    expect(
+      handleSpacesEvent(
+        {
+          domain: "SpaceRailBadgesUpdated",
+          payload: {
+            client_id: "client",
+            generation: 2,
+            revision: 10,
+            badges: {
+              home: { unread: 0, highlights: 0 },
+              other_rooms: { unread: 0, highlights: 0 },
+              has_other_rooms: false,
+              spaces: spacesMap,
+              folders: {},
+              space_notifications: summaryMap,
+            },
+          },
+        },
+        deps,
+      ),
+    ).toBe(true);
+    expect(applySpaceRailNotifications).toHaveBeenLastCalledWith(
+      "client",
+      2,
+      10,
+      summaryMap,
+      spacesMap,
+    );
+
+    const progress = {
+      client_id: "client",
+      space_id: "!space:example.com",
+      operation_id: 5,
+      mode: "DontNotify" as const,
+      total_rooms: 6,
+      completed_rooms: 2,
+      failed_rooms: 0,
+      done: false,
+    };
+    expect(
+      handleSpacesEvent(
+        { domain: "SpaceNotificationUpdateProgress", payload: progress },
+        deps,
+      ),
+    ).toBe(true);
+    expect(applySpaceNotificationUpdateProgress).toHaveBeenCalledWith(progress);
+  });
 });

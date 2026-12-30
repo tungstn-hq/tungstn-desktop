@@ -211,3 +211,15 @@ mod set_space_directory_visibility_request {
     }
 }
 pub(super) use set_space_directory_visibility_request::A as SetSpaceDirectoryVisibilityRequest;
+
+mod set_space_notification_setting_request {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(in crate::commands::spaces::routing) struct A {
+        pub(in crate::commands::spaces::routing) client_id: String,
+        pub(in crate::commands::spaces::routing) space_id: String,
+        pub(in crate::commands::spaces::routing) mode:
+            tungstn_ipc_types::RoomNotificationModeSetting,
+    }
+}
+pub(super) use set_space_notification_setting_request::A as SetSpaceNotificationSettingRequest;

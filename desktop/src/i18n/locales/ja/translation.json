@@ -486,6 +486,33 @@
       "syncingRoom": ""
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_other": "",
+      "allMessages_other": "",
+      "alreadySet": "",
+      "default_other": "",
+      "empty": "",
+      "mentionsOnly_other": "",
+      "muted_other": "",
+      "partialFailure": "",
+      "updating": "",
+      "updatingProgress": ""
+    },
+    "submenu": {
+      "allMessages": "",
+      "custom": "",
+      "customAcrossRooms_other": "",
+      "customBadge": "",
+      "label": "",
+      "mentionsOnly": "",
+      "mute": "",
+      "noJoinedRooms": "",
+      "updating": "",
+      "updatingProgress": "",
+      "useDefault": ""
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "絵文字を追加",
@@ -740,9 +767,7 @@
         "editRoom": "ルームを編集",
         "leaveRoom": "ルームを退出",
         "markAsRead": "",
-        "markAsUnread": "",
-        "muteRoom": "ルームをミュート",
-        "useDefaultNotifications": "デフォルトの通知を使用"
+        "markAsUnread": ""
       },
       "invitedBadge": "招待",
       "leaveDialog": {
@@ -774,6 +799,10 @@
       "open": "{{name}} を開く"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "",
+        "muted": ""
+      },
       "reorder": "{{name}} の並び替え"
     },
     "status": {
@@ -3740,6 +3769,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "",
+        "notificationsMentionsOnly": "",
+        "notificationsMuted": "",
         "openSettings": "ルーム設定を開く",
         "toggleMemberList": "メンバー一覧を切り替え"
       },

@@ -52,6 +52,68 @@ describe("room read/unread commands", () => {
     expect(setActiveRoom).toHaveBeenCalledWith(roomB.room_id);
   });
 
+  it("skips DontNotify and passive MentionsOnly rooms in openNextUnreadRoomCommand", () => {
+    const active = launchRoom({ room_id: "!active:example.org", unread_count: 0, highlight_count: 0 });
+    const muted = launchRoom({
+      room_id: "!muted:example.org",
+      unread_count: 5,
+      highlight_count: 2,
+      is_marked_unread: true,
+      push_rule: "DontNotify",
+    });
+    const passiveMentions = launchRoom({
+      room_id: "!mentions-passive:example.org",
+      unread_count: 6,
+      highlight_count: 0,
+      is_marked_unread: false,
+      push_rule: "MentionsOnly",
+    });
+    const highlightedMentions = launchRoom({
+      room_id: "!mentions-hl:example.org",
+      unread_count: 6,
+      highlight_count: 1,
+      push_rule: "MentionsOnly",
+    });
+    const markedMentions = launchRoom({
+      room_id: "!mentions-marked:example.org",
+      unread_count: 0,
+      highlight_count: 0,
+      is_marked_unread: true,
+      push_rule: "MentionsOnly",
+    });
+    const setActiveRoom = vi.fn();
+    const ctx = { source: "command-palette" as const, activeRoomId: active.room_id, target: null };
+
+    // Only muted and passive MentionsOnly rooms -> nothing to jump to.
+    useRoomStore.setState({
+      rooms: [active, muted, passiveMentions],
+      activeRoomId: active.room_id,
+      setActiveRoom,
+    });
+    expect(openNextUnreadRoomCommand.canRun?.(ctx)).toBe(false);
+
+    // MentionsOnly with highlight -> jumps there, skipping muted and passive MentionsOnly.
+    useRoomStore.setState({
+      rooms: [active, muted, passiveMentions, highlightedMentions],
+      activeRoomId: active.room_id,
+      setActiveRoom,
+    });
+    expect(openNextUnreadRoomCommand.canRun?.(ctx)).toBe(true);
+    openNextUnreadRoomCommand.run(ctx);
+    expect(setActiveRoom).toHaveBeenCalledWith(highlightedMentions.room_id);
+
+    // MentionsOnly explicitly marked unread -> jumps there too.
+    setActiveRoom.mockClear();
+    useRoomStore.setState({
+      rooms: [active, muted, passiveMentions, markedMentions],
+      activeRoomId: active.room_id,
+      setActiveRoom,
+    });
+    expect(openNextUnreadRoomCommand.canRun?.(ctx)).toBe(true);
+    openNextUnreadRoomCommand.run(ctx);
+    expect(setActiveRoom).toHaveBeenCalledWith(markedMentions.room_id);
+  });
+
   it("registers room.markAsRead and honors account.privacy.read_receipts when invoked", async () => {
     const joinedRoom = launchRoom({ client_id: "c1", room_id: "!active:example.org", membership: "Joined" });
     const invitedRoom = launchRoom({ client_id: "c1", room_id: "!invite:example.org", membership: "Invited" });

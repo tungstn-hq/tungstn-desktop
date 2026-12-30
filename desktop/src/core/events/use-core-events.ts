@@ -54,6 +54,11 @@ export function useCoreEvents() {
   const removeSpace = useSpaceStore((state) => state.removeSpace);
   const hydrateNotifications = useNotificationStore((state) => state.hydrate);
   const applyRoomUnread = useNotificationStore((state) => state.applyRoomUnread);
+  const applySpaceRailNotifications = useNotificationStore((state) => state.applySpaceRailNotifications);
+  const applySpaceNotificationUpdateProgress = useNotificationStore(
+    (state) => state.applySpaceNotificationUpdateProgress,
+  );
+  const clearNotificationClient = useNotificationStore((state) => state.clearClient);
   const invalidateRoomPermissions = useRoomPermissionsStore((state) => state.invalidateRoomPermissions);
   const applyIgnoredUsersChanged = useIgnoredUsersStore((state) => state.applyIgnoredUsersChanged);
   const fetchIgnoredUsers = useIgnoredUsersStore((state) => state.fetchIgnoredUsers);
@@ -147,6 +152,7 @@ export function useCoreEvents() {
         clearTimelineReadReceiptsForClient(event.payload.client_id);
         removeVerificationClient(event.payload.client_id);
         clearRoomJoinClient(event.payload.client_id);
+        clearNotificationClient(event.payload.client_id);
         useSoundboardStore.getState().clearClient(event.payload.client_id);
         useSoundboardAudioPreferenceStore.getState().clearAccount(event.payload.client_id);
       }
@@ -228,7 +234,8 @@ export function useCoreEvents() {
             if (
               room.client_id !== event.payload.client_id ||
               room.membership !== "Joined" ||
-              room.room_type !== "Default"
+              room.room_type !== "Default" ||
+              !room.is_direct
             ) {
               continue;
             }
@@ -285,6 +292,8 @@ export function useCoreEvents() {
         removeSpace,
         hydrateNotifications,
         invalidateRoomPermissions,
+        applySpaceRailNotifications,
+        applySpaceNotificationUpdateProgress,
       })) {
         return;
       }
@@ -373,6 +382,9 @@ export function useCoreEvents() {
     removeSpace,
     hydrateNotifications,
     applyRoomUnread,
+    applySpaceRailNotifications,
+    applySpaceNotificationUpdateProgress,
+    clearNotificationClient,
     invalidateRoomPermissions,
     applyIgnoredUsersChanged,
     refreshMyProfile,

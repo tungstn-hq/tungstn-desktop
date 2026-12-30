@@ -1662,6 +1662,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async setSpaceNotificationSetting(clientId: string, spaceId: string, mode: RoomNotificationModeSetting): Promise<Result<SpaceNotificationUpdateResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_space_notification_setting", { clientId, spaceId, mode }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openSpaceBranch(clientId: string, spaceId: string): Promise<Result<SpaceBranchSnapshot, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_space_branch", { clientId, spaceId }) };
@@ -2397,6 +2405,7 @@ export type AppEvent =
 { domain: "SpaceChildrenChanged"; payload: { client_id: string; space_id: string } } |
 { domain: "SpaceRailUpdated"; payload: SpaceRailSnapshot } |
 { domain: "SpaceRailBadgesUpdated"; payload: SpaceRailBadgeSnapshot } |
+{ domain: "SpaceNotificationUpdateProgress"; payload: { client_id: string; completed_rooms: number; done: boolean; failed_rooms: number; mode: RoomNotificationModeSetting; operation_id: number; space_id: string; total_rooms: number } } |
 { domain: "SpaceBranchUpdated"; payload: { branch_id: string; client_id: string; revision: number; space_id: string } } |
 { domain: "SpaceListEntryUpdated"; payload: { space: SpaceSummary } } |
 { domain: "SpaceListEntryRemoved"; payload: { client_id: string; space_id: string } } |
@@ -3537,14 +3546,20 @@ export type SpaceHistoryVisibility = "WorldReadable" | "Shared" | "Invited" | "J
 
 export type SpaceJoinRule = "Public" | "Invite" | "Knock" | "Private" | "Restricted" | "KnockRestricted" | "Custom"
 
-export type SpaceNotificationState = { client_id: string; highlight_count: number; notification_count: number; space_id: string; unread_count: number }
+export type SpaceNotificationMode = "Empty" | "AllMessages" | "MentionsOnly" | "Muted" | "Mixed"
+
+export type SpaceNotificationState = { all_default?: boolean; client_id: string; highlight_count: number; joined_room_count?: number; notification_count: number; notification_mode?: SpaceNotificationMode; space_id: string; unread_count: number }
+
+export type SpaceNotificationSummary = { all_default: boolean; joined_room_count: number; mode: SpaceNotificationMode }
+
+export type SpaceNotificationUpdateResult = { cancelled: boolean; client_id: string; failed_rooms: number; mode: RoomNotificationModeSetting; space_id: string; total_rooms: number; unchanged_rooms: number; updated_rooms: number }
 
 /**
  * Counts are independently revisioned so an ordinary message only transports badges.
  */
 export type SpaceRailBadgeSnapshot = { badges: SpaceRailBadges; client_id: string; generation: number; revision: number }
 
-export type SpaceRailBadges = { folders: Partial<{ [key in string]: RailUnreadCounts }>; has_other_rooms: boolean; home: RailUnreadCounts; other_rooms: RailUnreadCounts; spaces: Partial<{ [key in string]: RailUnreadCounts }> }
+export type SpaceRailBadges = { folders: Partial<{ [key in string]: RailUnreadCounts }>; has_other_rooms: boolean; home: RailUnreadCounts; other_rooms: RailUnreadCounts; space_notifications?: Partial<{ [key in string]: SpaceNotificationSummary }>; spaces: Partial<{ [key in string]: RailUnreadCounts }> }
 
 /**
  * An ordered root and its visible direct subspaces.

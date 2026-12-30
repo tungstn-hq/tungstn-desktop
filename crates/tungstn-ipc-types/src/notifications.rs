@@ -69,6 +69,35 @@ pub struct RoomNotificationSettingsState {
     pub custom_sound_supported: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum SpaceNotificationMode {
+    #[default]
+    Empty,
+    AllMessages,
+    MentionsOnly,
+    Muted,
+    Mixed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SpaceNotificationSummary {
+    pub mode: SpaceNotificationMode,
+    pub joined_room_count: u32,
+    pub all_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SpaceNotificationUpdateResult {
+    pub client_id: String,
+    pub space_id: String,
+    pub mode: RoomNotificationModeSetting,
+    pub total_rooms: u32,
+    pub updated_rooms: u32,
+    pub unchanged_rooms: u32,
+    pub failed_rooms: u32,
+    pub cancelled: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SpaceNotificationState {
     pub client_id: String,
@@ -76,6 +105,12 @@ pub struct SpaceNotificationState {
     pub unread_count: u64,
     pub notification_count: u64,
     pub highlight_count: u64,
+    #[serde(default)]
+    pub joined_room_count: u32,
+    #[serde(default)]
+    pub notification_mode: SpaceNotificationMode,
+    #[serde(default)]
+    pub all_default: bool,
 }
 
 impl GlobalNotificationState {
@@ -91,7 +126,8 @@ mod tests {
 
     use super::{
         GlobalNotificationState, PushRule, RoomNotificationModeSetting,
-        RoomNotificationSettingsState, RoomNotificationState, SpaceNotificationState,
+        RoomNotificationSettingsState, RoomNotificationState, SpaceNotificationMode,
+        SpaceNotificationState, SpaceNotificationSummary, SpaceNotificationUpdateResult,
     };
 
     fn assert_round_trip<T>(wire: Value)
@@ -118,6 +154,15 @@ mod tests {
             json!("DontNotify"),
         ] {
             assert_round_trip::<RoomNotificationModeSetting>(wire);
+        }
+        for wire in [
+            json!("Empty"),
+            json!("AllMessages"),
+            json!("MentionsOnly"),
+            json!("Muted"),
+            json!("Mixed"),
+        ] {
+            assert_round_trip::<SpaceNotificationMode>(wire);
         }
     }
 
@@ -150,7 +195,10 @@ mod tests {
                     "space_id": "!space:example.org",
                     "unread_count": 13,
                     "notification_count": 8,
-                    "highlight_count": 3
+                    "highlight_count": 3,
+                    "joined_room_count": 4,
+                    "notification_mode": "Mixed",
+                    "all_default": false
                 }
             ]
         });
@@ -182,5 +230,36 @@ mod tests {
             "is_encrypted": true,
             "custom_sound_supported": false
         }));
+    }
+
+    #[test]
+    fn space_notification_wire_types_round_trip_and_default_legacy_payloads() {
+        assert_round_trip::<SpaceNotificationSummary>(json!({
+            "mode": "Muted",
+            "joined_room_count": 6,
+            "all_default": false
+        }));
+        assert_round_trip::<SpaceNotificationUpdateResult>(json!({
+            "client_id": "client-a",
+            "space_id": "!space:example.org",
+            "mode": "DontNotify",
+            "total_rooms": 5,
+            "updated_rooms": 3,
+            "unchanged_rooms": 1,
+            "failed_rooms": 1,
+            "cancelled": false
+        }));
+
+        let legacy = serde_json::from_value::<SpaceNotificationState>(json!({
+            "client_id": "client-a",
+            "space_id": "!legacy:example.org",
+            "unread_count": 2,
+            "notification_count": 2,
+            "highlight_count": 1
+        }))
+        .expect("legacy SpaceNotificationState payload should deserialize with defaults");
+        assert_eq!(legacy.joined_room_count, 0);
+        assert_eq!(legacy.notification_mode, SpaceNotificationMode::Empty);
+        assert!(!legacy.all_default);
     }
 }

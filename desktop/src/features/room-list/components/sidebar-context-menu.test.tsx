@@ -9,13 +9,14 @@ import { closeContextActionDialog, ContextActionHost, type ContextActionHostProp
 import { resetRoomPermissionsCache } from "@/features/permissions";
 import { useClientStore } from "@/stores/client-store";
 import { useNavigationMemoryStore } from "@/stores/navigation-memory-store";
-import { useNotificationStore } from "@/stores/notification-store";
+import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { useRoomOrderStore } from "@/stores/room-order-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
 import { Sidebar as SpaceRailSidebar, type SidebarProps } from "./sidebar";
 
 const bridgeMocks = vi.hoisted(() => ({
+  getNotificationState: vi.fn(),
   getRoomPermissions: vi.fn(),
   getPreference: vi.fn(),
   getRooms: vi.fn(),
@@ -23,6 +24,8 @@ const bridgeMocks = vi.hoisted(() => ({
   inviteUser: vi.fn(),
   leaveRoom: vi.fn(),
   setPreference: vi.fn(),
+  setSpaceNotificationSetting: vi.fn(),
+  railGroups: null as Array<{ parent: SpaceSummary; children: SpaceSummary[] }> | null,
 }));
 
 vi.mock("@/core/bridge/preferences", async () => {
@@ -44,6 +47,8 @@ vi.mock("@/core/bridge/rooms", async () => {
   );
   return {
     ...actual,
+    getNotificationState: (clientId: string) =>
+      bridgeMocks.getNotificationState(clientId),
     getRoomPermissions: (clientId: string, roomId: string) =>
       bridgeMocks.getRoomPermissions(clientId, roomId),
     getRooms: (clientId: string) => bridgeMocks.getRooms(clientId),
@@ -61,6 +66,8 @@ vi.mock("@/core/bridge/spaces", async () => {
   return {
     ...actual,
     getSpaces: (clientId: string) => bridgeMocks.getSpaces(clientId),
+    setSpaceNotificationSetting: (clientId: string, spaceId: string, mode: string) =>
+      bridgeMocks.setSpaceNotificationSetting(clientId, spaceId, mode),
   };
 });
 
@@ -71,9 +78,9 @@ vi.mock("@/features/spaces", async () => {
   return {
     ...actual,
     useSpaceRailHierarchy: () => ({
-      groups: [{ parent: baseSpace({}), children: [] }],
+      groups: bridgeMocks.railGroups ?? [{ parent: baseSpace({}), children: [] }],
       badge_snapshot: { badges: {home: {unread: 0, highlights: 0}, other_rooms: {unread: 0, highlights: 0},
-        has_other_rooms: false, spaces: {}, folders: {}} },
+        has_other_rooms: false, spaces: {}, folders: {}, space_notifications: {}} },
     }),
   };
 });
@@ -152,6 +159,7 @@ describe("Space rail sidebar context menu", () => {
 
   beforeEach(() => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    bridgeMocks.getNotificationState.mockReset();
     bridgeMocks.getPreference.mockReset();
     bridgeMocks.getRoomPermissions.mockReset();
     bridgeMocks.getRooms.mockReset();
@@ -159,6 +167,9 @@ describe("Space rail sidebar context menu", () => {
     bridgeMocks.inviteUser.mockReset();
     bridgeMocks.leaveRoom.mockReset();
     bridgeMocks.setPreference.mockReset();
+    bridgeMocks.setSpaceNotificationSetting.mockReset();
+    bridgeMocks.railGroups = null;
+    bridgeMocks.getNotificationState.mockResolvedValue({ rooms: [], spaces: [] });
     bridgeMocks.getPreference.mockResolvedValue(null);
     bridgeMocks.getRoomPermissions.mockResolvedValue({ can_invite: true });
     bridgeMocks.getRooms.mockResolvedValue([]);
@@ -166,8 +177,19 @@ describe("Space rail sidebar context menu", () => {
     bridgeMocks.inviteUser.mockResolvedValue(undefined);
     bridgeMocks.leaveRoom.mockResolvedValue(undefined);
     bridgeMocks.setPreference.mockResolvedValue(undefined);
+    bridgeMocks.setSpaceNotificationSetting.mockResolvedValue({
+      client_id: "client-1",
+      space_id: "!space:example.com",
+      mode: "DontNotify",
+      total_rooms: 2,
+      updated_rooms: 2,
+      unchanged_rooms: 0,
+      failed_rooms: 0,
+      cancelled: false,
+    });
     closeContextActionDialog();
     resetRoomPermissionsCache();
+    useNotificationStore.getState().reset();
 
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -266,6 +288,7 @@ describe("Space rail sidebar context menu", () => {
     await expectBodyText("Add to Space");
     await expectBodyText("Invite to space");
     await expectBodyText("Space Settings");
+    await expectBodyText("Notifications");
     await expectBodyText("Leave Space");
 
     await act(async () => {
@@ -357,6 +380,115 @@ describe("Space rail sidebar context menu", () => {
     });
     expect(useSpaceStore.getState().activeSpaceId).toBeNull();
     expect(useRoomStore.getState().activeRoomId).toBeNull();
+  });
+
+  it("updates space-wide notifications from the rail space context menu", async () => {
+    useNotificationStore.setState({
+      spaceNotifications: {
+        [spaceUnreadKey("client-1", "!space:example.com")]: {
+          client_id: "client-1",
+          space_id: "!space:example.com",
+          unread_count: 0,
+          notification_count: 0,
+          highlight_count: 0,
+          joined_room_count: 2,
+          notification_mode: "Mixed",
+          all_default: false,
+        },
+      },
+    });
+
+    await act(async () => {
+      renderSidebar();
+    });
+
+    const workspaceButton = buttonWithLabel("Workspace")!;
+    await openContextMenu(workspaceButton);
+
+    const notificationsTrigger = menuItem("Notifications");
+    expect(notificationsTrigger).not.toBeUndefined();
+    expect(notificationsTrigger?.textContent).toContain("Custom");
+
+    await act(async () => {
+      notificationsTrigger!.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }),
+      );
+    });
+
+    await expectBodyText("Custom notifications (2 rooms)");
+    const muteOption = Array.from(
+      document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"),
+    ).find((entry) => entry.textContent?.includes("Mute"));
+    expect(muteOption).not.toBeUndefined();
+
+    await act(async () => {
+      muteOption!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      expect(bridgeMocks.setSpaceNotificationSetting).toHaveBeenCalledWith(
+        "client-1",
+        "!space:example.com",
+        "DontNotify",
+      );
+    });
+  });
+
+  it("opens space context menu and Notifications submenu when right-clicking a collapsed space folder", async () => {
+    const parent = baseSpace({ space_id: "!folder:example.com", display_name: "Engineering" });
+    const child = baseSpace({ space_id: "!sub:example.com", display_name: "Backend" });
+    bridgeMocks.railGroups = [{ parent, children: [child] }];
+    useSpaceStore.setState({ spaces: [parent, child] });
+    useNotificationStore.setState({
+      spaceNotifications: {
+        [spaceUnreadKey("client-1", "!folder:example.com")]: {
+          client_id: "client-1",
+          space_id: "!folder:example.com",
+          unread_count: 0,
+          notification_count: 0,
+          highlight_count: 0,
+          joined_room_count: 3,
+          notification_mode: "AllMessages",
+          all_default: true,
+        },
+      },
+    });
+
+    await act(async () => {
+      renderSidebar();
+    });
+
+    const folderTrigger = container.querySelector<HTMLElement>(
+      '[data-slot="space-rail-folder-trigger"]',
+    );
+    expect(folderTrigger).not.toBeNull();
+    await openContextMenu(folderTrigger!);
+
+    const notificationsTrigger = menuItem("Notifications");
+    expect(notificationsTrigger).not.toBeUndefined();
+
+    await act(async () => {
+      notificationsTrigger!.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }),
+      );
+    });
+
+    const muteOption = Array.from(
+      document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"),
+    ).find((entry) => entry.textContent?.includes("Mute"));
+    expect(muteOption).not.toBeUndefined();
+
+    await act(async () => {
+      muteOption!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      expect(bridgeMocks.setSpaceNotificationSetting).toHaveBeenCalledWith(
+        "client-1",
+        "!folder:example.com",
+        "DontNotify",
+      );
+    });
   });
 });
 

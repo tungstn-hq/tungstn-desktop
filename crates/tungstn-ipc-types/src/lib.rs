@@ -46,7 +46,8 @@ pub use media::{
 pub use member::{MemberInfo, MemberPresence, MemberRole};
 pub use notifications::{
     GlobalNotificationState, NotificationDeliveryItem, PushRule, RoomNotificationModeSetting,
-    RoomNotificationSettingsState, RoomNotificationState, SpaceNotificationState,
+    RoomNotificationSettingsState, RoomNotificationState, SpaceNotificationMode,
+    SpaceNotificationState, SpaceNotificationSummary, SpaceNotificationUpdateResult,
 };
 pub use power_level_tags::{
     PowerLevelTag, PowerLevelTagIcon, PowerLevelTagInput, PowerLevelTagSource, RoomPowerLevelTags,

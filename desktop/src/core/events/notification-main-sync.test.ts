@@ -89,6 +89,35 @@ describe("getAppBadgeCount", () => {
 
     expect(getAppBadgeCount("client-a", rooms)).toBe(MAX_APP_BADGE_COUNT);
   });
+
+  it("skips DontNotify rooms and counts MentionsOnly rooms only when highlight_count > 0", () => {
+    expect(getAppBadgeCount("client-a", {
+      "client-a:!muted:example.org": room({
+        room_id: "!muted:example.org",
+        unread_count: 5,
+        highlight_count: 2,
+        push_rule: "DontNotify",
+      }),
+      "client-a:!mentions-no-hl:example.org": room({
+        room_id: "!mentions-no-hl:example.org",
+        unread_count: 4,
+        highlight_count: 0,
+        push_rule: "MentionsOnly",
+      }),
+      "client-a:!mentions-hl:example.org": room({
+        room_id: "!mentions-hl:example.org",
+        unread_count: 4,
+        highlight_count: 1,
+        push_rule: "MentionsOnly",
+      }),
+      "client-a:!notify:example.org": room({
+        room_id: "!notify:example.org",
+        unread_count: 1,
+        highlight_count: 0,
+        push_rule: "Notify",
+      }),
+    })).toBe(2);
+  });
 });
 
 describe("useNotificationMainContextSync", () => {

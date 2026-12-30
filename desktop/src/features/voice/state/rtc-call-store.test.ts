@@ -803,4 +803,39 @@ describe("rtc-call-store", () => {
     });
     expect(soundMocks.startIncomingRingtone).toHaveBeenCalledTimes(1);
   });
+
+  it("coalesces concurrent refreshDirectRoomCall bursts per room into single-flight plus one trailing rerun", async () => {
+    let resolveFirstEligibility!: (value: unknown) => void;
+    let resolveSecondEligibility!: (value: unknown) => void;
+    const ineligible = {
+      client_id: "client-1",
+      room_id: "!dm:example.com",
+      is_direct: false,
+      direct_target_user_ids: [],
+      joined_member_user_ids: [],
+      eligible: false,
+      ineligible_reason: "not_direct",
+    };
+    bridgeMocks.getDirectCallEligibility
+      .mockReset()
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirstEligibility = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSecondEligibility = resolve; }));
+
+    const calls = [
+      useRtcCallStore.getState().refreshDirectRoomCall("client-1", "!dm:example.com"),
+      useRtcCallStore.getState().refreshDirectRoomCall("client-1", "!dm:example.com"),
+      useRtcCallStore.getState().refreshDirectRoomCall("client-1", "!dm:example.com"),
+      useRtcCallStore.getState().refreshDirectRoomCall("client-1", "!dm:example.com"),
+    ];
+
+    expect(bridgeMocks.getDirectCallEligibility).toHaveBeenCalledTimes(1);
+
+    resolveFirstEligibility(ineligible);
+    await flushPromises();
+    expect(bridgeMocks.getDirectCallEligibility).toHaveBeenCalledTimes(2);
+
+    resolveSecondEligibility(ineligible);
+    await Promise.all(calls);
+    expect(bridgeMocks.getDirectCallEligibility).toHaveBeenCalledTimes(2);
+  });
 });

@@ -25,6 +25,7 @@ import { clearAllTimelines } from "@/features/timeline/state/timeline-store-acce
 import { resetRegisteredActiveWorkspaceState } from "@/stores/active-workspace-reset-registry";
 import { useTypingStore } from "@/stores/typing-store";
 import { retainEqualValue } from "@/lib/retain-equal-value";
+import { createSingleFlightByKey } from "@/lib/single-flight";
 import { needsLogoutNotice, normalizeLogoutOutcome, type LogoutNotice } from "./client-logout-model";
 import {
   loginSuccessClientId,
@@ -34,7 +35,10 @@ import {
   unexpectedLoginResultMessage,
 } from "@/stores/client-session-model";
 
+const profileRefreshSingleFlight = createSingleFlightByKey();
+
 function resetActiveWorkspace(): void {
+  profileRefreshSingleFlight.clear();
   useNavigationStore.getState().capture();
   void flushAllDrafts();
   invalidateWorkspace();
@@ -265,16 +269,20 @@ export const useClientStore = create<ClientState>((set, get) => ({
       set({ myProfile: null });
       return;
     }
-    const generation = workspaceGeneration();
-    try {
-      const profile = await getMyProfile(activeClientId);
-      if (generation !== workspaceGeneration() || get().activeClientId !== activeClientId) return;
-      set((state) => ({
-        myProfile: retainEqualValue(state.myProfile, profile),
-      }));
-    } catch {
-      // leave stale profile rather than clearing it
-    }
+    const clientId = activeClientId;
+    await profileRefreshSingleFlight.run(clientId, async () => {
+      if (get().activeClientId !== clientId) return;
+      const generation = workspaceGeneration();
+      try {
+        const profile = await getMyProfile(clientId);
+        if (generation !== workspaceGeneration() || get().activeClientId !== clientId) return;
+        set((state) => ({
+          myProfile: retainEqualValue(state.myProfile, profile),
+        }));
+      } catch {
+        // leave stale profile rather than clearing it
+      }
+    });
   },
 
   switchAccount: async (clientId: string) => {

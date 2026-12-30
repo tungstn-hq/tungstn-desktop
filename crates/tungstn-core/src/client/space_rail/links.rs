@@ -28,6 +28,10 @@ pub(super) struct ParentLinks {
     // room projection filters current membership, including subsequent joins.
     advertised: BTreeMap<OwnedRoomId, OriginalSyncSpaceChildEvent>,
     pub(super) ordered: Vec<OwnedRoomId>,
+    // Children explicitly removed via an empty-`via`, redacted, or `{}` `m.space.child`
+    // state event. Retained so recursive resolution excludes stale SDK filter entries
+    // that do not enforce Matrix v1.20 `via` non-emptiness.
+    pub(super) removed: BTreeSet<OwnedRoomId>,
     pub(super) provisional: bool,
     // None retries a failed store read the next time this parent is updated.
     fully_synced: Option<bool>,
@@ -100,21 +104,27 @@ impl ParentLinks {
         if let Some(children) = read.filter_children {
             self.filter_children = children;
         }
+        let previous_removed = self.removed.clone();
         if read.complete {
             self.advertised.clear();
+            self.removed.clear();
         }
         for (id, entry) in read.entries {
             if let Some(event) = entry {
+                self.removed.remove(&id);
                 self.advertised.insert(id, event);
             } else {
                 self.advertised.remove(&id);
+                self.removed.insert(id);
             }
         }
         let mut events: Vec<_> = self.advertised.values().collect();
         events.sort_unstable_by(SpaceChildOrd::cmp_space_child);
         let ordered = events.into_iter().map(|e| e.state_key.clone()).collect();
         let provisional = !read.complete;
-        let changed = self.ordered != ordered || self.provisional != provisional;
+        let changed = self.ordered != ordered
+            || self.provisional != provisional
+            || self.removed != previous_removed;
         self.ordered = ordered;
         self.provisional = provisional;
         changed

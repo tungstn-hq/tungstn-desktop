@@ -510,6 +510,45 @@
       "syncingRoom": ""
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_one": "",
+      "allFailed_many": "",
+      "allFailed_other": "",
+      "allMessages_one": "",
+      "allMessages_many": "",
+      "allMessages_other": "",
+      "alreadySet": "",
+      "default_one": "",
+      "default_many": "",
+      "default_other": "",
+      "empty": "",
+      "mentionsOnly_one": "",
+      "mentionsOnly_many": "",
+      "mentionsOnly_other": "",
+      "muted_one": "",
+      "muted_many": "",
+      "muted_other": "",
+      "partialFailure": "",
+      "updating": "",
+      "updatingProgress": ""
+    },
+    "submenu": {
+      "allMessages": "",
+      "custom": "",
+      "customAcrossRooms_one": "",
+      "customAcrossRooms_many": "",
+      "customAcrossRooms_other": "",
+      "customBadge": "",
+      "label": "",
+      "mentionsOnly": "",
+      "mute": "",
+      "noJoinedRooms": "",
+      "updating": "",
+      "updatingProgress": "",
+      "useDefault": ""
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "Ajouter un émoji",
@@ -772,9 +811,7 @@
         "editRoom": "Modifier le salon",
         "leaveRoom": "Quitter le salon",
         "markAsRead": "",
-        "markAsUnread": "",
-        "muteRoom": "Mettre le salon en sourdine",
-        "useDefaultNotifications": "Utiliser les notifications par défaut"
+        "markAsUnread": ""
       },
       "invitedBadge": "Invité",
       "leaveDialog": {
@@ -806,6 +843,10 @@
       "open": "Ouvrir {{name}}"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "",
+        "muted": ""
+      },
       "reorder": "Réorganiser {{name}}"
     },
     "status": {
@@ -3886,6 +3927,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "",
+        "notificationsMentionsOnly": "",
+        "notificationsMuted": "",
         "openSettings": "Ouvrir les paramètres du salon",
         "toggleMemberList": "Afficher/masquer la liste des membres"
       },

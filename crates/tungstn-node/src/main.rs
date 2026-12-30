@@ -439,7 +439,8 @@ mod tests {
         SoundboardPrefetchResult, SoundboardShareInviteFailure, SoundboardStopResult,
         SoundboardTriggerRequest, SoundboardTriggerResult, SpaceBranchPagination, SpaceBranchRoom,
         SpaceBranchSnapshot, SpaceGuestAccess, SpaceHistoryVisibility, SpaceJoinRule,
-        SpaceNotificationState, SpaceRailBadgeSnapshot, SpaceRailBadges, SpaceRailGroup,
+        SpaceNotificationMode, SpaceNotificationState, SpaceNotificationSummary,
+        SpaceNotificationUpdateResult, SpaceRailBadgeSnapshot, SpaceRailBadges, SpaceRailGroup,
         SpaceRailSnapshot, SpaceRoomFilter, SpaceSettingsState, SpaceSummary, SsoFlow,
         SubscribedSoundboardPackRef, SyncLifecycle, ThreadReplyAction, ThreadSubmissionState,
         TimelineDiff, TimelineEventReadReceipts, TimelineEventReadReceiptsPage,
@@ -2131,6 +2132,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async setSpaceNotificationSetting(clientId: string, spaceId: string, mode: RoomNotificationModeSetting): Promise<Result<SpaceNotificationUpdateResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_space_notification_setting", { clientId, spaceId, mode }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openSpaceBranch(clientId: string, spaceId: string): Promise<Result<SpaceBranchSnapshot, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_space_branch", { clientId, spaceId }) };
@@ -2918,6 +2927,9 @@ export type Result<T, E> =
             .register::<RoomNotificationState>()
             .register::<RoomNotificationModeSetting>()
             .register::<RoomNotificationSettingsState>()
+            .register::<SpaceNotificationMode>()
+            .register::<SpaceNotificationSummary>()
+            .register::<SpaceNotificationUpdateResult>()
             .register::<SpaceNotificationState>()
             .register::<CreateRoomRequest>()
             .register::<Emoticon>()
@@ -3102,6 +3114,16 @@ export type Result<T, E> =
         assert!(rendered.contains("domain: \"TimelineReadReceiptsUpdated\""));
         assert!(rendered.contains("readReceipts?:"));
         assert!(rendered.contains("await invoke(\"get_event_read_receipts\""));
+    }
+    #[test]
+    fn bindings_typescript_renders_space_notification_contracts() {
+        let rendered = bindings_typescript();
+        assert!(rendered.contains("export type SpaceNotificationMode ="));
+        assert!(rendered.contains("export type SpaceNotificationSummary ="));
+        assert!(rendered.contains("export type SpaceNotificationUpdateResult ="));
+        assert!(rendered.contains("space_notifications?:"));
+        assert!(rendered.contains("domain: \"SpaceNotificationUpdateProgress\""));
+        assert!(rendered.contains("await invoke(\"set_space_notification_setting\""));
     }
     #[test]
     fn export_bindings() {

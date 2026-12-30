@@ -18,10 +18,13 @@ import {
   vi,
 } from "vitest";
 import type {
+  RoomSummary,
   SpaceBranchRoom,
   SpaceBranchSnapshot,
+  SpaceSummary,
 } from "@/core/types";
 import { RoomType } from "@/core/types";
+import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { launchRoom } from "@/test/launch-fixtures";
 import {
   SpaceContentsController,
@@ -88,6 +91,8 @@ function SurfaceHarness({
   fallbackJoinedRows,
   initialSnapshot,
   joinedRoomIds,
+  joinedRoomsById,
+  joinedSpacesById,
   onAdd = vi.fn(),
   onOpenPreview,
   onOpenRoom = vi.fn(),
@@ -101,6 +106,8 @@ function SurfaceHarness({
   fallbackJoinedRows?: VisibleSpaceRoomRow[];
   initialSnapshot: SpaceContentsControllerSnapshot;
   joinedRoomIds?: ReadonlySet<string>;
+  joinedRoomsById?: ReadonlyMap<string, RoomSummary>;
+  joinedSpacesById?: ReadonlyMap<string, SpaceSummary>;
   onAdd?: (() => void) | null;
   onOpenPreview: (
     row: VisibleSpaceRoomRow,
@@ -123,6 +130,8 @@ function SurfaceHarness({
       controller={controller}
       fallbackJoinedRows={fallbackJoinedRows}
       joinedRoomIds={joinedRoomIds}
+      joinedRoomsById={joinedRoomsById}
+      joinedSpacesById={joinedSpacesById}
       navigationPath={[
         {
           clientId: "alice@example.org",
@@ -1511,6 +1520,350 @@ describe("SpaceContentsSurface", () => {
     expect(
       onUpdateOutdatedLinks.mock.calls[0]?.[0].map((target) => target.row.room.room_id),
     ).toEqual(["!old-voice:example.org", "!dup-old:example.org"]);
+  });
+
+  it("wraps joined subspaces and rooms in context menus, shows BellOff when muted, and preserves roving focus", async () => {
+    const rootId = "!engineering:example.org";
+    const platformId = "!platform:example.org";
+    const deepSubspaceId = "!infra:example.org";
+    const mutedRoomId = "!alerts:example.org";
+    const unjoinedRoomId = "!discover:example.org";
+
+    const snapshots: Record<string, SpaceBranchSnapshot> = {
+      [rootId]: branch(rootId, [
+        room(mutedRoomId, "Alerts"),
+        room(platformId, "Platform", RoomType.Space),
+        room(unjoinedRoomId, "Discoverable", RoomType.Default, "Unknown"),
+      ]),
+      [platformId]: branch(platformId, [
+        room(deepSubspaceId, "Infra", RoomType.Space),
+      ]),
+    };
+    const api: SpaceBranchApi = {
+      open: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      snapshot: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      paginate: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      reset: vi.fn(async (_clientId, branchId) => snapshots[branchId]!),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    const makeJoinedSpace = (spaceId: string, displayName: string): SpaceSummary => ({
+      client_id: "alice@example.org",
+      space_id: spaceId,
+      display_name: displayName,
+      order: null,
+      avatar_url: null,
+      banner_url: null,
+      topic: null,
+      permalink: null,
+      room_version: "10",
+      upgrade: {
+        predecessor_room_id: null,
+        successor_room_id: null,
+        successor_reason: null,
+      },
+      membership: "Joined",
+    });
+
+    const joinedSpacesById = new Map<string, SpaceSummary>([
+      [platformId, makeJoinedSpace(platformId, "Platform")],
+      [deepSubspaceId, makeJoinedSpace(deepSubspaceId, "Infra")],
+    ]);
+    const joinedRoomsById = new Map<string, RoomSummary>([
+      [
+        mutedRoomId,
+        launchRoom({
+          client_id: "alice@example.org",
+          room_id: mutedRoomId,
+          display_name: "Alerts",
+          push_rule: "DontNotify",
+        }),
+      ],
+    ]);
+    useNotificationStore.setState({
+      spaceNotifications: {
+        [spaceUnreadKey("alice@example.org", deepSubspaceId)]: {
+          client_id: "alice@example.org",
+          space_id: deepSubspaceId,
+          unread_count: 0,
+          notification_count: 0,
+          highlight_count: 0,
+          joined_room_count: 3,
+          notification_mode: "Muted",
+          all_default: false,
+        },
+      },
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(SurfaceHarness, {
+            controller,
+            initialSnapshot: controller.getSnapshot(),
+            joinedRoomIds: new Set([mutedRoomId, platformId, deepSubspaceId]),
+            joinedRoomsById,
+            joinedSpacesById,
+            onOpenPreview: vi.fn(),
+          }),
+        );
+      });
+
+      const alertsRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (el) => el.textContent?.includes("Alerts"),
+      )!;
+      const platformRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (el) => el.textContent?.includes("Platform"),
+      )!;
+      const discoverRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (el) => el.textContent?.includes("Discoverable"),
+      )!;
+
+      // Muted joined room displays BellOff when parent space is not uniformly muted;
+      // non-muted space & unjoined room do not.
+      expect(alertsRow.querySelector('[data-slot="space-contents-muted-icon"]')).not.toBeNull();
+      expect(platformRow.querySelector('[data-slot="space-contents-muted-icon"]')).toBeNull();
+      expect(discoverRow.querySelector('[data-slot="space-contents-muted-icon"]')).toBeNull();
+
+      // When the parent root space itself is uniformly Muted, hide redundant child BellOff icons.
+      await act(async () => {
+        useNotificationStore.setState((state) => ({
+          spaceNotifications: {
+            ...state.spaceNotifications,
+            [spaceUnreadKey("alice@example.org", rootId)]: {
+              client_id: "alice@example.org",
+              space_id: rootId,
+              unread_count: 0,
+              notification_count: 0,
+              highlight_count: 0,
+              joined_room_count: 2,
+              notification_mode: "Muted",
+              all_default: false,
+            },
+          },
+        }));
+      });
+      expect(alertsRow.querySelector('[data-slot="space-contents-muted-icon"]')).toBeNull();
+
+      // Restore root space to Mixed/custom so child muted bell reappears.
+      await act(async () => {
+        useNotificationStore.setState((state) => ({
+          spaceNotifications: {
+            ...state.spaceNotifications,
+            [spaceUnreadKey("alice@example.org", rootId)]: {
+              client_id: "alice@example.org",
+              space_id: rootId,
+              unread_count: 0,
+              notification_count: 0,
+              highlight_count: 0,
+              joined_room_count: 2,
+              notification_mode: "Mixed",
+              all_default: false,
+            },
+          },
+        }));
+      });
+      expect(alertsRow.querySelector('[data-slot="space-contents-muted-icon"]')).not.toBeNull();
+
+      // Keyboard roving focus still works across context-menu-wrapped treeitems.
+      await act(async () => {
+        alertsRow.focus();
+      });
+      await act(async () => {
+        alertsRow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(platformRow);
+
+      // Expand Platform to reveal depth-2 muted subspace "Infra".
+      await act(async () => {
+        platformRow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await Promise.resolve();
+      });
+      const infraRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (el) => el.textContent?.includes("Infra"),
+      )!;
+      expect(infraRow.querySelector('[data-slot="space-contents-muted-icon"]')).not.toBeNull();
+
+      // Right-clicking depth-2 joined subspace opens SpaceContextMenu with Notifications.
+      await act(async () => {
+        infraRow.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true,
+          button: 2,
+          clientX: 16,
+          clientY: 16,
+        }));
+      });
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("Notifications");
+        expect(document.body.textContent).toContain("Leave Space");
+      });
+
+      // Right-clicking joined room opens RoomContextMenu with Notifications.
+      await act(async () => {
+        alertsRow.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true,
+          button: 2,
+          clientX: 16,
+          clientY: 16,
+        }));
+      });
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("Notifications");
+        expect(document.body.textContent).toContain("Leave Room");
+      });
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+      useNotificationStore.getState().reset();
+      document.body.querySelectorAll("[role='menu']").forEach((node) => node.remove());
+    }
+  });
+
+  it("renders Inbox-style unread and mention pills per joined room and subspace respecting push rules", async () => {
+    const rootId = "!unread-root:example.org";
+    const normalRoomId = "!normal:example.org";
+    const mentionRoomId = "!mention:example.org";
+    const markedRoomId = "!marked:example.org";
+    const mutedRoomId = "!muted:example.org";
+    const subSpaceId = "!sub:example.org";
+
+    const snapshot = branch(rootId, [
+      room(normalRoomId, "General"),
+      room(mentionRoomId, "Incidents"),
+      room(markedRoomId, "Followups"),
+      room(mutedRoomId, "Chatter"),
+      room(subSpaceId, "Backend", RoomType.Space),
+    ]);
+    const api: SpaceBranchApi = {
+      open: vi.fn(async () => snapshot),
+      snapshot: vi.fn(async () => snapshot),
+      paginate: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot),
+      close: vi.fn(async () => undefined),
+    };
+    const controller = new SpaceContentsController({
+      clientId: "alice@example.org",
+      rootSpaceId: rootId,
+      api,
+    });
+    await controller.open();
+
+    const joinedRoomsById = new Map<string, RoomSummary>([
+      [normalRoomId, launchRoom({
+        client_id: "alice@example.org",
+        room_id: normalRoomId,
+        display_name: "General",
+        push_rule: "Notify",
+        unread_count: 4,
+        highlight_count: 0,
+      })],
+      [mentionRoomId, launchRoom({
+        client_id: "alice@example.org",
+        room_id: mentionRoomId,
+        display_name: "Incidents",
+        push_rule: "MentionsOnly",
+        unread_count: 7,
+        highlight_count: 2,
+      })],
+      [markedRoomId, launchRoom({
+        client_id: "alice@example.org",
+        room_id: markedRoomId,
+        display_name: "Followups",
+        push_rule: "MentionsOnly",
+        unread_count: 5,
+        highlight_count: 0,
+        is_marked_unread: true,
+      })],
+      [mutedRoomId, launchRoom({
+        client_id: "alice@example.org",
+        room_id: mutedRoomId,
+        display_name: "Chatter",
+        push_rule: "DontNotify",
+        unread_count: 11,
+        highlight_count: 3,
+      })],
+    ]);
+    const joinedSpacesById = new Map<string, SpaceSummary>([
+      [subSpaceId, {
+        client_id: "alice@example.org",
+        space_id: subSpaceId,
+        display_name: "Backend",
+        order: null,
+        avatar_url: null,
+        banner_url: null,
+        topic: null,
+        permalink: null,
+        room_version: "10",
+        upgrade: {
+          predecessor_room_id: null,
+          successor_room_id: null,
+          successor_reason: null,
+        },
+        membership: "Joined",
+      }],
+    ]);
+    useNotificationStore.setState({
+      spaceNotifications: {
+        [spaceUnreadKey("alice@example.org", subSpaceId)]: {
+          client_id: "alice@example.org",
+          space_id: subSpaceId,
+          unread_count: 6,
+          notification_count: 6,
+          highlight_count: 0,
+          joined_room_count: 3,
+          notification_mode: "AllMessages",
+          all_default: true,
+        },
+      },
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(SurfaceHarness, {
+            controller,
+            initialSnapshot: controller.getSnapshot(),
+            joinedRoomIds: new Set([normalRoomId, mentionRoomId, markedRoomId, mutedRoomId, subSpaceId]),
+            joinedRoomsById,
+            joinedSpacesById,
+            onOpenPreview: vi.fn(),
+          }),
+        );
+      });
+
+      const findRow = (name: string) =>
+        [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((el) =>
+          el.textContent?.includes(name),
+        )!;
+
+      // Notify room with 4 unread shows Badge pill "4".
+      expect(findRow("General").querySelector('[data-slot="space-contents-unread-badge"]')?.textContent).toBe("4");
+      // MentionsOnly room with 2 highlights shows NotificationBadge "2".
+      expect(findRow("Incidents").querySelector('[data-slot="space-contents-mention-badge"]')?.textContent).toBe("2");
+      // MentionsOnly room marked unread with 0 highlights shows primary dot (not passive count 5).
+      expect(findRow("Followups").querySelector('[data-slot="space-contents-marked-unread-dot"]')).not.toBeNull();
+      expect(findRow("Followups").querySelector('[data-slot="space-contents-unread-badge"]')).toBeNull();
+      // Muted room suppresses passive unread/mention badges.
+      expect(findRow("Chatter").querySelector('[data-slot="space-contents-unread-badge"]')).toBeNull();
+      expect(findRow("Chatter").querySelector('[data-slot="space-contents-mention-badge"]')).toBeNull();
+      // Joined subspace shows aggregate unread pill "6".
+      expect(findRow("Backend").querySelector('[data-slot="space-contents-unread-badge"]')?.textContent).toBe("6");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+      useNotificationStore.getState().reset();
+    }
   });
 
 });

@@ -3,7 +3,8 @@ use matrix_sdk::notification_settings::RoomNotificationMode;
 use tungstn_ipc_types::PushRule;
 pub use tungstn_ipc_types::{
     GlobalNotificationState, RoomNotificationModeSetting, RoomNotificationSettingsState,
-    RoomNotificationState, SpaceNotificationState,
+    RoomNotificationState, SpaceNotificationMode, SpaceNotificationState, SpaceNotificationSummary,
+    SpaceNotificationUpdateResult,
 };
 
 pub fn push_rule_from_notification_mode(mode: Option<RoomNotificationMode>) -> PushRule {

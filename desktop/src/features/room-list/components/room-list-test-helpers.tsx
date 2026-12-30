@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { expect, vi } from "vitest";
 
 const bridgeMocks = vi.hoisted(() => ({
+  getNotificationState: vi.fn(),
   getRooms: vi.fn(),
   getRoomMembers: vi.fn(),
   getRoomPermissions: vi.fn(),
@@ -47,6 +48,8 @@ vi.mock("@/core/bridge/rooms", async () => {
   );
   return {
     ...actual,
+    getNotificationState: (clientId: string) =>
+      bridgeMocks.getNotificationState(clientId),
     getRooms: (clientId: string) => bridgeMocks.getRooms(clientId),
     getRoomMembers: (clientId: string, roomId: string) =>
       bridgeMocks.getRoomMembers(clientId, roomId),
@@ -219,6 +222,7 @@ export function createRoomListHarness(): RoomListTestHarness {
   useNotificationStore.setState({
     roomUnread: {},
     spaceUnread: {},
+    pendingRoomNotifications: {},
   });
   useNavigationMemoryStore.setState({
     lastRoomByScope: {},
@@ -336,6 +340,7 @@ export function setInputValue(input: HTMLInputElement, value: string): void {
 }
 
 function resetRoomListBridgeMocks(): void {
+  bridgeMocks.getNotificationState.mockReset();
   bridgeMocks.getRooms.mockReset();
   bridgeMocks.getRoomMembers.mockReset();
   bridgeMocks.getRoomPermissions.mockReset();
@@ -347,6 +352,7 @@ function resetRoomListBridgeMocks(): void {
   bridgeMocks.onCoreEvent.mockReset();
   bridgeMocks.setPreference.mockReset();
   bridgeMocks.setRoomNotificationSetting.mockReset();
+  bridgeMocks.getNotificationState.mockResolvedValue({ rooms: [], spaces: [] });
   bridgeMocks.getRooms.mockResolvedValue([]);
   bridgeMocks.getRoomPermissions.mockResolvedValue({ can_invite: true, can_join_voice: true });
   bridgeMocks.getRoomVoiceParticipants.mockResolvedValue([]);

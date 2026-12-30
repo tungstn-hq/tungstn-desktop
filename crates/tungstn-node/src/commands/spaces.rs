@@ -6,8 +6,9 @@ pub(crate) mod routing;
 
 use tungstn_core::client::{SpaceDirectoryHandle, SpaceOrderError};
 use tungstn_ipc_types::{
-    RoomDirectoryVisibility, SpaceBranchSnapshot, SpaceGuestAccess, SpaceHistoryVisibility,
-    SpaceJoinRule, SpaceRailSnapshot, SpaceRoomFilter, SpaceSettingsState, SpaceSummary,
+    RoomDirectoryVisibility, RoomNotificationModeSetting, SpaceBranchSnapshot, SpaceGuestAccess,
+    SpaceHistoryVisibility, SpaceJoinRule, SpaceNotificationUpdateResult, SpaceRailSnapshot,
+    SpaceRoomFilter, SpaceSettingsState, SpaceSummary,
 };
 
 use super::error_projection::{log_command_error, sanitize_err};
@@ -288,4 +289,20 @@ async fn set_space_directory_visibility(
         .set_directory_visibility(visibility)
         .await
         .map_err(sanitize_err("Failed to update space directory visibility"))
+}
+
+async fn set_space_notification_setting(
+    state: &AppState,
+    client_id: String,
+    space_id: String,
+    mode: RoomNotificationModeSetting,
+) -> Result<SpaceNotificationUpdateResult> {
+    super::helpers::find_authenticated_client(state, Some(&client_id))?
+        .spaces()
+        .set_space_notification_setting(&space_id, mode)
+        .await
+        .map_err(|error| {
+            log_command_error("Failed to update space notification setting", &error);
+            project_core_error(error)
+        })
 }

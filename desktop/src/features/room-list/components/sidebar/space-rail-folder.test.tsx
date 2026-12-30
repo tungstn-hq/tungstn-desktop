@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { SpaceSummary } from "@/core/types";
+import type { SpaceNotificationSummary, SpaceSummary } from "@/core/types";
 import { SpaceRailFolder } from "./space-rail-folder";
 
 vi.mock("@/features/spaces", () => ({
@@ -35,10 +36,12 @@ function renderFolder({
   childCount,
   isExpanded = false,
   activeSpaceId = null,
+  notificationsBySpaceId,
 }: {
   childCount: number;
   isExpanded?: boolean;
   activeSpaceId?: string | null;
+  notificationsBySpaceId?: Readonly<Partial<Record<string, SpaceNotificationSummary>>>;
 }): HTMLDivElement {
   const parent = makeSpace("!parent:example.com", "Parent Space");
   const children = Array.from({ length: childCount }, (_, index) =>
@@ -56,6 +59,7 @@ function renderFolder({
         activeSpaceId,
         groupUnread: { unread: 0, highlights: 0 },
         unreadBySpaceId: {},
+        notificationsBySpaceId,
         onToggle: () => {},
         onOpenSpace: () => {},
       }),
@@ -209,5 +213,130 @@ describe("SpaceRailFolder", () => {
     expect(collapsedContent?.className).toContain("opacity-0");
     expect(expandedContent?.className).toContain("py-1");
     expect(expandedContent?.className).toContain("gap-2");
+  });
+
+  it("keeps muted folders and subspaces unbadged and undimmed on the rail", () => {
+    const notificationsBySpaceId: Record<string, SpaceNotificationSummary> = {
+      "!parent:example.com": { mode: "Muted", joined_room_count: 3, all_default: false },
+      "!child-1:example.com": { mode: "AllMessages", joined_room_count: 2, all_default: true },
+      "!child-2:example.com": { mode: "Muted", joined_room_count: 1, all_default: false },
+    };
+
+    const collapsed = renderFolder({
+      childCount: 2,
+      isExpanded: false,
+      notificationsBySpaceId,
+    });
+    const trigger = collapsed.querySelector<HTMLButtonElement>(
+      '[data-slot="space-rail-folder-trigger"]',
+    )!;
+    expect(trigger.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+    expect(
+      Array.from(trigger.querySelectorAll('[data-slot="space-rail-folder-preview-avatar"]'))
+        .every((node) => !node.className.includes("opacity-55")),
+    ).toBe(true);
+
+    const expanded = renderFolder({
+      childCount: 2,
+      isExpanded: true,
+      notificationsBySpaceId,
+    });
+    const expandedFolder = expanded.querySelector<HTMLElement>(
+      '[data-slot="space-rail-folder"]',
+    )!;
+    const parentButton = expandedFolder.querySelector<HTMLButtonElement>(
+      'button[aria-label="Parent Space"]',
+    )!;
+    const child1Button = expandedFolder.querySelector<HTMLButtonElement>(
+      'button[aria-label="Child 1"]',
+    )!;
+    const child2Button = expandedFolder.querySelector<HTMLButtonElement>(
+      'button[aria-label="Child 2"]',
+    )!;
+
+    expect(parentButton.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+    expect(child1Button.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+    expect(child2Button.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+  });
+
+  it("renders a two-line hover tooltip with muted status on collapsed folders and expanded subspaces", async () => {
+    const parent = makeSpace("!parent:example.com", "Parent Space");
+    const children = [makeSpace("!child-1:example.com", "Child 1")];
+    const notificationsBySpaceId: Record<string, SpaceNotificationSummary> = {
+      "!parent:example.com": { mode: "Muted", joined_room_count: 2, all_default: false },
+      "!child-1:example.com": { mode: "MentionsOnly", joined_room_count: 1, all_default: false },
+    };
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    const root = createRoot(mount);
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(SpaceRailFolder, {
+              parent,
+              children,
+              isExpanded: false,
+              activeSpaceId: null,
+              groupUnread: { unread: 0, highlights: 0 },
+              unreadBySpaceId: {},
+              notificationsBySpaceId,
+              onToggle: () => {},
+              onOpenSpace: () => {},
+            }),
+          ),
+        );
+      });
+
+      const trigger = mount.querySelector<HTMLButtonElement>(
+        '[data-slot="space-rail-folder-trigger"]',
+      )!;
+      await act(async () => {
+        trigger.focus();
+      });
+      await vi.waitFor(() => {
+        const tooltip = document.body.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+        expect(tooltip?.textContent).toContain("Parent Space");
+        expect(tooltip?.querySelector('[data-slot="space-rail-tooltip-status"]')?.textContent).toBe("Muted");
+      });
+
+      await act(async () => {
+        root.render(
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(SpaceRailFolder, {
+              parent,
+              children,
+              isExpanded: true,
+              activeSpaceId: null,
+              groupUnread: { unread: 0, highlights: 0 },
+              unreadBySpaceId: {},
+              notificationsBySpaceId,
+              onToggle: () => {},
+              onOpenSpace: () => {},
+            }),
+          ),
+        );
+      });
+
+      const childButton = mount.querySelector<HTMLButtonElement>(
+        '[data-slot="space-rail-folder"] button[aria-label="Child 1"]',
+      )!;
+      await act(async () => {
+        childButton.focus();
+      });
+      await vi.waitFor(() => {
+        const tooltip = document.body.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+        expect(tooltip?.textContent).toContain("Child 1");
+        expect(tooltip?.querySelector('[data-slot="space-rail-tooltip-status"]')?.textContent).toBe("Mentions only");
+      });
+    } finally {
+      await act(async () => root.unmount());
+      mount.remove();
+    }
   });
 });

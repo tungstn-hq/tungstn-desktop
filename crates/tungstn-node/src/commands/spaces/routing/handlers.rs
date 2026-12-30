@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use tungstn_ipc_types::{
-    MemberInfo, RoomModerationState, SpaceBranchSnapshot, SpaceRailSnapshot, SpaceRoomFilter,
-    SpaceSettingsState, SpaceSummary,
+    MemberInfo, RoomModerationState, SpaceBranchSnapshot, SpaceNotificationUpdateResult,
+    SpaceRailSnapshot, SpaceRoomFilter, SpaceSettingsState, SpaceSummary,
 };
 
 use super::requests::{
     ClientRequest, ClientSpaceRequest, ReorderRequest, SetSpaceAvatarFileRequest,
     SetSpaceAvatarRequest, SetSpaceBannerRequest, SetSpaceCanonicalAliasRequest,
     SetSpaceDirectoryVisibilityRequest, SetSpaceGuestAccessRequest,
-    SetSpaceHistoryVisibilityRequest, SetSpaceJoinRuleRequest, SpaceAliasRequest,
-    SpaceBranchRequest, SpaceChildRequest, SpaceUserReasonRequest, SpaceUserRequest,
+    SetSpaceHistoryVisibilityRequest, SetSpaceJoinRuleRequest, SetSpaceNotificationSettingRequest,
+    SpaceAliasRequest, SpaceBranchRequest, SpaceChildRequest, SpaceUserReasonRequest,
+    SpaceUserRequest,
 };
 use crate::error::Result;
 use crate::state::AppState;
@@ -306,6 +307,19 @@ pub(super) async fn handle_set_space_directory_visibility(
         request.client_id,
         request.space_id,
         request.visibility,
+    )
+    .await
+}
+
+pub(super) async fn handle_set_space_notification_setting(
+    state: &Arc<AppState>,
+    request: SetSpaceNotificationSettingRequest,
+) -> Result<SpaceNotificationUpdateResult> {
+    super::super::set_space_notification_setting(
+        state,
+        request.client_id,
+        request.space_id,
+        request.mode,
     )
     .await
 }

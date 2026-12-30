@@ -2,7 +2,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContextAction } from "@/components/context-actions/context-action-types";
+import { Bell, BellOff, MessageCircle } from "lucide-react";
+import type {
+  ContextAction,
+  ContextActionItem,
+  ContextActionRadioGroup,
+  ContextActionSubmenu,
+} from "@/components/context-actions/context-action-types";
 import { RoomType, type RoomSummary } from "@/core/types";
 import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { useRoomContextActions } from "./room-context-actions";
@@ -24,14 +30,20 @@ vi.mock("@/core/bridge/preferences", () => ({
   getPreference: mocks.getPreference,
 }));
 
-vi.mock("@/features/context-actions", () => ({
-  useContextActionHost: () => ({
-    canOpenRoomSettings: false,
-    openInviteDialog: vi.fn(),
-    openRoomSettings: vi.fn(),
-    openLeaveRoomDialog: vi.fn(),
-  }),
-}));
+vi.mock("@/features/context-actions", async () => {
+  const actual = await vi.importActual<typeof import("@/features/context-actions")>(
+    "@/features/context-actions",
+  );
+  return {
+    ...actual,
+    useContextActionHost: () => ({
+      canOpenRoomSettings: false,
+      openInviteDialog: vi.fn(),
+      openRoomSettings: vi.fn(),
+      openLeaveRoomDialog: vi.fn(),
+    }),
+  };
+});
 
 function makeRoom(overrides: Partial<RoomSummary> = {}): RoomSummary {
   return {
@@ -74,6 +86,7 @@ describe("useRoomContextActions read/unread controls", () => {
     root = createRoot(container);
     mocks.markRoomAsRead.mockReset().mockResolvedValue(undefined);
     mocks.setRoomMarkedUnread.mockReset().mockResolvedValue(undefined);
+    mocks.setRoomNotificationSetting.mockReset().mockResolvedValue(undefined);
     mocks.getPreference.mockReset().mockResolvedValue(null);
     useNotificationStore.setState({ roomUnread: {} });
   });
@@ -175,9 +188,70 @@ describe("useRoomContextActions read/unread controls", () => {
     expect(mocks.setRoomMarkedUnread).toHaveBeenCalledWith("client-1", "!room:example.org", true);
   });
 
-  it("omits Mark as Read / Mark as Unread for invited rooms", async () => {
+  it("omits Mark as Read / Mark as Unread and Notifications for invited rooms", async () => {
     const actions = await renderActions(makeRoom({ membership: "Invited", unread_count: 1 }));
     expect(actions.some((action) => action.id === "room.mark-as-read")).toBe(false);
     expect(actions.some((action) => action.id === "room.mark-as-unread")).toBe(false);
+    expect(actions.some((action) => action.id === "room.notifications")).toBe(false);
+  });
+
+  it("renders the shared Notifications submenu for joined rooms with 1:1 mode parity", async () => {
+    const notifyActions = await renderActions(makeRoom({ push_rule: "Notify" }));
+    const notifySubmenu = notifyActions.find(
+      (action): action is ContextActionSubmenu =>
+        action.kind === "submenu" && action.id === "room.notifications",
+    )!;
+    expect(notifySubmenu).toBeDefined();
+    expect(notifySubmenu.icon).toBe(Bell);
+    const notifyRadio = notifySubmenu.items.find(
+      (item): item is ContextActionRadioGroup => item.kind === "radio-group",
+    )!;
+    expect(notifyRadio.value).toBe("Notify");
+    expect(notifyRadio.options.find((o) => o.value === "Notify")?.disabled).toBe(true);
+    expect(notifyRadio.options.find((o) => o.value === "MentionsOnly")?.disabled).toBe(false);
+    expect(notifyRadio.options.find((o) => o.value === "DontNotify")?.disabled).toBe(false);
+    const defaultItem = notifySubmenu.items.find(
+      (item): item is ContextActionItem =>
+        item.kind === "item" && item.id === "room.notifications.default",
+    )!;
+    expect(defaultItem.disabled).toBe(false);
+
+    await act(async () => {
+      notifyRadio.onValueChange("MentionsOnly");
+      await Promise.resolve();
+    });
+    expect(mocks.setRoomNotificationSetting).toHaveBeenCalledWith(
+      "client-1",
+      "!room:example.org",
+      "MentionsOnly",
+    );
+
+    const mentionsActions = await renderActions(makeRoom({ push_rule: "MentionsOnly" }));
+    const mentionsSubmenu = mentionsActions.find(
+      (action): action is ContextActionSubmenu =>
+        action.kind === "submenu" && action.id === "room.notifications",
+    )!;
+    expect(mentionsSubmenu.icon).toBe(MessageCircle);
+
+    const mutedActions = await renderActions(makeRoom({ push_rule: "DontNotify" }));
+    const mutedSubmenu = mutedActions.find(
+      (action): action is ContextActionSubmenu =>
+        action.kind === "submenu" && action.id === "room.notifications",
+    )!;
+    expect(mutedSubmenu.icon).toBe(BellOff);
+
+    const mutedDefaultItem = mutedSubmenu.items.find(
+      (item): item is ContextActionItem =>
+        item.kind === "item" && item.id === "room.notifications.default",
+    )!;
+    await act(async () => {
+      mutedDefaultItem.onSelect();
+      await Promise.resolve();
+    });
+    expect(mocks.setRoomNotificationSetting).toHaveBeenLastCalledWith(
+      "client-1",
+      "!room:example.org",
+      "Default",
+    );
   });
 });

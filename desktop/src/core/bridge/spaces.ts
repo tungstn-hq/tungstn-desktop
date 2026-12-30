@@ -3,10 +3,12 @@ import type {
   MemberInfo,
   RoomDirectoryVisibility,
   RoomModerationState,
+  RoomNotificationModeSetting,
   SpaceBranchSnapshot,
   SpaceGuestAccess,
   SpaceHistoryVisibility,
   SpaceJoinRule,
+  SpaceNotificationUpdateResult,
   SpaceRailSnapshot,
   SpaceRoomFilter,
   SpaceSettingsState,
@@ -230,4 +232,12 @@ export async function setSpaceDirectoryVisibility(
   visibility: RoomDirectoryVisibility,
 ): Promise<void> {
   unwrap(await commands.setSpaceDirectoryVisibility(clientId, spaceId, visibility));
+}
+
+export async function setSpaceNotificationSetting(
+  clientId: string,
+  spaceId: string,
+  mode: RoomNotificationModeSetting,
+): Promise<SpaceNotificationUpdateResult> {
+  return unwrap(await commands.setSpaceNotificationSetting(clientId, spaceId, mode));
 }

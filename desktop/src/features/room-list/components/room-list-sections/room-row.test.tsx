@@ -154,4 +154,69 @@ describe("RoomRow mention badges", () => {
         expect(indicator.className).toContain("h-2");
         expect(container.querySelector('[data-slot="notification-badge"]')).toBeNull();
     });
+
+    it("suppresses passive unread and highlight badges on DontNotify without dimming or rendering a mute icon", async () => {
+        await renderRow(makeRoom({
+            push_rule: "DontNotify",
+            unread_count: 8,
+            highlight_count: 3,
+        }));
+
+        const button = container.querySelector<HTMLButtonElement>('button[data-room-id="!rust:example.com"]')!;
+        const indicator = container.querySelector<HTMLSpanElement>('[data-slot="room-unread-indicator"]')!;
+
+        expect(button.className).not.toContain("opacity-60");
+        expect(button.className).toContain("text-muted-foreground");
+        expect(button.querySelector("span.font-semibold")).toBeNull();
+        expect(indicator.className).toContain("h-0");
+        expect(container.querySelector('[data-slot="notification-badge"]')).toBeNull();
+        expect(container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+    });
+
+    it("preserves explicit is_marked_unread on muted rooms while suppressing passive badges", async () => {
+        await renderRow(makeRoom({
+            push_rule: "DontNotify",
+            unread_count: 4,
+            highlight_count: 2,
+            is_marked_unread: true,
+        }));
+
+        const indicator = container.querySelector<HTMLSpanElement>('[data-slot="room-unread-indicator"]')!;
+        expect(indicator.className).toContain("h-2");
+        expect(container.querySelector("span.font-semibold")?.textContent).toBe("Rust");
+        expect(container.querySelector('[data-slot="notification-badge"]')).toBeNull();
+        expect(container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+    });
+
+    it("suppresses passive unread pills on MentionsOnly rooms when highlight_count is 0 and shows mentions when > 0", async () => {
+        await renderRow(makeRoom({
+            push_rule: "MentionsOnly",
+            unread_count: 7,
+            highlight_count: 0,
+            is_marked_unread: false,
+        }));
+
+        expect(container.querySelector('[data-slot="room-unread-indicator"]')?.className).toContain("h-0");
+        expect(container.querySelector("span.font-semibold")).toBeNull();
+        expect(container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+
+        await renderRow(makeRoom({
+            push_rule: "MentionsOnly",
+            unread_count: 7,
+            highlight_count: 2,
+            is_marked_unread: false,
+        }));
+
+        expect(container.querySelector('[data-slot="room-unread-indicator"]')?.className).toContain("h-2");
+        expect(container.querySelector('[data-slot="notification-badge"]')?.textContent).toBe("2");
+
+        await renderRow(makeRoom({
+            push_rule: "MentionsOnly",
+            unread_count: 0,
+            highlight_count: 0,
+            is_marked_unread: true,
+        }));
+
+        expect(container.querySelector('[data-slot="room-unread-indicator"]')?.className).toContain("h-2");
+    });
 });

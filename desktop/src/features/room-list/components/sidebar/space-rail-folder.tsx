@@ -2,7 +2,12 @@ import { useId } from "react";
 import { ChevronUp } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import type { RailUnreadCounts, SpaceSummary } from "@/core/types";
+import type {
+  RailUnreadCounts,
+  SpaceNotificationMode,
+  SpaceNotificationSummary,
+  SpaceSummary,
+} from "@/core/types";
 import { SpaceContextMenu } from "@/features/spaces";
 import { cn } from "@/lib/utils";
 import {
@@ -10,6 +15,7 @@ import {
   NavIcon,
   RailStateIndicator,
   RailTooltip,
+  SpaceRailTooltipLabel,
   SPACE_RAIL_ITEM_GAP_CLASS,
   SPACE_RAIL_PADDING_CLASS,
   SPACE_RAIL_PREVIEW_GAP_CLASS,
@@ -23,6 +29,7 @@ interface SpaceRailFolderProps {
   activeSpaceId: string | null;
   groupUnread: RailUnreadCounts;
   unreadBySpaceId: Readonly<Partial<Record<string, RailUnreadCounts>>>;
+  notificationsBySpaceId?: Readonly<Partial<Record<string, SpaceNotificationSummary>>>;
   onToggle: () => void;
   onOpenSpace: (spaceId: string) => void;
 }
@@ -69,6 +76,7 @@ function CollapsedSpaceRailFolder({
   children,
   isActive,
   unread,
+  notificationMode,
   controlsId,
   onClick,
 }: {
@@ -76,6 +84,7 @@ function CollapsedSpaceRailFolder({
   children: readonly SpaceSummary[];
   isActive: boolean;
   unread: RailUnreadCounts;
+  notificationMode?: SpaceNotificationMode;
   controlsId: string;
   onClick: () => void;
 }) {
@@ -85,7 +94,7 @@ function CollapsedSpaceRailFolder({
   return (
     <div className="group/rail-item relative flex h-full w-full items-center justify-center">
       <RailStateIndicator isActive={isActive} hasUnread={hasUnread} />
-      <RailTooltip label={parent.display_name}>
+      <RailTooltip label={<SpaceRailTooltipLabel name={parent.display_name} notificationMode={notificationMode} />}>
         <Button
           type="button"
           variant="rail"
@@ -95,7 +104,7 @@ function CollapsedSpaceRailFolder({
           aria-controls={controlsId}
           data-slot="space-rail-folder-trigger"
           className={cn(
-            "relative grid size-11 shrink-0 grid-cols-2 grid-rows-2 place-items-center rounded-none p-0 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
+            "group/rail-button relative grid size-11 shrink-0 grid-cols-2 grid-rows-2 place-items-center rounded-none p-0 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
             SPACE_RAIL_PREVIEW_GAP_CLASS,
           )}
         >
@@ -126,6 +135,7 @@ export function SpaceRailFolder({
   activeSpaceId,
   groupUnread,
   unreadBySpaceId,
+  notificationsBySpaceId,
   onToggle,
   onOpenSpace,
 }: SpaceRailFolderProps) {
@@ -166,14 +176,17 @@ export function SpaceRailFolder({
         )}
       >
         <SpaceContextMenu space={parent}>
-          <CollapsedSpaceRailFolder
-            parent={parent}
-            children={children}
-            isActive={groupIsActive}
-            unread={groupUnread}
-            controlsId={controlsId}
-            onClick={onToggle}
-          />
+          <div className="flex h-full w-full items-center justify-center">
+            <CollapsedSpaceRailFolder
+              parent={parent}
+              children={children}
+              isActive={groupIsActive}
+              unread={groupUnread}
+              notificationMode={notificationsBySpaceId?.[parent.space_id]?.mode}
+              controlsId={controlsId}
+              onClick={onToggle}
+            />
+          </div>
         </SpaceContextMenu>
       </div>
 
@@ -210,6 +223,7 @@ export function SpaceRailFolder({
                   highlightCount={counts.highlights}
                   unreadCount={counts.unread}
                   showUnreadDot={false}
+                  notificationMode={notificationsBySpaceId?.[space.space_id]?.mode}
                   badgeSurface="container"
                   cornerAction={isParent
                     ? {

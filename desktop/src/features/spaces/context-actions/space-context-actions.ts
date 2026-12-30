@@ -3,14 +3,23 @@ import { Copy, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ContextAction } from "@/components/context-actions/context-action-types";
 import type { SpaceSummary } from "@/core/types";
-import { useContextActionHost } from "@/features/context-actions";
+import { buildNotificationSubmenu, useContextActionHost } from "@/features/context-actions";
 import { useRoomPermissions } from "@/features/permissions";
 import { writeClipboardText } from "@/lib/clipboard";
 import { spaceAddress } from "@/lib/matrix-address";
+import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 
 export function useSpaceContextActions(space: SpaceSummary): ContextAction[] {
     const { t } = useTranslation();
     const host = useContextActionHost();
+    const spaceKey = spaceUnreadKey(space.client_id, space.space_id);
+    const notificationState = useNotificationStore((state) => state.spaceNotifications[spaceKey]);
+    const pendingNotification = useNotificationStore(
+        (state) => state.pendingSpaceNotifications[spaceKey],
+    );
+    const setSpaceNotificationSetting = useNotificationStore(
+        (state) => state.setSpaceNotificationSetting,
+    );
     const permissions = useRoomPermissions(
         space.client_id,
         space.space_id,
@@ -18,7 +27,10 @@ export function useSpaceContextActions(space: SpaceSummary): ContextAction[] {
     );
     const address = spaceAddress(space);
     const canInvite = permissions.status === "ready" && permissions.value.can_invite;
-    const hasPrimaryActions = Boolean(host.canAddToSpace || canInvite || host.canOpenSpaceSettings);
+    const canManageNotifications = space.membership === "Joined";
+    const hasPrimaryActions = Boolean(
+        host.canAddToSpace || canInvite || host.canOpenSpaceSettings || canManageNotifications,
+    );
     const actions: ContextAction[] = [];
 
     if (address) {
@@ -67,6 +79,31 @@ export function useSpaceContextActions(space: SpaceSummary): ContextAction[] {
             icon: Settings,
             onSelect: () => host.openSpaceSettings(space),
         });
+    }
+
+    if (canManageNotifications) {
+        actions.push(buildNotificationSubmenu({
+            id: "space.notifications",
+            t,
+            mode: notificationState?.notification_mode,
+            joinedRoomCount: notificationState?.joined_room_count,
+            allDefault: notificationState?.all_default,
+            pending: pendingNotification
+                ? {
+                    mode: pendingNotification.mode,
+                    completedRooms: pendingNotification.completedRooms,
+                    totalRooms: pendingNotification.totalRooms,
+                }
+                : null,
+            onSelectMode: (mode) => {
+                void setSpaceNotificationSetting(
+                    space.client_id,
+                    space.space_id,
+                    space.display_name,
+                    mode,
+                );
+            },
+        }));
     }
 
     if (hasPrimaryActions) {

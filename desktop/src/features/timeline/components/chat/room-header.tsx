@@ -13,6 +13,7 @@ import {
 import type { RoomSummary } from "@/core/types";
 import { RoomHeaderBar, RoomHeaderLeading, RoomHeaderTitle } from "./room-header-bar";
 import { MessageSearch } from "./message-search";
+import { RoomNotificationButton } from "./room-notification-button";
 
 const panelToggleClassName = "shrink-0 text-muted-foreground aria-expanded:text-foreground aria-pressed:text-foreground";
 const voicePanelToggleClassName =
@@ -27,6 +28,7 @@ interface VoiceCallControls {
 
 interface HeaderPanelControl {
     open: boolean;
+    disabled?: boolean;
     button: RefObject<HTMLButtonElement | null>;
     toggle: () => void;
 }
@@ -153,49 +155,53 @@ function VoicePanelRoomHeader({
                 </div>
             </RoomHeaderLeading>
             <div className="flex shrink-0 items-center gap-0.5">
-                {pins && (
-                    <SimpleTooltip content={t("timeline.pins.title", { defaultValue: "Pinned messages" })}>
-                        <Button
-                            ref={pins.button}
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className={voicePanelToggleClassName}
-                            aria-label={t("timeline.pins.title", { defaultValue: "Pinned messages" })}
-                            aria-expanded={pins.open}
-                            onClick={pins.toggle}
-                        >
-                            <Pin className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                    </SimpleTooltip>
-                )}
-                {threads && (
-                    <SimpleTooltip content={threadsLabel}>
-                        <Button
-                            ref={threads.button}
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className={cn(voicePanelToggleClassName, "relative")}
-                            aria-label={threadsLabel}
-                            aria-expanded={threads.open}
-                            onClick={threads.toggle}
-                        >
-                            <Spool className="h-4 w-4" aria-hidden="true" />
-                            {unreadThreadCount > 0 && (
-                                <span
-                                    aria-hidden="true"
-                                    data-thread-unread-dot=""
-                                    data-mention={threads.hasMention ? "true" : undefined}
-                                    className={cn(
-                                        "pointer-events-none absolute right-1 top-1 size-1.5 rounded-full ring-2 ring-background",
-                                        threads.hasMention ? "bg-destructive" : "bg-primary",
-                                    )}
-                                />
-                            )}
-                        </Button>
-                    </SimpleTooltip>
-                )}
+                <SimpleTooltip content={t("timeline.pins.title", { defaultValue: "Pinned messages" })}>
+                    <Button
+                        ref={pins?.button}
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className={voicePanelToggleClassName}
+                        aria-label={t("timeline.pins.title", { defaultValue: "Pinned messages" })}
+                        aria-expanded={pins?.open ?? false}
+                        disabled={!pins || pins.disabled}
+                        onClick={pins?.toggle}
+                    >
+                        <Pin className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                </SimpleTooltip>
+                <SimpleTooltip content={threadsLabel}>
+                    <Button
+                        ref={threads?.button}
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className={cn(voicePanelToggleClassName, "relative")}
+                        aria-label={threadsLabel}
+                        aria-expanded={threads?.open ?? false}
+                        disabled={!threads || threads.disabled}
+                        onClick={threads?.toggle}
+                    >
+                        <Spool className="h-4 w-4" aria-hidden="true" />
+                        {unreadThreadCount > 0 && (
+                            <span
+                                aria-hidden="true"
+                                data-thread-unread-dot=""
+                                data-mention={threads?.hasMention ? "true" : undefined}
+                                className={cn(
+                                    "pointer-events-none absolute right-1 top-1 size-1.5 rounded-full ring-2 ring-background",
+                                    threads?.hasMention ? "bg-destructive" : "bg-primary",
+                                )}
+                            />
+                        )}
+                    </Button>
+                </SimpleTooltip>
+                <RoomNotificationButton
+                    room={room}
+                    size="icon-sm"
+                    iconClassName="h-4 w-4"
+                    className={voicePanelToggleClassName}
+                />
                 <SimpleTooltip content={t("timeline.roomHeader.actions.toggleMemberList", { defaultValue: "Toggle member list" })}>
                     <Button
                         type="button"
@@ -363,37 +369,37 @@ export function RoomHeader({
                     )}
                 </div>
             </RoomHeaderLeading>
-            {pins && (
-                <SimpleTooltip content={t("timeline.pins.title", { defaultValue: "Pinned messages" })}>
-                    <Button ref={pins.button} type="button" variant="ghost" size="icon-md"
-                        className={panelToggleClassName}
-                        aria-label={t("timeline.pins.title", { defaultValue: "Pinned messages" })}
-                        aria-expanded={pins.open} onClick={pins.toggle}>
-                        <Pin className="h-5 w-5" aria-hidden="true" />
-                    </Button>
-                </SimpleTooltip>
-            )}
-            {threads && (
-                <SimpleTooltip content={threadsLabel}>
-                    <Button ref={threads.button} type="button" variant="ghost" size="icon-md"
-                        className={cn(panelToggleClassName, "relative")}
-                        aria-label={threadsLabel}
-                        aria-expanded={threads.open} onClick={threads.toggle}>
-                        <Spool className="h-5 w-5" aria-hidden="true" />
-                        {unreadThreadCount > 0 && (
-                            <span
-                                aria-hidden="true"
-                                data-thread-unread-dot=""
-                                data-mention={threads.hasMention ? "true" : undefined}
-                                className={cn(
-                                    "pointer-events-none absolute right-1 top-1 size-2 rounded-full ring-2 ring-background",
-                                    threads.hasMention ? "bg-destructive" : "bg-primary",
-                                )}
-                            />
-                        )}
-                    </Button>
-                </SimpleTooltip>
-            )}
+            <SimpleTooltip content={t("timeline.pins.title", { defaultValue: "Pinned messages" })}>
+                <Button ref={pins?.button} type="button" variant="ghost" size="icon-md"
+                    className={panelToggleClassName}
+                    aria-label={t("timeline.pins.title", { defaultValue: "Pinned messages" })}
+                    aria-expanded={pins?.open ?? false}
+                    disabled={!pins || pins.disabled}
+                    onClick={pins?.toggle}>
+                    <Pin className="h-5 w-5" aria-hidden="true" />
+                </Button>
+            </SimpleTooltip>
+            <SimpleTooltip content={threadsLabel}>
+                <Button ref={threads?.button} type="button" variant="ghost" size="icon-md"
+                    className={cn(panelToggleClassName, "relative")}
+                    aria-label={threadsLabel}
+                    aria-expanded={threads?.open ?? false}
+                    disabled={!threads || threads.disabled}
+                    onClick={threads?.toggle}>
+                    <Spool className="h-5 w-5" aria-hidden="true" />
+                    {unreadThreadCount > 0 && (
+                        <span
+                            aria-hidden="true"
+                            data-thread-unread-dot=""
+                            data-mention={threads?.hasMention ? "true" : undefined}
+                            className={cn(
+                                "pointer-events-none absolute right-1 top-1 size-2 rounded-full ring-2 ring-background",
+                                threads?.hasMention ? "bg-destructive" : "bg-primary",
+                            )}
+                        />
+                    )}
+                </Button>
+            </SimpleTooltip>
             {voiceCallControls && (() => {
                 const voiceCallButton = (
                     <Button
@@ -427,6 +433,12 @@ export function RoomHeader({
                     </SimpleTooltip>
                 );
             })()}
+            <RoomNotificationButton
+                room={room}
+                size="icon-md"
+                iconClassName="h-5 w-5"
+                className={panelToggleClassName}
+            />
             <SimpleTooltip content={t("timeline.roomHeader.actions.toggleMemberList", { defaultValue: "Toggle member list" })}>
                 <Button
                     type="button"

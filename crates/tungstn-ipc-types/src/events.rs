@@ -4,10 +4,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ClientSyncStatus, MemberPresence, NotificationDeliveryItem, RoomSummary, RtcCallIntent,
-    SpaceRailBadgeSnapshot, SpaceRailSnapshot, SpaceSummary, TimelineDiff,
-    TimelineReadReceiptDelta, TimelineScope, TimelineView, VerificationSession, VoipE2eeStatus,
-    VoipMediaSessionSnapshot, VoipScreenShareRuntime,
+    ClientSyncStatus, MemberPresence, NotificationDeliveryItem, RoomNotificationModeSetting,
+    RoomSummary, RtcCallIntent, SpaceRailBadgeSnapshot, SpaceRailSnapshot, SpaceSummary,
+    TimelineDiff, TimelineReadReceiptDelta, TimelineScope, TimelineView, VerificationSession,
+    VoipE2eeStatus, VoipMediaSessionSnapshot, VoipScreenShareRuntime,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -183,6 +183,16 @@ pub enum AppEvent {
     },
     SpaceRailUpdated(SpaceRailSnapshot),
     SpaceRailBadgesUpdated(SpaceRailBadgeSnapshot),
+    SpaceNotificationUpdateProgress {
+        client_id: String,
+        space_id: String,
+        operation_id: u64,
+        mode: RoomNotificationModeSetting,
+        total_rooms: u32,
+        completed_rooms: u32,
+        failed_rooms: u32,
+        done: bool,
+    },
     SpaceBranchUpdated {
         client_id: String,
         branch_id: String,
@@ -425,4 +435,48 @@ pub enum AppEvent {
         action: Option<GlobalShortcutAction>,
     },
     GlobalShortcutsStatusChanged(GlobalShortcutsStatus),
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::RoomNotificationModeSetting;
+
+    use super::AppEvent;
+
+    #[test]
+    fn space_notification_update_progress_round_trips_wire_contract() {
+        let wire = json!({
+            "domain": "SpaceNotificationUpdateProgress",
+            "payload": {
+                "client_id": "client-1",
+                "space_id": "!space:example.org",
+                "operation_id": 42,
+                "mode": "DontNotify",
+                "total_rooms": 10,
+                "completed_rooms": 4,
+                "failed_rooms": 1,
+                "done": false
+            }
+        });
+        let decoded: AppEvent =
+            serde_json::from_value(wire.clone()).expect("deserialize progress event");
+        assert!(matches!(
+            decoded,
+            AppEvent::SpaceNotificationUpdateProgress {
+                operation_id: 42,
+                mode: RoomNotificationModeSetting::DontNotify,
+                total_rooms: 10,
+                completed_rooms: 4,
+                failed_rooms: 1,
+                done: false,
+                ..
+            }
+        ));
+        assert_eq!(
+            serde_json::to_value(decoded).expect("serialize progress event"),
+            wire
+        );
+    }
 }

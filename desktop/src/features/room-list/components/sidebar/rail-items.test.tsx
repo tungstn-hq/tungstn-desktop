@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   HomeUnreadBadge,
+  NavIcon,
   RailStateIndicator,
   RailUnreadDot,
+  SpaceRailTooltipLabel,
 } from "./rail-items";
 
 function renderIndicator(isActive: boolean, hasUnread: boolean): HTMLElement {
@@ -158,5 +162,110 @@ describe("rail notification badges", () => {
     expect(circleDot.className).toContain("ring-card");
     expect(circleDot.className).toContain("group-hover/rail-button:translate-x-0.25");
     expect(circleDot.className).toContain("group-hover/rail-button:-translate-y-0.25");
+  });
+});
+
+describe("SpaceRailTooltipLabel and NavIcon mute state", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it.each([
+    { mode: "Muted" as const, expected: "Muted" },
+    { mode: "MentionsOnly" as const, expected: "Mentions only" },
+  ])("renders a two-line tooltip label with muted status text for $mode", ({ mode, expected }) => {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = renderToStaticMarkup(
+      createElement(SpaceRailTooltipLabel, { name: "De Nodige Boys", notificationMode: mode }),
+    );
+    const label = wrapper.querySelector<HTMLElement>('[data-slot="space-rail-tooltip-label"]');
+    const status = wrapper.querySelector<HTMLElement>('[data-slot="space-rail-tooltip-status"]');
+
+    expect(label).not.toBeNull();
+    expect(label?.firstElementChild?.textContent).toBe("De Nodige Boys");
+    expect(status?.textContent).toBe(expected);
+    expect(status?.className).toContain("text-muted-foreground");
+  });
+
+  it("omits the second line when notificationMode is AllMessages, Mixed, Empty, or undefined", () => {
+    for (const mode of ["AllMessages" as const, "Mixed" as const, "Empty" as const, undefined]) {
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = renderToStaticMarkup(
+        createElement(SpaceRailTooltipLabel, { name: "Space Name", notificationMode: mode }),
+      );
+      expect(wrapper.querySelector('[data-slot="space-rail-tooltip-status"]')).toBeNull();
+      expect(wrapper.textContent).toBe("Space Name");
+    }
+  });
+
+  it("keeps muted NavIcon unbadged and undimmed while showing the two-line hover tooltip and clean aria-label", async () => {
+    await act(async () => {
+      root.render(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(NavIcon, {
+            id: "!muted:example.org",
+            name: "De Nodige Boys",
+            avatarUrl: null,
+            isActive: false,
+            highlightCount: 0,
+            unreadCount: 0,
+            notificationMode: "Muted",
+            onClick: vi.fn(),
+          }),
+        ),
+      );
+    });
+
+    const button = container.querySelector<HTMLButtonElement>("button")!;
+    expect(button.getAttribute("aria-label")).toBe("De Nodige Boys");
+    expect(button.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+    expect(button.querySelector('[data-slot="avatar"]')?.className).not.toContain("opacity-55");
+
+    await act(async () => {
+      button.focus();
+    });
+
+    await vi.waitFor(() => {
+      const tooltip = document.body.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+      expect(tooltip).not.toBeNull();
+      expect(tooltip?.textContent).toContain("De Nodige Boys");
+      expect(tooltip?.querySelector('[data-slot="space-rail-tooltip-status"]')?.textContent).toBe("Muted");
+    });
+  });
+
+  it("leaves MentionsOnly and Mixed icons unbadged", () => {
+    for (const mode of ["MentionsOnly" as const, "Mixed" as const]) {
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = renderToStaticMarkup(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(NavIcon, {
+            id: "!space:example.org",
+            name: "Engineering",
+            avatarUrl: null,
+            isActive: false,
+            highlightCount: 0,
+            unreadCount: 0,
+            notificationMode: mode,
+            onClick: () => {},
+          }),
+        ),
+      );
+      expect(wrapper.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+      expect(wrapper.querySelector('[data-slot="avatar"]')?.className).not.toContain("opacity-55");
+    }
   });
 });

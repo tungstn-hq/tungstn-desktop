@@ -498,6 +498,39 @@
       "syncingRoom": ""
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_one": "",
+      "allFailed_other": "",
+      "allMessages_one": "",
+      "allMessages_other": "",
+      "alreadySet": "",
+      "default_one": "",
+      "default_other": "",
+      "empty": "",
+      "mentionsOnly_one": "",
+      "mentionsOnly_other": "",
+      "muted_one": "",
+      "muted_other": "",
+      "partialFailure": "",
+      "updating": "",
+      "updatingProgress": ""
+    },
+    "submenu": {
+      "allMessages": "",
+      "custom": "",
+      "customAcrossRooms_one": "",
+      "customAcrossRooms_other": "",
+      "customBadge": "",
+      "label": "",
+      "mentionsOnly": "",
+      "mute": "",
+      "noJoinedRooms": "",
+      "updating": "",
+      "updatingProgress": "",
+      "useDefault": ""
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "Emoji toevoegen",
@@ -756,9 +789,7 @@
         "editRoom": "Kamer bewerken",
         "leaveRoom": "Kamer verlaten",
         "markAsRead": "",
-        "markAsUnread": "",
-        "muteRoom": "Kamer dempen",
-        "useDefaultNotifications": "Standaardmeldingen gebruiken"
+        "markAsUnread": ""
       },
       "invitedBadge": "Uitgenodigd",
       "leaveDialog": {
@@ -790,6 +821,10 @@
       "open": "{{name}} openen"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "",
+        "muted": ""
+      },
       "reorder": "{{name}} verplaatsen"
     },
     "status": {
@@ -3813,6 +3848,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "",
+        "notificationsMentionsOnly": "",
+        "notificationsMuted": "",
         "openSettings": "Kamerinstellingen openen",
         "toggleMemberList": "Ledenlijst in-/uitklappen"
       },

@@ -73,7 +73,10 @@ export function useRoomVoicePreviewParticipants({
     }
 
     let cancelled = false;
-    const refresh = async () => {
+    let inFlight = false;
+    let dirty = false;
+
+    const refreshOnce = async () => {
       if (typeof roomBridge.getRoomVoiceParticipants !== "function") return;
       const participants = await roomBridge
         .getRoomVoiceParticipants(clientId, roomId)
@@ -81,6 +84,24 @@ export function useRoomVoicePreviewParticipants({
       if (cancelled || participants === null) return;
       const nextIds = Array.from(new Set(participants.map((entry) => entry.user_id)));
       setParticipantUserIds((current) => retainEqualValue(current, nextIds));
+    };
+
+    const refresh = async () => {
+      if (inFlight) {
+        dirty = true;
+        return;
+      }
+      inFlight = true;
+      try {
+        while (!cancelled) {
+          dirty = false;
+          await refreshOnce();
+          if (!dirty) break;
+        }
+      } finally {
+        inFlight = false;
+        dirty = false;
+      }
     };
 
     void refresh();

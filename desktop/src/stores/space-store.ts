@@ -11,6 +11,7 @@ import type { SpaceRoomFilter, SpaceSummary } from "@/core/types";
 import { preloadImage } from "@/shared/image-load-cache";
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { retainEqualValue } from "@/lib/retain-equal-value";
+import { createSingleFlightByKey } from "@/lib/single-flight";
 
 export type ActiveMetaSpace = "otherRooms";
 
@@ -55,6 +56,7 @@ function preloadSpaceImages(space: SpaceSummary): void {
 }
 
 let spacesRequest = 0;
+const spacesFetchSingleFlight = createSingleFlightByKey();
 
 export const useSpaceStore = create<SpaceState>((set, get) => ({
   spaces: [],
@@ -68,6 +70,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   reset: () => {
     spacesRequest += 1;
+    spacesFetchSingleFlight.clear();
     set({
       spaces: [],
       roomFilters: [],
@@ -82,6 +85,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   fetchSpaces: async (clientId) => {
     if (!clientId) {
+      spacesRequest += 1;
+      spacesFetchSingleFlight.clear();
       set({
         spaces: [],
         roomFilters: [],
@@ -94,28 +99,30 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       return;
     }
 
-    const generation = workspaceGeneration();
-    const request = ++spacesRequest;
-    set({ isLoading: true, error: null });
-    try {
-      const [spaces, roomFilters] = await Promise.all([
-        getSpaces(clientId),
-        getSpaceRoomFilters(clientId),
-      ]);
-      if (generation !== workspaceGeneration() || request !== spacesRequest) return;
-      set((state) => ({
-        spaces: retainEqualValue(state.spaces, spaces),
-        roomFilters: retainEqualValue(state.roomFilters, roomFilters),
-        isLoading: false,
-        hasInitialized: true,
-      }));
-      for (const space of spaces) {
-        preloadSpaceImages(space);
+    await spacesFetchSingleFlight.run(clientId, async () => {
+      const generation = workspaceGeneration();
+      const request = ++spacesRequest;
+      set({ isLoading: true, error: null });
+      try {
+        const [spaces, roomFilters] = await Promise.all([
+          getSpaces(clientId),
+          getSpaceRoomFilters(clientId),
+        ]);
+        if (generation !== workspaceGeneration() || request !== spacesRequest) return;
+        set((state) => ({
+          spaces: retainEqualValue(state.spaces, spaces),
+          roomFilters: retainEqualValue(state.roomFilters, roomFilters),
+          isLoading: false,
+          hasInitialized: true,
+        }));
+        for (const space of spaces) {
+          preloadSpaceImages(space);
+        }
+      } catch {
+        if (generation !== workspaceGeneration() || request !== spacesRequest) return;
+        set({ isLoading: false, error: "unavailable" });
       }
-    } catch {
-      if (generation !== workspaceGeneration() || request !== spacesRequest) return;
-      set({ isLoading: false, error: "unavailable" });
-    }
+    });
   },
 
   upsertSpace: (space) => {

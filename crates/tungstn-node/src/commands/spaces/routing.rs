@@ -4,8 +4,8 @@ mod handlers;
 mod requests;
 
 use tungstn_ipc_types::{
-    MemberInfo, RoomModerationState, SpaceBranchSnapshot, SpaceRailSnapshot, SpaceRoomFilter,
-    SpaceSettingsState, SpaceSummary,
+    MemberInfo, RoomModerationState, SpaceBranchSnapshot, SpaceNotificationUpdateResult,
+    SpaceRailSnapshot, SpaceRoomFilter, SpaceSettingsState, SpaceSummary,
 };
 
 crate::command_registry::declare_async_commands! {
@@ -183,6 +183,13 @@ crate::command_registry::declare_async_commands! {
         request: requests::SetSpaceDirectoryVisibilityRequest,
         response: (),
         handler: handlers::handle_set_space_directory_visibility
+    },
+    SET_SPACE_NOTIFICATION_SETTING {
+        visibility: Public,
+        id: "set_space_notification_setting",
+        request: requests::SetSpaceNotificationSettingRequest,
+        response: SpaceNotificationUpdateResult,
+        handler: handlers::handle_set_space_notification_setting
     },
     OPEN_SPACE_BRANCH {
         visibility: Public,

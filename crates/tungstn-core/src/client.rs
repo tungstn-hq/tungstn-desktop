@@ -16,6 +16,7 @@ mod runtime;
 mod soundboard;
 mod soundboard_picker;
 mod space_directory;
+mod space_notifications;
 mod space_rail;
 
 use std::collections::{HashMap, HashSet};

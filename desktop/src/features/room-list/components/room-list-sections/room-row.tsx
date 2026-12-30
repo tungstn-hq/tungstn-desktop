@@ -119,10 +119,14 @@ export function RoomRow({
     const unreadState = useNotificationStore((s) => s.roomUnread[roomUnreadKey(room.client_id, room.room_id)]);
     const highlightCount = unreadState?.highlights ?? room.highlight_count;
     const unreadCount = unreadState?.unread ?? room.unread_count;
+    const isMuted = room.push_rule === "DontNotify";
+    const isMentionsOnly = room.push_rule === "MentionsOnly";
     const isInvite = room.membership === "Invited";
     const isMarkedUnread = room.is_marked_unread === true;
-    const hasHighlight = highlightCount > 0 || isInvite;
-    const hasUnread = unreadCount > 0 || isMarkedUnread || isInvite;
+    const effectiveHighlightCount = isMuted ? 0 : highlightCount;
+    const effectiveUnreadCount = isMuted || isMentionsOnly ? 0 : unreadCount;
+    const hasHighlight = effectiveHighlightCount > 0 || isInvite;
+    const hasUnread = effectiveUnreadCount > 0 || isMarkedUnread || isInvite;
     const hasActivity = hasUnread || hasHighlight;
     const showLeftIndicator = hasActivity;
     const showJoinedVoicePreview = room.room_type === RoomType.VoipRoom && (joinedVoiceParticipants?.length ?? 0) > 0;
@@ -287,15 +291,15 @@ export function RoomRow({
                                             {t("roomList.room.invitedBadge", { defaultValue: "Invited" })}
                                         </span>
                                     )}
-                                    {highlightCount > 0 && !isInvite && (
+                                    {effectiveHighlightCount > 0 && !isInvite && (
                                         <NotificationBadge
-                                            count={highlightCount}
+                                            count={effectiveHighlightCount}
                                             size="default"
                                             className="group-data-[collapsible=icon]/sidebar:hidden"
                                             aria-label={t("inbox.mentionCount", {
                                                 defaultValue: "{{count}} unread mentions",
                                                 defaultValue_one: "{{count}} unread mention",
-                                                count: highlightCount,
+                                                count: effectiveHighlightCount,
                                             })}
                                         />
                                     )}

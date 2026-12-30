@@ -95,9 +95,10 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
         .await;
 
     let hidden = crate::client::HiddenVaultRooms::new();
+    let notification_settings = client.notification_settings().await;
     let mut batches = client.subscribe_to_all_room_updates();
     let state = RwLock::new(
-        RailState::read(&client, CLIENT_ID, 1, &hidden)
+        RailState::read(&client, CLIENT_ID, 1, &hidden, &notification_settings)
             .await
             .expect("local state"),
     );
@@ -152,6 +153,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batch.iter_all_room_ids().cloned().collect(),
@@ -175,6 +177,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
         &client,
         CLIENT_ID,
         &hidden,
+        &notification_settings,
         &state,
         &bus,
         vec![p.to_owned()],
@@ -209,6 +212,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batches.recv().await
@@ -227,6 +231,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batches.recv().await
@@ -257,6 +262,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batches.recv().await
@@ -270,6 +276,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batches.recv().await
@@ -283,6 +290,7 @@ async fn local_traffic_and_timeline_reorder_refresh_only_the_advertising_parent(
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &bus,
             batches.recv().await
@@ -311,9 +319,10 @@ async fn missed_link_is_recovered_after_the_sdk_room_update_receiver_lags() {
             .await;
     }
     let hidden = crate::client::HiddenVaultRooms::new();
+    let notification_settings = client.notification_settings().await;
     let mut batches = client.subscribe_to_all_room_updates();
     let state = RwLock::new(
-        RailState::read(&client, CLIENT_ID, 2, &hidden)
+        RailState::read(&client, CLIENT_ID, 2, &hidden, &notification_settings)
             .await
             .expect("initial state"),
     );
@@ -342,6 +351,7 @@ async fn missed_link_is_recovered_after_the_sdk_room_update_receiver_lags() {
             &client,
             CLIENT_ID,
             &hidden,
+            &notification_settings,
             &state,
             &EventBus::new(),
             lagged
@@ -438,7 +448,9 @@ async fn filter_snapshot_converges_when_an_unlink_is_replaced_during_initial_rea
         )
         .await;
     let hidden = crate::client::HiddenVaultRooms::new();
-    let rooms = super::super::Rooms::read(&client, CLIENT_ID, &hidden).await;
+    let notification_settings = client.notification_settings().await;
+    let rooms =
+        super::super::Rooms::read(&client, CLIENT_ID, &hidden, &notification_settings).await;
     let state = RwLock::new(RailState::new(
         CLIENT_ID.into(),
         1,
@@ -454,6 +466,7 @@ async fn filter_snapshot_converges_when_an_unlink_is_replaced_during_initial_rea
                 &client,
                 CLIENT_ID,
                 &hidden,
+                &notification_settings,
                 &state,
                 &bus,
                 batches.recv().await

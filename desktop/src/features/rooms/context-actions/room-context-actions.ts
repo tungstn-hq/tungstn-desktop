@@ -1,20 +1,21 @@
-import { Bell, BellOff, CheckCheck, Copy, LogOut, Mail, Settings, UserPlus } from "lucide-react";
+import { CheckCheck, Copy, LogOut, Mail, Settings, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import type { ContextAction } from "@/components/context-actions/context-action-types";
 import {
     markRoomAsRead,
     setRoomMarkedUnread,
-    setRoomNotificationSetting,
 } from "@/core/bridge/rooms";
 import { resolveAccountReadReceiptType } from "@/core/preferences/read-receipt-preference";
-import type { RoomNotificationModeSetting, RoomSummary } from "@/core/types";
-import { useContextActionHost } from "@/features/context-actions";
+import type { RoomSummary } from "@/core/types";
+import {
+    buildNotificationSubmenu,
+    pushRuleToNotificationMode,
+    useContextActionHost,
+} from "@/features/context-actions";
 import { writeClipboardText } from "@/lib/clipboard";
 import { roomAddress } from "@/lib/matrix-address";
 import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
-import { useRoomStore } from "@/stores/room-store";
-import { useSpaceStore } from "@/stores/space-store";
 
 export interface RoomContextActionsOptions {
     enabled?: boolean;
@@ -28,10 +29,13 @@ export function useRoomContextActions(
 ): ContextAction[] {
     const { t } = useTranslation();
     const host = useContextActionHost();
-    const fetchRooms = useRoomStore((state) => state.fetchRooms);
-    const fetchSpaces = useSpaceStore((state) => state.fetchSpaces);
-    const unreadState = useNotificationStore(
-        (state) => state.roomUnread[roomUnreadKey(room.client_id, room.room_id)],
+    const roomKey = roomUnreadKey(room.client_id, room.room_id);
+    const unreadState = useNotificationStore((state) => state.roomUnread[roomKey]);
+    const isNotificationPending = useNotificationStore(
+        (state) => state.pendingRoomNotifications[roomKey] === true,
+    );
+    const setRoomNotificationSetting = useNotificationStore(
+        (state) => state.setRoomNotificationSetting,
     );
     const enabled = options.enabled ?? true;
     const canInvite = enabled && (options.canInvite ?? room.can_invite);
@@ -43,11 +47,6 @@ export function useRoomContextActions(
     const isUnread = unreadCount > 0 || highlightCount > 0 || room.is_marked_unread === true;
     const canOpenSettings = enabled && host.canOpenRoomSettings;
     const address = roomAddress(room);
-    const nextNotificationMode: RoomNotificationModeSetting =
-        room.push_rule === "DontNotify" ? "Default" : "DontNotify";
-    const notificationLabel = room.push_rule === "DontNotify"
-        ? t("roomList.room.actions.useDefaultNotifications", { defaultValue: "Use default notifications" })
-        : t("roomList.room.actions.muteRoom", { defaultValue: "Mute room" });
     const hasPrimaryActions = Boolean(
         canInvite || canOpenSettings || canManageNotifications || canManageReadState,
     );
@@ -120,22 +119,15 @@ export function useRoomContextActions(
     }
 
     if (canManageNotifications) {
-        actions.push({
-            kind: "item",
+        actions.push(buildNotificationSubmenu({
             id: "room.notifications",
-            label: notificationLabel,
-            icon: room.push_rule === "DontNotify" ? Bell : BellOff,
-            onSelect: () => {
-                void setRoomNotificationSetting(room.client_id, room.room_id, nextNotificationMode)
-                    .then(() => Promise.all([
-                        fetchRooms(room.client_id),
-                        fetchSpaces(room.client_id),
-                    ]))
-                    .catch((error) => {
-                        toast.error(error instanceof Error ? error.message : String(error));
-                    });
+            t,
+            mode: pushRuleToNotificationMode(room.push_rule),
+            onSelectMode: (mode) => {
+                if (isNotificationPending) return;
+                void setRoomNotificationSetting(room.client_id, room.room_id, mode);
             },
-        });
+        }));
     }
 
     if (canLeave && hasPrimaryActions) {

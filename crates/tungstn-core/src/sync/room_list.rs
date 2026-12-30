@@ -36,6 +36,7 @@ mod notifications;
 
 const ROOM_LIST_OBSERVER_PAGE_SIZE: usize = 10_000;
 const DEFERRED_SEARCH_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
+const NOTIFICATION_MODES_DEBOUNCE: Duration = Duration::from_millis(120);
 
 #[cfg(test)]
 use notifications::{
@@ -289,6 +290,9 @@ impl RoomListObserver {
         let mut last_hidden_ids = self.session.hidden_vault_room_ids();
         let notification_settings = self.session.client.notification_settings().await;
         let mut notification_settings_changes = notification_settings.subscribe_to_changes();
+        let notification_modes_debounce = tokio::time::sleep(Duration::ZERO);
+        tokio::pin!(notification_modes_debounce);
+        let mut notification_modes_dirty = false;
         let mut last_deferred_retry = None;
         let mut deferred_retries = tokio::task::JoinSet::new();
         let mut room_list_entries = Vector::new();
@@ -404,14 +408,21 @@ impl RoomListObserver {
                 settings_change = notification_settings_changes.recv() => {
                     match settings_change {
                         Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            self.events.emit(AppEvent::RoomNotificationModesChanged {
-                                client_id: self.client_id.clone(),
-                            });
+                            notification_modes_debounce
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + NOTIFICATION_MODES_DEBOUNCE);
+                            notification_modes_dirty = true;
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                             notification_settings_changes = notification_settings.subscribe_to_changes();
                         }
                     }
+                }
+                () = &mut notification_modes_debounce, if notification_modes_dirty => {
+                    notification_modes_dirty = false;
+                    self.events.emit(AppEvent::RoomNotificationModesChanged {
+                        client_id: self.client_id.clone(),
+                    });
                 }
             }
         }

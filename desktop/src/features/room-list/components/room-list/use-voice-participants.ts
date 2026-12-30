@@ -56,8 +56,24 @@ function useVoiceMembershipPreviews(
     membersByRoom: {},
   });
 
+  // Key effects by stable (client_id, room_id) identity so non-membership
+  // RoomSummary changes (such as push_rule or unread updates) do not re-fetch.
+  const voiceRoomKey = visibleVoiceRooms
+    .map((room) => `${room.client_id}\u0001${room.room_id}`)
+    .sort()
+    .join("\u0000");
+  const voiceRoomsSnapshot = useMemo(
+    () => (voiceRoomKey === ""
+      ? []
+      : voiceRoomKey.split("\u0000").map((entry) => {
+          const [client_id, room_id] = entry.split("\u0001");
+          return { client_id: client_id!, room_id: room_id! };
+        })),
+    [voiceRoomKey],
+  );
+
   useEffect(() => {
-    const visibleRoomIds = new Set(visibleVoiceRooms.map((room) => room.room_id));
+    const visibleRoomIds = new Set(voiceRoomsSnapshot.map((room) => room.room_id));
     setState((current) => ({
       participantIdsByRoom: Object.fromEntries(
         Object.entries(current.participantIdsByRoom).filter(([roomId]) => visibleRoomIds.has(roomId)),
@@ -66,13 +82,15 @@ function useVoiceMembershipPreviews(
         Object.entries(current.membersByRoom).filter(([roomId]) => visibleRoomIds.has(roomId)),
       ),
     }));
-  }, [visibleVoiceRooms]);
+  }, [voiceRoomsSnapshot]);
 
   useEffect(() => {
     let cancelled = false;
-    const roomsById = new Map(visibleVoiceRooms.map((room) => [room.room_id, room] as const));
+    const roomsById = new Map(voiceRoomsSnapshot.map((room) => [room.room_id, room] as const));
+    const inFlightByRoom = new Set<string>();
+    const dirtyByRoom = new Set<string>();
 
-    const refreshRoom = async (roomId: string) => {
+    const refreshRoomOnce = async (roomId: string) => {
       const room = roomsById.get(roomId);
       if (!room) return;
       const participants = await getRoomVoiceParticipants(room.client_id, room.room_id).catch(() => null);
@@ -110,6 +128,25 @@ function useVoiceMembershipPreviews(
           },
         };
       });
+    };
+
+    const refreshRoom = async (roomId: string) => {
+      if (!roomsById.has(roomId)) return;
+      if (inFlightByRoom.has(roomId)) {
+        dirtyByRoom.add(roomId);
+        return;
+      }
+      inFlightByRoom.add(roomId);
+      try {
+        while (!cancelled) {
+          dirtyByRoom.delete(roomId);
+          await refreshRoomOnce(roomId);
+          if (!dirtyByRoom.has(roomId)) break;
+        }
+      } finally {
+        inFlightByRoom.delete(roomId);
+        dirtyByRoom.delete(roomId);
+      }
     };
 
     const refreshAllRooms = () => {
@@ -152,7 +189,7 @@ function useVoiceMembershipPreviews(
       window.clearInterval(refreshInterval);
       unlisten();
     };
-  }, [visibleVoiceRooms]);
+  }, [voiceRoomsSnapshot]);
 
   return state;
 }

@@ -510,6 +510,45 @@
       "syncingRoom": ""
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_one": "",
+      "allFailed_many": "",
+      "allFailed_other": "",
+      "allMessages_one": "",
+      "allMessages_many": "",
+      "allMessages_other": "",
+      "alreadySet": "",
+      "default_one": "",
+      "default_many": "",
+      "default_other": "",
+      "empty": "",
+      "mentionsOnly_one": "",
+      "mentionsOnly_many": "",
+      "mentionsOnly_other": "",
+      "muted_one": "",
+      "muted_many": "",
+      "muted_other": "",
+      "partialFailure": "",
+      "updating": "",
+      "updatingProgress": ""
+    },
+    "submenu": {
+      "allMessages": "",
+      "custom": "",
+      "customAcrossRooms_one": "",
+      "customAcrossRooms_many": "",
+      "customAcrossRooms_other": "",
+      "customBadge": "",
+      "label": "",
+      "mentionsOnly": "",
+      "mute": "",
+      "noJoinedRooms": "",
+      "updating": "",
+      "updatingProgress": "",
+      "useDefault": ""
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "Adicionar emoji",
@@ -772,9 +811,7 @@
         "editRoom": "Editar sala",
         "leaveRoom": "Sair da sala",
         "markAsRead": "",
-        "markAsUnread": "",
-        "muteRoom": "Silenciar sala",
-        "useDefaultNotifications": "Usar notificações padrão"
+        "markAsUnread": ""
       },
       "invitedBadge": "Convidado",
       "leaveDialog": {
@@ -806,6 +843,10 @@
       "open": "Abrir {{name}}"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "",
+        "muted": ""
+      },
       "reorder": "Reordenar {{name}}"
     },
     "status": {
@@ -3886,6 +3927,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "",
+        "notificationsMentionsOnly": "",
+        "notificationsMuted": "",
         "openSettings": "Abrir configurações da sala",
         "toggleMemberList": "Alternar lista de membros"
       },

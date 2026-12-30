@@ -498,6 +498,39 @@
       "syncingRoom": "Joined — syncing {{target}}…"
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_one": "Couldn't update notifications for {{name}} ({{count}} room failed).",
+      "allFailed_other": "Couldn't update notifications for {{name}} ({{count}} rooms failed).",
+      "allMessages_one": "{{name}} set to all messages ({{count}} room)",
+      "allMessages_other": "{{name}} set to all messages ({{count}} rooms)",
+      "alreadySet": "{{name}} already uses this setting.",
+      "default_one": "{{name}} reset to default notifications ({{count}} room)",
+      "default_other": "{{name}} reset to default notifications ({{count}} rooms)",
+      "empty": "No joined rooms in {{name}} to update.",
+      "mentionsOnly_one": "{{name}} set to mentions only ({{count}} room)",
+      "mentionsOnly_other": "{{name}} set to mentions only ({{count}} rooms)",
+      "muted_one": "Muted {{name}} ({{count}} room)",
+      "muted_other": "Muted {{name}} ({{count}} rooms)",
+      "partialFailure": "Updated {{updated}} of {{total}} rooms in {{name}} ({{failed}} failed).",
+      "updating": "Updating {{name}}…",
+      "updatingProgress": "Updating {{name}}… ({{completed}}/{{total}})"
+    },
+    "submenu": {
+      "allMessages": "All messages",
+      "custom": "Custom notifications",
+      "customAcrossRooms_one": "Custom notifications ({{count}} room)",
+      "customAcrossRooms_other": "Custom notifications ({{count}} rooms)",
+      "customBadge": "Custom",
+      "label": "Notifications",
+      "mentionsOnly": "Mentions only",
+      "mute": "Mute",
+      "noJoinedRooms": "No joined rooms",
+      "updating": "Updating…",
+      "updatingProgress": "Updating {{completed}} / {{total}}…",
+      "useDefault": "Use default"
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "Add Emoji",
@@ -756,9 +789,7 @@
         "editRoom": "Edit Room",
         "leaveRoom": "Leave Room",
         "markAsRead": "Mark as Read",
-        "markAsUnread": "Mark as Unread",
-        "muteRoom": "Mute room",
-        "useDefaultNotifications": "Use default notifications"
+        "markAsUnread": "Mark as Unread"
       },
       "invitedBadge": "Invited",
       "leaveDialog": {
@@ -790,6 +821,10 @@
       "open": "Open {{name}}"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "Mentions only",
+        "muted": "Muted"
+      },
       "reorder": "Reorder {{name}}"
     },
     "status": {
@@ -3814,6 +3849,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "Notifications: All messages",
+        "notificationsMentionsOnly": "Notifications: Mentions only",
+        "notificationsMuted": "Notifications: Muted",
         "openSettings": "Open room settings",
         "toggleMemberList": "Toggle member list"
       },

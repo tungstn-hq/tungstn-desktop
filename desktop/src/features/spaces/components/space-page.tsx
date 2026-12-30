@@ -4,11 +4,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
-import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
+import { useNotificationStore } from "@/stores/notification-store";
 import { InvitePeopleDialog } from "@/features/invites";
-import { RoomType } from "@/core/types";
+import { RoomType, type RoomSummary, type SpaceSummary } from "@/core/types";
 import { buildRoomUpgradeIndex, resolveSpaceFilterRoomIds } from "@/lib/room-upgrades";
-import { colorForSpaceEntityId } from "../model/space-page";
+import { colorForSpaceEntityId, computeSpaceUnreadCount } from "../model/space-page";
 import { SpaceContentsSurface } from "../contents/components/space-contents-surface";
 import { SpaceJoinPreviewDialog } from "../contents/components/space-join-preview-dialog";
 import { useSpaceContents } from "../contents/controller/use-space-contents";
@@ -105,21 +105,32 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                 : null,
         [activeClientId, rooms, spaces],
     );
-    const joinedRoomIds = useMemo<ReadonlySet<string>>(() => {
-        const ids = new Set<string>();
-        if (!activeClientId) return ids;
+    const joinedSpacesById = useMemo<ReadonlyMap<string, SpaceSummary>>(() => {
+        const map = new Map<string, SpaceSummary>();
+        if (!activeClientId) return map;
         for (const space of spaces) {
             if (space.client_id === activeClientId && space.membership === "Joined") {
-                ids.add(space.space_id);
+                map.set(space.space_id, space);
             }
         }
+        return map;
+    }, [activeClientId, spaces]);
+    const joinedRoomsById = useMemo<ReadonlyMap<string, RoomSummary>>(() => {
+        const map = new Map<string, RoomSummary>();
+        if (!activeClientId) return map;
         for (const room of rooms) {
             if (room.client_id === activeClientId && room.membership === "Joined") {
-                ids.add(room.room_id);
+                map.set(room.room_id, room);
             }
         }
+        return map;
+    }, [activeClientId, rooms]);
+    const joinedRoomIds = useMemo<ReadonlySet<string>>(() => {
+        const ids = new Set<string>();
+        for (const spaceId of joinedSpacesById.keys()) ids.add(spaceId);
+        for (const roomId of joinedRoomsById.keys()) ids.add(roomId);
         return ids;
-    }, [activeClientId, rooms, spaces]);
+    }, [joinedRoomsById, joinedSpacesById]);
 
     const { controller, snapshot: contentsSnapshot } = useSpaceContents(
         isInvitedSpace ? null : (activeSpace?.client_id ?? null),
@@ -205,16 +216,12 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
         activeSpace.space_id,
         roomUpgradeIndex,
     ));
-    const spaceUnreadCount = rooms.reduce((total, room) => {
-        if (room.client_id !== activeSpace.client_id || !spaceRoomIds.has(room.room_id)) {
-            return total;
-        }
-        const unreadState = roomUnread[roomUnreadKey(room.client_id, room.room_id)];
-        return total + Math.max(
-            unreadState?.unread ?? room.unread_count,
-            unreadState?.highlights ?? room.highlight_count,
-        );
-    }, 0);
+    const spaceUnreadCount = computeSpaceUnreadCount(
+        rooms,
+        activeSpace.client_id,
+        spaceRoomIds,
+        roomUnread,
+    );
     const canInvite = spacePermissions?.can_invite ?? false;
     const canEditChildren = spacePermissions?.can_edit_children ?? false;
     const memberCount = contentsSnapshot?.root?.num_joined_members ?? 0;
@@ -362,6 +369,8 @@ export function SpacePage({ onAddToSpaceClick, onOpenSettings }: SpacePageProps)
                                         controller={controller}
                                         fallbackJoinedRows={fallbackJoinedRows}
                                         joinedRoomIds={joinedRoomIds}
+                                        joinedRoomsById={joinedRoomsById}
+                                        joinedSpacesById={joinedSpacesById}
                                         navigationPath={navigationPath}
                                         scrollContainerRef={scrollRootRef}
                                         snapshot={contentsSnapshot}

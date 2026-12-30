@@ -5,11 +5,17 @@ import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store
 import { useRoomStore } from "@/stores/room-store";
 
 function hasUnread(room: RoomSummary): boolean {
+  if (room.push_rule === "DontNotify") return false;
   const state = useNotificationStore.getState();
   const unread = state.roomUnread[roomUnreadKey(room.client_id, room.room_id)];
+  const highlights = unread?.highlights ?? room.highlight_count;
+  const unreadCount = unread?.unread ?? room.unread_count;
+  if (room.push_rule === "MentionsOnly") {
+    return highlights > 0 || room.is_marked_unread === true;
+  }
   return (
-    (unread?.highlights ?? room.highlight_count) > 0
-    || (unread?.unread ?? room.unread_count) > 0
+    highlights > 0
+    || unreadCount > 0
     || room.is_marked_unread === true
   );
 }

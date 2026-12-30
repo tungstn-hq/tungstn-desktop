@@ -3,7 +3,7 @@
 import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Copy, LogOut } from "lucide-react";
+import { Bell, BellOff, Copy, LogOut } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuSurface } from "./context-menu-surface";
 import type { ContextAction } from "./context-action-types";
@@ -81,6 +81,120 @@ describe("ContextMenuSurface", () => {
             item?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         });
         expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("renders portaled submenus with labels, badges, and radio groups", async () => {
+        const onModeChange = vi.fn();
+        const onResetDefault = vi.fn();
+        const actions: ContextAction[] = [
+            {
+                kind: "submenu",
+                id: "notifications",
+                label: "Notifications",
+                icon: Bell,
+                badge: "Custom",
+                contentClassName: "min-w-48",
+                items: [
+                    { kind: "label", id: "notifications.status", label: "Custom notifications (3 rooms)" },
+                    {
+                        kind: "radio-group",
+                        id: "notifications.modes",
+                        value: "Notify",
+                        onValueChange: onModeChange,
+                        options: [
+                            { value: "Notify", label: "All messages", icon: Bell, disabled: true },
+                            { value: "DontNotify", label: "Mute", icon: BellOff, disabled: false },
+                        ],
+                    },
+                    { kind: "separator", id: "notifications.sep" },
+                    { kind: "item", id: "notifications.default", label: "Use default", onSelect: onResetDefault },
+                ],
+            },
+        ];
+
+        await act(async () => {
+            root.render(createElement(
+                ContextMenuSurface,
+                { actions, children: createElement("button", { type: "button" }, "Target") },
+            ));
+        });
+
+        await openContextMenu(container.querySelector("button")!);
+
+        const trigger = menuItem("Notifications");
+        expect(trigger).not.toBeUndefined();
+        expect(trigger?.textContent).toContain("Custom");
+
+        await act(async () => {
+            trigger?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
+        });
+
+        const subContent = document.body.querySelector<HTMLElement>('[data-slot="context-menu-sub-content"]');
+        expect(subContent).not.toBeNull();
+        expect(container.contains(subContent)).toBe(false);
+        expect(subContent?.textContent).toContain("Custom notifications (3 rooms)");
+
+        const radioItems = Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"));
+        const allItem = radioItems.find((entry) => entry.textContent?.includes("All messages"));
+        const muteItem = radioItems.find((entry) => entry.textContent?.includes("Mute"));
+
+        expect(allItem?.getAttribute("data-state")).toBe("checked");
+        expect(allItem?.getAttribute("data-disabled")).toBe("");
+        expect(muteItem?.getAttribute("data-state")).toBe("unchecked");
+
+        await act(async () => {
+            allItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        expect(onModeChange).not.toHaveBeenCalled();
+
+        await act(async () => {
+            muteItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        expect(onModeChange).toHaveBeenCalledWith("DontNotify");
+    });
+
+    it("allows selecting an enabled radio option matching the current value to supersede pending updates", async () => {
+        const onModeChange = vi.fn();
+        const actions: ContextAction[] = [
+            {
+                kind: "submenu",
+                id: "notifications",
+                label: "Notifications",
+                items: [
+                    {
+                        kind: "radio-group",
+                        id: "notifications.modes",
+                        value: "Notify",
+                        onValueChange: onModeChange,
+                        options: [
+                            { value: "Notify", label: "All messages", disabled: false },
+                            { value: "DontNotify", label: "Mute", disabled: true },
+                        ],
+                    },
+                ],
+            },
+        ];
+
+        await act(async () => {
+            root.render(createElement(
+                ContextMenuSurface,
+                { actions, children: createElement("button", { type: "button" }, "Target") },
+            ));
+        });
+
+        await openContextMenu(container.querySelector("button")!);
+        await act(async () => {
+            menuItem("Notifications")?.dispatchEvent(
+                new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }),
+            );
+        });
+
+        const allItem = Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"))
+            .find((entry) => entry.textContent?.includes("All messages"));
+        await act(async () => {
+            allItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        expect(onModeChange).toHaveBeenCalledWith("Notify");
     });
 });
 

@@ -45,6 +45,8 @@ pub struct SpaceRailBadges {
     pub has_other_rooms: bool,
     pub spaces: std::collections::BTreeMap<String, RailUnreadCounts>,
     pub folders: std::collections::BTreeMap<String, RailUnreadCounts>,
+    #[serde(default)]
+    pub space_notifications: std::collections::BTreeMap<String, crate::SpaceNotificationSummary>,
 }
 
 /// Counts are independently revisioned so an ordinary message only transports badges.
@@ -163,4 +165,55 @@ pub struct SpaceSettingsState {
     pub room_type: Option<String>,
     pub upgrade: RoomUpgradeRelation,
     pub member_count: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::{SpaceNotificationMode, SpaceNotificationSummary};
+
+    use super::SpaceRailBadges;
+
+    #[test]
+    fn space_rail_badges_defaults_missing_space_notifications_and_round_trips() {
+        let legacy: SpaceRailBadges = serde_json::from_value(json!({
+            "home": { "unread": 1, "highlights": 0 },
+            "other_rooms": { "unread": 0, "highlights": 0 },
+            "has_other_rooms": false,
+            "spaces": {},
+            "folders": {}
+        }))
+        .expect("legacy SpaceRailBadges should deserialize");
+        assert!(legacy.space_notifications.is_empty());
+
+        let populated_wire = json!({
+            "home": { "unread": 1, "highlights": 0 },
+            "other_rooms": { "unread": 2, "highlights": 1 },
+            "has_other_rooms": true,
+            "spaces": { "!s:example.org": { "unread": 3, "highlights": 1 } },
+            "folders": { "!s:example.org": { "unread": 3, "highlights": 1 } },
+            "space_notifications": {
+                "!s:example.org": {
+                    "mode": "MentionsOnly",
+                    "joined_room_count": 2,
+                    "all_default": false
+                }
+            }
+        });
+        let decoded: SpaceRailBadges =
+            serde_json::from_value(populated_wire.clone()).expect("deserialize SpaceRailBadges");
+        assert_eq!(
+            decoded.space_notifications.get("!s:example.org"),
+            Some(&SpaceNotificationSummary {
+                mode: SpaceNotificationMode::MentionsOnly,
+                joined_room_count: 2,
+                all_default: false,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(decoded).expect("serialize SpaceRailBadges"),
+            populated_wire
+        );
+    }
 }

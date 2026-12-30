@@ -10,6 +10,7 @@ import {
   type RoomListTestHarness,
 } from "./room-list-test-helpers";
 import { RoomType } from "@/core/types";
+import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { useRoomStore } from "@/stores/room-store";
 
 describe("RoomList room actions", () => {
@@ -149,7 +150,7 @@ describe("RoomList room actions", () => {
 
     await expectBodyText("Copy Room Address");
     await expectBodyText("Edit Room");
-    await expectBodyText("Mute room");
+    await expectBodyText("Notifications");
 
     await act(async () => {
       menuItem("Edit Room")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -170,7 +171,17 @@ describe("RoomList room actions", () => {
 
     await openContextMenu(chatButton!);
 
-    const muteItem = menuItem("Mute room");
+    const notificationsTrigger = menuItem("Notifications");
+    expect(notificationsTrigger).not.toBeUndefined();
+
+    await act(async () => {
+      notificationsTrigger!.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }),
+      );
+    });
+
+    await expectBodyText("Mute");
+    const muteItem = radioMenuItem("Mute");
     expect(muteItem).not.toBeUndefined();
 
     await act(async () => {
@@ -184,8 +195,9 @@ describe("RoomList room actions", () => {
         "DontNotify",
       );
       expect(roomListBridgeMocks.getRooms).toHaveBeenCalledWith("client-1");
-      expect(roomListBridgeMocks.getSpaces).toHaveBeenCalledWith("client-1");
+      expect(roomListBridgeMocks.getNotificationState).toHaveBeenCalledWith("client-1");
     });
+    expect(roomListBridgeMocks.getSpaces).not.toHaveBeenCalled();
   });
 
   it("opens the invite dialog for a right-clicked active space when inviting is allowed", async () => {
@@ -268,6 +280,60 @@ describe("RoomList room actions", () => {
     expect(document.body.textContent).toContain("Invite to room");
   });
 
+  it("shows BellOff in SpaceHeader only when the active space is uniformly Muted and never renders room-row mute icons", async () => {
+    useRoomStore.setState((state) => ({
+      rooms: state.rooms.map((room) =>
+        room.room_id === "!chat:example.com"
+          ? { ...room, push_rule: "DontNotify" }
+          : room,
+      ),
+    }));
+
+    await act(async () => {
+      harness.renderRoomList();
+    });
+    expect(harness.container.querySelector('[data-slot="space-header-muted-icon"]')).toBeNull();
+    expect(harness.container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+
+    await act(async () => {
+      useNotificationStore.setState({
+        spaceNotifications: {
+          [spaceUnreadKey("client-1", "!space:example.com")]: {
+            client_id: "client-1",
+            space_id: "!space:example.com",
+            unread_count: 0,
+            notification_count: 0,
+            highlight_count: 0,
+            joined_room_count: 2,
+            notification_mode: "Muted",
+            all_default: false,
+          },
+        },
+      });
+    });
+    expect(harness.container.querySelector('[data-slot="space-header-muted-icon"]')).not.toBeNull();
+    expect(harness.container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+
+    await act(async () => {
+      useNotificationStore.setState({
+        spaceNotifications: {
+          [spaceUnreadKey("client-1", "!space:example.com")]: {
+            client_id: "client-1",
+            space_id: "!space:example.com",
+            unread_count: 0,
+            notification_count: 0,
+            highlight_count: 0,
+            joined_room_count: 2,
+            notification_mode: "Mixed",
+            all_default: false,
+          },
+        },
+      });
+    });
+    expect(harness.container.querySelector('[data-slot="space-header-muted-icon"]')).toBeNull();
+    expect(harness.container.querySelector('[data-slot="room-muted-icon"]')).toBeNull();
+  });
+
   function roomButton(label: string): HTMLButtonElement | undefined {
     return Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
       .find((entry) => entry.textContent?.includes(label));
@@ -287,6 +353,11 @@ async function openContextMenu(target: HTMLElement): Promise<void> {
 
 function menuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitem']"))
+    .find((entry) => entry.textContent?.includes(label));
+}
+
+function radioMenuItem(label: string): HTMLElement | undefined {
+  return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"))
     .find((entry) => entry.textContent?.includes(label));
 }
 

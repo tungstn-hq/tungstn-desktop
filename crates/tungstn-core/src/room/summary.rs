@@ -95,20 +95,54 @@ pub(crate) async fn build_local_room_summary(handle: &RoomHandle) -> RoomSummary
     build_room_summary_inner(handle, false).await
 }
 
-async fn local_push_rule(handle: &RoomHandle) -> tungstn_ipc_types::PushRule {
-    use matrix_sdk::{
-        notification_settings::{IsEncrypted, IsOneToOne},
-        ruma::events::push_rules::PushRulesEventContent,
-    };
+pub(crate) async fn local_push_rule_state_with_settings(
+    room: &matrix_sdk::Room,
+    notification_settings: &matrix_sdk::notification_settings::NotificationSettings,
+) -> (tungstn_ipc_types::PushRule, bool) {
+    use matrix_sdk::notification_settings::{IsEncrypted, IsOneToOne};
 
-    if handle.inner.state() != RoomState::Joined {
-        return crate::notifications::push_rule_from_notification_mode(None);
+    if room.state() != RoomState::Joined {
+        return (
+            crate::notifications::push_rule_from_notification_mode(None),
+            false,
+        );
     }
 
-    let mode = if let Some(cached) = handle.inner.cached_user_defined_notification_mode() {
-        Some(cached)
-    } else if handle
-        .inner
+    if let Some(user_defined) = notification_settings
+        .get_user_defined_room_notification_mode(room.room_id())
+        .await
+    {
+        return (
+            crate::notifications::push_rule_from_notification_mode(Some(user_defined)),
+            true,
+        );
+    }
+
+    let is_encrypted = room.encryption_state().is_encrypted();
+    let is_one_to_one = room.active_members_count() == 2;
+    let default_mode = notification_settings
+        .get_default_room_notification_mode(
+            IsEncrypted::from(is_encrypted),
+            IsOneToOne::from(is_one_to_one),
+        )
+        .await;
+    (
+        crate::notifications::push_rule_from_notification_mode(Some(default_mode)),
+        false,
+    )
+}
+
+async fn local_push_rule_state(room: &matrix_sdk::Room) -> (tungstn_ipc_types::PushRule, bool) {
+    use matrix_sdk::ruma::events::push_rules::PushRulesEventContent;
+
+    if room.state() != RoomState::Joined {
+        return (
+            crate::notifications::push_rule_from_notification_mode(None),
+            false,
+        );
+    }
+
+    if room
         .client()
         .account()
         .account_data::<PushRulesEventContent>()
@@ -117,29 +151,25 @@ async fn local_push_rule(handle: &RoomHandle) -> tungstn_ipc_types::PushRule {
         .flatten()
         .is_some()
     {
-        let notification_settings = handle.inner.client().notification_settings().await;
-        if let Some(user_defined) = notification_settings
-            .get_user_defined_room_notification_mode(handle.inner.room_id())
-            .await
-        {
-            Some(user_defined)
-        } else {
-            let is_encrypted = handle.inner.encryption_state().is_encrypted();
-            let is_one_to_one = handle.inner.active_members_count() == 2;
-            Some(
-                notification_settings
-                    .get_default_room_notification_mode(
-                        IsEncrypted::from(is_encrypted),
-                        IsOneToOne::from(is_one_to_one),
-                    )
-                    .await,
-            )
-        }
-    } else {
-        None
-    };
+        let notification_settings = room.client().notification_settings().await;
+        return local_push_rule_state_with_settings(room, &notification_settings).await;
+    }
 
-    crate::notifications::push_rule_from_notification_mode(mode)
+    if let Some(cached) = room.cached_user_defined_notification_mode() {
+        return (
+            crate::notifications::push_rule_from_notification_mode(Some(cached)),
+            true,
+        );
+    }
+
+    (
+        crate::notifications::push_rule_from_notification_mode(None),
+        false,
+    )
+}
+
+async fn local_push_rule(handle: &RoomHandle) -> tungstn_ipc_types::PushRule {
+    local_push_rule_state(&handle.inner).await.0
 }
 
 async fn build_room_summary_inner(handle: &RoomHandle, sync_members: bool) -> RoomSummary {
@@ -223,6 +253,93 @@ mod tests {
         assert_eq!(
             room_type_from_state(Some("org.matrix.other")),
             RoomType::Default
+        );
+    }
+
+    #[tokio::test]
+    async fn local_push_rule_state_distinguishes_default_and_user_defined_without_http() {
+        use matrix_sdk::{
+            ruma::{events::AnyGlobalAccountDataEvent, room_id, serde::Raw},
+            test_utils::mocks::MatrixMockServer,
+        };
+        use serde_json::json;
+        use tungstn_ipc_types::PushRule;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rid = room_id!("!local-push-rule:example.org");
+        let room = server.sync_joined_room(&client, rid).await;
+
+        let before_default = server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .len();
+        assert_eq!(
+            super::local_push_rule_state(&room).await,
+            (PushRule::Notify, false)
+        );
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded requests")
+                .len(),
+            before_default,
+            "local_push_rule_state must not issue HTTP requests on default state"
+        );
+
+        let push_rules: Raw<AnyGlobalAccountDataEvent> = serde_json::from_value(json!({
+            "type": "m.push_rules",
+            "content": {
+                "global": {
+                    "override": [
+                        {
+                            "rule_id": rid.as_str(),
+                            "default": false,
+                            "enabled": true,
+                            "conditions": [
+                                {
+                                    "kind": "event_match",
+                                    "key": "room_id",
+                                    "pattern": rid.as_str()
+                                }
+                            ],
+                            "actions": []
+                        }
+                    ],
+                    "content": [],
+                    "room": [],
+                    "sender": [],
+                    "underride": []
+                }
+            }
+        }))
+        .expect("valid m.push_rules");
+        server
+            .mock_sync()
+            .ok_and_run(&client, move |builder| {
+                builder.add_global_account_data(push_rules);
+            })
+            .await;
+
+        let before_override = server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .len();
+        assert_eq!(
+            super::local_push_rule_state(&room).await,
+            (PushRule::DontNotify, true)
+        );
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded requests")
+                .len(),
+            before_override,
+            "local_push_rule_state must not issue HTTP requests on user-defined rules"
         );
     }
 }

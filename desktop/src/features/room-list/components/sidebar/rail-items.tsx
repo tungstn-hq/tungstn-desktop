@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { GripVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +12,7 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { SpaceNotificationMode } from "@/core/types";
 import { cn } from "@/lib/utils";
 import { spaceRailAvatarColor } from "@/shared/avatar-gradient";
 
@@ -114,6 +116,48 @@ export function RailUnreadDot({
             )}
             aria-hidden
         />
+    );
+}
+
+function spaceNotificationTooltipStatus(
+    t: TFunction,
+    mode?: SpaceNotificationMode,
+): string | null {
+    switch (mode) {
+        case "Muted":
+            return t("roomList.spaces.notificationStatus.muted", { defaultValue: "Muted" });
+        case "MentionsOnly":
+            return t("roomList.spaces.notificationStatus.mentionsOnly", { defaultValue: "Mentions only" });
+        default:
+            return null;
+    }
+}
+
+export function SpaceRailTooltipLabel({
+    name,
+    notificationMode,
+}: {
+    name: string;
+    notificationMode?: SpaceNotificationMode;
+}) {
+    const { t } = useTranslation();
+    const status = spaceNotificationTooltipStatus(t, notificationMode);
+    if (!status) {
+        return <span className="font-semibold">{name}</span>;
+    }
+    return (
+        <div
+            data-slot="space-rail-tooltip-label"
+            className="flex flex-col items-start text-left leading-snug"
+        >
+            <span className="font-semibold text-secondary-foreground">{name}</span>
+            <span
+                data-slot="space-rail-tooltip-status"
+                className="text-[11px] font-normal text-muted-foreground"
+            >
+                {status}
+            </span>
+        </div>
     );
 }
 
@@ -221,6 +265,7 @@ interface NavIconProps {
     highlightCount: number;
     unreadCount: number;
     showUnreadDot?: boolean;
+    notificationMode?: SpaceNotificationMode;
     badgeSurface?: RailBadgeSurface;
     cornerAction?: {
         label: string;
@@ -242,18 +287,21 @@ export function NavIcon({
     highlightCount,
     unreadCount,
     showUnreadDot = true,
+    notificationMode,
     badgeSurface = "sidebar",
     cornerAction,
     onClick,
 }: NavIconProps) {
     const bg = spaceRailAvatarColor(id);
     const hasUnread = unreadCount > 0 || highlightCount > 0;
+    const isMuted = notificationMode === "Muted";
+    const corner: RailBadgeCorner = isActive ? "squircle" : "circle";
 
     return (
         <div className="group/rail-item relative flex w-full items-center justify-center">
             <RailStateIndicator isActive={isActive} hasUnread={hasUnread} />
 
-            <RailTooltip label={name}>
+            <RailTooltip label={<SpaceRailTooltipLabel name={name} notificationMode={notificationMode} />}>
                 <AvatarInteractionTrigger>
                     <Button
                         type="button"
@@ -282,13 +330,13 @@ export function NavIcon({
                             <HomeUnreadBadge
                                 count={highlightCount}
                                 surface={badgeSurface}
-                                corner={isActive ? "squircle" : "circle"}
+                                corner={corner}
                             />
                         )}
-                        {showUnreadDot && highlightCount === 0 && unreadCount > 0 && (
+                        {showUnreadDot && highlightCount === 0 && !isMuted && unreadCount > 0 && (
                             <RailUnreadDot
                                 surface={badgeSurface}
-                                corner={isActive ? "squircle" : "circle"}
+                                corner={corner}
                             />
                         )}
                     </Button>

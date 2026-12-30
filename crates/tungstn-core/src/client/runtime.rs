@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use matrix_sdk::sync::RoomUpdate;
 use matrix_sdk::{
     Room, RoomState,
+    notification_settings::NotificationSettings,
     ruma::{OwnedRoomId, RoomId},
 };
 use matrix_sdk_ui::spaces::{SpaceRoomList, SpaceService};
@@ -28,7 +29,7 @@ use crate::verification::{
     RetiredVerificationLifecycle, RetiredVerificationResets, VerificationCoordinator,
     VerificationLifecycleCoordinator,
 };
-use tungstn_ipc_types::{SpaceRailSnapshot, SpaceRoomFilter};
+use tungstn_ipc_types::{SpaceNotificationState, SpaceRailSnapshot, SpaceRoomFilter};
 
 static NEXT_RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
 
@@ -133,6 +134,10 @@ pub(crate) struct ClientRuntime {
     pub(super) emoji_repair_lock: AsyncMutex<()>,
     pub(super) soundboard_vault_lock: AsyncMutex<()>,
     pub(super) soundboard_builtin_upload_lock: AsyncMutex<()>,
+    pub(super) space_notification_write_lock: AsyncMutex<()>,
+    pub(super) space_notification_ops:
+        parking_lot::Mutex<HashMap<OwnedRoomId, (u64, CancellationToken)>>,
+    pub(super) next_space_notification_op_id: AtomicU64,
     sync_service: RwLock<Option<Arc<SyncService>>>,
     retracted_knocks: RwLock<HashMap<OwnedRoomId, broadcast::Receiver<RoomUpdate>>>,
     space_service: AsyncMutex<SpaceServiceState>,
@@ -151,6 +156,9 @@ impl ClientRuntime {
             emoji_repair_lock: AsyncMutex::new(()),
             soundboard_vault_lock: AsyncMutex::new(()),
             soundboard_builtin_upload_lock: AsyncMutex::new(()),
+            space_notification_write_lock: AsyncMutex::new(()),
+            space_notification_ops: parking_lot::Mutex::new(HashMap::new()),
+            next_space_notification_op_id: AtomicU64::new(0),
             profile_write_lock: Arc::new(AsyncMutex::new(())),
             sync_service: RwLock::new(None),
             retracted_knocks: RwLock::new(HashMap::new()),
@@ -167,6 +175,10 @@ impl ClientRuntime {
 
     pub(crate) fn client_id(&self) -> &str {
         &self.session.id
+    }
+
+    pub(super) fn emit_event(&self, event: AppEvent) {
+        self.events.emit(event);
     }
 
     pub(super) fn mark_knock_retracted(
@@ -297,6 +309,48 @@ impl ClientRuntime {
         let ready = self.ready_space_service().await?;
         self.check_rail_generation(None)?;
         Ok(ready.rail.room_filters())
+    }
+
+    pub(super) async fn descendant_joined_rooms(&self, space_id: &str) -> Result<Vec<String>> {
+        let ready = self.ready_space_service().await?;
+        self.check_rail_generation(None)?;
+        Ok(ready.rail.descendant_joined_rooms(space_id))
+    }
+
+    pub(super) async fn space_notification_states(&self) -> Result<Vec<SpaceNotificationState>> {
+        let ready = self.ready_space_service().await?;
+        self.check_rail_generation(None)?;
+        Ok(ready.rail.space_notification_states(self.client_id()))
+    }
+
+    pub(super) async fn space_notification_settings(&self) -> Result<NotificationSettings> {
+        let ready = self.ready_space_service().await?;
+        self.check_rail_generation(None)?;
+        Ok(ready.rail.notification_settings())
+    }
+
+    pub(super) async fn refresh_space_rail_notifications(&self) {
+        if self.retired.is_cancelled() {
+            return;
+        }
+        let sender = {
+            let Ok(ready) = self.ready_space_service().await else {
+                return;
+            };
+            if self.retired.is_cancelled() {
+                return;
+            }
+            ready.rail.notification_refresh_sender()
+        };
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        if sender.send(ack_tx).is_err() {
+            return;
+        }
+        tokio::select! {
+            biased;
+            () = self.retired.cancelled() => {}
+            _ = ack_rx => {}
+        }
     }
 
     /// Resolve all joined parent Matrix Spaces containing `room_id`, deduplicated in rail order.

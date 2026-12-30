@@ -127,7 +127,7 @@ describe("Space rail sidebar", () => {
     rail.current = { client_id: "client-1", generation: 1, revision: 0, groups: [], provisional_parents: [],
       badge_snapshot: {client_id: "client-1", generation: 1, revision: 0, badges: {
         home: {unread: 0, highlights: 0}, other_rooms: {unread: 0, highlights: 0},
-        has_other_rooms: false, spaces: {}, folders: {},
+        has_other_rooms: false, spaces: {}, folders: {}, space_notifications: {},
       }},
     };
 
@@ -938,6 +938,32 @@ describe("Space rail sidebar", () => {
     expect(activeHomeBadge?.dataset.corner).toBe("squircle");
     expect(activeHomeBadge?.className).toContain("-right-0.75");
     expect(activeHomeBadge?.className).toContain("-top-0.75");
+  });
+
+  it("renders two-line hover tooltip without a rail mute badge from badges.space_notifications on standalone spaces", async () => {
+    useSpaceStore.setState({ activeSpaceId: null, activeMetaSpace: null });
+    rail.current!.badge_snapshot.badges.space_notifications = {
+      "!space:example.com": { mode: "Muted", joined_room_count: 2, all_default: false },
+    };
+
+    await act(async () => {
+      root.render(createElement(SpaceRailSidebar, {}));
+    });
+
+    const workspaceButton = buttonWithLabel("Workspace");
+    expect(workspaceButton).not.toBeUndefined();
+    expect(workspaceButton?.querySelector('[data-slot="rail-muted-badge"]')).toBeNull();
+    expect(workspaceButton?.querySelector('[data-slot="avatar"]')?.className).not.toContain("opacity-55");
+
+    await act(async () => {
+      workspaceButton!.focus();
+    });
+
+    await vi.waitFor(() => {
+      const tooltip = document.body.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+      expect(tooltip?.textContent).toContain("Workspace");
+      expect(tooltip?.querySelector('[data-slot="space-rail-tooltip-status"]')?.textContent).toBe("Muted");
+    });
   });
 
 });

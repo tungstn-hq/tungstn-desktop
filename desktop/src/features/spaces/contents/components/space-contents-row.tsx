@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import {
+  BellOff,
   ChevronDown,
   ChevronRight,
   Hash,
@@ -18,8 +19,21 @@ import { useTranslation } from "react-i18next";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RoomType, type SpaceBranchRoom } from "@/core/types";
+import { NotificationBadge } from "@/components/ui/notification-badge";
+import {
+  RoomType,
+  type RoomSummary,
+  type SpaceBranchRoom,
+  type SpaceSummary,
+} from "@/core/types";
+import { RoomContextMenu } from "@/features/rooms";
 import { cn } from "@/lib/utils";
+import {
+  roomUnreadKey,
+  spaceUnreadKey,
+  useNotificationStore,
+} from "@/stores/notification-store";
+import { SpaceContextMenu } from "../../context-actions/space-context-menu";
 import { colorForSpaceEntityId } from "../../model/space-page";
 import {
   spaceContentsAccessStatus,
@@ -42,7 +56,9 @@ type SpaceContentsHomeRowProps = {
   canEditChildren?: boolean;
   clientId: string;
   focused: boolean;
+  joinedRoom?: RoomSummary | null;
   joinedRoomIds?: ReadonlySet<string>;
+  joinedSpace?: SpaceSummary | null;
   replacement?: SpaceChildReplacementInfo | null;
   row: VisibleSpaceRoomRow;
   showExpandColumn?: boolean;
@@ -184,7 +200,9 @@ const SpaceContentsHomeRow = forwardRef<
     canEditChildren = false,
     clientId,
     focused,
+    joinedRoom = null,
     joinedRoomIds,
+    joinedSpace = null,
     replacement = null,
     row,
     showExpandColumn = row.expandable,
@@ -204,6 +222,85 @@ const SpaceContentsHomeRow = forwardRef<
   const showReplacedBadge = Boolean(
     replacement && (canEditChildren || !replacement.isJoinedToSuccessor),
   );
+  const joinedSpaceNotificationKey = isSpace && joinedSpace
+    ? spaceUnreadKey(clientId, joinedSpace.space_id)
+    : null;
+  const joinedRoomNotificationKey = !isSpace && joinedRoom && joinedRoom.membership === "Joined"
+    ? roomUnreadKey(clientId, joinedRoom.room_id)
+    : null;
+  const parentSpaceNotificationKey = spaceUnreadKey(clientId, row.parentSpaceId);
+  const spaceNotification = useNotificationStore((state) =>
+    joinedSpaceNotificationKey
+      ? state.spaceNotifications[joinedSpaceNotificationKey]
+      : undefined,
+  );
+  const roomUnreadState = useNotificationStore((state) =>
+    joinedRoomNotificationKey
+      ? state.roomUnread[joinedRoomNotificationKey]
+      : undefined,
+  );
+  const isSpaceMuted = spaceNotification?.notification_mode === "Muted";
+  const isParentSpaceMuted = useNotificationStore(
+    (state) => state.spaceNotifications[parentSpaceNotificationKey]?.notification_mode === "Muted",
+  );
+  const isMuted = (isSpace ? isSpaceMuted : joinedRoom?.push_rule === "DontNotify")
+    && !isParentSpaceMuted;
+
+  let effectiveUnread = 0;
+  let effectiveHighlights = 0;
+  let isMarkedUnread = false;
+  if (isSpace && joinedSpace && spaceNotification) {
+    effectiveUnread = spaceNotification.unread_count;
+    effectiveHighlights = spaceNotification.highlight_count;
+  } else if (!isSpace && joinedRoom && joinedRoom.membership === "Joined") {
+    const rawUnread = roomUnreadState?.unread ?? joinedRoom.unread_count;
+    const rawHighlights = roomUnreadState?.highlights ?? joinedRoom.highlight_count;
+    isMarkedUnread = joinedRoom.is_marked_unread === true;
+    if (joinedRoom.push_rule === "Notify") {
+      effectiveUnread = rawUnread;
+      effectiveHighlights = rawHighlights;
+    } else if (joinedRoom.push_rule === "MentionsOnly") {
+      effectiveHighlights = rawHighlights;
+    }
+  }
+
+  let unreadIndicator: ReactNode = null;
+  if (effectiveHighlights > 0) {
+    unreadIndicator = (
+      <NotificationBadge
+        count={effectiveHighlights}
+        size="sm"
+        data-slot="space-contents-mention-badge"
+        className="shrink-0"
+        aria-label={t("inbox.mentionCount", {
+          defaultValue: "{{count}} unread mentions",
+          defaultValue_one: "{{count}} unread mention",
+          count: effectiveHighlights,
+        })}
+      />
+    );
+  } else if (effectiveUnread > 0) {
+    unreadIndicator = (
+      <Badge
+        data-slot="space-contents-unread-badge"
+        className="h-5 shrink-0 py-0 tabular-nums"
+        aria-label={t("inbox.unreadCount", {
+          defaultValue: "{{count}} unread",
+          count: effectiveUnread,
+        })}
+      >
+        {effectiveUnread}
+      </Badge>
+    );
+  } else if (isMarkedUnread) {
+    unreadIndicator = (
+      <span
+        data-slot="space-contents-marked-unread-dot"
+        className="size-2 shrink-0 rounded-full bg-primary"
+        aria-label={t("inbox.markedUnread", { defaultValue: "Marked unread" })}
+      />
+    );
+  }
   const indentation = Math.max(0, row.level - 1) * 24;
   const secondary =
     displayRoom.topic?.trim()
@@ -285,7 +382,7 @@ const SpaceContentsHomeRow = forwardRef<
     );
   }
 
-  return (
+  const rowElement = (
     <div
       ref={ref}
       role="treeitem"
@@ -332,6 +429,13 @@ const SpaceContentsHomeRow = forwardRef<
           <span className="truncate text-sm font-medium text-foreground">
             {displayRoom.display_name}
           </span>
+          {isMuted ? (
+            <BellOff
+              aria-hidden="true"
+              data-slot="space-contents-muted-icon"
+              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+            />
+          ) : null}
           {showReplacedBadge ? (
             <Badge
               variant="outline"
@@ -368,6 +472,8 @@ const SpaceContentsHomeRow = forwardRef<
         ) : null}
       </div>
 
+      {unreadIndicator}
+
       <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums md:flex">
         {isSpace && row.room.children_count > 0 ? (
           <span className="inline-flex items-center gap-1">
@@ -394,6 +500,14 @@ const SpaceContentsHomeRow = forwardRef<
       {trailingControl}
     </div>
   );
+
+  if (isSpace && joinedSpace) {
+    return <SpaceContextMenu space={joinedSpace}>{rowElement}</SpaceContextMenu>;
+  }
+  if (!isSpace && joinedRoom) {
+    return <RoomContextMenu room={joinedRoom} enabled>{rowElement}</RoomContextMenu>;
+  }
+  return rowElement;
 });
 
 export const SpaceContentsRow = forwardRef<

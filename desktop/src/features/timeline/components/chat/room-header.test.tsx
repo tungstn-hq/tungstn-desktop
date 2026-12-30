@@ -7,6 +7,37 @@ import { launchRoom } from "@/test/launch-fixtures";
 import { searchMessagesCommand } from "../../commands/search-messages-command";
 import { RoomHeader } from "./room-header";
 
+const roomBridgeMocks = vi.hoisted(() => ({
+  setRoomNotificationSetting: vi.fn(),
+  getRooms: vi.fn(),
+  getNotificationState: vi.fn(),
+  getSpaces: vi.fn(),
+  getSpaceRoomFilters: vi.fn(),
+}));
+
+vi.mock("@/core/bridge/rooms", async () => {
+  const actual = await vi.importActual<typeof import("@/core/bridge/rooms")>(
+    "@/core/bridge/rooms",
+  );
+  return {
+    ...actual,
+    getRooms: roomBridgeMocks.getRooms,
+    getNotificationState: roomBridgeMocks.getNotificationState,
+    setRoomNotificationSetting: roomBridgeMocks.setRoomNotificationSetting,
+  };
+});
+
+vi.mock("@/core/bridge/spaces", async () => {
+  const actual = await vi.importActual<typeof import("@/core/bridge/spaces")>(
+    "@/core/bridge/spaces",
+  );
+  return {
+    ...actual,
+    getSpaces: roomBridgeMocks.getSpaces,
+    getSpaceRoomFilters: roomBridgeMocks.getSpaceRoomFilters,
+  };
+});
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (_key: string, options?: { defaultValue?: string; count?: number }) => {
@@ -23,6 +54,11 @@ describe("RoomHeader voice-panel variant", () => {
   beforeEach(() => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
       .IS_REACT_ACT_ENVIRONMENT = true;
+    roomBridgeMocks.setRoomNotificationSetting.mockReset().mockResolvedValue(undefined);
+    roomBridgeMocks.getRooms.mockReset().mockResolvedValue([]);
+    roomBridgeMocks.getNotificationState.mockReset().mockResolvedValue({ rooms: [], spaces: [] });
+    roomBridgeMocks.getSpaces.mockReset().mockResolvedValue([]);
+    roomBridgeMocks.getSpaceRoomFilters.mockReset().mockResolvedValue([]);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -136,5 +172,98 @@ describe("RoomHeader voice-panel variant", () => {
       callButton?.click();
     });
     expect(onCallClick).not.toHaveBeenCalled();
+  });
+
+  it("renders a room notification bell button next to the member list button and updates room notification settings", async () => {
+    const room = launchRoom({
+      client_id: "alice",
+      room_id: "!chat:fixture",
+      display_name: "General",
+      push_rule: "DontNotify",
+      membership: "Joined",
+    });
+
+    await act(async () => {
+      root.render(
+        <RoomHeader
+          room={room}
+          showMembers={false}
+          searchActive={false}
+          searchQuery=""
+          onToggleMembers={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onSearchQueryChange={vi.fn()}
+          onSearchSubmit={vi.fn()}
+          onSearchClose={vi.fn()}
+        />,
+      );
+    });
+
+    const notifButton = container.querySelector<HTMLButtonElement>(
+      'button[data-slot="room-header-notifications-button"]',
+    );
+    const membersButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Toggle member list"]',
+    );
+    expect(notifButton).not.toBeNull();
+    expect(membersButton).not.toBeNull();
+    expect(notifButton?.getAttribute("aria-label")).toBe("Notifications: Muted");
+    expect(notifButton?.querySelector("svg")?.getAttribute("class")).toContain("lucide-bell-off");
+    expect(notifButton?.nextElementSibling).toBe(membersButton);
+
+    await act(async () => {
+      notifButton!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    });
+
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Mentions only");
+      expect(document.body.textContent).toContain("Use default");
+    });
+
+    const mentionsItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ).find((entry) => entry.textContent?.includes("Mentions only"));
+    expect(mentionsItem).not.toBeUndefined();
+
+    await act(async () => {
+      mentionsItem!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.setRoomNotificationSetting).toHaveBeenCalledWith(
+        "alice",
+        "!chat:fixture",
+        "MentionsOnly",
+      );
+    });
+
+    // Invited rooms omit the notification button, while pins and threads buttons still render stably.
+    await act(async () => {
+      root.render(
+        <RoomHeader
+          room={launchRoom({
+            client_id: "alice",
+            room_id: "!invited:fixture",
+            display_name: "Invite",
+            membership: "Invited",
+          })}
+          showMembers={false}
+          searchActive={false}
+          searchQuery=""
+          onToggleMembers={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onSearchQueryChange={vi.fn()}
+          onSearchSubmit={vi.fn()}
+          onSearchClose={vi.fn()}
+        />,
+      );
+    });
+    expect(container.querySelector('[data-slot="room-header-notifications-button"]')).toBeNull();
+    const pinsButton = container.querySelector<HTMLButtonElement>('button[aria-label="Pinned messages"]');
+    const threadsButton = container.querySelector<HTMLButtonElement>('button[aria-label="Threads"]');
+    expect(pinsButton).not.toBeNull();
+    expect(threadsButton).not.toBeNull();
+    expect(pinsButton?.disabled).toBe(true);
+    expect(threadsButton?.disabled).toBe(true);
   });
 });

@@ -486,6 +486,33 @@
       "syncingRoom": ""
     }
   },
+  "notifications": {
+    "spaceToast": {
+      "allFailed_other": "",
+      "allMessages_other": "",
+      "alreadySet": "",
+      "default_other": "",
+      "empty": "",
+      "mentionsOnly_other": "",
+      "muted_other": "",
+      "partialFailure": "",
+      "updating": "",
+      "updatingProgress": ""
+    },
+    "submenu": {
+      "allMessages": "",
+      "custom": "",
+      "customAcrossRooms_other": "",
+      "customBadge": "",
+      "label": "",
+      "mentionsOnly": "",
+      "mute": "",
+      "noJoinedRooms": "",
+      "updating": "",
+      "updatingProgress": "",
+      "useDefault": ""
+    }
+  },
   "roomEmoticons": {
     "actions": {
       "addEmoji": "添加表情",
@@ -740,9 +767,7 @@
         "editRoom": "编辑房间",
         "leaveRoom": "离开房间",
         "markAsRead": "",
-        "markAsUnread": "",
-        "muteRoom": "设为免打扰",
-        "useDefaultNotifications": "使用默认通知"
+        "markAsUnread": ""
       },
       "invitedBadge": "受邀",
       "leaveDialog": {
@@ -774,6 +799,10 @@
       "open": "打开 {{name}}"
     },
     "spaces": {
+      "notificationStatus": {
+        "mentionsOnly": "",
+        "muted": ""
+      },
       "reorder": "调整 {{name}} 的顺序"
     },
     "status": {
@@ -3740,6 +3769,9 @@
     },
     "roomHeader": {
       "actions": {
+        "notificationsAll": "",
+        "notificationsMentionsOnly": "",
+        "notificationsMuted": "",
         "openSettings": "打开房间设置",
         "toggleMemberList": "切换成员列表"
       },

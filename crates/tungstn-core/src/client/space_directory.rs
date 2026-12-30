@@ -33,7 +33,7 @@ pub enum SpaceOrderError {
 /// Space hierarchy and child operations bound to one client generation.
 #[derive(Clone)]
 pub struct SpaceDirectoryHandle {
-    runtime: Arc<ClientRuntime>,
+    pub(super) runtime: Arc<ClientRuntime>,
     transition_lock: Arc<AsyncMutex<()>>,
 }
 
