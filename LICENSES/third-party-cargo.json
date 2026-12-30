@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "ecosystem": "cargo",
   "generator": "desktop/scripts/generate-third-party-notices.mjs",
-  "cargoLockSha256": "aeed0c0d0e989ce9b378267c76dd6b43915c5d3ef3023bf631b5390671bad237",
-  "packagesSha256": "bc68bd96bd00c9aaa521fdaa5bd51aebbb3b2cfd929f4d5641c85af6e5da71e1",
+  "cargoLockSha256": "ea10584bf7afb40ad07966522e2b0fbbe76d4b348d39883c292235eafe4f837e",
+  "packagesSha256": "bb446cd2aee5a7a12ea738bbb1f04668ed518b00e0a3396e5696b305dff606ec",
   "packageCount": 665,
   "directCount": 74,
   "packages": [
@@ -1312,7 +1312,7 @@
       "version": "0.1.1",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2855,7 +2855,7 @@
       "version": "0.5.0",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks",
       "homepage": "https://livekit.io"
     },
@@ -2938,7 +2938,7 @@
       "version": "0.2.2",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2946,7 +2946,7 @@
       "version": "0.3.2",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2954,7 +2954,7 @@
       "version": "0.3.2",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2962,7 +2962,7 @@
       "version": "0.2.0",
       "license": "Apache-2.0",
       "direct": true,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2970,7 +2970,7 @@
       "version": "0.11.0",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2978,7 +2978,7 @@
       "version": "0.1.2",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2986,7 +2986,7 @@
       "version": "0.4.2",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -2994,7 +2994,7 @@
       "version": "0.4.1",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {
@@ -6465,7 +6465,7 @@
       "version": "0.4.0",
       "license": "Apache-2.0",
       "direct": true,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks",
       "homepage": "https://livekit.io"
     },
@@ -6474,7 +6474,7 @@
       "version": "0.3.22",
       "license": "Apache-2.0",
       "direct": false,
-      "source": "git+https://github.com/polyv0x/rust-sdks?rev=e7d888792285478465b23e2745f95e0ba2f24014#e7d888792285478465b23e2745f95e0ba2f24014",
+      "source": "git+https://github.com/polyv0x/rust-sdks?rev=26f53ea4239f1f885450a816d8f2947654357e0f#26f53ea4239f1f885450a816d8f2947654357e0f",
       "repository": "https://github.com/livekit/rust-sdks"
     },
     {

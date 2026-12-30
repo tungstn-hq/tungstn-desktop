@@ -7,7 +7,7 @@ use livekit::webrtc::video_frame::{BoxVideoFrame, VideoBuffer};
 use std::{
     collections::{HashMap, VecDeque},
     env, io,
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -36,16 +36,32 @@ impl NativeRemoteVideoPresenter {
         Self { endpoint }
     }
     pub(super) fn worker(&self, track: String) -> NativeRemoteVideoPresentationWorker {
-        let shared = Arc::new(Shared::default());
-        let mut result = NativeRemoteVideoPresentationWorker {
-            diagnostics: shared.diagnostics.clone(),
-            inner: None,
-        };
         let Some((path, pid, nonce)) = self.endpoint.clone() else {
+            let result = NativeRemoteVideoPresentationWorker::default();
             result
                 .diagnostics
                 .update(|data| data.failure = Some("transport_unavailable".into()));
             return result;
+        };
+        let wakeup = match transport::Wakeup::new() {
+            Ok(wakeup) => wakeup,
+            Err(error) => {
+                tracing::warn!(%error, "Windows presentation wakeup unavailable");
+                let result = NativeRemoteVideoPresentationWorker::default();
+                result
+                    .diagnostics
+                    .update(|data| data.failure = Some("transport_unavailable".into()));
+                return result;
+            }
+        };
+        let shared = Arc::new(Shared {
+            diagnostics: PresentationTelemetry::default(),
+            queue: Mutex::default(),
+            wakeup,
+        });
+        let mut result = NativeRemoteVideoPresentationWorker {
+            diagnostics: shared.diagnostics.clone(),
+            inner: None,
         };
         let worker = shared.clone();
         match thread::Builder::new()
@@ -74,11 +90,10 @@ struct Queue {
     closed: bool,
     frames: VecDeque<Queued>,
 }
-#[derive(Default)]
 struct Shared {
     diagnostics: PresentationTelemetry,
     queue: Mutex<Queue>,
-    ready: Condvar,
+    wakeup: transport::Wakeup,
 }
 struct Queued {
     frame: BoxVideoFrame,
@@ -112,20 +127,22 @@ impl NativeRemoteVideoPresentationWorker {
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |time| time.as_micros().try_into().unwrap_or(i64::MAX)),
         };
-        let mut queue = inner
-            .shared
-            .queue
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if queue.closed {
-            return;
+        {
+            let mut queue = inner
+                .shared
+                .queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if queue.closed {
+                return;
+            }
+            if queue.frames.len() >= 2 {
+                queue.frames.pop_front();
+                self.diagnostics.update(|data| data.dropped += 1);
+            }
+            queue.frames.push_back(queued);
         }
-        if queue.frames.len() >= 2 {
-            queue.frames.pop_front();
-            self.diagnostics.update(|data| data.dropped += 1);
-        }
-        queue.frames.push_back(queued);
-        inner.shared.ready.notify_one();
+        inner.shared.wakeup.signal();
     }
     pub(super) fn close(&self) {
         if let Some(inner) = &self.inner {
@@ -135,14 +152,16 @@ impl NativeRemoteVideoPresentationWorker {
 }
 impl Worker {
     fn close(&self) {
-        let mut queue = self
-            .shared
-            .queue
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        queue.closed = true;
-        queue.frames.clear();
-        self.shared.ready.notify_one();
+        {
+            let mut queue = self
+                .shared
+                .queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            queue.closed = true;
+            queue.frames.clear();
+        }
+        self.shared.wakeup.signal();
     }
 }
 impl Drop for Worker {
@@ -214,16 +233,6 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
             if queue.closed {
                 break;
             }
-            if queue.frames.is_empty() {
-                queue = shared
-                    .ready
-                    .wait_timeout(queue, Duration::from_millis(5))
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .0;
-            }
-            if queue.closed {
-                break;
-            }
             let newest = queue.frames.pop_back();
             shared
                 .diagnostics
@@ -236,14 +245,25 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
             loop {
                 match pipe.receive::<Release>() {
                     Ok(release) if release.valid(&nonce) && release.generation == epoch => {
-                        if let Some(frame) = exported.remove(&release.token)
-                            && release.import_failed
-                            && let Some(native) = frame
+                        if let Some(frame) = exported.remove(&release.token) {
+                            let native = frame
                                 .native
                                 .as_ref()
-                                .and_then(|v| v.as_any().downcast_ref::<WorkerFrame>())
-                        {
-                            native.import_failed();
+                                .and_then(|v| v.as_any().downcast_ref::<WorkerFrame>());
+                            if release.import_failed {
+                                shared.diagnostics.update(|data| {
+                                    data.import_failures += 1;
+                                    data.failure = Some("import_failed".into());
+                                });
+                                if let Some(native) = native {
+                                    native.import_failed();
+                                }
+                            } else if release.import_succeeded {
+                                shared.diagnostics.update(|data| {
+                                    data.import_device = release.import_device.clone();
+                                    data.failure = None;
+                                });
+                            }
                         }
                     }
                     Ok(_) => {
@@ -286,6 +306,27 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
             }
         }
         let Some(queued) = queued else {
+            if let Some(pipe) = &connection {
+                if let Ok(read_ev) = pipe.read_event() {
+                    let _ = transport::wait_many(
+                        &[shared.wakeup.as_handle(), read_ev],
+                        Duration::from_millis(50),
+                    );
+                } else {
+                    let _ = transport::wait_many(
+                        &[shared.wakeup.as_handle()],
+                        Duration::from_millis(50),
+                    );
+                }
+            } else {
+                let timeout = retry_at
+                    .checked_duration_since(Instant::now())
+                    .filter(|remaining| !remaining.is_zero())
+                    .map_or(Duration::from_millis(50), |remaining| {
+                        remaining.min(Duration::from_millis(50))
+                    });
+                let _ = transport::wait_many(&[shared.wakeup.as_handle()], timeout);
+            }
             continue;
         };
         if Instant::now() < retry_at {
@@ -344,9 +385,7 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
         };
         let started = Instant::now();
         let pixels = match if worker.is_none() {
-            pack_i420(&queued.frame)
-                .and_then(|bytes| Pixels::new(&bytes))
-                .map(Some)
+            pack_i420_pixels(&queued.frame).map(Some)
         } else {
             Ok(None)
         } {
@@ -395,20 +434,27 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
                 .as_ref()
                 .is_some_and(|pipe| pipe.send(&frame).is_ok())
         {
+            let preparation_path = if let Some(worker_frame) = worker {
+                if worker_frame
+                    .descriptor
+                    .texture
+                    .as_ref()
+                    .is_some_and(|texture| texture.cpu_upload)
+                {
+                    "cpu-upload"
+                } else {
+                    "gpu-conversion"
+                }
+            } else if cpu_readback {
+                "cpu-readback"
+            } else {
+                "cpu-frame"
+            };
             shared.diagnostics.update(|data| {
                 data.submitted += 1;
                 data.live_leases += 1;
                 data.live_bytes += size;
-                data.preparation_path = Some(
-                    if worker.is_some() {
-                        "gpu-conversion"
-                    } else if cpu_readback {
-                        "cpu-readback"
-                    } else {
-                        "cpu-frame"
-                    }
-                    .into(),
-                );
+                data.preparation_path = Some(preparation_path.into());
                 data.failure = None;
             });
             exported.insert(
@@ -431,32 +477,163 @@ fn run(shared: Arc<Shared>, path: String, pid: u32, nonce: [u8; 16], track: Stri
     }
 }
 
-fn pack_i420(frame: &BoxVideoFrame) -> io::Result<Vec<u8>> {
-    let source = frame.buffer.to_i420();
+fn pack_i420_pixels(frame: &BoxVideoFrame) -> io::Result<Pixels> {
+    let converted_i420 = frame
+        .buffer
+        .as_i420()
+        .is_none()
+        .then(|| frame.buffer.to_i420());
+    let source = frame
+        .buffer
+        .as_i420()
+        .or(converted_i420.as_ref())
+        .ok_or_else(|| io::Error::other("decoded frame could not be converted to I420"))?;
     if source.width() != frame.buffer.width() || source.height() != frame.buffer.height() {
         return Err(io::Error::other("decoded conversion changed dimensions"));
     }
-    let width = source.width() as usize;
-    let height = source.height() as usize;
     let (y, u, v) = source.data();
     let (ys, us, vs) = source.strides();
-    let mut bytes = Vec::with_capacity(i420_size(source.width(), source.height()) as usize);
-    for (data, stride, columns, rows) in [
-        (y, ys, width, height),
-        (u, us, width.div_ceil(2), height.div_ceil(2)),
-        (v, vs, width.div_ceil(2), height.div_ceil(2)),
-    ] {
-        let stride = stride as usize;
-        if stride < columns {
-            return Err(io::Error::other("invalid decoded plane stride"));
+    Pixels::from_i420_planes(
+        source.width(),
+        source.height(),
+        y,
+        ys as usize,
+        u,
+        us as usize,
+        v,
+        vs as usize,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use livekit::webrtc::video_frame::{BoxVideoBuffer, I420Buffer, VideoFrame, VideoRotation};
+    use tungstn_media_presentation_protocol::windows_transport::Listener;
+
+    #[test]
+    fn pack_i420_pixels_borrows_i420_buffer_directly_into_read_only_mapping() {
+        let mut buffer = I420Buffer::with_strides(6, 4, 16, 8, 8);
+        let (y, u, v) = buffer.data_mut();
+        for row in 0..4 {
+            for col in 0..6 {
+                y[row * 16 + col] = (10 + row * 6 + col) as u8;
+            }
         }
-        for row in 0..rows {
-            let start = row * stride;
-            bytes.extend_from_slice(
-                data.get(start..start + columns)
-                    .ok_or_else(|| io::Error::other("short decoded plane"))?,
-            );
+        for row in 0..2 {
+            for col in 0..3 {
+                u[row * 8 + col] = (100 + row * 3 + col) as u8;
+                v[row * 8 + col] = (200 + row * 3 + col) as u8;
+            }
         }
+        let boxed: BoxVideoBuffer = Box::new(buffer);
+        let frame = VideoFrame::new(VideoRotation::VideoRotation0, boxed);
+        let pixels = pack_i420_pixels(&frame).expect("pack I420 directly into Pixels");
+
+        let path = format!(
+            r"\\.\pipe\tungstn-present-core-i420-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        );
+        let listener = Listener::new(&path, true).expect("listener");
+        let _client = Connection::connect(&path, std::process::id()).expect("client");
+        let server = listener
+            .accept()
+            .unwrap_or_else(|(_, error)| panic!("accept failed: {error}"));
+        let actual = server
+            .read_pixels(pixels.handle(), i420_size(6, 4))
+            .expect("read packed I420 pixels");
+        let mut expected = Vec::with_capacity(i420_size(6, 4) as usize);
+        expected.extend(10_u8..34);
+        expected.extend(100_u8..106);
+        expected.extend(200_u8..206);
+        assert_eq!(actual, expected);
     }
-    Ok(bytes)
+
+    #[test]
+    fn worker_wakes_immediately_on_frame_submission_and_release() {
+        let path = format!(
+            r"\\.\pipe\tungstn-present-core-wakeup-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        );
+        let mut listener = Listener::new(&path, true).expect("listener");
+        let nonce = [0x33; 16];
+        let presenter = NativeRemoteVideoPresenter {
+            endpoint: Some((path, std::process::id(), nonce)),
+        };
+        let worker = presenter.worker("track-wakeup".into());
+
+        let frame = VideoFrame::new(
+            VideoRotation::VideoRotation0,
+            Box::new(I420Buffer::new(4, 4)) as BoxVideoBuffer,
+        );
+        let started = Instant::now();
+        worker.submit(frame);
+
+        let accept_ev = listener.accept_event().expect("accept event");
+        assert_eq!(
+            transport::wait_many(&[accept_ev], Duration::from_secs(2)).expect("accept wait"),
+            Some(0)
+        );
+        let server = listener
+            .accept()
+            .unwrap_or_else(|(_, error)| panic!("accept failed: {error}"));
+        let read_ev = server.read_event().expect("read event");
+        assert_eq!(
+            transport::wait_many(&[read_ev], Duration::from_secs(2)).expect("frame wait"),
+            Some(0)
+        );
+        let received: Frame = server.receive().expect("frame received");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(received.width, 4);
+        assert_eq!(received.height, 4);
+
+        // Send release with import_succeeded + import_device and verify worker records diagnostics
+        // and reclaims the live lease promptly without waiting 5s.
+        let release_started = Instant::now();
+        let mut release = received.release();
+        release.import_succeeded = true;
+        release.import_device = Some("pci:10de:2520".into());
+        server.send(&release).expect("send release");
+        while worker.diagnostics().snapshot().live_leases > 0 {
+            assert!(
+                release_started.elapsed() < Duration::from_secs(1),
+                "worker did not reclaim release promptly via read_event wakeup"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        let diag = worker.diagnostics().snapshot();
+        assert_eq!(diag.import_device.as_deref(), Some("pci:10de:2520"));
+        assert_eq!(diag.import_failures, 0);
+
+        // Submit a second frame and verify import_failed increments import_failures.
+        let frame2 = VideoFrame::new(
+            VideoRotation::VideoRotation0,
+            Box::new(I420Buffer::new(4, 4)) as BoxVideoBuffer,
+        );
+        worker.submit(frame2);
+        let read_ev2 = server.read_event().expect("read event 2");
+        assert_eq!(
+            transport::wait_many(&[read_ev2], Duration::from_secs(2)).expect("frame 2 wait"),
+            Some(0)
+        );
+        let received2: Frame = server.receive().expect("frame 2 received");
+        let mut failed_release = received2.release();
+        failed_release.import_failed = true;
+        server.send(&failed_release).expect("send failed release");
+        let fail_started = Instant::now();
+        while worker.diagnostics().snapshot().import_failures == 0 {
+            assert!(
+                fail_started.elapsed() < Duration::from_secs(1),
+                "worker did not record import_failed promptly"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        let diag2 = worker.diagnostics().snapshot();
+        assert_eq!(diag2.import_failures, 1);
+        assert_eq!(diag2.failure.as_deref(), Some("import_failed"));
+
+        worker.close();
+    }
 }

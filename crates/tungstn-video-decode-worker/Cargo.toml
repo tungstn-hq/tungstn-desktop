@@ -16,6 +16,7 @@ tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-pr
 
 [build-dependencies]
 cc = "1"
+serde_json.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tungstn-video-windows = { path = "../tungstn-video-windows" }

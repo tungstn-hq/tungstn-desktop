@@ -52,6 +52,7 @@
         "preview": "vite preview",
         "native-video:ffmpeg": "python3 scripts/build-linux-ffmpeg.py",
         "native-video:ffmpeg:macos": "python3 scripts/build-macos-ffmpeg.py",
+        "native-video:ffmpeg:windows": "python scripts/build-windows-ffmpeg.py",
         "native-video:fixture": "electron scripts/linux-video-harness.cjs",
         "licenses:generate": "node scripts/generate-third-party-notices.mjs",
         "licenses:check": "node scripts/generate-third-party-notices.mjs --check",
@@ -229,6 +230,10 @@
                 {
                     "from": "../target/release/tungstn-video-decode-worker.exe",
                     "to": "tungstn-video-decode-worker.exe"
+                },
+                {
+                    "from": "../target/release/native-video-ffmpeg",
+                    "to": "native-video-ffmpeg"
                 },
                 {
                     "from": "../target/release/tungstn-media-presenter.node",

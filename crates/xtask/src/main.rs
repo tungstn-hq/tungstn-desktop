@@ -217,6 +217,12 @@ fn check_rust_project(root: &Path, scope: RustCheckScope) -> Result<()> {
             .current_dir(root))
         .context("building pinned decoder dependencies failed")?;
     }
+    if cfg!(target_os = "windows") {
+        run(python_command()?
+            .arg("desktop/scripts/build-windows-ffmpeg.py")
+            .current_dir(root))
+        .context("building pinned Windows decoder dependencies failed")?;
+    }
 
     if run_lint {
         egress_audit::run(root).context("Rust egress and telemetry audit failed")?;
@@ -328,6 +334,10 @@ fn build_sidecar(root: &Path) -> Result<()> {
         packages.extend(["-p", "tungstn-video-decode-worker"]);
     }
     if cfg!(target_os = "windows") {
+        run(python_command()?
+            .arg("desktop/scripts/build-windows-ffmpeg.py")
+            .current_dir(root))
+        .context("building pinned Windows FFmpeg failed")?;
         packages.extend(["-p", "tungstn-video-decode-worker"]);
     }
     if macos_ffmpeg {
@@ -362,6 +372,12 @@ fn build_sidecar(root: &Path) -> Result<()> {
             .args(["desktop/scripts/build-linux-sharp-audit.mjs", "--release"])
             .current_dir(root))
         .context("building Linux sharp isolation library failed")?;
+    }
+    if cfg!(target_os = "windows") {
+        run(Command::new("node")
+            .args(["desktop/scripts/stage-windows-video.mjs", "--release"])
+            .current_dir(root))
+        .context("staging pinned Windows FFmpeg failed")?;
     }
     if cfg!(any(
         target_os = "macos",
@@ -412,6 +428,7 @@ fn sidecar_binary_paths(root: &Path) -> Vec<PathBuf> {
     }
     if cfg!(target_os = "windows") {
         paths.push(target_dir.join("tungstn-video-decode-worker.exe"));
+        paths.push(target_dir.join("native-video-ffmpeg/build-manifest.json"));
     }
     paths
 }

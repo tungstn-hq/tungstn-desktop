@@ -30,6 +30,9 @@ if (process.platform === "linux") {
   runChecked("python3", ["desktop/scripts/build-linux-ffmpeg.py"]);
   runChecked(process.execPath, ["desktop/scripts/build-linux-sharp-audit.mjs"]);
 }
+if (process.platform === "win32") {
+  runChecked("python", ["desktop/scripts/build-windows-ffmpeg.py"]);
+}
 if (macosFfmpeg) runChecked("python3", ["desktop/scripts/build-macos-ffmpeg.py"]);
 
 const buildPackageNames = [
@@ -45,10 +48,12 @@ const buildPackages = buildPackageNames
 const command = [
   process.platform === "linux" ? "python3 desktop/scripts/build-linux-ffmpeg.py" : null,
   process.platform === "linux" ? "node desktop/scripts/build-linux-sharp-audit.mjs" : null,
+  process.platform === "win32" ? "python desktop/scripts/build-windows-ffmpeg.py" : null,
   macosFfmpeg ? "python3 desktop/scripts/build-macos-ffmpeg.py" : null,
   `cargo build ${buildPackages} ${codecFeatures.join(" ")}`,
   process.platform === "linux" ? "node desktop/scripts/stage-linux-video.mjs" : null,
   process.platform === "darwin" ? "node desktop/scripts/stage-macos-video.mjs" : null,
+  process.platform === "win32" ? "node desktop/scripts/stage-windows-video.mjs" : null,
   ["darwin", "linux", "win32"].includes(process.platform)
     ? "node desktop/scripts/stage-media-presenter.mjs"
     : null,
@@ -68,6 +73,7 @@ if (buildOnce) {
 
   if (process.platform === "linux") runChecked(process.execPath, ["desktop/scripts/stage-linux-video.mjs"]);
   if (process.platform === "darwin") runChecked(process.execPath, ["desktop/scripts/stage-macos-video.mjs"]);
+  if (process.platform === "win32") runChecked(process.execPath, ["desktop/scripts/stage-windows-video.mjs"]);
   if (["darwin", "linux", "win32"].includes(process.platform)) {
     runChecked(process.execPath, [join(import.meta.dirname, "stage-media-presenter.mjs")]);
   }
@@ -107,6 +113,13 @@ if (process.platform === "darwin") {
     "desktop/scripts/stage-macos-video.mjs",
     "desktop/build/entitlements.mac.video-worker-dev.plist",
     "patches/ffmpeg-8.1.4-videotoolbox-encoder.patch",
+  );
+}
+
+if (process.platform === "win32") {
+  watchPaths.push(
+    "desktop/scripts/build-windows-ffmpeg.py",
+    "desktop/scripts/stage-windows-video.mjs",
   );
 }
 

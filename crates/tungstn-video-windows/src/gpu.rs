@@ -13,7 +13,7 @@ pub(crate) const DXGI_ADAPTER_FLAG_SOFTWARE_BIT: u32 = 2;
 
 /// Platform-independent representation of a DXGI adapter `LUID`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct AdapterLuid {
+pub struct AdapterLuid {
     pub high: i32,
     pub low: u32,
 }
@@ -87,6 +87,104 @@ pub(crate) fn select_nvidia_adapter(
     best.cloned()
 }
 
+/// Parses a case-insensitive `pci:VVVV:DDDD` GPU identifier into `(vendor_id, device_id)`.
+pub(crate) fn parse_pci_device_id(spec: &str) -> Option<(u32, u32)> {
+    let mut parts = spec.trim().split(':');
+    let prefix = parts.next()?;
+    let vendor_hex = parts.next()?;
+    let device_hex = parts.next()?;
+    if parts.next().is_some()
+        || !prefix.eq_ignore_ascii_case("pci")
+        || !(1..=4).contains(&vendor_hex.len())
+        || !(1..=4).contains(&device_hex.len())
+        || !vendor_hex.bytes().all(|b| b.is_ascii_hexdigit())
+        || !device_hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let vendor_id = u32::from(u16::from_str_radix(vendor_hex, 16).ok()?);
+    let device_id = u32::from(u16::from_str_radix(device_hex, 16).ok()?);
+    if vendor_id == 0 {
+        return None;
+    }
+    Some((vendor_id, device_id))
+}
+
+/// Resolves Electron's presentation adapter LUID by matching `target_gpu_device` (`pci:VVVV:DDDD`,
+/// case-insensitive) against enumerated hardware DXGI adapters **only if** it uniquely matches
+/// exactly one hardware adapter; otherwise falls back to `default_adapter_luid` (DXGI adapter 0).
+pub(crate) fn resolve_target_adapter_luid(
+    target_gpu_device: Option<&str>,
+    adapters: &[HardwareAdapterInfo],
+    default_adapter_luid: AdapterLuid,
+) -> AdapterLuid {
+    let Some((vendor_id, device_id)) = target_gpu_device.and_then(parse_pci_device_id) else {
+        return default_adapter_luid;
+    };
+    let mut matched = None;
+    for adapter in adapters {
+        if adapter.is_hardware() && adapter.vendor_id == vendor_id && adapter.device_id == device_id
+        {
+            if matched.is_some() {
+                // Ambiguous duplicate PCI vendor/device pair: fall back to adapter 0.
+                return default_adapter_luid;
+            }
+            matched = Some(adapter.luid);
+        }
+    }
+    matched.unwrap_or(default_adapter_luid)
+}
+
+/// Selected D3D11VA hardware decode adapter and Electron presentation adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodeAdapterPlan {
+    pub decode_luid: AdapterLuid,
+    pub present_luid: AdapterLuid,
+}
+
+impl DecodeAdapterPlan {
+    pub const fn is_cross_adapter(self) -> bool {
+        self.decode_luid.high != self.present_luid.high
+            || self.decode_luid.low != self.present_luid.low
+    }
+}
+
+/// Selects hardware decode and presentation adapters for a codec.
+///
+/// Prefers same-adapter zero-copy decoding on Electron's presentation GPU (Tier 0) when that
+/// adapter supports `codec`; otherwise selects the remaining hardware adapter with the highest
+/// `dedicated_video_memory` that supports `codec` (Tier 1B Optimus cross-adapter bridge).
+pub(crate) fn select_decode_adapter_plan(
+    adapters: &[HardwareAdapterInfo],
+    target_gpu_device: Option<&str>,
+    supports_codec: impl Fn(AdapterLuid) -> bool,
+) -> Option<DecodeAdapterPlan> {
+    let hardware: Vec<&HardwareAdapterInfo> = adapters
+        .iter()
+        .filter(|adapter| adapter.is_hardware())
+        .collect();
+    let default_luid = hardware.first()?.luid;
+    let present_luid = resolve_target_adapter_luid(target_gpu_device, adapters, default_luid);
+    if supports_codec(present_luid) {
+        return Some(DecodeAdapterPlan {
+            decode_luid: present_luid,
+            present_luid,
+        });
+    }
+    let mut remaining: Vec<&HardwareAdapterInfo> = hardware
+        .into_iter()
+        .filter(|adapter| adapter.luid != present_luid)
+        .collect();
+    remaining.sort_by_key(|adapter| std::cmp::Reverse(adapter.dedicated_video_memory));
+    let decode = remaining
+        .into_iter()
+        .find(|adapter| supports_codec(adapter.luid))?;
+    Some(DecodeAdapterPlan {
+        decode_luid: decode.luid,
+        present_luid,
+    })
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) use d3d::*;
 
@@ -107,12 +205,13 @@ mod d3d {
     use std::{
         cell::{Cell, RefCell},
         mem::ManuallyDrop,
+        os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
         time::{Duration, Instant},
     };
     use tungstn_media::{ScreenShareSource, VideoResolution};
     use windows::{
         Win32::{
-            Foundation::{HMODULE, HWND, RECT, S_FALSE, S_OK},
+            Foundation::{HANDLE, HMODULE, HWND, RECT, S_FALSE, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT},
             Graphics::{
                 Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN},
                 Direct3D11::*,
@@ -122,9 +221,95 @@ mod d3d {
                 },
                 Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow},
             },
+            System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject},
         },
-        core::Interface,
+        core::{GUID, Interface},
     };
+
+    const D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0: GUID =
+        GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a);
+    const D3D11_DECODER_PROFILE_H264_VLD_NOFGT: GUID =
+        GUID::from_u128(0x1b81be68_a0c7_11d3_b984_00c04f2e73c5);
+    const D3D11_DECODER_PROFILE_HEVC_VLD_MAIN: GUID =
+        GUID::from_u128(0x5b11d51b_2f4c_4452_bcc3_09f2a1160cc0);
+    const D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0: GUID =
+        GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e);
+
+    fn d3d11va_profile_guid(codec: &str) -> Option<GUID> {
+        match codec {
+            "av1" => Some(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0),
+            "h264" => Some(D3D11_DECODER_PROFILE_H264_VLD_NOFGT),
+            "hevc" => Some(D3D11_DECODER_PROFILE_HEVC_VLD_MAIN),
+            "vp9" => Some(D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0),
+            _ => None,
+        }
+    }
+
+    fn video_device_supports_profile_nv12(
+        video_device: &ID3D11VideoDevice,
+        profiles: &[GUID],
+        profile: GUID,
+    ) -> Result<bool, WindowsVideoError> {
+        if !profiles.contains(&profile) {
+            return Ok(false);
+        }
+        // SAFETY: owned `ID3D11VideoDevice`; `profile` is a valid decoder profile GUID.
+        let supported =
+            unsafe { video_device.CheckVideoDecoderFormat(&profile, DXGI_FORMAT_NV12)? };
+        Ok(supported.as_bool())
+    }
+
+    fn enumerate_decoder_profiles(
+        video_device: &ID3D11VideoDevice,
+    ) -> Result<Vec<GUID>, WindowsVideoError> {
+        // SAFETY: owned `ID3D11VideoDevice`; read-only capability query bounded to 256 entries.
+        let count = unsafe { video_device.GetVideoDecoderProfileCount() }.min(256);
+        let mut profiles = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            // SAFETY: `index < count` returned by `GetVideoDecoderProfileCount`.
+            let guid = unsafe { video_device.GetVideoDecoderProfile(index)? };
+            profiles.push(guid);
+        }
+        Ok(profiles)
+    }
+
+    /// Probes whether the hardware DXGI adapter identified by `luid` advertises D3D11VA NV12
+    /// hardware decoding for `codec` (`"av1" | "h264" | "hevc" | "vp9"`).
+    pub(crate) fn probe_d3d11va_decoder_support(
+        luid: AdapterLuid,
+        codec: &str,
+    ) -> Result<bool, WindowsVideoError> {
+        let Some(profile) = d3d11va_profile_guid(codec) else {
+            return Ok(false);
+        };
+        let gpu = Gpu::new_for_luid(luid)?;
+        let video_device: ID3D11VideoDevice = gpu.device.cast()?;
+        let profiles = enumerate_decoder_profiles(&video_device)?;
+        video_device_supports_profile_nv12(&video_device, &profiles, profile)
+    }
+
+    /// Probes all Tungstn-supported D3D11VA NV12 codecs on `luid` using a single D3D11 device.
+    pub(crate) fn probe_d3d11va_supported_codecs(
+        luid: AdapterLuid,
+    ) -> Result<Vec<String>, WindowsVideoError> {
+        let gpu = Gpu::new_for_luid(luid)?;
+        let video_device: ID3D11VideoDevice = gpu.device.cast()?;
+        let profiles = enumerate_decoder_profiles(&video_device)?;
+        let mut supported = Vec::new();
+        for (codec, profile) in [
+            ("av1", D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0),
+            ("h264", D3D11_DECODER_PROFILE_H264_VLD_NOFGT),
+            ("hevc", D3D11_DECODER_PROFILE_HEVC_VLD_MAIN),
+            ("vp9", D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0),
+        ] {
+            if video_device_supports_profile_nv12(&video_device, &profiles, profile)
+                .unwrap_or(false)
+            {
+                supported.push(codec.to_owned());
+            }
+        }
+        Ok(supported)
+    }
 
     const _: () = assert!(DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == DXGI_ADAPTER_FLAG_SOFTWARE_BIT);
 
@@ -242,14 +427,99 @@ mod d3d {
         }
     }
 
+    /// Interrupt-driven D3D11.4 GPU fence waiter (zero CPU polling, zero 15.6 ms Windows timer
+    /// quantization). Maintains two manual-reset Win32 events indexed by `target & 1` so up to
+    /// two consecutive in-flight fences on the same GPU can each be awaited independently without
+    /// clobbering each other's readiness. Field order ensures child `fence` releases before
+    /// `context4`.
+    struct FenceWait {
+        fence: ID3D11Fence,
+        context4: ID3D11DeviceContext4,
+        events: [OwnedHandle; 2],
+        value: Cell<u64>,
+    }
+
+    impl FenceWait {
+        fn try_new(device: &ID3D11Device, context: &ID3D11DeviceContext) -> Option<Self> {
+            let device5: ID3D11Device5 = device.cast().ok()?;
+            let context4: ID3D11DeviceContext4 = context.cast().ok()?;
+            let mut fence: Option<ID3D11Fence> = None;
+            // SAFETY: owned D3D11.4 device creating a private non-shared fence initialized to 0.
+            unsafe {
+                device5
+                    .CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut fence)
+                    .ok()?;
+            }
+            let fence = fence?;
+            let create_event = || -> Option<OwnedHandle> {
+                // SAFETY: creates a private manual-reset Win32 event handle owned by `OwnedHandle`.
+                let raw = unsafe { CreateEventW(None, true, false, None).ok()? };
+                if raw.is_invalid() {
+                    return None;
+                }
+                // SAFETY: `raw` is a freshly created valid Win32 event handle.
+                Some(unsafe { OwnedHandle::from_raw_handle(raw.0) })
+            };
+            let events = [create_event()?, create_event()?];
+            Some(Self {
+                fence,
+                context4,
+                events,
+                value: Cell::new(0),
+            })
+        }
+
+        fn begin(&self, context: &ID3D11DeviceContext) -> Result<u64, WindowsVideoError> {
+            let next = self.value.get().wrapping_add(1).max(1);
+            self.value.set(next);
+            let event = HANDLE(self.events[(next as usize) & 1].as_raw_handle());
+            // SAFETY: serialized immediate context; `ResetEvent` clears this parity slot's prior
+            // signal before `Signal` + `SetEventOnCompletion` arms it for `next`.
+            unsafe {
+                let _ = ResetEvent(event);
+                self.context4.Signal(&self.fence, next)?;
+                context.Flush();
+                self.fence.SetEventOnCompletion(next, event)?;
+            }
+            Ok(next)
+        }
+
+        fn is_complete(&self, target: u64) -> bool {
+            // SAFETY: `self.fence` is a live owned `ID3D11Fence`.
+            unsafe { self.fence.GetCompletedValue() >= target }
+        }
+
+        fn wait_target(&self, target: u64) -> Result<(), WindowsVideoError> {
+            if self.is_complete(target) {
+                return Ok(());
+            }
+            let event = HANDLE(self.events[(target as usize) & 1].as_raw_handle());
+            // SAFETY: `event` was armed via `SetEventOnCompletion(target, event)` in `begin()`.
+            let status = unsafe { WaitForSingleObject(event, 250) };
+            if status == WAIT_OBJECT_0 {
+                return Ok(());
+            }
+            if status == WAIT_TIMEOUT {
+                return Err(WindowsVideoError::Timeout);
+            }
+            Err(WindowsVideoError::EncoderUnavailable)
+        }
+
+        fn event_handle(&self, target: u64) -> BorrowedHandle<'_> {
+            self.events[(target as usize) & 1].as_handle()
+        }
+    }
+
     pub(crate) struct Gpu {
+        // Drop child query/fence objects BEFORE `context` and `device`.
+        fence_wait: Option<FenceWait>,
+        event_query: RefCell<Option<ID3D11Query>>,
         pub device: ID3D11Device,
         pub context: ID3D11DeviceContext,
         pub luid: String,
         luid_raw: AdapterLuid,
         vendor_id: u32,
         description: String,
-        event_query: RefCell<Option<ID3D11Query>>,
     }
 
     impl Gpu {
@@ -336,14 +606,16 @@ mod d3d {
             let luid_raw = AdapterLuid::from_win32(desc.AdapterLuid);
             let luid = luid_raw.to_hex();
             let description = decode_wide_z(&desc.Description);
+            let fence_wait = FenceWait::try_new(&device, &context);
             Ok(Self {
+                fence_wait,
+                event_query: RefCell::new(None),
                 device,
                 context,
                 luid,
                 luid_raw,
                 vendor_id: desc.VendorId,
                 description,
-                event_query: RefCell::new(None),
             })
         }
 
@@ -355,7 +627,7 @@ mod d3d {
             self.luid_raw
         }
 
-        pub fn description(&self) -> &str {
+        pub(crate) fn description(&self) -> &str {
             &self.description
         }
 
@@ -436,7 +708,39 @@ mod d3d {
             }
         }
 
+        /// Signals a D3D11.4 completion fence on the immediate context without blocking, arming
+        /// [`Self::fence_event`] for asynchronous completion. Returns `None` on legacy WDDM 1.x
+        /// devices without `ID3D11Fence`.
+        pub(crate) fn begin_fence(&self) -> Result<Option<u64>, WindowsVideoError> {
+            match &self.fence_wait {
+                Some(fence_wait) => Ok(Some(fence_wait.begin(&self.context)?)),
+                None => Ok(None),
+            }
+        }
+
+        pub(crate) fn is_fence_complete(&self, target: u64) -> bool {
+            self.fence_wait
+                .as_ref()
+                .is_none_or(|fence_wait| fence_wait.is_complete(target))
+        }
+
+        pub(crate) fn wait_fence(&self, target: u64) -> Result<(), WindowsVideoError> {
+            if let Some(fence_wait) = &self.fence_wait {
+                return fence_wait.wait_target(target);
+            }
+            Ok(())
+        }
+
+        pub(crate) fn fence_event(&self, target: u64) -> Option<BorrowedHandle<'_>> {
+            self.fence_wait
+                .as_ref()
+                .map(|fence_wait| fence_wait.event_handle(target))
+        }
+
         pub fn wait(&self) -> Result<(), WindowsVideoError> {
+            if let Some(target) = self.begin_fence()? {
+                return self.wait_fence(target);
+            }
             let query = if let Some(reused) = self.event_query.borrow_mut().take() {
                 reused
             } else {
@@ -447,17 +751,24 @@ mod d3d {
                 self.context.End(&query);
                 self.context.Flush();
             }
-            let deadline = Instant::now() + Duration::from_millis(250);
+            let started = Instant::now();
+            let spin_until = started + Duration::from_millis(2);
+            let deadline = started + Duration::from_millis(250);
             loop {
                 if self.poll_event_query(&query)? {
                     *self.event_query.borrow_mut() = Some(query);
                     return Ok(());
                 }
-                if Instant::now() >= deadline {
+                let now = Instant::now();
+                if now >= deadline {
                     // Leave event_query empty so an unfinished query is never reused.
                     return Err(WindowsVideoError::Timeout);
                 }
-                std::thread::sleep(Duration::from_millis(1));
+                if now < spin_until {
+                    std::thread::yield_now();
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
             }
         }
     }
@@ -480,6 +791,21 @@ mod d3d {
         pub(crate) fn new(
             gpu: &Gpu,
             input_size: VideoResolution,
+            output_size: VideoResolution,
+        ) -> Result<Self, WindowsVideoError> {
+            let input_rect = RECT {
+                left: 0,
+                top: 0,
+                right: input_size.width() as i32,
+                bottom: input_size.height() as i32,
+            };
+            Self::new_with_source_rect(gpu, input_size, input_rect, output_size)
+        }
+
+        pub(crate) fn new_with_source_rect(
+            gpu: &Gpu,
+            input_size: VideoResolution,
+            source_rect: RECT,
             output_size: VideoResolution,
         ) -> Result<Self, WindowsVideoError> {
             let video_device: ID3D11VideoDevice = gpu.device.cast()?;
@@ -507,12 +833,6 @@ mod d3d {
             };
             // SAFETY: the enumerator owns the validated processor capabilities for this device.
             let processor = unsafe { video_device.CreateVideoProcessor(&enumerator, 0)? };
-            let input_rect = RECT {
-                left: 0,
-                top: 0,
-                right: input_size.width() as i32,
-                bottom: input_size.height() as i32,
-            };
             let output_rect = RECT {
                 left: 0,
                 top: 0,
@@ -532,7 +852,7 @@ mod d3d {
                     &processor,
                     0,
                     true,
-                    Some(&input_rect),
+                    Some(&source_rect),
                 );
                 video_context.VideoProcessorSetStreamDestRect(
                     &processor,
@@ -585,7 +905,7 @@ mod d3d {
             output_view.ok_or(WindowsVideoError::EncoderUnavailable)
         }
 
-        fn blit(
+        pub(crate) fn blit(
             &self,
             gpu: &Gpu,
             input: &ID3D11Texture2D,
@@ -1099,6 +1419,81 @@ mod tests {
         let second = adapter(21, NVIDIA_VENDOR_ID, 12, 0, "NVIDIA RTX 4070 #2");
         let adapters = vec![first.clone(), second];
         assert_eq!(select_nvidia_adapter(&adapters, None), Some(first));
+    }
+
+    #[test]
+    fn select_decode_adapter_plan_prefers_same_adapter_and_falls_back_to_optimus_dgpu() {
+        let mut amd_igpu = adapter(1, 0x1002, 1, 0, "AMD Radeon(TM) Graphics");
+        amd_igpu.device_id = 0x1638;
+        let mut intel_igpu = adapter(2, 0x8086, 2, 0, "Intel Iris Xe");
+        intel_igpu.device_id = 0x9a49;
+        let mut rtx_3060 = adapter(3, NVIDIA_VENDOR_ID, 6, 0, "NVIDIA GeForce RTX 3060 Laptop");
+        rtx_3060.device_id = 0x2520;
+        let ms_sw = adapter(
+            4,
+            MICROSOFT_VENDOR_ID,
+            0,
+            DXGI_ADAPTER_FLAG_SOFTWARE_BIT,
+            "Microsoft Basic Render Driver",
+        );
+        let adapters = vec![
+            ms_sw.clone(),
+            amd_igpu.clone(),
+            intel_igpu.clone(),
+            rtx_3060.clone(),
+        ];
+
+        // Tier 0: Electron on AMD iGPU, codec (e.g. H.264) supported on AMD -> same adapter.
+        let same = select_decode_adapter_plan(&adapters, Some("pci:1002:1638"), |luid| {
+            luid == amd_igpu.luid || luid == rtx_3060.luid
+        })
+        .expect("Tier 0 plan");
+        assert_eq!(
+            same,
+            DecodeAdapterPlan {
+                decode_luid: amd_igpu.luid,
+                present_luid: amd_igpu.luid,
+            }
+        );
+        assert!(!same.is_cross_adapter());
+
+        // Tier 1B Optimus: Electron on AMD iGPU, AV1 supported on both Intel (2 GB) and RTX 3060 (6 GB).
+        // Must pick RTX 3060 (highest dedicated VRAM) for decode and AMD iGPU for present.
+        let optimus = select_decode_adapter_plan(&adapters, Some("pci:1002:1638"), |luid| {
+            luid == intel_igpu.luid || luid == rtx_3060.luid
+        })
+        .expect("Optimus plan");
+        assert_eq!(
+            optimus,
+            DecodeAdapterPlan {
+                decode_luid: rtx_3060.luid,
+                present_luid: amd_igpu.luid,
+            }
+        );
+        assert!(optimus.is_cross_adapter());
+
+        // Default adapter fallback when target_gpu_device is absent -> first hardware adapter (AMD, skipping ms_sw).
+        let default_present =
+            select_decode_adapter_plan(&adapters, None, |luid| luid == rtx_3060.luid)
+                .expect("default fallback plan");
+        assert_eq!(default_present.present_luid, amd_igpu.luid);
+        assert_eq!(default_present.decode_luid, rtx_3060.luid);
+        assert!(default_present.is_cross_adapter());
+
+        // MUXed / dGPU Electron: target is RTX 3060 and RTX 3060 supports AV1 -> Tier 0 same adapter.
+        let dgpu = select_decode_adapter_plan(&adapters, Some("PCI:10DE:2520"), |luid| {
+            luid == rtx_3060.luid
+        })
+        .expect("dGPU Tier 0 plan");
+        assert_eq!(dgpu.decode_luid, rtx_3060.luid);
+        assert_eq!(dgpu.present_luid, rtx_3060.luid);
+        assert!(!dgpu.is_cross_adapter());
+
+        // No hardware adapter supports the codec -> None.
+        assert_eq!(select_decode_adapter_plan(&adapters, None, |_| false), None);
+
+        // Software-only adapter list -> None.
+        assert_eq!(select_decode_adapter_plan(&[ms_sw], None, |_| true), None);
     }
 }
 

@@ -100,7 +100,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     };
-    send(Operation::Configure)?;
+    send(Operation::Configure {
+        codec: "h264".into(),
+        target_gpu_device: None,
+    })?;
     if !matches!(receive()?.event, Event::Configured { .. }) {
         return Err("decoder initialization failed".into());
     }
@@ -133,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let owned = pipe.duplicate_texture(texture.nt_handle)?;
         texture.nt_handle = owned.as_raw_handle() as usize as u64;
         electron.send(&frame)?;
-        if !matches!(receive()?.event, Event::Complete) {
+        if !matches!(receive()?.event, Event::Accepted) {
             return Err("missing input acknowledgment".into());
         }
         let deadline = Instant::now() + Duration::from_secs(4);

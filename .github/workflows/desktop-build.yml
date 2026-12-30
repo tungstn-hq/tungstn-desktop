@@ -446,6 +446,13 @@ jobs:
           path: target/native-video-ffmpeg-macos
           key: ${{ matrix.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('.xcode-version', 'desktop/scripts/build-macos-ffmpeg.py', 'patches/ffmpeg-8.1.4-videotoolbox-encoder.patch') }}
 
+      - name: Cache Windows FFmpeg build
+        if: runner.os == 'Windows' && needs.plan.outputs.release != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg-windows
+          key: ${{ matrix.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-windows-ffmpeg.py', 'desktop/scripts/stage-windows-video.mjs') }}
+
       - name: Cache macOS image tools
         if: runner.os == 'macOS' && needs.plan.outputs.release != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -467,6 +474,10 @@ jobs:
       - name: Build private macOS FFmpeg for feature checks
         if: runner.os == 'macOS'
         run: python3 desktop/scripts/build-macos-ffmpeg.py
+
+      - name: Build private Windows FFmpeg
+        if: runner.os == 'Windows'
+        run: python desktop/scripts/build-windows-ffmpeg.py
 
       - name: Stage pinned image preparation tools
         run: python3 desktop/scripts/stage-image-tools.py
@@ -527,15 +538,17 @@ jobs:
 
       - name: Run Windows platform tests
         if: runner.os == 'Windows'
-        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-windows -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presentation-protocol -p tungstn-media-presenter-node -p tungstn-nvenc -p tungstn-video-windows -p tungstn-audio-windows -p tungstn-video-worker --all-features --locked
+        run: cargo test -p tungstn-node -p tungstn-system-helper -p tungstn-global-shortcuts-windows -p tungstn-media -p tungstn-media-worker-protocol -p tungstn-media-presentation-protocol -p tungstn-media-presenter-node -p tungstn-nvenc -p tungstn-video-windows -p tungstn-audio-windows -p tungstn-video-worker -p tungstn-video-decode-worker --all-features --locked
 
       - name: Exercise Windows video worker and presenter startup
         if: runner.os == 'Windows'
         run: |
-          cargo build -p tungstn-media-presenter-node --all-features --locked
+          cargo build -p tungstn-media-presenter-node -p tungstn-video-decode-worker --all-features --locked
           cargo build -p tungstn-media-presentation-protocol --example windows_presentation_fixture --all-features --locked
+          node desktop/scripts/stage-windows-video.mjs
           node desktop/scripts/stage-media-presenter.mjs
           node desktop/scripts/check-windows-presenter.cjs target/debug/tungstn-media-presenter.node target/debug/examples/windows_presentation_fixture.exe
+          node desktop/scripts/check-windows-video-package.cjs --decode-only target/debug
 
   frontend_checks:
     name: Frontend checks
@@ -686,7 +699,7 @@ jobs:
             target/release/tungstn-sharp-audit.so
             target/release/native-video-ffmpeg
             target/release/image-tools
-          key: ${{ runner.os }}-${{ runner.arch }}-sidecars-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.xcode-version', '.cargo/config.toml', 'crates/**/Cargo.toml', 'crates/**/build.rs', 'crates/**/src/**', 'desktop/electron/native/linux-sharp-audit.c', 'desktop/scripts/install-linux-ci-deps.sh', 'desktop/scripts/build-linux-ffmpeg.py', 'desktop/scripts/build-linux-sharp-audit.mjs', 'desktop/scripts/build-macos-ffmpeg.py', 'desktop/scripts/stage-image-tools.py', 'LICENSES/exiv2/**', 'patches/**', 'desktop/scripts/stage-linux-video.mjs', 'desktop/scripts/stage-macos-video.mjs', 'desktop/scripts/stage-media-presenter.mjs', 'desktop/scripts/macos-codesign-identity.mjs', 'desktop/shared/desktop-release.cjs') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-sidecars-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.xcode-version', '.cargo/config.toml', 'crates/**/Cargo.toml', 'crates/**/build.rs', 'crates/**/src/**', 'desktop/electron/native/linux-sharp-audit.c', 'desktop/scripts/install-linux-ci-deps.sh', 'desktop/scripts/build-linux-ffmpeg.py', 'desktop/scripts/build-linux-sharp-audit.mjs', 'desktop/scripts/build-macos-ffmpeg.py', 'desktop/scripts/build-windows-ffmpeg.py', 'desktop/scripts/stage-image-tools.py', 'LICENSES/exiv2/**', 'patches/**', 'desktop/scripts/stage-linux-video.mjs', 'desktop/scripts/stage-macos-video.mjs', 'desktop/scripts/stage-windows-video.mjs', 'desktop/scripts/stage-media-presenter.mjs', 'desktop/scripts/macos-codesign-identity.mjs', 'desktop/shared/desktop-release.cjs') }}
 
       - name: Cache Rust build
         if: needs.plan.outputs.release != 'true' && steps.sidecar-cache-lookup.outputs.cache-hit != 'true'
@@ -739,6 +752,13 @@ jobs:
           path: target/native-video-ffmpeg
           key: linux-ubuntu-24.04-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-linux-ffmpeg.py', 'patches/ffmpeg-8.1.4-cuda-drm-lifetimes.patch') }}
 
+      - name: Cache Windows FFmpeg build
+        if: runner.os == 'Windows' && needs.plan.outputs.release != 'true' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native-video-ffmpeg-windows
+          key: ${{ matrix.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('desktop/scripts/build-windows-ffmpeg.py', 'desktop/scripts/stage-windows-video.mjs') }}
+
       - name: Restore cached macOS image tools
         id: macos-image-tools-cache
         if: needs.plan.outputs.release != 'true' && runner.os == 'macOS' && steps.sidecar-cache.outputs.cache-hit != 'true'
@@ -761,6 +781,14 @@ jobs:
           path: target/image-tools-downloads
           key: ${{ runner.os }}-${{ runner.arch }}-image-tools-downloads-${{ hashFiles('desktop/scripts/stage-image-tools.py') }}
 
+      - name: Build private Windows FFmpeg
+        if: runner.os == 'Windows' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        run: python desktop/scripts/build-windows-ffmpeg.py
+
+      - name: Stage private Windows FFmpeg
+        if: runner.os == 'Windows' && steps.sidecar-cache.outputs.cache-hit != 'true'
+        run: node desktop/scripts/stage-windows-video.mjs --release
+
       - name: Build sidecars
         run: cargo xtask build-sidecars
         env:
@@ -776,6 +804,10 @@ jobs:
       - name: Audit Linux media runtime
         if: runner.os == 'Linux'
         run: python3 desktop/scripts/audit-linux-video.py
+
+      - name: Audit Windows decode worker runtime
+        if: runner.os == 'Windows'
+        run: node desktop/scripts/check-windows-video-package.cjs --decode-only target/release
 
       - name: Stage sidecar binaries
         run: |
@@ -967,6 +999,10 @@ jobs:
         run: |
           python3 desktop/scripts/test-linux-video-surfaces.py
           python3 desktop/scripts/audit-linux-video.py
+
+      - name: Qualify Windows release sidecars
+        if: needs.plan.outputs.release == 'true' && runner.os == 'Windows'
+        run: node desktop/scripts/check-windows-video-package.cjs --decode-only target/release
 
       - name: Build and package
         run: cargo xtask ${{ matrix.xtask_cmd }}

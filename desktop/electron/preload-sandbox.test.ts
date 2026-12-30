@@ -340,4 +340,106 @@ describe("sandboxed preload", () => {
       listener,
     );
   });
+
+  it("passes plain Uint8Array directly and wraps Uint8Array subclasses with exact byteOffset into VideoFrame without copying", async () => {
+    const capturedBuffers: Uint8Array[] = [];
+    class FakeVideoFrame {
+      constructor(data: Uint8Array) {
+        capturedBuffers.push(data);
+      }
+      clone() {
+        return this;
+      }
+      close() {}
+    }
+
+    await loadPreloadModule();
+    vi.stubGlobal("VideoFrame", FakeVideoFrame);
+    const fromSpy = vi.spyOn(Uint8Array, "from");
+
+    const receivedFrames: NativeVideoFrameMetadata[] = [];
+    electronMock.exposedApi?.onNativeVideoFrame?.(async (_texture, metadata) => {
+      receivedFrames.push(metadata);
+    });
+
+    const cpuHandler = electronMock.ipcListeners.get("native-video-cpu-frame");
+    expect(cpuHandler).toBeDefined();
+
+    // 1. Plain Uint8Array passes straight through without copying.
+    const plainPixels = new Uint8Array([10, 20, 30, 40, 128, 129]);
+    await cpuHandler!(
+      {},
+      {
+        metadata: sampleMetadata({
+          formatNamespace: "cpu",
+          frameId: "1:10",
+          preparationPath: "cpu-frame",
+          zeroCpuReadback: false,
+        }),
+        pixels: plainPixels,
+        width: 2,
+        height: 2,
+      },
+    );
+
+    // 2. Uint8Array subclass with non-zero byteOffset wraps the exact underlying slice without copying.
+    class SubUint8Array extends Uint8Array {}
+    const backing = new ArrayBuffer(16);
+    new Uint8Array(backing).set([0, 0, 0, 0, 51, 52, 53, 54, 130, 131, 0, 0, 0, 0, 0, 0]);
+    const subPixels = new SubUint8Array(backing, 4, 6);
+    await cpuHandler!(
+      {},
+      {
+        metadata: sampleMetadata({
+          formatNamespace: "cpu",
+          frameId: "1:11",
+          preparationPath: "cpu-frame",
+          zeroCpuReadback: false,
+        }),
+        pixels: subPixels,
+        width: 2,
+        height: 2,
+      },
+    );
+
+    // 3. Node Buffer slice (real Electron IPC subclass with non-zero byteOffset) wraps cleanly.
+    const pool = Buffer.from([9, 9, 61, 62, 63, 64, 140, 141, 9, 9]);
+    const bufferSlice = pool.subarray(2, 8);
+    await cpuHandler!(
+      {},
+      {
+        metadata: sampleMetadata({
+          formatNamespace: "cpu",
+          frameId: "1:12",
+          preparationPath: "cpu-readback",
+          zeroCpuReadback: false,
+        }),
+        pixels: bufferSlice,
+        width: 2,
+        height: 2,
+      },
+    );
+
+    expect(fromSpy).not.toHaveBeenCalled();
+    expect(receivedFrames).toHaveLength(3);
+    expect(capturedBuffers).toHaveLength(3);
+
+    expect(capturedBuffers[0]).toBe(plainPixels);
+    expect(capturedBuffers[0].constructor).toBe(Uint8Array);
+    expect(Array.from(capturedBuffers[0])).toEqual([10, 20, 30, 40, 128, 129]);
+
+    expect(capturedBuffers[1]).not.toBe(subPixels);
+    expect(capturedBuffers[1].constructor).toBe(Uint8Array);
+    expect(capturedBuffers[1].buffer).toBe(backing);
+    expect(capturedBuffers[1].byteOffset).toBe(4);
+    expect(capturedBuffers[1].byteLength).toBe(6);
+    expect(Array.from(capturedBuffers[1])).toEqual([51, 52, 53, 54, 130, 131]);
+
+    expect(capturedBuffers[2]).not.toBe(bufferSlice);
+    expect(capturedBuffers[2].constructor).toBe(Uint8Array);
+    expect(capturedBuffers[2].buffer).toBe(bufferSlice.buffer);
+    expect(capturedBuffers[2].byteOffset).toBe(bufferSlice.byteOffset);
+    expect(capturedBuffers[2].byteLength).toBe(6);
+    expect(Array.from(capturedBuffers[2])).toEqual([61, 62, 63, 64, 140, 141]);
+  });
 });

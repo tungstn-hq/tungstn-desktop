@@ -155,16 +155,84 @@ function isCpuFrame(frame: NativePresentationFrame): boolean {
     && (frame.preparationPath === "cpu-frame" || frame.preparationPath === "cpu-readback");
 }
 
+const MICROSOFT_VENDOR_ID = 0x1414;
+const SOFTWARE_RENDERER_PATTERN = /swiftshader|basic render driver|llvmpipe|softpipe|subzero|\bwarp\b/i;
+
+function formatPciDeviceIdentity(device: Record<string, unknown>): string | undefined {
+  if (
+    typeof device.vendorId !== "number"
+    || typeof device.deviceId !== "number"
+    || !Number.isInteger(device.vendorId)
+    || !Number.isInteger(device.deviceId)
+    || device.vendorId <= 0
+    || device.vendorId > 0xffff
+    || device.deviceId < 0
+    || device.deviceId > 0xffff
+  ) {
+    return undefined;
+  }
+  return `pci:${device.vendorId.toString(16).padStart(4, "0")}:${device.deviceId.toString(16).padStart(4, "0")}`;
+}
+
 /** Chromium sometimes withholds the device identity. Ambiguous/missing data stays unknown. */
 export function activeGpuIdentity(info: unknown): string | undefined {
-  if (!info || typeof info !== "object" || !("gpuDevice" in info) || !Array.isArray(info.gpuDevice)) return undefined;
-  const active = info.gpuDevice.filter((device: unknown) =>
-    device !== null && typeof device === "object" && "active" in device && device.active === true,
+  if (!info || typeof info !== "object" || !("gpuDevice" in info) || !Array.isArray(info.gpuDevice)) {
+    return undefined;
+  }
+  const devices = info.gpuDevice.filter(
+    (device: unknown): device is Record<string, unknown> => device !== null && typeof device === "object",
   );
-  if (active.length !== 1) return undefined;
-  const device = active[0] as Record<string, unknown>;
-  if (typeof device.vendorId !== "number" || typeof device.deviceId !== "number"
-    || !Number.isInteger(device.vendorId) || !Number.isInteger(device.deviceId)
-    || device.vendorId <= 0 || device.vendorId > 0xffff || device.deviceId < 0 || device.deviceId > 0xffff) return undefined;
-  return `pci:${device.vendorId.toString(16).padStart(4, "0")}:${device.deviceId.toString(16).padStart(4, "0")}`;
+  const active = devices.filter((device) => device.active === true);
+  if (active.length === 1) {
+    const first = active[0];
+    return first ? formatPciDeviceIdentity(first) : undefined;
+  }
+  if (active.length > 1) return undefined;
+
+  // Fallback when Chromium omits `active: true` (e.g. partial Windows Optimus GPUInfo):
+  // cross-reference ANGLE's active `auxAttributes.glRenderer` against hardware `gpuDevice` entries.
+  // Never guess when renderer telemetry is missing, software-backed, or matches multiple GPUs.
+  const aux = "auxAttributes" in info && info.auxAttributes !== null && typeof info.auxAttributes === "object"
+    ? (info.auxAttributes as Record<string, unknown>)
+    : undefined;
+  const glRenderer = typeof aux?.glRenderer === "string" ? aux.glRenderer.trim() : "";
+  if (!glRenderer || SOFTWARE_RENDERER_PATTERN.test(glRenderer)) return undefined;
+
+  const hardware = devices.filter(
+    (device) => formatPciDeviceIdentity(device) !== undefined && device.vendorId !== MICROSOFT_VENDOR_ID,
+  );
+  if (hardware.length === 0) return undefined;
+
+  const lowerRenderer = glRenderer.toLowerCase();
+  const hexIds = new Set<number>();
+  for (const match of glRenderer.matchAll(/\(0x([0-9a-f]{4,8})\)/gi)) {
+    const hex = match[1];
+    if (!hex) continue;
+    const parsed = Number.parseInt(hex, 16);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 0xffff) {
+      hexIds.add(parsed);
+    }
+  }
+  if (hexIds.size > 1) return undefined;
+  if (hexIds.size === 1) {
+    const [targetDeviceId] = hexIds;
+    let matched = hardware.filter((device) => device.deviceId === targetDeviceId);
+    if (matched.length > 1) {
+      matched = matched.filter(
+        (device) => typeof device.deviceString === "string"
+          && device.deviceString.trim().length >= 4
+          && lowerRenderer.includes(device.deviceString.trim().toLowerCase()),
+      );
+    }
+    const single = matched.length === 1 ? matched[0] : undefined;
+    return single ? formatPciDeviceIdentity(single) : undefined;
+  }
+
+  const byName = hardware.filter(
+    (device) => typeof device.deviceString === "string"
+      && device.deviceString.trim().length >= 4
+      && lowerRenderer.includes(device.deviceString.trim().toLowerCase()),
+  );
+  const single = byName.length === 1 ? byName[0] : undefined;
+  return single ? formatPciDeviceIdentity(single) : undefined;
 }

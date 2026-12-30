@@ -333,7 +333,9 @@ ipcRenderer.on("native-video-cpu-frame", async (_event, value: unknown) => {
       || pixels.byteLength !== width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2)
       || metadata.zeroCpuReadback
       || (metadata.preparationPath !== "cpu-frame" && metadata.preparationPath !== "cpu-readback")) return;
-    const bytes = Uint8Array.from(pixels);
+    const bytes = pixels.constructor === Uint8Array
+      ? pixels
+      : new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
     frame = new VideoFrame(bytes, {
       format: "I420", codedWidth: width, codedHeight: height,
       timestamp: metadata.webrtcRenderDeadlineUs, visibleRect: payload.visibleRect,

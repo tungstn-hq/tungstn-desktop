@@ -31,7 +31,7 @@ impl DecoderTelemetry {
         let name = format!(
             "{} worker #{id}",
             if cfg!(target_os = "windows") {
-                "MF D3D11"
+                "Windows D3D11"
             } else {
                 "FFmpeg"
             }
@@ -89,11 +89,15 @@ impl DecoderTelemetry {
 }
 
 pub(super) fn decoder_snapshot(name: &str) -> Option<VideoDecoderDiagnostics> {
-    let telemetry = registry()
+    let entries = registry()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(name)?
-        .upgrade()?;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let telemetry = entries.get(name).and_then(Weak::upgrade).or_else(|| {
+        let fallback_key = name
+            .split_once(" (fallback from: ")
+            .and_then(|(_, rest)| rest.strip_suffix(')'))?;
+        entries.get(fallback_key)?.upgrade()
+    })?;
     let snapshot = telemetry
         .data
         .lock()

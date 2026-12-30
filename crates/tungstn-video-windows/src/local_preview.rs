@@ -11,7 +11,9 @@
 //! - Never calls `gpu.wait()` or blocks on staging/packer/pipe on the WGC+NVENC capture thread.
 //! - Never propagates preview errors out of capture or poisons the hardware encoder.
 
-use crate::gpu::{AdapterLuid, HardwareAdapterInfo};
+use crate::gpu::{AdapterLuid, resolve_target_adapter_luid};
+#[cfg(test)]
+use crate::gpu::{HardwareAdapterInfo, parse_pci_device_id};
 use tungstn_media::VideoResolution;
 use tungstn_media_presentation_protocol::windows::i420_size;
 
@@ -134,54 +136,6 @@ pub(crate) fn parse_preview_mode_override(raw: Option<&str>) -> PreviewModeOverr
             PreviewModeOverride::Auto
         }
     }
-}
-
-/// Parses a case-insensitive `pci:VVVV:DDDD` GPU identifier into `(vendor_id, device_id)`.
-pub(crate) fn parse_pci_device_id(spec: &str) -> Option<(u32, u32)> {
-    let mut parts = spec.trim().split(':');
-    let prefix = parts.next()?;
-    let vendor_hex = parts.next()?;
-    let device_hex = parts.next()?;
-    if parts.next().is_some()
-        || !prefix.eq_ignore_ascii_case("pci")
-        || !(1..=4).contains(&vendor_hex.len())
-        || !(1..=4).contains(&device_hex.len())
-        || !vendor_hex.bytes().all(|b| b.is_ascii_hexdigit())
-        || !device_hex.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return None;
-    }
-    let vendor_id = u32::from(u16::from_str_radix(vendor_hex, 16).ok()?);
-    let device_id = u32::from(u16::from_str_radix(device_hex, 16).ok()?);
-    if vendor_id == 0 {
-        return None;
-    }
-    Some((vendor_id, device_id))
-}
-
-/// Resolves Electron's presentation adapter LUID by matching `target_gpu_device` (`pci:VVVV:DDDD`,
-/// case-insensitive) against enumerated hardware DXGI adapters **only if** it uniquely matches
-/// exactly one hardware adapter; otherwise falls back to `default_adapter_luid` (DXGI adapter 0).
-pub(crate) fn resolve_target_adapter_luid(
-    target_gpu_device: Option<&str>,
-    adapters: &[HardwareAdapterInfo],
-    default_adapter_luid: AdapterLuid,
-) -> AdapterLuid {
-    let Some((vendor_id, device_id)) = target_gpu_device.and_then(parse_pci_device_id) else {
-        return default_adapter_luid;
-    };
-    let mut matched = None;
-    for adapter in adapters {
-        if adapter.is_hardware() && adapter.vendor_id == vendor_id && adapter.device_id == device_id
-        {
-            if matched.is_some() {
-                // Ambiguous duplicate PCI vendor/device pair: fall back to adapter 0.
-                return default_adapter_luid;
-            }
-            matched = Some(adapter.luid);
-        }
-    }
-    matched.unwrap_or(default_adapter_luid)
 }
 
 /// Chooses the native local-preview tier given the override policy, capture GPU LUID, and target

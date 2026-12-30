@@ -940,28 +940,149 @@ fn copy_pagefile_view(base: *const u8, size: usize) -> io::Result<Vec<u8>> {
     {
         return Err(io::Error::other("invalid pixel mapping range or backing"));
     }
-    // MapViewOfFile returns 64 KiB-aligned allocation-granularity bases; verify 8-byte alignment
-    // explicitly without panicking before performing bulk volatile u64 reads.
-    if base.align_offset(align_of::<u64>()) != 0 {
-        return Err(io::Error::other("unaligned pixel mapping base"));
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::__m128i;
+        // MapViewOfFile returns 64 KiB-aligned allocation-granularity bases; verify 16-byte
+        // alignment explicitly without panicking before performing volatile __m128i reads.
+        if base.align_offset(align_of::<__m128i>()) != 0 {
+            return Err(io::Error::other("unaligned pixel mapping base"));
+        }
+        let mut bytes = Vec::<u8>::with_capacity(size);
+        let dst = bytes.as_mut_ptr();
+        let mut offset = 0_usize;
+
+        let stride_64 = size_of::<__m128i>() * 4;
+        while size - offset >= stride_64 {
+            // SAFETY: `base` is 16-byte aligned and `offset` is a multiple of 64, so each
+            // 16-byte load at `base.add(offset + k * 16)` is 16-byte aligned and lies within
+            // `0..size <= pages.RegionSize` of the validated committed read-only view.
+            // Volatile reads prevent forming a shared Rust slice over peer-accessible memory
+            // (TOCTOU safe). `dst.add(offset..offset + 64)` lies within `bytes`'s uniquely
+            // owned spare capacity of `size` bytes, and `write_unaligned` handles arbitrary
+            // `Vec<u8>` alignment.
+            unsafe {
+                let src = base.add(offset).cast::<__m128i>();
+                let v0 = ptr::read_volatile(src);
+                let v1 = ptr::read_volatile(src.add(1));
+                let v2 = ptr::read_volatile(src.add(2));
+                let v3 = ptr::read_volatile(src.add(3));
+                ptr::write_unaligned(dst.add(offset).cast::<__m128i>(), v0);
+                ptr::write_unaligned(dst.add(offset + 16).cast::<__m128i>(), v1);
+                ptr::write_unaligned(dst.add(offset + 32).cast::<__m128i>(), v2);
+                ptr::write_unaligned(dst.add(offset + 48).cast::<__m128i>(), v3);
+            }
+            offset += stride_64;
+        }
+
+        let stride_16 = size_of::<__m128i>();
+        while size - offset >= stride_16 {
+            // SAFETY: `base` is 16-byte aligned and `offset` is a multiple of 16, so
+            // `base.add(offset)` is 16-byte aligned and within `0..size <= pages.RegionSize`.
+            // Volatile read prevents aliasing UB over peer memory; `dst.add(offset..offset + 16)`
+            // lies within `bytes`'s spare capacity of `size` bytes.
+            unsafe {
+                let v = ptr::read_volatile(base.add(offset).cast::<__m128i>());
+                ptr::write_unaligned(dst.add(offset).cast::<__m128i>(), v);
+            }
+            offset += stride_16;
+        }
+
+        let stride_8 = size_of::<u64>();
+        while size - offset >= stride_8 {
+            // SAFETY: `base` is 16-byte aligned and `offset` is a multiple of 8, so
+            // `base.add(offset)` is 8-byte aligned and within `0..size <= pages.RegionSize`.
+            // Volatile read prevents aliasing UB over peer memory; `dst.add(offset..offset + 8)`
+            // lies within `bytes`'s spare capacity of `size` bytes.
+            unsafe {
+                let word = ptr::read_volatile(base.add(offset).cast::<u64>());
+                ptr::write_unaligned(dst.add(offset).cast::<u64>(), word);
+            }
+            offset += stride_8;
+        }
+
+        while offset < size {
+            // SAFETY: `offset < size <= pages.RegionSize`, so volatile read from
+            // `base.add(offset)` is in-bounds and TOCTOU safe, and `dst.add(offset)` lies
+            // within `bytes`'s spare capacity of `size` bytes.
+            unsafe {
+                let byte = ptr::read_volatile(base.add(offset));
+                ptr::write(dst.add(offset), byte);
+            }
+            offset += 1;
+        }
+
+        debug_assert_eq!(offset, size);
+        // SAFETY: all `0..size` bytes in `bytes`'s spare capacity have been initialized above.
+        unsafe {
+            bytes.set_len(size);
+        }
+        Ok(bytes)
     }
-    let mut bytes = Vec::with_capacity(size);
-    let word_count = size / size_of::<u64>();
-    let words = base.cast::<u64>();
-    for index in 0..word_count {
-        // SAFETY: `base` is 8-byte aligned and each 8-byte word lies within `0..size <=
-        // pages.RegionSize` of the validated committed read-only view. Volatile reads prevent
-        // forming a shared Rust slice over peer-accessible memory (TOCTOU safe).
-        let word = unsafe { ptr::read_volatile(words.add(index)) };
-        bytes.extend_from_slice(&word.to_ne_bytes());
+
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        // MapViewOfFile returns 64 KiB-aligned allocation-granularity bases; verify 8-byte
+        // alignment explicitly without panicking before performing bulk volatile u64 reads.
+        if base.align_offset(align_of::<u64>()) != 0 {
+            return Err(io::Error::other("unaligned pixel mapping base"));
+        }
+        let mut bytes = Vec::<u8>::with_capacity(size);
+        let dst = bytes.as_mut_ptr();
+        let mut offset = 0_usize;
+
+        let stride_32 = size_of::<u64>() * 4;
+        while size - offset >= stride_32 {
+            // SAFETY: `base` is 8-byte aligned and `offset` is a multiple of 32, so each
+            // 8-byte load at `base.add(offset + k * 8)` is 8-byte aligned and lies within
+            // `0..size <= pages.RegionSize`. Volatile reads prevent aliasing UB over peer
+            // memory; `dst.add(offset..offset + 32)` lies within `bytes`'s spare capacity of
+            // `size` bytes, and `write_unaligned` handles arbitrary `Vec<u8>` alignment.
+            unsafe {
+                let src = base.add(offset).cast::<u64>();
+                let w0 = ptr::read_volatile(src);
+                let w1 = ptr::read_volatile(src.add(1));
+                let w2 = ptr::read_volatile(src.add(2));
+                let w3 = ptr::read_volatile(src.add(3));
+                ptr::write_unaligned(dst.add(offset).cast::<u64>(), w0);
+                ptr::write_unaligned(dst.add(offset + 8).cast::<u64>(), w1);
+                ptr::write_unaligned(dst.add(offset + 16).cast::<u64>(), w2);
+                ptr::write_unaligned(dst.add(offset + 24).cast::<u64>(), w3);
+            }
+            offset += stride_32;
+        }
+
+        let stride_8 = size_of::<u64>();
+        while size - offset >= stride_8 {
+            // SAFETY: `base` is 8-byte aligned and `offset` is a multiple of 8, so
+            // `base.add(offset)` is 8-byte aligned and within `0..size <= pages.RegionSize`.
+            // Volatile read prevents aliasing UB over peer memory; `dst.add(offset..offset + 8)`
+            // lies within `bytes`'s spare capacity of `size` bytes.
+            unsafe {
+                let word = ptr::read_volatile(base.add(offset).cast::<u64>());
+                ptr::write_unaligned(dst.add(offset).cast::<u64>(), word);
+            }
+            offset += stride_8;
+        }
+
+        while offset < size {
+            // SAFETY: `offset < size <= pages.RegionSize`, so volatile read from
+            // `base.add(offset)` is in-bounds and TOCTOU safe, and `dst.add(offset)` lies
+            // within `bytes`'s spare capacity of `size` bytes.
+            unsafe {
+                let byte = ptr::read_volatile(base.add(offset));
+                ptr::write(dst.add(offset), byte);
+            }
+            offset += 1;
+        }
+
+        debug_assert_eq!(offset, size);
+        // SAFETY: all `0..size` bytes in `bytes`'s spare capacity have been initialized above.
+        unsafe {
+            bytes.set_len(size);
+        }
+        Ok(bytes)
     }
-    for offset in (word_count * size_of::<u64>())..size {
-        // SAFETY: each remaining tail byte lies within `0..size <= pages.RegionSize` of the
-        // validated committed read-only view; volatile read avoids aliasing peer memory.
-        let byte = unsafe { ptr::read_volatile(base.add(offset)) };
-        bytes.push(byte);
-    }
-    Ok(bytes)
 }
 
 /// Immutable after construction. Keep this owner until the receiver acknowledges consumption.
@@ -1048,6 +1169,129 @@ impl Pixels {
         }
         Ok(Self(owned(raw)?))
     }
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "explicit I420 plane slices and strides avoid intermediate frame packing allocations"
+    )]
+    pub fn from_i420_planes(
+        width: u32,
+        height: u32,
+        y: &[u8],
+        y_stride: usize,
+        u: &[u8],
+        u_stride: usize,
+        v: &[u8],
+        v_stride: usize,
+    ) -> io::Result<Self> {
+        if width == 0
+            || height == 0
+            || u64::from(width) * u64::from(height) > crate::windows::MAX_CPU_PIXELS
+        {
+            return Err(io::Error::other("invalid I420 dimensions"));
+        }
+        let total_u64 = crate::windows::i420_size(width, height);
+        if total_u64 == 0 || total_u64 > crate::MAX_ALLOCATION_BYTES {
+            return Err(io::Error::other("invalid pixel allocation"));
+        }
+        let total =
+            usize::try_from(total_u64).map_err(|_| io::Error::other("invalid pixel allocation"))?;
+        let total_u32 =
+            u32::try_from(total_u64).map_err(|_| io::Error::other("invalid pixel allocation"))?;
+
+        let y_cols = width as usize;
+        let y_rows = height as usize;
+        let uv_cols = width.div_ceil(2) as usize;
+        let uv_rows = height.div_ceil(2) as usize;
+        let planes = [
+            (y, y_stride, y_cols, y_rows),
+            (u, u_stride, uv_cols, uv_rows),
+            (v, v_stride, uv_cols, uv_rows),
+        ];
+        for &(data, stride, columns, rows) in &planes {
+            if stride < columns {
+                return Err(io::Error::other("invalid decoded plane stride"));
+            }
+            let required = (rows - 1)
+                .checked_mul(stride)
+                .and_then(|n| n.checked_add(columns))
+                .ok_or_else(|| io::Error::other("decoded plane size overflow"))?;
+            if required > data.len() {
+                return Err(io::Error::other("short decoded plane"));
+            }
+        }
+
+        // SAFETY: anonymous page-file mapping with a bounded size; handle is not inherited.
+        let mapping = owned(unsafe {
+            CreateFileMappingW(
+                INVALID_HANDLE_VALUE,
+                ptr::null(),
+                PAGE_READWRITE,
+                0,
+                total_u32,
+                ptr::null(),
+            )
+        })?;
+        // SAFETY: mapping covers `total` bytes.
+        let raw_view =
+            unsafe { MapViewOfFile(mapping.as_raw_handle(), FILE_MAP_WRITE, 0, 0, total) };
+        if raw_view.Value.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let view = MappedViewGuard(raw_view);
+        let mut dst = view.0.Value.cast::<u8>();
+        let mut written = 0_usize;
+        for &(data, stride, columns, rows) in &planes {
+            let plane_bytes = columns * rows;
+            debug_assert!(written + plane_bytes <= total);
+            if stride == columns {
+                // SAFETY: validated above that `data.len() >= (rows - 1) * stride + columns ==
+                // plane_bytes`, and `dst..dst + plane_bytes` lies within the disjoint `total`-byte
+                // writable view.
+                unsafe {
+                    ptr::copy_nonoverlapping(data.as_ptr(), dst, plane_bytes);
+                }
+            } else {
+                for row in 0..rows {
+                    // SAFETY: `row * stride + columns <= (rows - 1) * stride + columns <=
+                    // data.len()`, and `dst.add(row * columns)..+columns` lies within the disjoint
+                    // `total`-byte writable view.
+                    unsafe {
+                        ptr::copy_nonoverlapping(
+                            data.as_ptr().add(row * stride),
+                            dst.add(row * columns),
+                            columns,
+                        );
+                    }
+                }
+            }
+            // SAFETY: `written + plane_bytes <= total`, so advancing `dst` remains within or at
+            // the one-past-the-end address of the `total`-byte mapped view.
+            dst = unsafe { dst.add(plane_bytes) };
+            written += plane_bytes;
+        }
+        debug_assert_eq!(written, total);
+        drop(view);
+
+        // Remove write access from the exported owner as well as the receiver's duplicate.
+        let mut raw = ptr::null_mut();
+        // SAFETY: owned source, valid out pointer; requested access is a subset of source rights.
+        if unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                mapping.as_raw_handle(),
+                GetCurrentProcess(),
+                &mut raw,
+                FILE_MAP_READ,
+                0,
+                0,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(owned(raw)?))
+    }
+
     pub fn handle(&self) -> u64 {
         self.0.as_raw_handle() as usize as u64
     }
@@ -1199,12 +1443,22 @@ mod tests {
     #[test]
     fn copy_pagefile_view_u64_aligned_and_odd_tails_preserve_exact_bytes() {
         let (_client, server) = pair();
-        // Cover 0-tail (multiples of 8), every 1..=7 odd tail, and large buffers including exact
-        // 960x540 I420 frame size (777_600 bytes).
-        let sizes = [
-            1_usize, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 63, 64, 65, 1_025,
-            1_031, 65_536, 777_600,
-        ];
+        // Cover every 0..=64 tail across 0, 1, and 2 SIMD 64-byte chunks, multi-chunk sizes,
+        // 960x540 I420 (777_600 bytes), and a full 4K UHD I420 frame (12_441_600 bytes).
+        let mut sizes: Vec<usize> = (1_usize..=135).collect();
+        sizes.extend_from_slice(&[
+            191,
+            192,
+            193,
+            255,
+            256,
+            257,
+            1_025,
+            1_031,
+            65_536,
+            777_600,
+            crate::windows::i420_size(3840, 2160) as usize,
+        ]);
         for size in sizes {
             let expected: Vec<u8> = (0..size)
                 .map(|i| (i.wrapping_mul(31).wrapping_add(17) ^ (i >> 8)) as u8)
@@ -1215,6 +1469,111 @@ mod tests {
                 .unwrap_or_else(|err| panic!("read_pixels failed for size={size}: {err}"));
             assert_eq!(actual, expected, "byte mismatch for size={size}");
         }
+    }
+
+    #[test]
+    fn pixels_from_i420_planes_packs_tight_strided_and_odd_frames_and_rejects_invalid() {
+        let (_client, server) = pair();
+
+        let make_strided = |cols: usize, rows: usize, stride: usize, seed: u8, pad_last: bool| {
+            let len = if pad_last {
+                rows * stride
+            } else {
+                (rows - 1) * stride + cols
+            };
+            let mut buf = vec![0xAA_u8; len];
+            let mut tight = Vec::with_capacity(cols * rows);
+            for r in 0..rows {
+                for c in 0..cols {
+                    let val = seed.wrapping_add((r.wrapping_mul(29) + c.wrapping_mul(7)) as u8);
+                    buf[r * stride + c] = val;
+                    tight.push(val);
+                }
+            }
+            (buf, tight)
+        };
+
+        // 1. Tightly packed even dimensions (stride == columns).
+        for (w, h) in [(2_u32, 2_u32), (16, 8), (64, 32)] {
+            let (y, y_tight) = make_strided(w as usize, h as usize, w as usize, 1, true);
+            let uv_w = w.div_ceil(2) as usize;
+            let uv_h = h.div_ceil(2) as usize;
+            let (u, u_tight) = make_strided(uv_w, uv_h, uv_w, 80, true);
+            let (v, v_tight) = make_strided(uv_w, uv_h, uv_w, 160, true);
+            let expected = [y_tight, u_tight, v_tight].concat();
+            let pixels = Pixels::from_i420_planes(w, h, &y, w as usize, &u, uv_w, &v, uv_w)
+                .expect("tight I420 planes");
+            let actual = server
+                .read_pixels(pixels.handle(), crate::windows::i420_size(w, h))
+                .expect("read tight I420");
+            assert_eq!(actual, expected, "tight mismatch for {w}x{h}");
+        }
+
+        // 2. Padded strides (stride > columns) with both full-row padding and exact minimal last-row length,
+        //    plus odd dimensions (1x1, 3x3, 5x3, 17x13).
+        for &(w, h, y_pad, u_pad, v_pad, pad_last) in &[
+            (16_u32, 8_u32, 16_usize, 8_usize, 12_usize, true),
+            (16, 8, 5, 3, 7, false),
+            (1, 1, 4, 4, 4, false),
+            (3, 3, 0, 0, 0, true),
+            (3, 3, 5, 3, 7, false),
+            (5, 3, 11, 5, 9, true),
+            (17, 13, 15, 7, 11, false),
+        ] {
+            let y_cols = w as usize;
+            let y_rows = h as usize;
+            let uv_cols = w.div_ceil(2) as usize;
+            let uv_rows = h.div_ceil(2) as usize;
+            let y_stride = y_cols + y_pad;
+            let u_stride = uv_cols + u_pad;
+            let v_stride = uv_cols + v_pad;
+            let (y, y_tight) = make_strided(y_cols, y_rows, y_stride, 11, pad_last);
+            let (u, u_tight) = make_strided(uv_cols, uv_rows, u_stride, 91, pad_last);
+            let (v, v_tight) = make_strided(uv_cols, uv_rows, v_stride, 171, pad_last);
+            let expected = [y_tight, u_tight, v_tight].concat();
+            let pixels = Pixels::from_i420_planes(w, h, &y, y_stride, &u, u_stride, &v, v_stride)
+                .expect("strided/odd I420 planes");
+            let actual = server
+                .read_pixels(pixels.handle(), crate::windows::i420_size(w, h))
+                .expect("read strided/odd I420");
+            assert_eq!(actual, expected, "strided/odd mismatch for {w}x{h}");
+        }
+
+        // 3. Error rejections.
+        let valid_y = vec![0_u8; 16];
+        let valid_u = vec![0_u8; 4];
+        let valid_v = vec![0_u8; 4];
+        // Zero dimensions.
+        assert!(Pixels::from_i420_planes(0, 4, &valid_y, 4, &valid_u, 2, &valid_v, 2).is_err());
+        assert!(Pixels::from_i420_planes(4, 0, &valid_y, 4, &valid_u, 2, &valid_v, 2).is_err());
+        // Stride < columns (each plane).
+        assert!(Pixels::from_i420_planes(4, 4, &valid_y, 3, &valid_u, 2, &valid_v, 2).is_err());
+        assert!(Pixels::from_i420_planes(4, 4, &valid_y, 4, &valid_u, 1, &valid_v, 2).is_err());
+        assert!(Pixels::from_i420_planes(4, 4, &valid_y, 4, &valid_u, 2, &valid_v, 1).is_err());
+        // Short plane buffers (1 byte short of required length, each plane, tight and strided).
+        assert!(
+            Pixels::from_i420_planes(4, 4, &valid_y[..15], 4, &valid_u, 2, &valid_v, 2).is_err()
+        );
+        assert!(
+            Pixels::from_i420_planes(4, 4, &valid_y, 4, &valid_u[..3], 2, &valid_v, 2).is_err()
+        );
+        assert!(
+            Pixels::from_i420_planes(4, 4, &valid_y, 4, &valid_u, 2, &valid_v[..3], 2).is_err()
+        );
+        // Strided buffer 1 byte short of (rows - 1) * stride + columns = 3 * 8 + 4 = 28.
+        let short_strided_y = vec![0_u8; 27];
+        assert!(
+            Pixels::from_i420_planes(4, 4, &short_strided_y, 8, &valid_u, 2, &valid_v, 2).is_err()
+        );
+        // Stride arithmetic overflow.
+        assert!(
+            Pixels::from_i420_planes(4, 4, &valid_y, usize::MAX, &valid_u, 2, &valid_v, 2).is_err()
+        );
+        // Dimensions exceeding MAX_CPU_PIXELS (4096 x 2160 > 3840 x 2160).
+        assert!(
+            Pixels::from_i420_planes(4096, 2160, &valid_y, 4096, &valid_u, 2048, &valid_v, 2048)
+                .is_err()
+        );
     }
 
     fn unique_test_pipe_path(tag: &str) -> String {

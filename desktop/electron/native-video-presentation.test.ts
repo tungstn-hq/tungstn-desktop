@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrowserWindow } from "electron";
 
 const electronMocks = vi.hoisted(() => ({
-  getGPUInfo: vi.fn<() => Promise<unknown>>(async () => ({})),
+  getGPUInfo: vi.fn<(infoType?: "basic" | "complete") => Promise<unknown>>(async () => ({})),
+  appOn: vi.fn<(event: string, listener: () => void) => void>(),
+  appRemoveListener: vi.fn<(event: string, listener: () => void) => void>(),
   importSharedTexture: vi.fn(),
   sendSharedTexture: vi.fn<
     (target?: unknown, metadata?: { frameId: string }) => Promise<void>
@@ -14,6 +16,8 @@ const electronMocks = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     getGPUInfo: electronMocks.getGPUInfo,
+    on: electronMocks.appOn,
+    removeListener: electronMocks.appRemoveListener,
     isPackaged: true,
   },
   ipcMain: {
@@ -242,11 +246,91 @@ describe("Linux presentation contract", () => {
   });
 });
 
-it("reports only an unambiguous active GPU identity", () => {
-  expect(activeGpuIdentity({ gpuDevice: [{ active: true, vendorId: 0x1002, deviceId: 0x7550 }] })).toBe("pci:1002:7550");
-  expect(activeGpuIdentity({ gpuDevice: [{ active: true, vendorId: 0x1002 }] })).toBeUndefined();
-  expect(activeGpuIdentity({ gpuDevice: [{ active: true }, { active: true }] })).toBeUndefined();
-  expect(activeGpuIdentity(null)).toBeUndefined();
+describe("activeGpuIdentity", () => {
+  const optimusDevices = [
+    { active: false, vendorId: 0x1002, deviceId: 0x1638, deviceString: "AMD Radeon(TM) Graphics" },
+    { active: false, vendorId: 0x10de, deviceId: 0x2520, deviceString: "NVIDIA GeForce RTX 3060 Laptop GPU" },
+    { active: false, vendorId: 0x1414, deviceId: 0x008c, deviceString: "Microsoft Basic Render Driver" },
+  ];
+
+  it("reports only an unambiguous active GPU identity", () => {
+    expect(activeGpuIdentity({ gpuDevice: [{ active: true, vendorId: 0x1002, deviceId: 0x7550 }] })).toBe("pci:1002:7550");
+    expect(activeGpuIdentity({
+      gpuDevice: [
+        { active: true, vendorId: 0x1002, deviceId: 0x1638, deviceString: "AMD Radeon(TM) Graphics" },
+        { active: false, vendorId: 0x10de, deviceId: 0x2520, deviceString: "NVIDIA GeForce RTX 3060 Laptop GPU" },
+        { active: false, vendorId: 0x1414, deviceId: 0x008c, deviceString: "Microsoft Basic Render Driver" },
+      ],
+    })).toBe("pci:1002:1638");
+    expect(activeGpuIdentity({ gpuDevice: [{ active: true, vendorId: 0x1002 }] })).toBeUndefined();
+    expect(activeGpuIdentity({ gpuDevice: [{ active: true }, { active: true }] })).toBeUndefined();
+    expect(activeGpuIdentity(null)).toBeUndefined();
+  });
+
+  it("returns undefined for Optimus basic info with all adapters inactive and no ANGLE renderer", () => {
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: { glImplementationParts: "(gl=none,angle=none)" },
+    })).toBeUndefined();
+  });
+
+  it("cross-references ANGLE glRenderer PCI device ID or unique deviceString when active flags are all false", () => {
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11-31.0.12014.6)",
+      },
+    })).toBe("pci:1002:1638");
+
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002520) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.2147)",
+      },
+    })).toBe("pci:10de:2520");
+
+    // Fallback by unique deviceString when ANGLE renderer omits parenthesized hex deviceId.
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0)",
+      },
+    })).toBe("pci:1002:1638");
+  });
+
+  it("never guesses on software renderers, unknown renderer IDs, or duplicate identical GPUs", () => {
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      },
+    })).toBeUndefined();
+
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0)",
+      },
+    })).toBeUndefined();
+
+    expect(activeGpuIdentity({
+      gpuDevice: optimusDevices,
+      auxAttributes: {
+        glRenderer: "ANGLE (Intel, Intel(R) Arc Graphics (0x000056A0) Direct3D11 vs_5_0 ps_5_0)",
+      },
+    })).toBeUndefined();
+
+    // Duplicate identical hardware GPUs stay ambiguous when active is unset.
+    expect(activeGpuIdentity({
+      gpuDevice: [
+        { active: false, vendorId: 0x10de, deviceId: 0x2520, deviceString: "NVIDIA GeForce RTX 3060 Laptop GPU" },
+        { active: false, vendorId: 0x10de, deviceId: 0x2520, deviceString: "NVIDIA GeForce RTX 3060 Laptop GPU" },
+      ],
+      auxAttributes: {
+        glRenderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002520) Direct3D11 vs_5_0 ps_5_0)",
+      },
+    })).toBeUndefined();
+  });
 });
 
 describe("Windows GPU presentation contract", () => {
@@ -301,12 +385,18 @@ describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () 
     });
     vi.useRealTimers();
     vi.clearAllMocks();
+    electronMocks.getGPUInfo.mockReset().mockResolvedValue({});
+    electronMocks.appOn.mockReset();
+    electronMocks.appRemoveListener.mockReset();
+    electronMocks.importSharedTexture.mockReset();
+    electronMocks.sendSharedTexture.mockReset().mockResolvedValue(undefined);
   });
 
   function makeWindowsAddon() {
     let onFrame: ((frame: NativePresentationFrame) => void) | null = null;
     const release = vi.fn();
     const rejectImport = vi.fn();
+    const confirmImport = vi.fn();
     const close = vi.fn();
     const setExpectedPid = vi.fn();
 
@@ -315,6 +405,7 @@ describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () 
       setExpectedPid = setExpectedPid;
       release = release;
       rejectImport = rejectImport;
+      confirmImport = confirmImport;
       close = close;
       start(callback: (frame: NativePresentationFrame) => void) {
         onFrame = callback;
@@ -333,6 +424,7 @@ describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () 
       emitFrame: (frame: NativePresentationFrame) => onFrame?.(frame),
       release,
       rejectImport,
+      confirmImport,
     };
   }
 
@@ -518,6 +610,273 @@ describe("NativeVideoPresentationService Windows GPU hint and rejectImport", () 
       for (const cb of releaseCallbacks.values()) cb();
       await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(5));
       expect(rejectImport).not.toHaveBeenCalled();
+    } finally {
+      service.close();
+    }
+  });
+
+  it("queries complete GPU info first on win32 and falls back to basic when complete fails", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    electronMocks.getGPUInfo.mockImplementation(async (infoType) => {
+      if (infoType === "complete") {
+        throw new Error("complete GPU info temporarily unavailable");
+      }
+      return {
+        gpuDevice: [{ active: true, vendorId: 0x1002, deviceId: 0x1638 }],
+      };
+    });
+
+    const { addon } = makeWindowsAddon();
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => null,
+      isRendererReady: () => false,
+      loadAddon: () => addon,
+    });
+
+    try {
+      await service.start();
+      expect(electronMocks.getGPUInfo).toHaveBeenNthCalledWith(1, "complete");
+      expect(electronMocks.getGPUInfo).toHaveBeenNthCalledWith(2, "basic");
+      expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBe("pci:1002:1638");
+    } finally {
+      service.close();
+    }
+  });
+
+  it("refreshes importDevice on gpu-info-update and removes the listener on close", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    let gpuReady = false;
+    electronMocks.getGPUInfo.mockImplementation(async (infoType) => {
+      if (gpuReady && infoType === "complete") {
+        return {
+          gpuDevice: [
+            { active: true, vendorId: 0x1002, deviceId: 0x1638, deviceString: "AMD Radeon(TM) Graphics" },
+            { active: false, vendorId: 0x10de, deviceId: 0x2520, deviceString: "NVIDIA GeForce RTX 3060 Laptop GPU" },
+          ],
+        };
+      }
+      return {
+        gpuDevice: [
+          { active: false, vendorId: 0x1002, deviceId: 0x1638 },
+          { active: false, vendorId: 0x10de, deviceId: 0x2520 },
+        ],
+      };
+    });
+
+    let gpuInfoUpdateHandler: (() => void) | undefined;
+    electronMocks.appOn.mockImplementation((event, listener) => {
+      if (event === "gpu-info-update") gpuInfoUpdateHandler = listener;
+    });
+    electronMocks.importSharedTexture.mockImplementation(() => ({ release: vi.fn() }));
+
+    const { addon, emitFrame, confirmImport } = makeWindowsAddon();
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        isCrashed: () => false,
+        isDestroyed: () => false,
+        isLoadingMainFrame: () => false,
+        mainFrame: { detached: false, isDestroyed: () => false },
+      },
+    } as unknown as BrowserWindow;
+
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => mainWindow,
+      isRendererReady: () => true,
+      loadAddon: () => addon,
+    });
+
+    try {
+      await service.start();
+      expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBeUndefined();
+      expect(gpuInfoUpdateHandler).toBeTypeOf("function");
+
+      // Simulate Chromium finishing GPU initialization and emitting gpu-info-update.
+      gpuReady = true;
+      gpuInfoUpdateHandler?.();
+
+      await vi.waitFor(() =>
+        expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBe("pci:1002:1638"),
+      );
+
+      emitFrame(nativeFrame({
+        platform: "windows",
+        formatNamespace: "dxgi",
+        ioSurface: undefined,
+        ntHandle: Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+        adapterLuid: "000000000000ceaf",
+        pixelFormat: "bgra",
+        sourcePixelFormat: 103,
+        surfacePixelFormat: 87,
+        zeroCpuReadback: true,
+        preparationPath: "gpu-conversion",
+        frameToken: "1:10",
+        color: { primaries: 1, transfer: 13, matrix: 0, fullRange: true },
+      }));
+
+      await vi.waitFor(() => expect(confirmImport).toHaveBeenCalledWith("1:10", "pci:1002:1638"));
+    } finally {
+      service.close();
+    }
+
+    expect(electronMocks.appRemoveListener).toHaveBeenCalledWith(
+      "gpu-info-update",
+      gpuInfoUpdateHandler,
+    );
+  });
+
+  it("lazily retries GPU identity once on first frame without per-frame spam", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    let callsAfterStart = 0;
+    let resolveLateGpuInfo = false;
+    electronMocks.getGPUInfo.mockImplementation(async (infoType) => {
+      if (resolveLateGpuInfo) {
+        callsAfterStart++;
+        if (infoType === "complete") {
+          return {
+            gpuDevice: [
+              { active: true, vendorId: 0x1002, deviceId: 0x1638 },
+              { active: false, vendorId: 0x10de, deviceId: 0x2520 },
+            ],
+          };
+        }
+      }
+      return {
+        gpuDevice: [
+          { active: false, vendorId: 0x1002, deviceId: 0x1638 },
+          { active: false, vendorId: 0x10de, deviceId: 0x2520 },
+        ],
+      };
+    });
+    electronMocks.importSharedTexture.mockImplementation(() => ({ release: vi.fn() }));
+
+    const { addon, emitFrame, confirmImport } = makeWindowsAddon();
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        isCrashed: () => false,
+        isDestroyed: () => false,
+        isLoadingMainFrame: () => false,
+        mainFrame: { detached: false, isDestroyed: () => false },
+      },
+    } as unknown as BrowserWindow;
+
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => mainWindow,
+      isRendererReady: () => true,
+      loadAddon: () => addon,
+    });
+
+    const dxgiFrame = (token: string) => nativeFrame({
+      platform: "windows",
+      formatNamespace: "dxgi",
+      ioSurface: undefined,
+      ntHandle: Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+      adapterLuid: "000000000000ceaf",
+      pixelFormat: "bgra",
+      sourcePixelFormat: 103,
+      surfacePixelFormat: 87,
+      zeroCpuReadback: true,
+      preparationPath: "gpu-conversion",
+      frameToken: token,
+      color: { primaries: 1, transfer: 13, matrix: 0, fullRange: true },
+    });
+
+    try {
+      await service.start();
+      expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBeUndefined();
+
+      // First frame arrives while GPU info is still unresolved: triggers one background retry.
+      resolveLateGpuInfo = true;
+      emitFrame(dxgiFrame("1:1"));
+      await vi.waitFor(() => expect(confirmImport).toHaveBeenCalledWith("1:1", undefined));
+      await vi.waitFor(() =>
+        expect(service.sidecarEnvironment().TUNGSTN_PRESENTATION_GPU_DEVICE).toBe("pci:1002:1638"),
+      );
+      expect(callsAfterStart).toBe(1);
+
+      // Subsequent frames pick up the resolved device without re-querying getGPUInfo.
+      emitFrame(dxgiFrame("1:2"));
+      emitFrame(dxgiFrame("1:3"));
+      await vi.waitFor(() => expect(confirmImport).toHaveBeenCalledWith("1:3", "pci:1002:1638"));
+      expect(callsAfterStart).toBe(1);
+    } finally {
+      service.close();
+    }
+  });
+
+  it("rate-limits failed frame-triggered GPU retries so unresolved frames never spam getGPUInfo", async () => {
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "win32",
+    });
+    electronMocks.getGPUInfo.mockResolvedValue({
+      gpuDevice: [
+        { active: false, vendorId: 0x1002, deviceId: 0x1638 },
+        { active: false, vendorId: 0x10de, deviceId: 0x2520 },
+      ],
+    });
+    electronMocks.importSharedTexture.mockImplementation(() => ({ release: vi.fn() }));
+
+    const { addon, emitFrame, confirmImport } = makeWindowsAddon();
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        isCrashed: () => false,
+        isDestroyed: () => false,
+        isLoadingMainFrame: () => false,
+        mainFrame: { detached: false, isDestroyed: () => false },
+      },
+    } as unknown as BrowserWindow;
+
+    const service = new NativeVideoPresentationService({
+      addonPath: "fake.node",
+      getMainWindow: () => mainWindow,
+      isRendererReady: () => true,
+      loadAddon: () => addon,
+    });
+
+    const dxgiFrame = (token: string) => nativeFrame({
+      platform: "windows",
+      formatNamespace: "dxgi",
+      ioSurface: undefined,
+      ntHandle: Buffer.from([8, 0, 0, 0, 0, 0, 0, 0]),
+      adapterLuid: "000000000000ceaf",
+      pixelFormat: "bgra",
+      sourcePixelFormat: 103,
+      surfacePixelFormat: 87,
+      zeroCpuReadback: true,
+      preparationPath: "gpu-conversion",
+      frameToken: token,
+      color: { primaries: 1, transfer: 13, matrix: 0, fullRange: true },
+    });
+
+    try {
+      await service.start();
+      const callsAtStart = electronMocks.getGPUInfo.mock.calls.length;
+
+      emitFrame(dxgiFrame("1:1"));
+      await vi.waitFor(() => expect(confirmImport).toHaveBeenCalledWith("1:1", undefined));
+      await vi.waitFor(() => expect(electronMocks.getGPUInfo.mock.calls.length).toBe(callsAtStart + 2));
+      const callsAfterFirstFrame = electronMocks.getGPUInfo.mock.calls.length;
+
+      emitFrame(dxgiFrame("1:2"));
+      emitFrame(dxgiFrame("1:3"));
+      emitFrame(dxgiFrame("1:4"));
+      await vi.waitFor(() => expect(confirmImport).toHaveBeenCalledWith("1:4", undefined));
+      expect(electronMocks.getGPUInfo.mock.calls.length).toBe(callsAfterFirstFrame);
     } finally {
       service.close();
     }

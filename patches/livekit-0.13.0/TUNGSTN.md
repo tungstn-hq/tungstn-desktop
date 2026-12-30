@@ -1,4 +1,4 @@
-This source is the LiveKit Rust facade from the Tungstn SDK fork. It is distributed under the Apache License 2.0. The vendored sources and build script come from commit `e7d888792285478465b23e2745f95e0ba2f24014`. The standalone manifest pins the same sibling SDK crates. [Upstream tree](https://github.com/polyv0x/rust-sdks/tree/e7d888792285478465b23e2745f95e0ba2f24014/livekit)
+This source is the LiveKit Rust facade from the Tungstn SDK fork. It is distributed under the Apache License 2.0. The vendored sources and build script come from commit `26f53ea4239f1f885450a816d8f2947654357e0f`. The standalone manifest pins the same sibling SDK crates. [Upstream tree](https://github.com/polyv0x/rust-sdks/tree/26f53ea4239f1f885450a816d8f2947654357e0f/livekit)
 
 The local changes in `src/room/e2ee/key_provider.rs` and `manager.rs` let a MatrixRTC application supply independently owned key providers for remote tracks and incoming data. The application can release an individual native key ring when its authenticated Matrix membership ends.
 

@@ -21,7 +21,7 @@ export function VideoStatsForNerdsPanel({ stats }: VideoStatsForNerdsPanelProps)
       <StatsForNerdsRow label="Impl" value={stats.implementation} />
       {stats.nativeReceive && <>
         <StatsForNerdsRow label="Native path" value={stats.nativeReceive.path} />
-        <StatsForNerdsRow label="Devices" value={stats.nativeReceive.devices} />
+        <StatsForNerdsRow label="Devices" value={stats.nativeReceive.devices} wrap />
         <StatsForNerdsRow label="Failures" value={stats.nativeReceive.failures} />
         <StatsForNerdsRow label="Stages" value={stats.nativeReceive.stages} />
         <StatsForNerdsRow label="Resources" value={stats.nativeReceive.resources} />
@@ -52,14 +52,19 @@ export function VideoStatsForNerdsPanel({ stats }: VideoStatsForNerdsPanelProps)
 const StatsForNerdsRow = memo(function StatsForNerdsRow({
   label,
   value,
+  wrap = false,
 }: {
   label: string;
   value: string;
+  wrap?: boolean;
 }) {
   return (
     <div className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
       <span className="text-white/55">{label}</span>
-      <span className="truncate text-white/90" title={value}>
+      <span
+        className={wrap ? "break-words text-white/90" : "truncate text-white/90"}
+        title={value}
+      >
         {value}
       </span>
     </div>

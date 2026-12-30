@@ -1,10 +1,10 @@
 LiveKit Rust Client SDK 0.13.0 (locally vendored & patched)
 Upstream project: https://github.com/livekit/rust-sdks
-Tungstn fork pin: https://github.com/polyv0x/rust-sdks/tree/e7d888792285478465b23e2745f95e0ba2f24014/livekit
+Tungstn fork pin: https://github.com/polyv0x/rust-sdks/tree/26f53ea4239f1f885450a816d8f2947654357e0f/livekit
 Vendored path:    patches/livekit-0.13.0/
 License:          Apache-2.0 (full text in LICENSES/Apache-2.0.txt and patches/livekit-0.13.0/LICENSE)
 
-Sibling crates pinned to the same fork revision (e7d888792285478465b23e2745f95e0ba2f24014):
+Sibling crates pinned to the same fork revision (26f53ea4239f1f885450a816d8f2947654357e0f):
   - device-info 0.1.1
   - libwebrtc 0.5.0
   - livekit-common 0.2.2

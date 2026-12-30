@@ -5,6 +5,8 @@ const runtimeRootDirectoryName = ".tungstn-sidecar-runtime";
 const systemHelperBinaryName = "tungstn-system-helper.exe";
 const videoWorkerBinaryName = "tungstn-video-worker.exe";
 const decodeWorkerBinaryName = "tungstn-video-decode-worker.exe";
+const nativeVideoFfmpegDirectoryName = "native-video-ffmpeg";
+const nativeVideoFfmpegBinDirectoryName = "bin";
 
 export interface WindowsDevSidecarRuntimePaths {
   builtHelperPath: string;
@@ -20,7 +22,9 @@ export interface WindowsDevSidecarRuntimePaths {
 
 interface WindowsDevSidecarRuntimeFileSystem {
   copyFileSync(source: string, destination: string): void;
+  existsSync?(targetPath: string): boolean;
   mkdirSync(directory: string, options: { recursive: true }): unknown;
+  readdirSync?(directory: string): string[];
   rmSync(directory: string, options: { force: true; recursive: true }): void;
 }
 
@@ -67,6 +71,35 @@ export function stageWindowsDevSidecar(
     fileSystem.copyFileSync(paths.builtVideoWorkerPath, paths.runtimeVideoWorkerPath);
     fileSystem.copyFileSync(paths.builtDecodeWorkerPath, paths.runtimeDecodeWorkerPath);
     fileSystem.copyFileSync(paths.builtSidecarPath, paths.runtimeSidecarPath);
+
+    const buildDirectory = path.win32.dirname(paths.builtSidecarPath);
+    const builtFfmpegBinDirectory = path.win32.join(
+      buildDirectory,
+      nativeVideoFfmpegDirectoryName,
+      nativeVideoFfmpegBinDirectoryName,
+    );
+    if (
+      fileSystem.existsSync?.(builtFfmpegBinDirectory) &&
+      fileSystem.readdirSync
+    ) {
+      const dllEntries = fileSystem
+        .readdirSync(builtFfmpegBinDirectory)
+        .filter((entry) => entry.toLowerCase().endsWith(".dll"));
+      if (dllEntries.length > 0) {
+        const runtimeFfmpegBinDirectory = path.win32.join(
+          paths.runtimeDirectory,
+          nativeVideoFfmpegDirectoryName,
+          nativeVideoFfmpegBinDirectoryName,
+        );
+        fileSystem.mkdirSync(runtimeFfmpegBinDirectory, { recursive: true });
+        for (const entry of dllEntries) {
+          fileSystem.copyFileSync(
+            path.win32.join(builtFfmpegBinDirectory, entry),
+            path.win32.join(runtimeFfmpegBinDirectory, entry),
+          );
+        }
+      }
+    }
   } catch (error) {
     fileSystem.rmSync(paths.runtimeDirectory, {
       recursive: true,

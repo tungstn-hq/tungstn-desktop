@@ -58,13 +58,13 @@ check = [
 ]
 
 [dependencies]
-livekit-signaling = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-libwebrtc = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-livekit-protocol = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-livekit-common = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-livekit-data-stream = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-livekit-datatrack = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
-livekit-rpc = { git = "https://github.com/polyv0x/rust-sdks", rev = "e7d888792285478465b23e2745f95e0ba2f24014" }
+livekit-signaling = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+libwebrtc = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+livekit-protocol = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+livekit-common = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+livekit-data-stream = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+livekit-datatrack = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
+livekit-rpc = { git = "https://github.com/polyv0x/rust-sdks", rev = "26f53ea4239f1f885450a816d8f2947654357e0f" }
 prost = { version = "0.14" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"

@@ -7,7 +7,7 @@ use napi::{
 };
 use napi_derive::napi;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     os::windows::io::{BorrowedHandle, OwnedHandle},
     sync::{
@@ -38,6 +38,7 @@ struct Lease {
 struct Leases {
     budget: LeaseBudget,
     held: HashMap<String, Lease>,
+    in_flight: HashSet<String>,
     pending_rejects: VecDeque<(Arc<Connection>, Release)>,
 }
 struct State {
@@ -230,6 +231,7 @@ fn receive_loop(state: Arc<State>, path: String, first: Listener, callback: Call
                         {
                             return false;
                         }
+                        let _ = flush_releases(&state);
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => return true,
                     Err(_) => return false,
@@ -286,6 +288,7 @@ fn flush_releases(state: &State) -> bool {
     let Leases {
         budget,
         held,
+        in_flight: _,
         pending_rejects,
     } = &mut *leases;
     let mut retry_needed = false;
@@ -339,17 +342,31 @@ fn receive_frame(
     connection: Arc<Connection>,
     frame: Frame,
 ) -> Result<()> {
+    receive_frame_with(state, connection, frame, |output| {
+        callback.call(output, ThreadsafeFunctionCallMode::NonBlocking)
+    })
+}
+
+fn receive_frame_with(
+    state: &State,
+    connection: Arc<Connection>,
+    frame: Frame,
+    deliver: impl FnOnce(WindowsPresentationFrame) -> Status,
+) -> Result<()> {
     let size = frame.validate(&state.nonce).map_err(failure)?;
     let key = format!("{}:{}", frame.generation, frame.token);
-    let mut leases = state.leases.lock().map_err(failure)?;
-    if leases.held.contains_key(&key) {
-        return Err(failure("duplicate frame identity"));
-    }
-    if !leases
-        .budget
-        .reserve(frame.generation, frame.token, &frame.track_id, size)
     {
-        return reject_over_budget(&mut leases, connection, frame.release());
+        let mut leases = state.leases.lock().map_err(failure)?;
+        if leases.held.contains_key(&key) || leases.in_flight.contains(&key) {
+            return Err(failure("duplicate frame identity"));
+        }
+        if !leases
+            .budget
+            .reserve(frame.generation, frame.token, &frame.track_id, size)
+        {
+            return reject_over_budget(&mut leases, connection, frame.release());
+        }
+        leases.in_flight.insert(key.clone());
     }
     let imported = if let Some(texture) = &frame.texture {
         connection
@@ -360,29 +377,40 @@ fn receive_frame(
             .read_pixels(frame.mapping_handle, size)
             .map(|pixels| (Some(pixels), None))
     };
-    let (pixels, texture) = match imported {
-        Ok(imported) => imported,
+    let (output, texture) = match imported {
+        Ok((pixels, texture)) => {
+            let output = wire::project(&frame, pixels, texture.as_ref(), transport::monotonic_us());
+            (output, texture)
+        }
         Err(error) => {
+            let mut leases = state.leases.lock().map_err(failure)?;
+            leases.in_flight.remove(&key);
             leases.budget.release(frame.generation, frame.token);
-            let _ = connection.send(&frame.release());
+            let _ = reject_over_budget(&mut leases, connection, frame.release());
             return Err(failure(error));
         }
     };
-    let output = wire::project(&frame, pixels, texture.as_ref(), transport::monotonic_us());
-    leases.held.insert(
-        key.clone(),
-        Lease {
-            _texture: texture,
-            connection,
-            release: frame.release(),
-            released: false,
-        },
-    );
-    drop(leases);
-    if callback.call(output, ThreadsafeFunctionCallMode::NonBlocking) != Status::Ok
-        && let Some(lease) = state.leases.lock().map_err(failure)?.held.get_mut(&key)
     {
-        lease.released = true;
+        let mut leases = state.leases.lock().map_err(failure)?;
+        leases.in_flight.remove(&key);
+        leases.held.insert(
+            key.clone(),
+            Lease {
+                _texture: texture,
+                connection,
+                release: frame.release(),
+                released: false,
+            },
+        );
+    }
+    if deliver(output) != Status::Ok {
+        {
+            let mut leases = state.leases.lock().map_err(failure)?;
+            if let Some(lease) = leases.held.get_mut(&key) {
+                lease.released = true;
+            }
+        }
+        state.wakeup.signal();
     }
     Ok(())
 }
@@ -504,5 +532,146 @@ mod tests {
             .is_err(),
             "exceeding MAX_PENDING_REJECTS must fail closed"
         );
+    }
+
+    fn make_cpu_frame(token: u64, mapping_handle: u64, width: u32, height: u32) -> Frame {
+        Frame {
+            version: PRESENTATION_PROTOCOL_VERSION,
+            nonce: [0x55; 16],
+            generation: 1,
+            token,
+            track_id: "track-a".into(),
+            width,
+            height,
+            rotation: 0,
+            color: tungstn_media_presentation_protocol::windows::Color::default(),
+            preparation_us: 10,
+            cpu_readback: false,
+            webrtc_deadline_us: 20_000,
+            webrtc_clock_us: 10_000,
+            decode_monotonic_us: 5_000,
+            decode_epoch_us: 0,
+            mapping_handle,
+            size: tungstn_media_presentation_protocol::windows::i420_size(width, height),
+            texture: None,
+        }
+    }
+
+    #[test]
+    fn receive_frame_rejects_in_flight_duplicates_and_releases_on_error_or_callback_failure() {
+        let state = State {
+            nonce: [0x55; 16],
+            expected_pid: AtomicU32::new(std::process::id()),
+            closed: AtomicBool::new(false),
+            wakeup: transport::Wakeup::new().expect("wakeup"),
+            leases: Mutex::default(),
+        };
+        let (peer, server) = test_pipe_pair();
+        let pixels = transport::Pixels::new(&[1_u8, 2, 3, 4, 128, 129]).expect("pixels");
+
+        // 1. Key already present in `in_flight` must be rejected as duplicate without touching budget.
+        state
+            .leases
+            .lock()
+            .expect("lock")
+            .in_flight
+            .insert("1:1".into());
+        let dup_err = receive_frame_with(
+            &state,
+            Arc::clone(&server),
+            make_cpu_frame(1, pixels.handle(), 2, 2),
+            |_| panic!("deliver must not run for in-flight duplicate"),
+        )
+        .expect_err("in-flight duplicate must fail");
+        assert!(dup_err.reason.contains("duplicate"));
+        assert_eq!(state.leases.lock().expect("lock").budget.live(), (0, 0));
+        state.leases.lock().expect("lock").in_flight.remove("1:1");
+
+        // 2. Import failure clears `in_flight`, releases budget, and sends/queues Release.
+        let invalid_handle = 1_u64;
+        assert!(
+            receive_frame_with(
+                &state,
+                Arc::clone(&server),
+                make_cpu_frame(2, invalid_handle, 2, 2),
+                |_| panic!("deliver must not run on import failure"),
+            )
+            .is_err()
+        );
+        {
+            let leases = state.leases.lock().expect("lock");
+            assert!(leases.in_flight.is_empty());
+            assert!(leases.held.is_empty());
+            assert_eq!(leases.budget.live(), (0, 0));
+        }
+        let import_err_rel: Release = peer.receive().expect("release sent after import failure");
+        assert_eq!(import_err_rel.token, 2);
+
+        // 3. Callback returning non-Ok marks lease released, signals wakeup, and flushes cleanly.
+        assert_eq!(
+            transport::wait_many(&[state.wakeup.as_handle()], Duration::ZERO).expect("wakeup idle"),
+            None
+        );
+        let mut delivered_bytes = Vec::new();
+        receive_frame_with(
+            &state,
+            Arc::clone(&server),
+            make_cpu_frame(3, pixels.handle(), 2, 2),
+            |output| {
+                // `state.leases` must NOT be held during callback delivery.
+                let leases = state.leases.lock().expect("leases unlocked during deliver");
+                assert!(leases.in_flight.is_empty());
+                assert!(leases.held.contains_key("1:3"));
+                delivered_bytes = output.pixels.expect("cpu pixels").to_vec();
+                Status::GenericFailure
+            },
+        )
+        .expect("callback non-Ok still returns Ok and marks lease released");
+        assert_eq!(delivered_bytes, [1, 2, 3, 4, 128, 129]);
+        assert_eq!(
+            transport::wait_many(&[state.wakeup.as_handle()], Duration::ZERO)
+                .expect("wakeup signaled on callback failure"),
+            Some(0)
+        );
+        assert!(
+            state
+                .leases
+                .lock()
+                .expect("lock")
+                .held
+                .get("1:3")
+                .expect("lease present")
+                .released
+        );
+        assert!(!flush_releases(&state));
+        let callback_err_rel: Release =
+            peer.receive().expect("release flushed after callback fail");
+        assert_eq!(callback_err_rel.token, 3);
+        assert_eq!(state.leases.lock().expect("lock").budget.live(), (0, 0));
+
+        // 4. Over-budget frame (4th lease on same track) sends Release and leaves `in_flight` clean.
+        for token in 10..=12 {
+            receive_frame_with(
+                &state,
+                Arc::clone(&server),
+                make_cpu_frame(token, pixels.handle(), 2, 2),
+                |_| Status::Ok,
+            )
+            .expect("within per-track lease limit");
+        }
+        receive_frame_with(
+            &state,
+            Arc::clone(&server),
+            make_cpu_frame(13, pixels.handle(), 2, 2),
+            |_| panic!("over-budget frame must not be delivered"),
+        )
+        .expect("over-budget rejection handled without pipe teardown");
+        let over_budget_rel: Release = peer.receive().expect("over-budget release sent");
+        assert_eq!(over_budget_rel.token, 13);
+        {
+            let leases = state.leases.lock().expect("lock");
+            assert!(leases.in_flight.is_empty());
+            assert_eq!(leases.held.len(), 3);
+        }
     }
 }

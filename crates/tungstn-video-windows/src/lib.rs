@@ -35,6 +35,8 @@ pub use capabilities::{probe_access_units, probe_codec_access_units};
 #[cfg(target_os = "windows")]
 pub use capture::{WindowsCaptureSession, WindowsCaptureSnapshot};
 #[cfg(target_os = "windows")]
+pub use decoder::{ExportedFrame, WindowsD3D11DecodeContext, probe_d3d11va_inventory};
+#[cfg(target_os = "windows")]
 pub use local_preview::WindowsLocalPreviewChannel;
 
 use thiserror::Error;

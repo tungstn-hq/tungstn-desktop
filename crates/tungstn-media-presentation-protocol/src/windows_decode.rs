@@ -8,12 +8,16 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
+/// Maximum ASCII byte length accepted for `target_gpu_device` (for example `pci:10de:2520`).
+pub const MAX_TARGET_GPU_DEVICE_LEN: usize = 128;
+/// Maximum ASCII byte length accepted for human-readable `decode_device` telemetry.
+pub const MAX_DECODE_DEVICE_LEN: usize = 256;
 /// Maximum number of supervised worker restarts permitted before falling back permanently.
 pub const MAX_RESTARTS: u8 = 1;
 /// Minimum delay between supervised worker restart attempts.
@@ -65,6 +69,7 @@ pub struct DecodeGeneration<T> {
     failed: AtomicBool,
     import_failed: AtomicBool,
     queue: Mutex<PendingQueue<T>>,
+    space: Condvar,
 }
 
 impl<T> Default for DecodeGeneration<T> {
@@ -81,6 +86,7 @@ impl<T> DecodeGeneration<T> {
             failed: AtomicBool::new(false),
             import_failed: AtomicBool::new(false),
             queue: Mutex::default(),
+            space: Condvar::new(),
         }
     }
 
@@ -107,17 +113,69 @@ impl<T> DecodeGeneration<T> {
     /// Marks this generation as closed so worker loops and frame leases stop using it.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Release);
+        let _guard = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.space.notify_all();
     }
 
     /// Marks this generation as failed so subsequent decode calls evaluate restart/fallback.
     pub fn fail(&self) {
         self.failed.store(true, Ordering::Release);
+        let _guard = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.space.notify_all();
     }
 
     /// Records a permanent GPU texture import failure, preventing worker restarts.
     pub fn mark_import_failed(&self) {
         self.import_failed.store(true, Ordering::Release);
         self.failed.store(true, Ordering::Release);
+        let _guard = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.space.notify_all();
+    }
+
+    /// Applies bounded backpressure on the SDK decode thread while `max_queued` or more inputs are
+    /// already queued (or the compressed byte budget cannot yet fit `byte_len`), preventing RTX /
+    /// catch-up frame bursts from overflowing [`MAX_PENDING_INPUTS`] in a single millisecond.
+    ///
+    /// Wakes immediately on [`Self::poll_worker_work`], [`Self::complete`], [`Self::close`], or
+    /// [`Self::fail`], and never blocks longer than `timeout`.
+    pub fn wait_for_capacity(&self, max_queued: usize, byte_len: usize, timeout: Duration) {
+        if !self.is_valid() || byte_len == 0 || (byte_len as u64) > MAX_INPUT_BYTES {
+            return;
+        }
+        let max_queued = max_queued.clamp(1, MAX_PENDING_INPUTS - 1);
+        let deadline = Instant::now() + timeout;
+        let mut queue = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while self.is_valid()
+            && (queue.inputs.len() >= max_queued
+                || byte_len > (MAX_PENDING_BYTES as usize).saturating_sub(queue.bytes))
+        {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            if remaining.is_zero() {
+                break;
+            }
+            let (next_queue, result) = self
+                .space
+                .wait_timeout(queue, remaining)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            queue = next_queue;
+            if result.timed_out() {
+                break;
+            }
+        }
     }
 
     /// Admits an encoded access unit into the bounded pending queue.
@@ -181,7 +239,20 @@ impl<T> DecodeGeneration<T> {
         } else {
             queue.inputs.pop_front()
         };
+        if input.is_some() {
+            self.space.notify_all();
+        }
         (releases, input)
+    }
+
+    /// Returns `true` when there are pending release acknowledgments or (when not
+    /// currently awaiting an in-flight input acceptance) queued compressed inputs.
+    pub fn has_worker_work(&self, awaiting_input: bool) -> bool {
+        let queue = self
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        !queue.releases.is_empty() || (!awaiting_input && !queue.inputs.is_empty())
     }
 
     /// Releases the compressed-byte budget reserved for a completed worker input.
@@ -191,6 +262,7 @@ impl<T> DecodeGeneration<T> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         queue.bytes = queue.bytes.saturating_sub(input_bytes);
+        self.space.notify_all();
     }
 
     /// Number of admitted inputs currently waiting in the queue (excluding any in-flight input).
@@ -292,7 +364,11 @@ pub struct Request {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Operation {
-    Configure,
+    Configure {
+        codec: String,
+        #[serde(default)]
+        target_gpu_device: Option<String>,
+    },
     Input {
         mapping: u64,
         size: u64,
@@ -316,16 +392,37 @@ impl Request {
             || generation == 0
             || self.generation != generation
             || self.request_id <= last
+            || self.request_id > i64::MAX as u64
         {
             return Err("invalid decoder identity");
         }
-        if let Operation::Input { mapping, size, .. } = self.operation
-            && (mapping == 0 || mapping > isize::MAX as u64 || size == 0 || size > MAX_INPUT_BYTES)
-        {
-            return Err("invalid compressed mapping");
-        }
-        if matches!(self.operation, Operation::Release { token: 0 }) {
-            return Err("invalid release token");
+        match &self.operation {
+            Operation::Configure {
+                codec,
+                target_gpu_device,
+            } => {
+                if !matches!(codec.as_str(), "av1" | "h264" | "hevc" | "vp9") {
+                    return Err("unsupported decoder codec");
+                }
+                if let Some(device) = target_gpu_device
+                    && (device.len() > MAX_TARGET_GPU_DEVICE_LEN || !device.is_ascii())
+                {
+                    return Err("invalid target GPU device");
+                }
+            }
+            Operation::Input { mapping, size, .. } => {
+                if *mapping == 0
+                    || *mapping > isize::MAX as u64
+                    || *size == 0
+                    || *size > MAX_INPUT_BYTES
+                {
+                    return Err("invalid compressed mapping");
+                }
+            }
+            Operation::Release { token: 0 } => {
+                return Err("invalid release token");
+            }
+            Operation::Release { .. } | Operation::Close => {}
         }
         Ok(())
     }
@@ -344,8 +441,14 @@ pub struct Response {
 pub enum Event {
     Configured {
         adapter_luid: String,
+        backend: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decode_device: Option<String>,
     },
-    Complete,
+    Accepted,
+    Dropped {
+        input_id: u64,
+    },
     Output {
         input_id: u64,
         rtp_timestamp: u32,
@@ -387,6 +490,171 @@ mod tests {
         };
         assert!(request.validate(&[1; 16], 2, 0).is_err());
         assert!(serde_json::from_str::<Operation>(r#"{"kind":"input","mapping":4,"size":1,"rtp_timestamp":0,"keyframe":true,"pointer":4}"#).is_err());
+    }
+
+    #[test]
+    fn configure_validates_codec_and_target_gpu_device_bounds() {
+        for codec in ["av1", "h264", "hevc", "vp9"] {
+            let req = Request {
+                version: VERSION,
+                nonce: [3; 16],
+                generation: 1,
+                request_id: 1,
+                operation: Operation::Configure {
+                    codec: codec.into(),
+                    target_gpu_device: Some("pci:10de:2520".into()),
+                },
+            };
+            assert!(req.validate(&[3; 16], 1, 0).is_ok());
+        }
+
+        // Omitting target_gpu_device deserializes via #[serde(default)] to None.
+        let decoded: Operation =
+            serde_json::from_str(r#"{"kind":"configure","codec":"av1"}"#).expect("configure json");
+        assert!(matches!(
+            decoded,
+            Operation::Configure {
+                ref codec,
+                target_gpu_device: None,
+            } if codec == "av1"
+        ));
+
+        // Unsupported codecs must be rejected.
+        for bad_codec in ["", "vp8", "AV1", "H264", "mpeg2"] {
+            let req = Request {
+                version: VERSION,
+                nonce: [3; 16],
+                generation: 1,
+                request_id: 1,
+                operation: Operation::Configure {
+                    codec: bad_codec.into(),
+                    target_gpu_device: None,
+                },
+            };
+            assert!(req.validate(&[3; 16], 1, 0).is_err());
+        }
+
+        // Target GPU device boundary: 128 ASCII bytes allowed; 129 bytes or non-ASCII rejected.
+        let max_len = Request {
+            version: VERSION,
+            nonce: [3; 16],
+            generation: 1,
+            request_id: 1,
+            operation: Operation::Configure {
+                codec: "av1".into(),
+                target_gpu_device: Some("a".repeat(MAX_TARGET_GPU_DEVICE_LEN)),
+            },
+        };
+        assert!(max_len.validate(&[3; 16], 1, 0).is_ok());
+
+        let oversized = Request {
+            version: VERSION,
+            nonce: [3; 16],
+            generation: 1,
+            request_id: 1,
+            operation: Operation::Configure {
+                codec: "av1".into(),
+                target_gpu_device: Some("a".repeat(MAX_TARGET_GPU_DEVICE_LEN + 1)),
+            },
+        };
+        assert!(oversized.validate(&[3; 16], 1, 0).is_err());
+
+        let non_ascii = Request {
+            version: VERSION,
+            nonce: [3; 16],
+            generation: 1,
+            request_id: 1,
+            operation: Operation::Configure {
+                codec: "h264".into(),
+                target_gpu_device: Some("pci:10de:é".into()),
+            },
+        };
+        assert!(non_ascii.validate(&[3; 16], 1, 0).is_err());
+    }
+
+    #[test]
+    fn v2_events_round_trip_and_reject_unknown_fields() {
+        let configured = Event::Configured {
+            adapter_luid: "00000000000123de".into(),
+            backend: "d3d11va".into(),
+            decode_device: Some(
+                "NVIDIA GeForce RTX 3060 Laptop GPU (000000000000de4e) -> AMD Radeon(TM) Graphics (000000000000ceaf)"
+                    .into(),
+            ),
+        };
+        let encoded = serde_json::to_string(&configured).expect("serialize configured");
+        assert!(matches!(
+            serde_json::from_str::<Event>(&encoded).expect("deserialize configured"),
+            Event::Configured {
+                adapter_luid,
+                backend,
+                decode_device: Some(decode_device),
+            } if adapter_luid == "00000000000123de"
+                && backend == "d3d11va"
+                && decode_device == "NVIDIA GeForce RTX 3060 Laptop GPU (000000000000de4e) -> AMD Radeon(TM) Graphics (000000000000ceaf)"
+        ));
+
+        let configured_without_device = Event::Configured {
+            adapter_luid: "000000000000ceaf".into(),
+            backend: "mf-d3d11".into(),
+            decode_device: None,
+        };
+        let encoded_without =
+            serde_json::to_string(&configured_without_device).expect("serialize without device");
+        assert!(!encoded_without.contains("decode_device"));
+        assert!(matches!(
+            serde_json::from_str::<Event>(&encoded_without).expect("deserialize without device"),
+            Event::Configured {
+                adapter_luid,
+                backend,
+                decode_device: None,
+            } if adapter_luid == "000000000000ceaf" && backend == "mf-d3d11"
+        ));
+
+        // Legacy/minimal Configured payload omitting decode_device or setting null deserializes cleanly.
+        assert!(matches!(
+            serde_json::from_str::<Event>(
+                r#"{"kind":"configured","adapter_luid":"00000000000123de","backend":"d3d11va"}"#,
+            )
+            .expect("deserialize legacy configured"),
+            Event::Configured {
+                adapter_luid,
+                backend,
+                decode_device: None,
+            } if adapter_luid == "00000000000123de" && backend == "d3d11va"
+        ));
+        assert!(matches!(
+            serde_json::from_str::<Event>(
+                r#"{"kind":"configured","adapter_luid":"00000000000123de","backend":"d3d11va","decode_device":null}"#,
+            )
+            .expect("deserialize null decode_device"),
+            Event::Configured {
+                decode_device: None,
+                ..
+            }
+        ));
+        // Unknown fields on Configured must still fail closed.
+        assert!(
+            serde_json::from_str::<Event>(
+                r#"{"kind":"configured","adapter_luid":"00000000000123de","backend":"d3d11va","extra":true}"#,
+            )
+            .is_err()
+        );
+
+        let accepted = serde_json::to_string(&Event::Accepted).expect("serialize accepted");
+        assert!(matches!(
+            serde_json::from_str::<Event>(&accepted).expect("deserialize accepted"),
+            Event::Accepted
+        ));
+
+        let dropped = serde_json::to_string(&Event::Dropped { input_id: 42 }).expect("dropped");
+        assert!(matches!(
+            serde_json::from_str::<Event>(&dropped).expect("deserialize dropped"),
+            Event::Dropped { input_id: 42 }
+        ));
+
+        // Legacy v1 "complete" event must fail closed.
+        assert!(serde_json::from_str::<Event>(r#"{"kind":"complete"}"#).is_err());
     }
 
     #[test]
@@ -502,5 +770,44 @@ mod tests {
             DecodeDecision::Fallback
         );
         assert_eq!(restarts, 1);
+    }
+
+    #[test]
+    fn wait_for_capacity_paces_bursts_and_wakes_immediately_on_pop_or_close() {
+        let generation = Arc::new(DecodeGeneration::<u32>::new());
+        for i in 0..4_u32 {
+            assert_eq!(generation.admit(i, 1024, i == 0), DecodeDecision::Accepted);
+        }
+
+        // Waiter blocks when queue.inputs.len() >= 4 and wakes immediately when worker pops one.
+        let waiter_gen = Arc::clone(&generation);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let started = Instant::now();
+            waiter_gen.wait_for_capacity(4, 1024, Duration::from_secs(2));
+            let _ = tx.send(started.elapsed());
+        });
+        std::thread::sleep(Duration::from_millis(15));
+        assert!(rx.try_recv().is_err(), "waiter should block while at cap");
+        let (_, popped) = generation.poll_worker_work(false);
+        assert_eq!(popped, Some(0));
+        let elapsed = rx.recv_timeout(Duration::from_secs(1)).expect("woken");
+        handle.join().expect("join");
+        assert!(elapsed < Duration::from_millis(250));
+
+        // Refill to 4 and verify close() wakes waiter immediately without stalling teardown.
+        assert_eq!(generation.admit(9, 1024, false), DecodeDecision::Accepted);
+        let waiter_gen2 = Arc::clone(&generation);
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        let handle2 = std::thread::spawn(move || {
+            let started = Instant::now();
+            waiter_gen2.wait_for_capacity(4, 1024, Duration::from_secs(2));
+            let _ = tx2.send(started.elapsed());
+        });
+        std::thread::sleep(Duration::from_millis(15));
+        generation.close();
+        let elapsed2 = rx2.recv_timeout(Duration::from_secs(1)).expect("woken");
+        handle2.join().expect("join");
+        assert!(elapsed2 < Duration::from_millis(250));
     }
 }

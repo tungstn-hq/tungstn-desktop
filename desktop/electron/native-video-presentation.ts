@@ -21,6 +21,9 @@ const MACH_SERVICE_PREFIX = "chat.tungstn.presenter.";
 const MAX_PRESENTATION_FRAMES_PER_TRACK = 3;
 const MAX_TRACK_PUMPS = 64;
 const WINDOWS_GPU_INFO_TIMEOUT_MS = 500;
+const GPU_INFO_REFRESH_COOLDOWN_MS = 5_000;
+const GPU_INFO_MISSING_RETRY_COOLDOWN_MS = 1_000;
+const GPU_INFO_FRAME_RETRY_COOLDOWN_MS = 30_000;
 
 interface NativePresentationReceiver {
   readonly socketPath?: string;
@@ -61,6 +64,11 @@ export class NativeVideoPresentationService {
   private receiver: NativePresentationReceiver | null = null;
   private reportedFirstFrame = false;
   private importDevice: string | undefined;
+  private gpuInfoRefreshInFlight: Promise<string | undefined> | null = null;
+  private lastGpuInfoRefreshAtMs = 0;
+  private lastGpuInfoUpdateQueryAtMs = 0;
+  private lastFrameGpuInfoRetryAtMs = 0;
+  private listeningForGpuInfoUpdate = false;
   private reportedFrameContractFailure = false;
   private reportedImportFailure = false;
   private reportedProtocolMismatch = false;
@@ -79,6 +87,21 @@ export class NativeVideoPresentationService {
     if (window && !window.isDestroyed() && event.senderFrame === window.webContents.mainFrame) {
       this.blockedCpuFrame = null;
     }
+  };
+
+  private readonly onGpuInfoUpdate = () => {
+    if (!this.receiver || this.gpuInfoRefreshInFlight) return;
+    const now = Date.now();
+    if (this.importDevice !== undefined) {
+      if (now - this.lastGpuInfoRefreshAtMs < GPU_INFO_REFRESH_COOLDOWN_MS) return;
+    } else if (
+      this.lastGpuInfoUpdateQueryAtMs > 0
+      && now - this.lastGpuInfoUpdateQueryAtMs < GPU_INFO_MISSING_RETRY_COOLDOWN_MS
+    ) {
+      return;
+    }
+    this.lastGpuInfoUpdateQueryAtMs = now;
+    void this.queryActiveGpuIdentityWithTimeout(WINDOWS_GPU_INFO_TIMEOUT_MS);
   };
 
   constructor(private readonly options: NativeVideoPresentationOptions) {}
@@ -113,8 +136,12 @@ export class NativeVideoPresentationService {
       const register = ipcMain.on.bind(ipcMain);
       registerAllowedIpcListener(register, "native-video-cpu-release", this.onCpuRelease);
       registerAllowedIpcListener(register, "native-video-renderer-ready", this.onRendererReady);
+      if ((process.platform === "win32" || process.platform === "linux") && typeof app?.on === "function") {
+        app.on("gpu-info-update", this.onGpuInfoUpdate);
+        this.listeningForGpuInfoUpdate = true;
+      }
       if (process.platform === "linux") {
-        void app.getGPUInfo("basic").then((info) => { this.importDevice = activeGpuIdentity(info); }).catch(() => undefined);
+        void this.queryActiveGpuIdentityWithTimeout(WINDOWS_GPU_INFO_TIMEOUT_MS);
       } else if (process.platform === "win32") {
         this.importDevice = await this.queryActiveGpuIdentityWithTimeout(WINDOWS_GPU_INFO_TIMEOUT_MS);
       }
@@ -124,14 +151,33 @@ export class NativeVideoPresentationService {
     }
   }
 
-  private async queryActiveGpuIdentityWithTimeout(timeoutMs: number): Promise<string | undefined> {
+  private async fetchActiveGpuIdentity(): Promise<string | undefined> {
     if (typeof app?.getGPUInfo !== "function") return undefined;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const query = Promise.resolve()
-      .then(() => app.getGPUInfo("basic"))
-      .then((info) => {
+    // On Windows (especially Optimus/multi-GPU laptops), `app.getGPUInfo("basic")` leaves every
+    // adapter marked `active: false` with no ANGLE renderer info. Querying `"complete"` populates
+    // the real active ANGLE/D3D11 adapter (~100 ms) before sidecar spawn.
+    const order: ReadonlyArray<"complete" | "basic"> = process.platform === "win32"
+      ? ["complete", "basic"]
+      : ["basic", "complete"];
+    for (const infoType of order) {
+      try {
+        const info = await app.getGPUInfo(infoType);
         const identity = activeGpuIdentity(info);
-        if (identity) this.importDevice = identity;
+        if (identity) return identity;
+      } catch {
+        // Fall through to the secondary query or leave unreported.
+      }
+    }
+    return undefined;
+  }
+
+  private queryActiveGpuIdentityWithTimeout(timeoutMs: number): Promise<string | undefined> {
+    if (typeof app?.getGPUInfo !== "function") return Promise.resolve(undefined);
+    if (this.gpuInfoRefreshInFlight) return this.gpuInfoRefreshInFlight;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const query = this.fetchActiveGpuIdentity()
+      .then((identity) => {
+        if (identity && this.receiver) this.importDevice = identity;
         return identity;
       })
       .catch(() => undefined);
@@ -139,11 +185,35 @@ export class NativeVideoPresentationService {
       timer = setTimeout(() => resolve(undefined), timeoutMs);
       timer.unref?.();
     });
-    try {
-      return await Promise.race([query, timeout]);
-    } finally {
+    const run = Promise.race([query, timeout]).finally(() => {
       if (timer !== null) clearTimeout(timer);
+      this.lastGpuInfoRefreshAtMs = Date.now();
+      if (this.gpuInfoRefreshInFlight === run) {
+        this.gpuInfoRefreshInFlight = null;
+      }
+    });
+    this.gpuInfoRefreshInFlight = run;
+    return run;
+  }
+
+  private maybeRefreshImportDeviceOnFrame(): void {
+    if (
+      (process.platform !== "win32" && process.platform !== "linux")
+      || !this.receiver
+      || this.importDevice !== undefined
+      || this.gpuInfoRefreshInFlight
+    ) {
+      return;
     }
+    const now = Date.now();
+    if (
+      this.lastFrameGpuInfoRetryAtMs > 0
+      && now - this.lastFrameGpuInfoRetryAtMs < GPU_INFO_FRAME_RETRY_COOLDOWN_MS
+    ) {
+      return;
+    }
+    this.lastFrameGpuInfoRetryAtMs = now;
+    void this.queryActiveGpuIdentityWithTimeout(WINDOWS_GPU_INFO_TIMEOUT_MS);
   }
 
   private loadableAddonPath(): string {
@@ -186,6 +256,13 @@ export class NativeVideoPresentationService {
   }
 
   close(): void {
+    if (this.listeningForGpuInfoUpdate) {
+      this.listeningForGpuInfoUpdate = false;
+      if (typeof app?.removeListener === "function") {
+        app.removeListener("gpu-info-update", this.onGpuInfoUpdate);
+      }
+    }
+    this.gpuInfoRefreshInFlight = null;
     ipcMain.removeListener("native-video-cpu-release", this.onCpuRelease);
     ipcMain.removeListener("native-video-renderer-ready", this.onRendererReady);
     for (const delivery of this.cpuDeliveries.values()) delivery.resolve();
@@ -341,6 +418,7 @@ export class NativeVideoPresentationService {
     }
 
     if (imported && frame.platform !== "macos") {
+      if (!this.importDevice) this.maybeRefreshImportDeviceOnFrame();
       // Telemetry failure cannot release a successfully imported allocation early.
       try { this.receiver?.confirmImport?.(frame.frameToken, this.importDevice); } catch { /* closing */ }
     }
