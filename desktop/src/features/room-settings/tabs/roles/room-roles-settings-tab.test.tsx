@@ -22,6 +22,7 @@ vi.mock("@/core/bridge/events", async (importOriginal) => ({
 }));
 
 const roomBridgeMocks = vi.hoisted(() => ({
+  getRoomEmoticonState: vi.fn(),
   getRoomMembers: vi.fn(),
   setMemberRole: vi.fn(),
   getRoomModerationState: vi.fn(),
@@ -35,7 +36,13 @@ const roomBridgeMocks = vi.hoisted(() => ({
   updateRoomPowerLevelDefaults: vi.fn(),
 }));
 
+const profileBridgeMocks = vi.hoisted(() => ({
+  getAccountEmoticonState: vi.fn(),
+}));
+
 vi.mock("@/core/bridge/rooms", () => ({
+  getRoomEmoticonState: (clientId: string, roomId: string) =>
+    roomBridgeMocks.getRoomEmoticonState(clientId, roomId),
   getRoomMembers: (clientId: string, roomId: string) => roomBridgeMocks.getRoomMembers(clientId, roomId),
   setMemberRole: (...args: unknown[]) => roomBridgeMocks.setMemberRole(...args),
   getRoomModerationState: (clientId: string, roomId: string) =>
@@ -66,6 +73,11 @@ vi.mock("@/core/bridge/rooms", () => ({
     roomBridgeMocks.updateRoomPowerLevelDefaults(clientId, roomId, patch),
 }));
 
+vi.mock("@/core/bridge/profile", () => ({
+  getAccountEmoticonState: (clientId: string) =>
+    profileBridgeMocks.getAccountEmoticonState(clientId),
+}));
+
 describe("RoomRolesSettingsTab", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -77,6 +89,26 @@ describe("RoomRolesSettingsTab", () => {
     root = createRoot(container);
     reloadPermissionsMock = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
+    roomBridgeMocks.getRoomEmoticonState.mockReset().mockResolvedValue({
+      can_edit: false,
+      can_repair: false,
+      emoji_meta: [],
+      emoji_repairs: [],
+      image_packs: [],
+      missing_sidecars: [],
+      orphaned_meta: [],
+      packs: [],
+      repair_requests: [],
+    });
+    profileBridgeMocks.getAccountEmoticonState.mockReset().mockResolvedValue({
+      can_create_pack: false,
+      emoji_meta: [],
+      emoji_repairs: [],
+      global_packs: [],
+      owned_image_packs: [],
+      owned_packs: [],
+      room_references: [],
+    });
     roomBridgeMocks.getRoomMembers.mockReset();
     roomBridgeMocks.setMemberRole.mockReset().mockResolvedValue(undefined);
     roomBridgeMocks.getRoomMembers.mockResolvedValue([

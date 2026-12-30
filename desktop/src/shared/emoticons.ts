@@ -110,6 +110,20 @@ export type PackUsageOption = typeof PACK_USAGE_OPTIONS[number];
 export const SUPPORTED_EMOTICON_ACCEPT =
   "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff";
 
+export const SUPPORTED_EMOTICON_MIME_TYPES: ReadonlySet<string> = new Set(
+  SUPPORTED_EMOTICON_ACCEPT.split(","),
+);
+
+const SUPPORTED_EMOTICON_EXTENSION_RE = /\.(?:png|jpe?g|webp|gif|bmp|tiff)$/i;
+
+export function isSupportedRasterImageFile(file: Pick<File, "name" | "type">): boolean {
+  const mimeType = file.type.trim().toLowerCase();
+  if (mimeType.length > 0) {
+    return SUPPORTED_EMOTICON_MIME_TYPES.has(mimeType);
+  }
+  return SUPPORTED_EMOTICON_EXTENSION_RE.test(file.name.trim());
+}
+
 export const MAX_EMOTICON_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_ROLE_ICON_UPLOAD_BYTES = 8 * 1024 * 1024;
 

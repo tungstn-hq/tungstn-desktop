@@ -1,207 +1,222 @@
-import { openUploadPicker } from "@/core/platform/upload-files";
-import { useId, useRef, useState } from "react";
-import { ImagePlus, Smile, X } from "lucide-react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ImagePlus, Loader2, Smile, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { PowerLevelTagIcon } from "@/core/types";
+import { openUploadPicker } from "@/core/platform/upload-files";
+import type { PowerLevelTagIcon as TagIconDto } from "@/core/types";
 import { PowerLevelTagIcon as TagIconView } from "@/features/room-members";
-import { EmojiPicker } from "@/shared/emoji-picker";
-import { SUPPORTED_EMOTICON_ACCEPT } from "@/shared/emoticons";
-
-const QUICK_EMOJIS = ["👑", "🛡️", "🛠️", "⭐", "🔥", "🎯", "💬", "🔇"];
-
-export type TagIconMode = "none" | "emoji" | "image";
+import { cn } from "@/lib/utils";
+import {
+  FloatingEmojiPickerPopover,
+  type EmojiPickerSelection,
+} from "@/shared/emoji-picker";
+import {
+  SUPPORTED_EMOTICON_ACCEPT,
+  type EffectiveEmoticonEntry,
+} from "@/shared/emoticons";
 
 export interface PowerLevelTagIconPickerProps {
   clientId: string;
-  iconMode: TagIconMode;
-  emojiValue: string;
-  imageIcon: Extract<PowerLevelTagIcon, { kind: "image" }> | null;
+  icon: TagIconDto | null;
+  customEmojiShortcode: string | null;
+  selectableCustomEmojiEntries: EffectiveEmoticonEntry[];
+  emojiPickerOpen: boolean;
+  onEmojiPickerOpenChange: (open: boolean) => void;
   busy: boolean;
   uploading: boolean;
-  onModeChange: (mode: TagIconMode) => void;
-  onEmojiChange: (value: string) => void;
+  onEmojiSelect: (value: string, selection: EmojiPickerSelection) => void;
   onImageFileSelect: (file: File | null) => Promise<void>;
-  onImageClear: () => void;
+  onClear: () => void;
   onPickerError?: (message: string) => void;
 }
 
 export function PowerLevelTagIconPicker({
   clientId,
-  iconMode,
-  emojiValue,
-  imageIcon,
+  icon,
+  customEmojiShortcode,
+  selectableCustomEmojiEntries,
+  emojiPickerOpen,
+  onEmojiPickerOpenChange,
   busy,
   uploading,
-  onModeChange,
-  onEmojiChange,
+  onEmojiSelect,
   onImageFileSelect,
-  onImageClear,
+  onClear,
   onPickerError,
 }: PowerLevelTagIconPickerProps) {
   const { t } = useTranslation();
-  const emojiId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const isNativeEmoji = icon?.kind === "emoji";
+  const isCustomEmoji = icon?.kind === "image" && customEmojiShortcode !== null;
+  const isEmojiActive = isNativeEmoji || isCustomEmoji;
+  const isUploadedImage = icon?.kind === "image" && customEmojiShortcode === null;
+
+  let emojiTriggerContent: ReactNode;
+  if (isCustomEmoji) {
+    emojiTriggerContent = (
+      <>
+        <TagIconView clientId={clientId} icon={icon} className="size-4" />
+        <span className="max-w-32 truncate">:{customEmojiShortcode}:</span>
+      </>
+    );
+  } else if (isNativeEmoji) {
+    emojiTriggerContent = (
+      <>
+        <TagIconView icon={icon} className="size-4" />
+        {t("roomSettings.roleNames.icon.changeEmoji", { defaultValue: "Change emoji" })}
+      </>
+    );
+  } else {
+    emojiTriggerContent = (
+      <>
+        <Smile className="size-4" aria-hidden="true" />
+        {t("roomSettings.roleNames.icon.chooseEmoji", { defaultValue: "Choose emoji" })}
+      </>
+    );
+  }
+
+  let uploadButtonContent: ReactNode;
+  if (uploading) {
+    uploadButtonContent = (
+      <>
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        {t("roomSettings.roleNames.icon.uploading", { defaultValue: "Uploading..." })}
+      </>
+    );
+  } else if (isUploadedImage) {
+    uploadButtonContent = (
+      <>
+        <TagIconView clientId={clientId} icon={icon} className="size-4" />
+        {t("roomSettings.roleNames.icon.replaceImage", { defaultValue: "Replace image" })}
+      </>
+    );
+  } else {
+    uploadButtonContent = (
+      <>
+        <ImagePlus className="size-4" aria-hidden="true" />
+        {t("roomSettings.roleNames.icon.upload", { defaultValue: "Upload image" })}
+      </>
+    );
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLButtonElement>) {
+    if (busy) return;
+    event.preventDefault();
+    setDragActive(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLButtonElement>) {
+    if (busy) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "copy";
+    }
+    if (!dragActive) setDragActive(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLButtonElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDragActive(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    if (busy) return;
+    const file = event.dataTransfer?.files?.[0] ?? null;
+    void onImageFileSelect(file);
+  }
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2">
       <Label>{t("roomSettings.roleNames.fields.icon", { defaultValue: "Icon" })}</Label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={iconMode === "none" ? "secondary" : "outline"}
-          disabled={busy}
-          onClick={() => { onModeChange("none"); setShowEmojiPicker(false); }}
-        >
-          {t("roomSettings.roleNames.icon.none", { defaultValue: "None" })}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={iconMode === "emoji" ? "secondary" : "outline"}
-          disabled={busy}
-          onClick={() => onModeChange("emoji")}
-        >
-          <Smile className="size-3.5" aria-hidden="true" />
-          {t("roomSettings.roleNames.icon.emoji", { defaultValue: "Emoji" })}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={iconMode === "image" ? "secondary" : "outline"}
-          disabled={busy}
-          onClick={() => { onModeChange("image"); setShowEmojiPicker(false); }}
-        >
-          <ImagePlus className="size-3.5" aria-hidden="true" />
-          {t("roomSettings.roleNames.icon.image", { defaultValue: "Image" })}
-        </Button>
-      </div>
-
-      {iconMode === "emoji" && (
-        <div className="space-y-2 rounded-lg border border-border/70 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              id={emojiId}
-              aria-label={t("roomSettings.roleNames.icon.emojiInput", { defaultValue: "Role emoji" })}
-              disabled={busy}
-              value={emojiValue}
-              placeholder="🛠️"
-              className="w-28"
-              onChange={(event) => onEmojiChange(event.currentTarget.value)}
-            />
+        <FloatingEmojiPickerPopover
+          open={busy ? false : emojiPickerOpen}
+          onOpenChange={onEmojiPickerOpenChange}
+          clientId={clientId}
+          entries={selectableCustomEmojiEntries}
+          onSelect={onEmojiSelect}
+          side="right"
+          align="end"
+          collisionPadding={12}
+          modal
+          trigger={(
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              size="default"
+              variant={isEmojiActive ? "secondary" : "outline"}
               disabled={busy}
-              onClick={() => setShowEmojiPicker((visible) => !visible)}
+              data-emoji-picker-button=""
+              data-slot="role-emoji-trigger"
             >
-              {showEmojiPicker
-                ? t("roomSettings.roleNames.icon.hidePicker", { defaultValue: "Hide picker" })
-                : t("roomSettings.roleNames.icon.chooseEmoji", { defaultValue: "Choose emoji" })}
+              {emojiTriggerContent}
             </Button>
-            {emojiValue && (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                disabled={busy}
-                aria-label={t("roomSettings.roleNames.icon.clear", { defaultValue: "Clear icon" })}
-                onClick={() => onEmojiChange("")}
-              >
-                <X className="size-4" />
-              </Button>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {QUICK_EMOJIS.map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                className="size-8 p-0 text-base"
-                onClick={() => { onEmojiChange(preset); setShowEmojiPicker(false); }}
-              >
-                {preset}
-              </Button>
-            ))}
-          </div>
-          {showEmojiPicker && (
-            <div className="max-w-full overflow-x-auto">
-              <EmojiPicker
-                entries={[]}
-                className="w-fit rounded-lg shadow-none"
-                onSelect={(_value, selection) => {
-                  if (selection.kind === "native") {
-                    onEmojiChange(selection.value);
-                    setShowEmojiPicker(false);
-                  }
-                }}
-              />
-            </div>
           )}
-        </div>
-      )}
+        />
 
-      {iconMode === "image" && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border/70 p-3">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={SUPPORTED_EMOTICON_ACCEPT}
-            aria-label={t("roomSettings.roleNames.icon.uploadInput", { defaultValue: "Upload role icon" })}
-            className="sr-only"
-            disabled={busy}
-            onClick={(event) => {
-              openUploadPicker(
-                event,
-                "role-icon",
-                files => {
-                  void onImageFileSelect(files[0] ?? null);
-                },
-                message => onPickerError?.(message),
-              );
-            }}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0] ?? null;
-              void onImageFileSelect(file).finally(() => {
-                if (fileInputRef.current) fileInputRef.current.value = "";
-              });
-            }}
-          />
-          {imageIcon && (
-            <TagIconView clientId={clientId} icon={imageIcon} className="size-6" />
-          )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={SUPPORTED_EMOTICON_ACCEPT}
+          aria-label={t("roomSettings.roleNames.icon.uploadInput", {
+            defaultValue: "Upload role icon",
+          })}
+          className="sr-only"
+          disabled={busy}
+          onClick={(event) => {
+            openUploadPicker(
+              event,
+              "role-icon",
+              (files) => {
+                void onImageFileSelect(files[0] ?? null);
+              },
+              (message) => onPickerError?.(message),
+            );
+          }}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0] ?? null;
+            void onImageFileSelect(file).finally(() => {
+              if (fileInputRef.current) fileInputRef.current.value = "";
+            });
+          }}
+        />
+
+        <Button
+          type="button"
+          size="default"
+          variant={isUploadedImage ? "secondary" : "outline"}
+          disabled={busy}
+          data-slot="role-icon-upload"
+          className={cn(dragActive && !busy && "bg-primary/10 ring-1 ring-primary")}
+          onClick={() => fileInputRef.current?.click()}
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          {uploadButtonContent}
+        </Button>
+
+        {icon !== null && (
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            variant="ghost"
+            size="icon"
             disabled={busy}
-            onClick={() => fileInputRef.current?.click()}
+            data-slot="role-icon-clear"
+            aria-label={t("roomSettings.roleNames.icon.remove", {
+              defaultValue: "Remove icon",
+            })}
+            onClick={onClear}
           >
-            {uploading
-              ? t("roomSettings.roleNames.icon.uploading", { defaultValue: "Uploading..." })
-              : t("roomSettings.roleNames.icon.upload", { defaultValue: "Upload image" })}
+            <X className="size-4" aria-hidden="true" />
           </Button>
-          {imageIcon && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={onImageClear}
-            >
-              {t("common.actions.clear", { defaultValue: "Clear" })}
-            </Button>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -216,6 +216,17 @@
       "undo": "Undo"
     },
     "cancel": "Cancel",
+    "colorPicker": {
+      "eyedropperLabel": "Pick color from screen",
+      "hexLabel": "Hex color",
+      "hueLabel": "Hue",
+      "hueValueText": "{{hue}}°",
+      "presetsLabel": "Color presets",
+      "svLabel": "Color saturation and brightness",
+      "svRoleDescription": "2D color picker",
+      "svValueText": "Saturation {{saturation}}%, brightness {{brightness}}%, {{hex}}",
+      "triggerLabel": "Choose color"
+    },
     "conjunction": {
       "or": "or"
     },
@@ -1366,40 +1377,43 @@
     },
     "roleNames": {
       "add": "Add role name",
-      "addTitle": "Add role name",
+      "addTitle": "Add role",
+      "color": {
+        "contrastNote": "Chat usernames auto-adjust slightly for contrast."
+      },
       "creatorReadOnly": "Unlimited · Read-only",
       "deleteConfirm": "Remove name",
       "deleteDescription": "This removes only the label for level {{level}}. Members keep their current power level and permissions.",
       "deleteRow": "Delete {{name}}",
       "deleteTitle": "Remove role name “{{name}}”?",
       "description": "Name, color, and decorate power levels without changing permissions.",
-      "dialogDescription": "Labels describe a numeric power level without changing what members can do.",
+      "dialogDescription": "Customize how a power level appears in chat and the member list. Permissions stay unchanged.",
       "editRow": "Edit {{name}}",
-      "editTitle": "Edit role name",
+      "editTitle": "Edit role",
       "empty": "No custom role names yet.",
       "errors": {
         "duplicateLevel": "Level {{level}} already has a role name.",
         "emptyName": "Enter a role name.",
         "iconTooLarge": "Role icon images cannot exceed 8 MiB.",
-        "invalidColor": "Enter a six-digit hex color, such as #E5484D.",
+        "invalidColor": "Enter a 6-digit hex color, such as #30A46C.",
+        "invalidIconType": "Role icons must be PNG, JPEG, WebP, GIF, BMP, or TIFF images.",
         "invalidLevel": "Enter a whole number power level."
       },
       "fields": {
+        "clearColor": "Clear color",
         "color": "Color",
         "colorPicker": "Pick role color",
         "icon": "Icon",
         "level": "Power level",
         "name": "Role name",
-        "namePlaceholder": "Helper"
+        "namePlaceholder": "Helper",
+        "quickColors": "Quick role colors"
       },
       "icon": {
+        "changeEmoji": "Change emoji",
         "chooseEmoji": "Choose emoji",
-        "clear": "Clear icon",
-        "emoji": "Emoji",
-        "emojiInput": "Role emoji",
-        "hidePicker": "Hide picker",
-        "image": "Image",
-        "none": "None",
+        "remove": "Remove icon",
+        "replaceImage": "Replace image",
         "upload": "Upload image",
         "uploading": "Uploading...",
         "uploadInput": "Upload role icon"
@@ -1408,6 +1422,19 @@
       "memberCount_other": "{{count}} members",
       "mscSourceNotice": "Loaded from m.room.power_level_tags (MSC3949). Saving writes Cinny’s format (in.cinny.room.power_level_tags).",
       "nameThisLevel": "Name this level",
+      "preview": {
+        "badgeLabel": "Badge",
+        "chatLabel": "Chat",
+        "label": "Role preview",
+        "placeholderName": "Role name",
+        "sampleName": "Username"
+      },
+      "quickFill": {
+        "admin": "{{level}} · Admin",
+        "default": "{{level}} · Default",
+        "label": "Quick fill:",
+        "mod": "{{level}} · Mod"
+      },
       "readOnly": "You can view role names, but you need permission to edit them.",
       "title": "Role names",
       "untagged": "Untagged"

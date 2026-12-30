@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "Abbrechen",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "oder"
     },
@@ -1367,6 +1378,9 @@
     "roleNames": {
       "add": "Rollennamen hinzufügen",
       "addTitle": "Rollennamen hinzufügen",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "Unbegrenzt · Schreibgeschützt",
       "deleteConfirm": "Namen entfernen",
       "deleteDescription": "Dadurch wird nur die Bezeichnung für Stufe {{level}} entfernt. Mitglieder behalten ihre aktuelle Berechtigungsstufe und ihre Rechte.",
@@ -1382,24 +1396,24 @@
         "emptyName": "Gib einen Rollennamen ein.",
         "iconTooLarge": "Rollensymbol-Bilder dürfen höchstens 8 MiB groß sein.",
         "invalidColor": "Gib eine sechsstellige Hex-Farbe ein, z. B. #E5484D.",
+        "invalidIconType": "",
         "invalidLevel": "Gib eine ganzzahlige Berechtigungsstufe ein."
       },
       "fields": {
+        "clearColor": "",
         "color": "Farbe",
         "colorPicker": "Rollenfarbe wählen",
         "icon": "Symbol",
         "level": "Berechtigungsstufe",
         "name": "Rollenname",
-        "namePlaceholder": "Helfer"
+        "namePlaceholder": "Helfer",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "Emoji wählen",
-        "clear": "Symbol entfernen",
-        "emoji": "Emoji",
-        "emojiInput": "Rollen-Emoji",
-        "hidePicker": "Auswahl ausblenden",
-        "image": "Bild",
-        "none": "Keins",
+        "remove": "",
+        "replaceImage": "",
         "upload": "Bild hochladen",
         "uploading": "Wird hochgeladen…",
         "uploadInput": "Rollensymbol hochladen"
@@ -1408,6 +1422,19 @@
       "memberCount_other": "{{count}} Mitglieder",
       "mscSourceNotice": "Geladen aus m.room.power_level_tags (MSC3949). Beim Speichern wird das Cinny-Format (in.cinny.room.power_level_tags) geschrieben.",
       "nameThisLevel": "Diese Stufe benennen",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "Du kannst Rollennamen ansehen, benötigst aber die Berechtigung zum Bearbeiten.",
       "title": "Rollennamen",
       "untagged": "Unbenannt"

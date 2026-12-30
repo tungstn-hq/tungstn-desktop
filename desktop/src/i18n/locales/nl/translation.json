@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "Annuleren",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "of"
     },
@@ -1367,6 +1378,9 @@
     "roleNames": {
       "add": "Rolnaam toevoegen",
       "addTitle": "Rolnaam toevoegen",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "Onbeperkt · Alleen-lezen",
       "deleteConfirm": "Naam verwijderen",
       "deleteDescription": "Hiermee wordt alleen het label voor niveau {{level}} verwijderd. Leden behouden hun huidige rechtenniveau en rechten.",
@@ -1382,24 +1396,24 @@
         "emptyName": "Voer een rolnaam in.",
         "iconTooLarge": "Afbeeldingen voor rolpictogrammen mogen niet groter zijn dan 8 MiB.",
         "invalidColor": "Voer een zescijferige hexkleur in, zoals #E5484D.",
+        "invalidIconType": "",
         "invalidLevel": "Voer een geheel getal in als rechtenniveau."
       },
       "fields": {
+        "clearColor": "",
         "color": "Kleur",
         "colorPicker": "Rolkleur kiezen",
         "icon": "Pictogram",
         "level": "Rechtenniveau",
         "name": "Rolnaam",
-        "namePlaceholder": "Helper"
+        "namePlaceholder": "Helper",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "Emoji kiezen",
-        "clear": "Pictogram wissen",
-        "emoji": "Emoji",
-        "emojiInput": "Rol-emoji",
-        "hidePicker": "Kiezer verbergen",
-        "image": "Afbeelding",
-        "none": "Geen",
+        "remove": "",
+        "replaceImage": "",
         "upload": "Afbeelding uploaden",
         "uploading": "Uploaden...",
         "uploadInput": "Rolpictogram uploaden"
@@ -1408,6 +1422,19 @@
       "memberCount_other": "{{count}} leden",
       "mscSourceNotice": "Geladen uit m.room.power_level_tags (MSC3949). Bij opslaan wordt het formaat van Cinny gebruikt (in.cinny.room.power_level_tags).",
       "nameThisLevel": "Dit niveau benoemen",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "Je kunt rolnamen bekijken, maar je hebt toestemming nodig om ze te bewerken.",
       "title": "Rolnamen",
       "untagged": "Zonder label"

@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "キャンセル",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "または"
     },
@@ -1319,6 +1330,9 @@
     "roleNames": {
       "add": "ロール名を追加",
       "addTitle": "ロール名を追加",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "無制限 · 読み取り専用",
       "deleteConfirm": "名前を削除",
       "deleteDescription": "レベル {{level}} のラベルのみを削除します。メンバーの現在の権限レベルと権限は変わりません。",
@@ -1334,24 +1348,24 @@
         "emptyName": "ロール名を入力してください。",
         "iconTooLarge": "ロールアイコン画像は 8 MiB 以下にしてください。",
         "invalidColor": "#E5484D のような 6 桁の16進数カラーを入力してください。",
+        "invalidIconType": "",
         "invalidLevel": "権限レベルは整数で入力してください。"
       },
       "fields": {
+        "clearColor": "",
         "color": "色",
         "colorPicker": "ロールの色を選択",
         "icon": "アイコン",
         "level": "権限レベル",
         "name": "ロール名",
-        "namePlaceholder": "ヘルパー"
+        "namePlaceholder": "ヘルパー",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "絵文字を選択",
-        "clear": "アイコンをクリア",
-        "emoji": "絵文字",
-        "emojiInput": "ロール絵文字",
-        "hidePicker": "ピッカーを閉じる",
-        "image": "画像",
-        "none": "なし",
+        "remove": "",
+        "replaceImage": "",
         "upload": "画像をアップロード",
         "uploading": "アップロード中…",
         "uploadInput": "ロールアイコンをアップロード"
@@ -1359,6 +1373,19 @@
       "memberCount_other": "{{count}}人のメンバー",
       "mscSourceNotice": "m.room.power_level_tags (MSC3949) から読み込みました。保存時は Cinny 形式 (in.cinny.room.power_level_tags) で書き込まれます。",
       "nameThisLevel": "このレベルに名前を付ける",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "ロール名を閲覧できますが、編集するには権限が必要です。",
       "title": "ロール名",
       "untagged": "ラベルなし"

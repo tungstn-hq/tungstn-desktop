@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "Cancelar",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "o"
     },
@@ -1415,6 +1426,9 @@
     "roleNames": {
       "add": "Añadir nombre de rol",
       "addTitle": "Añadir nombre de rol",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "Ilimitado · Solo lectura",
       "deleteConfirm": "Eliminar nombre",
       "deleteDescription": "Esto solo elimina la etiqueta del nivel {{level}}. Los miembros mantienen su nivel de poder y permisos actuales.",
@@ -1430,24 +1444,24 @@
         "emptyName": "Introduce un nombre de rol.",
         "iconTooLarge": "Las imágenes de icono de rol no pueden superar los 8 MiB.",
         "invalidColor": "Introduce un color hexadecimal de seis dígitos, como #E5484D.",
+        "invalidIconType": "",
         "invalidLevel": "Introduce un número entero para el nivel de poder."
       },
       "fields": {
+        "clearColor": "",
         "color": "Color",
         "colorPicker": "Elegir color del rol",
         "icon": "Icono",
         "level": "Nivel de poder",
         "name": "Nombre del rol",
-        "namePlaceholder": "Colaborador"
+        "namePlaceholder": "Colaborador",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "Elegir emoji",
-        "clear": "Quitar icono",
-        "emoji": "Emoji",
-        "emojiInput": "Emoji del rol",
-        "hidePicker": "Ocultar selector",
-        "image": "Imagen",
-        "none": "Ninguno",
+        "remove": "",
+        "replaceImage": "",
         "upload": "Subir imagen",
         "uploading": "Subiendo…",
         "uploadInput": "Subir icono de rol"
@@ -1457,6 +1471,19 @@
       "memberCount_other": "{{count}} miembros",
       "mscSourceNotice": "Cargado desde m.room.power_level_tags (MSC3949). Al guardar se escribe en el formato de Cinny (in.cinny.room.power_level_tags).",
       "nameThisLevel": "Nombrar este nivel",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "Puedes ver los nombres de rol, pero necesitas permiso para editarlos.",
       "title": "Nombres de rol",
       "untagged": "Sin etiqueta"

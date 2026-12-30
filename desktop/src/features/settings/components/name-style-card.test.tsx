@@ -196,7 +196,12 @@ it("shows adjusted previews but publishes the original palette", async () => {
   expect(container.textContent).toContain("Colors adjusted for readability on this background.");
   const gradients = [...container.querySelectorAll<HTMLSpanElement>("span[style]")].map((span) => span.style.getPropertyValue("--tungstn-username-gradient")).filter(Boolean);
   expect(gradients.some((value) => !value.includes("#001EFF"))).toBe(true);
-  expect([...container.querySelectorAll<HTMLInputElement>("input[type=color]")].map((input) => input.value.toUpperCase())).toEqual(["#BAADE1", "#F472B6", "#001EFF"]);
+  expect(container.querySelector('input[type="color"]')).toBeNull();
+  expect(
+    [...container.querySelectorAll<HTMLSpanElement>('[data-slot="color-picker-trigger-swatch"]')].map(
+      (swatch) => swatch.style.backgroundColor.toUpperCase(),
+    ),
+  ).toEqual(["#BAADE1", "#F472B6", "#001EFF"]);
   await select("Font", "Bangers"); mocks.set.mockResolvedValue({ ...style, font: "bangers" }); await click("Save style");
   expect(mocks.set).toHaveBeenCalledWith("account", { ...style, font: "bangers" });
 });

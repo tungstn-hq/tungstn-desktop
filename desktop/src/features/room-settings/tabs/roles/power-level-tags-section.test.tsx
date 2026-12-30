@@ -33,6 +33,7 @@ vi.mock("@/core/bridge/events", async (importOriginal) => ({
 }));
 
 const roomBridgeMocks = vi.hoisted(() => ({
+  getRoomEmoticonState: vi.fn(),
   getRoomMembers: vi.fn(),
   getRoomModerationState: vi.fn(),
   getRoomPowerLevels: vi.fn(),
@@ -45,12 +46,17 @@ const roomBridgeMocks = vi.hoisted(() => ({
   updateRoomPowerLevelDefaults: vi.fn(),
 }));
 
+const profileBridgeMocks = vi.hoisted(() => ({
+  getAccountEmoticonState: vi.fn(),
+}));
+
 const spaceBridgeMocks = vi.hoisted(() => ({
   getSpaceMembers: vi.fn(),
   getSpaceModerationState: vi.fn(),
 }));
 
 vi.mock("@/core/bridge/rooms", () => ({
+  getRoomEmoticonState: (...args: unknown[]) => roomBridgeMocks.getRoomEmoticonState(...args),
   getRoomMembers: (...args: unknown[]) => roomBridgeMocks.getRoomMembers(...args),
   getRoomModerationState: (...args: unknown[]) => roomBridgeMocks.getRoomModerationState(...args),
   getRoomPowerLevels: (...args: unknown[]) => roomBridgeMocks.getRoomPowerLevels(...args),
@@ -61,6 +67,10 @@ vi.mock("@/core/bridge/rooms", () => ({
   setRoomEventPowerLevel: (...args: unknown[]) => roomBridgeMocks.setRoomEventPowerLevel(...args),
   setRoomUserPowerLevel: (...args: unknown[]) => roomBridgeMocks.setRoomUserPowerLevel(...args),
   updateRoomPowerLevelDefaults: (...args: unknown[]) => roomBridgeMocks.updateRoomPowerLevelDefaults(...args),
+}));
+
+vi.mock("@/core/bridge/profile", () => ({
+  getAccountEmoticonState: (...args: unknown[]) => profileBridgeMocks.getAccountEmoticonState(...args),
 }));
 
 vi.mock("@/core/bridge/spaces", () => ({
@@ -134,7 +144,29 @@ describe("PowerLevelTagsSection", () => {
     reloadPermissions = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
     Object.values(roomBridgeMocks).forEach((mock) => mock.mockReset());
+    Object.values(profileBridgeMocks).forEach((mock) => mock.mockReset());
     Object.values(spaceBridgeMocks).forEach((mock) => mock.mockReset());
+
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue({
+      can_edit: false,
+      can_repair: false,
+      emoji_meta: [],
+      emoji_repairs: [],
+      image_packs: [],
+      missing_sidecars: [],
+      orphaned_meta: [],
+      packs: [],
+      repair_requests: [],
+    });
+    profileBridgeMocks.getAccountEmoticonState.mockResolvedValue({
+      can_create_pack: false,
+      emoji_meta: [],
+      emoji_repairs: [],
+      global_packs: [],
+      owned_image_packs: [],
+      owned_packs: [],
+      room_references: [],
+    });
 
     const members = [
       makeMember({ user_id: "@admin:example.org", display_name: "Alex", role: MemberRole.Administrator, power_level: 100 }),
@@ -268,7 +300,6 @@ describe("PowerLevelTagsSection", () => {
       setInputValue(dialog.querySelector<HTMLInputElement>("input[placeholder='Helper']")!, "Helper");
       setInputValue(dialog.querySelector<HTMLInputElement>("input[type='number']")!, "25");
     });
-    await act(async () => findButton("Image", dialog)!.click());
     const fileInput = dialog.querySelector<HTMLInputElement>("input[type='file']")!;
     const file = new File([new Uint8Array([137, 80, 78, 71])], "badge.png", { type: "image/png" });
     Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
@@ -308,7 +339,6 @@ describe("PowerLevelTagsSection", () => {
     await renderSettings();
     await act(async () => findButton("Add role name", container)!.click());
     const dialog = document.querySelector("[role='dialog']")!;
-    await act(async () => findButton("Image", dialog)!.click());
     const fileInput = dialog.querySelector<HTMLInputElement>("input[type='file']")!;
     const oversized = new File([new Uint8Array(1)], "huge.png", { type: "image/png" });
     Object.defineProperty(oversized, "size", { value: 8 * 1024 * 1024 + 1 });

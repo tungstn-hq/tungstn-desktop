@@ -1,7 +1,17 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ColorPickerPopover, normalizeHexColor } from "@/components/ui/color-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -25,22 +35,129 @@ export function ColorRowsHeader({ actions = "none" }: { actions?: ColorActions }
   </div>;
 }
 
-export function ColorField({ color, label, disabled, actions, actionLayout = "none", onChange, onValidity }: { color: string; label: string; disabled?: boolean; actions?: ReactNode; actionLayout?: ColorActions; onChange: (value: string) => void; onValidity: (valid: boolean) => void }) {
+export interface ColorFieldProps {
+  color: string;
+  label: string;
+  disabled?: boolean;
+  actions?: ReactNode;
+  actionLayout?: ColorActions;
+  onChange: (value: string) => void;
+  onValidity: (valid: boolean) => void;
+  onPreviewChange?: (hex: string | null) => void;
+}
+
+export function ColorField({
+  color,
+  label,
+  disabled,
+  actions,
+  actionLayout = "none",
+  onChange,
+  onValidity,
+  onPreviewChange,
+}: ColorFieldProps) {
   const id = useId();
   const [text, setText] = useState(color);
-  useEffect(() => { setText(color); }, [color]);
-  return <div className={cn("grid min-w-0 items-center gap-x-4 gap-y-2 px-5 py-3.5", colorRowColumns[actionLayout])}>
-    <div className="flex min-w-0 items-center gap-3">
-      <Input type="color" aria-label={label} disabled={disabled} value={color} onChange={(event) => { const value = event.currentTarget.value.toUpperCase(); setText(value); onChange(value); onValidity(true); }} className="size-9 shrink-0 cursor-pointer appearance-none overflow-hidden rounded-full border-0 p-0 shadow-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0 [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-0" />
-      <Label htmlFor={id} className="min-w-0 break-words text-sm font-medium text-foreground">{label}</Label>
+  const onValidityRef = useRef(onValidity);
+  useLayoutEffect(() => {
+    onValidityRef.current = onValidity;
+  });
+  const prevDisabledRef = useRef(Boolean(disabled));
+
+  useEffect(() => {
+    setText(color);
+  }, [color]);
+
+  useEffect(() => {
+    const isDisabled = Boolean(disabled);
+    if (isDisabled && !prevDisabledRef.current) {
+      setText(color);
+      onValidityRef.current(validHex(color));
+    }
+    prevDisabledRef.current = isDisabled;
+  }, [color, disabled]);
+
+  const commitHex = (nextHex: string) => {
+    setText(nextHex);
+    onChange(nextHex);
+    onValidity(true);
+  };
+
+  const commitNormalizedInput = () => {
+    if (disabled) return;
+    const normalized = normalizeHexColor(text);
+    if (!normalized) return;
+    if (!validHex(text)) {
+      commitHex(normalized);
+      return;
+    }
+    if (text !== normalized) {
+      setText(normalized);
+    }
+  };
+
+  const handleHexPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
+    const pasted = event.clipboardData?.getData("text") ?? "";
+    const normalized = normalizeHexColor(pasted);
+    if (!normalized) return;
+    event.preventDefault();
+    commitHex(normalized);
+  };
+
+  const handleHexKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (disabled || event.key !== "Enter") return;
+    event.preventDefault();
+    const normalized = normalizeHexColor(text);
+    if (!normalized) {
+      onValidity(false);
+      return;
+    }
+    if (!validHex(text)) {
+      commitHex(normalized);
+      return;
+    }
+    if (text !== normalized) {
+      setText(normalized);
+    }
+  };
+
+  return (
+    <div className={cn("grid min-w-0 items-center gap-x-4 gap-y-2 px-5 py-3.5", colorRowColumns[actionLayout])}>
+      <div className="flex min-w-0 items-center gap-3">
+        <ColorPickerPopover
+          value={validHex(color) ? color.toUpperCase() : null}
+          ariaLabel={label}
+          disabled={disabled}
+          side="right"
+          collisionPadding={12}
+          onChange={commitHex}
+          onPreviewChange={onPreviewChange}
+        />
+        <Label htmlFor={id} className="min-w-0 break-words text-sm font-medium text-foreground">{label}</Label>
+      </div>
+      <Input
+        id={id}
+        disabled={disabled}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={!validHex(text)}
+        value={text}
+        maxLength={7}
+        className="w-24 font-mono text-xs"
+        onPaste={handleHexPaste}
+        onKeyDown={handleHexKeyDown}
+        onBlur={commitNormalizedInput}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          setText(value);
+          onValidity(validHex(value));
+          if (validHex(value)) onChange(value.toUpperCase());
+        }}
+      />
+      {actions && <div className="col-span-2 flex items-center justify-end gap-1.5 sm:col-span-1">{actions}</div>}
     </div>
-    <Input id={id} disabled={disabled} aria-invalid={!validHex(text)} value={text} maxLength={7} className="w-24 font-mono text-xs" onChange={(event) => {
-      const value = event.currentTarget.value;
-      setText(value); onValidity(validHex(value));
-      if (validHex(value)) onChange(value.toUpperCase());
-    }} />
-    {actions && <div className="col-span-2 flex items-center justify-end gap-1.5 sm:col-span-1">{actions}</div>}
-  </div>;
+  );
 }
 
 export function NameStylePaintControls({ paint, disabled, onChange, onValidity }: { paint: UsernamePaint; disabled: boolean; onChange: (paint: UsernamePaint) => void; onValidity: (valid: boolean) => void }) {

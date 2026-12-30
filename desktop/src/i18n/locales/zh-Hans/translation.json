@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "取消",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "或"
     },
@@ -1319,6 +1330,9 @@
     "roleNames": {
       "add": "添加角色名称",
       "addTitle": "添加角色名称",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "无限制 · 只读",
       "deleteConfirm": "移除名称",
       "deleteDescription": "此操作仅移除等级 {{level}} 的名称标签，成员当前的权限等级和权限不受影响。",
@@ -1334,24 +1348,24 @@
         "emptyName": "请输入角色名称。",
         "iconTooLarge": "角色图标图片不能超过 8 MiB。",
         "invalidColor": "请输入六位十六进制颜色值，例如 #E5484D。",
+        "invalidIconType": "",
         "invalidLevel": "请输入整数权限等级。"
       },
       "fields": {
+        "clearColor": "",
         "color": "颜色",
         "colorPicker": "选择角色颜色",
         "icon": "图标",
         "level": "权限等级",
         "name": "角色名称",
-        "namePlaceholder": "助手"
+        "namePlaceholder": "助手",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "选择表情",
-        "clear": "清除图标",
-        "emoji": "表情",
-        "emojiInput": "角色表情",
-        "hidePicker": "隐藏选择器",
-        "image": "图片",
-        "none": "无",
+        "remove": "",
+        "replaceImage": "",
         "upload": "上传图片",
         "uploading": "正在上传…",
         "uploadInput": "上传角色图标"
@@ -1359,6 +1373,19 @@
       "memberCount_other": "{{count}} 位成员",
       "mscSourceNotice": "已从 m.room.power_level_tags（MSC3949）加载。保存时将写入 Cinny 格式（in.cinny.room.power_level_tags）。",
       "nameThisLevel": "为此等级命名",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "你可以查看角色名称，但需要相应权限才能编辑。",
       "title": "角色名称",
       "untagged": "未命名"

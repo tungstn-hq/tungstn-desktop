@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "Annuler",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "ou"
     },
@@ -1415,6 +1426,9 @@
     "roleNames": {
       "add": "Ajouter un nom de rôle",
       "addTitle": "Ajouter un nom de rôle",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "Illimité · Lecture seule",
       "deleteConfirm": "Retirer le nom",
       "deleteDescription": "Cela supprime uniquement l’intitulé du niveau {{level}}. Les membres conservent leur niveau de pouvoir et leurs permissions actuels.",
@@ -1430,24 +1444,24 @@
         "emptyName": "Saisissez un nom de rôle.",
         "iconTooLarge": "Les icônes de rôle ne peuvent pas dépasser 8 Mio.",
         "invalidColor": "Saisissez une couleur hexadécimale à six caractères, par exemple #E5484D.",
+        "invalidIconType": "",
         "invalidLevel": "Saisissez un nombre entier pour le niveau de pouvoir."
       },
       "fields": {
+        "clearColor": "",
         "color": "Couleur",
         "colorPicker": "Choisir la couleur du rôle",
         "icon": "Icône",
         "level": "Niveau de pouvoir",
         "name": "Nom du rôle",
-        "namePlaceholder": "Assistant"
+        "namePlaceholder": "Assistant",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "Choisir un émoji",
-        "clear": "Effacer l’icône",
-        "emoji": "Émoji",
-        "emojiInput": "Émoji du rôle",
-        "hidePicker": "Masquer le sélecteur",
-        "image": "Image",
-        "none": "Aucune",
+        "remove": "",
+        "replaceImage": "",
         "upload": "Importer une image",
         "uploading": "Envoi…",
         "uploadInput": "Importer une icône de rôle"
@@ -1457,6 +1471,19 @@
       "memberCount_other": "{{count}} membres",
       "mscSourceNotice": "Chargé depuis m.room.power_level_tags (MSC3949). L’enregistrement utilise le format de Cinny (in.cinny.room.power_level_tags).",
       "nameThisLevel": "Nommer ce niveau",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "Vous pouvez consulter les noms de rôle, mais vous devez disposer de la permission pour les modifier.",
       "title": "Noms de rôle",
       "untagged": "Sans intitulé"

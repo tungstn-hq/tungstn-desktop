@@ -216,6 +216,17 @@
       "undo": ""
     },
     "cancel": "Cancelar",
+    "colorPicker": {
+      "eyedropperLabel": "",
+      "hexLabel": "",
+      "hueLabel": "",
+      "hueValueText": "",
+      "presetsLabel": "",
+      "svLabel": "",
+      "svRoleDescription": "",
+      "svValueText": "",
+      "triggerLabel": ""
+    },
     "conjunction": {
       "or": "ou"
     },
@@ -1415,6 +1426,9 @@
     "roleNames": {
       "add": "Adicionar nome de cargo",
       "addTitle": "Adicionar nome de cargo",
+      "color": {
+        "contrastNote": ""
+      },
       "creatorReadOnly": "Ilimitado · Somente leitura",
       "deleteConfirm": "Remover nome",
       "deleteDescription": "Isso remove apenas o rótulo do nível {{level}}. Os membros mantêm o nível e as permissões atuais.",
@@ -1430,24 +1444,24 @@
         "emptyName": "Digite um nome para o cargo.",
         "iconTooLarge": "Imagens de ícone de cargo não podem ultrapassar 8 MiB.",
         "invalidColor": "Digite uma cor hexadecimal de seis dígitos, como #E5484D.",
+        "invalidIconType": "",
         "invalidLevel": "Digite um número inteiro para o nível de permissão."
       },
       "fields": {
+        "clearColor": "",
         "color": "Cor",
         "colorPicker": "Escolher cor do cargo",
         "icon": "Ícone",
         "level": "Nível de permissão",
         "name": "Nome do cargo",
-        "namePlaceholder": "Ajudante"
+        "namePlaceholder": "Ajudante",
+        "quickColors": ""
       },
       "icon": {
+        "changeEmoji": "",
         "chooseEmoji": "Escolher emoji",
-        "clear": "Limpar ícone",
-        "emoji": "Emoji",
-        "emojiInput": "Emoji do cargo",
-        "hidePicker": "Ocultar seletor",
-        "image": "Imagem",
-        "none": "Nenhum",
+        "remove": "",
+        "replaceImage": "",
         "upload": "Enviar imagem",
         "uploading": "Enviando…",
         "uploadInput": "Enviar ícone do cargo"
@@ -1457,6 +1471,19 @@
       "memberCount_other": "{{count}} membros",
       "mscSourceNotice": "Carregado de m.room.power_level_tags (MSC3949). Ao salvar, grava no formato do Cinny (in.cinny.room.power_level_tags).",
       "nameThisLevel": "Nomear este nível",
+      "preview": {
+        "badgeLabel": "",
+        "chatLabel": "",
+        "label": "",
+        "placeholderName": "",
+        "sampleName": ""
+      },
+      "quickFill": {
+        "admin": "",
+        "default": "",
+        "label": "",
+        "mod": ""
+      },
       "readOnly": "Você pode visualizar os nomes de cargos, mas precisa de permissão para editá-los.",
       "title": "Nomes de cargos",
       "untagged": "Sem rótulo"
