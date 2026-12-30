@@ -4015,6 +4015,8 @@ export default interface Resources {
       "failedInstall": "The update did not finish. Retry or download the installer from Release Notes.",
       "installer": "Install the desktop package from Release Notes to receive automatic updates.",
       "installing": "Installing {{version}}…",
+      "installingGeneric": "Installing update…",
+      "installingShort": "Updating…",
       "managed": "Use your package manager to update Tungstn.",
       "manual": "Disable automatic updates",
       "manualHint": "Check for updates manually and choose when to install them.",
@@ -4025,10 +4027,12 @@ export default interface Resources {
       "progress": "Update download",
       "ready": "Version {{version}} is ready. Restart from the title bar to install it.",
       "restart": "Restart to update",
+      "restartVersion": "Restart to update to {{version}}",
       "retry": "Retry",
       "share": "Screen sharing will stop.",
       "stay": "Keep working",
-      "transfer": "Active file transfers will be interrupted."
+      "transfer": "Active file transfers will be interrupted.",
+      "updateShort": "Update"
     },
     "uploads": {
       "emoticons": {

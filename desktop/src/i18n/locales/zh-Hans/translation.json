@@ -3934,6 +3934,8 @@
     "failedInstall": "更新未完成。请重试，或从“发布说明”下载安装程序。",
     "installer": "请从“发布说明”下载并安装桌面安装包，以接收自动更新。",
     "installing": "正在安装 {{version}}…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "请使用你的软件包管理器更新 Tungstn。",
     "manual": "关闭自动更新",
     "manualHint": "手动检查更新，并自行选择何时安装。",
@@ -3944,10 +3946,12 @@
     "progress": "更新下载进度",
     "ready": "版本 {{version}} 已就绪。请在标题栏点击重启以安装。",
     "restart": "重启并更新",
+    "restartVersion": "",
     "retry": "重试",
     "share": "屏幕共享将会停止。",
     "stay": "继续使用",
-    "transfer": "正在进行的文件传输将会中断。"
+    "transfer": "正在进行的文件传输将会中断。",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

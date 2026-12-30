@@ -4090,6 +4090,8 @@
     "failedInstall": "La actualización no se completó. Reinténtalo o descarga el instalador desde las Notas de la versión.",
     "installer": "Instala el paquete de escritorio desde las Notas de la versión para recibir actualizaciones automáticas.",
     "installing": "Instalando {{version}}…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Usa tu gestor de paquetes para actualizar Tungstn.",
     "manual": "Desactivar las actualizaciones automáticas",
     "manualHint": "Busca actualizaciones manualmente y elige cuándo instalarlas.",
@@ -4100,10 +4102,12 @@
     "progress": "Descarga de actualización",
     "ready": "La versión {{version}} está lista. Reinicia desde la barra de título para instalarla.",
     "restart": "Reiniciar para actualizar",
+    "restartVersion": "",
     "retry": "Reintentar",
     "share": "Se dejará de compartir la pantalla.",
     "stay": "Seguir trabajando",
-    "transfer": "Se interrumpirán las transferencias de archivos activas."
+    "transfer": "Se interrumpirán las transferencias de archivos activas.",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

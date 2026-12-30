@@ -4012,6 +4012,8 @@
     "failedInstall": "De update is niet voltooid. Probeer het opnieuw of download het installatieprogramma via Release notes.",
     "installer": "Installeer het desktoppakket via Release notes om automatische updates te ontvangen.",
     "installing": "{{version}} installeren…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Gebruik je pakketbeheerder om Tungstn bij te werken.",
     "manual": "Automatische updates uitschakelen",
     "manualHint": "Zoek handmatig naar updates en kies wanneer je ze installeert.",
@@ -4022,10 +4024,12 @@
     "progress": "Update downloaden",
     "ready": "Versie {{version}} staat klaar. Herstart via de titelbalk om de update te installeren.",
     "restart": "Opnieuw opstarten om bij te werken",
+    "restartVersion": "",
     "retry": "Opnieuw proberen",
     "share": "Schermdeling wordt gestopt.",
     "stay": "Doorwerken",
-    "transfer": "Actieve bestandsoverdrachten worden onderbroken."
+    "transfer": "Actieve bestandsoverdrachten worden onderbroken.",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

@@ -4090,6 +4090,8 @@
     "failedInstall": "La mise à jour n’a pas abouti. Réessayez ou téléchargez le programme d’installation depuis les notes de version.",
     "installer": "Installez le paquet de bureau depuis les notes de version pour recevoir les mises à jour automatiques.",
     "installing": "Installation de {{version}}…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Utilisez votre gestionnaire de paquets pour mettre à jour Tungstn.",
     "manual": "Désactiver les mises à jour automatiques",
     "manualHint": "Recherchez les mises à jour manuellement et choisissez quand les installer.",
@@ -4100,10 +4102,12 @@
     "progress": "Téléchargement de la mise à jour",
     "ready": "La version {{version}} est prête. Redémarrez depuis la barre de titre pour l’installer.",
     "restart": "Redémarrer pour mettre à jour",
+    "restartVersion": "",
     "retry": "Réessayer",
     "share": "Le partage d’écran sera arrêté.",
     "stay": "Continuer à travailler",
-    "transfer": "Les transferts de fichiers en cours seront interrompus."
+    "transfer": "Les transferts de fichiers en cours seront interrompus.",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

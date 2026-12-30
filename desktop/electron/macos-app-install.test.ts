@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  promises as nodeFsPromises,
   readdirSync,
   readFileSync,
   rmSync,
@@ -19,10 +20,14 @@ import * as electronUpdater from "electron-updater";
 import type { UpdateInfo } from "electron-updater";
 import type { ProviderRuntimeOptions } from "electron-updater/out/providers/Provider";
 import {
+  assertMacStagingDir,
   launchMacAppSwapOnExit,
   MacEd25519Updater,
+  removeMacStagingDir,
+  resolveUnpatchedFsPromises,
   stageMacAppBundle,
   type MacAppInstallDeps,
+  type MacInstallFs,
 } from "./macos-app-install";
 
 let tempDir = "";
@@ -308,6 +313,359 @@ describe("stageMacAppBundle", () => {
 
     // All failed staging directories must have been cleaned up.
     expect(readdirSync(appsDir)).toEqual(["Tungstn Desktop.app"]);
+  });
+
+  it("routes all staged bundle filesystem checks through the unpatched fs and rejects symlinked .asar entries", async () => {
+    const appsDir = path.join(tempDir, "Applications");
+    mkdirSync(appsDir);
+    const installedApp = path.join(appsDir, "Tungstn Desktop.app");
+    mkdirSync(installedApp);
+    const { zipPath, expected } = writeFixtureZip();
+
+    const realMkdir = nodeFsPromises.mkdir.bind(nodeFsPromises);
+    const realLstat = nodeFsPromises.lstat.bind(nodeFsPromises);
+    const realRealpath = nodeFsPromises.realpath.bind(nodeFsPromises);
+    const realReaddir = nodeFsPromises.readdir.bind(nodeFsPromises);
+    const realReadlink = nodeFsPromises.readlink.bind(nodeFsPromises);
+    const realRm = nodeFsPromises.rm.bind(nodeFsPromises);
+
+    const observedOps: string[] = [];
+    const trackedFs: MacInstallFs = {
+      mkdir: (targetPath, options) => {
+        observedOps.push("mkdir");
+        return realMkdir(targetPath, options);
+      },
+      lstat: (targetPath) => {
+        observedOps.push(`lstat:${path.basename(targetPath)}`);
+        return realLstat(targetPath);
+      },
+      realpath: (targetPath) => {
+        observedOps.push("realpath");
+        return realRealpath(targetPath);
+      },
+      readdir: (targetPath) => {
+        observedOps.push("readdir");
+        return realReaddir(targetPath);
+      },
+      readlink: (targetPath) => {
+        observedOps.push("readlink");
+        return realReadlink(targetPath);
+      },
+      rm: (targetPath, options) => {
+        observedOps.push("rm");
+        return realRm(targetPath, options);
+      },
+    };
+
+    const nodeLstatSpy = vi.spyOn(nodeFsPromises, "lstat");
+    const nodeRmSpy = vi.spyOn(nodeFsPromises, "rm");
+    try {
+      const staged = await stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir, {
+          extraSetup: appRoot => {
+            const resources = path.join(appRoot, "Contents", "Resources");
+            const unpacked = path.join(resources, "app.asar.unpacked");
+            mkdirSync(unpacked, { recursive: true });
+            writeFileSync(path.join(unpacked, "addon.node"), "native-addon");
+            // Filenames starting with ".." inside the bundle must not be falsely rejected.
+            writeFileSync(path.join(resources, "..metadata"), "ok");
+            symlinkSync("..metadata", path.join(resources, "metadata-link"));
+          },
+        }), { fs: trackedFs }),
+      );
+      expect(existsSync(staged.stagedApp)).toBe(true);
+      expect(observedOps).toContain("mkdir");
+      // Each of these must be lstat'd twice on the unpatched fs: once in verifyNoEscapingSymlinks and once during explicit validation.
+      expect(observedOps.filter(op => op === "lstat:app.asar")).toHaveLength(2);
+      expect(observedOps.filter(op => op === "lstat:Info.plist")).toHaveLength(2);
+      expect(observedOps.filter(op => op === "lstat:Contents")).toHaveLength(2);
+      expect(observedOps.filter(op => op === "lstat:Resources")).toHaveLength(2);
+      expect(observedOps).toContain("lstat:app.asar.unpacked");
+      expect(observedOps).toContain("readdir");
+      expect(observedOps).toContain("readlink");
+      expect(observedOps).toContain("realpath");
+      expect(nodeLstatSpy).not.toHaveBeenCalled();
+      expect(nodeRmSpy).not.toHaveBeenCalled();
+
+      await removeMacStagingDir(staged.stagingDir, trackedFs);
+      expect(existsSync(staged.stagingDir)).toBe(false);
+      expect(observedOps).toContain("rm");
+      expect(nodeRmSpy).not.toHaveBeenCalled();
+
+      // Escaping symlink ending in .asar must be detected by lstat and rejected.
+      const outsideAsar = path.join(tempDir, "outside.asar");
+      writeFileSync(outsideAsar, "outside-asar");
+      await expect(stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir, {
+          extraSetup: appRoot => {
+            symlinkSync("../../../../outside.asar", path.join(appRoot, "Contents", "Resources", "escape.asar"));
+          },
+        }), { fs: trackedFs }),
+      )).rejects.toThrow("escaping symlink");
+
+      // Internal symlink at Contents/Resources/app.asar must also be rejected.
+      await expect(stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir, {
+          extraSetup: appRoot => {
+            const resources = path.join(appRoot, "Contents", "Resources");
+            rmSync(path.join(resources, "app.asar"));
+            writeFileSync(path.join(resources, "real.asar"), "real-asar-bytes");
+            symlinkSync("real.asar", path.join(resources, "app.asar"));
+          },
+        }), { fs: trackedFs }),
+      )).rejects.toThrow("app.asar");
+
+      // Symlinked Contents directory must be rejected even if it points inside the bundle.
+      await expect(stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir, {
+          extraSetup: appRoot => {
+            const altContents = path.join(appRoot, "AltContents");
+            mkdirSync(path.join(altContents, "Resources"), { recursive: true });
+            writeFileSync(path.join(altContents, "Info.plist"), JSON.stringify({
+              CFBundleIdentifier: "chat.tungstn.desktop",
+              CFBundleShortVersionString: "1.0.1",
+            }));
+            writeFileSync(path.join(altContents, "Resources", "app.asar"), "asar-bytes");
+            rmSync(path.join(appRoot, "Contents"), { recursive: true, force: true });
+            symlinkSync("AltContents", path.join(appRoot, "Contents"));
+          },
+        }), { fs: trackedFs }),
+      )).rejects.toThrow("Contents directory");
+
+      // Symlinked Contents/Resources directory must be rejected even if it points inside the bundle.
+      await expect(stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir, {
+          extraSetup: appRoot => {
+            const contents = path.join(appRoot, "Contents");
+            const altResources = path.join(contents, "AltResources");
+            mkdirSync(altResources, { recursive: true });
+            writeFileSync(path.join(altResources, "app.asar"), "asar-bytes");
+            rmSync(path.join(contents, "Resources"), { recursive: true, force: true });
+            symlinkSync("AltResources", path.join(contents, "Resources"));
+          },
+        }), { fs: trackedFs }),
+      )).rejects.toThrow("Resources directory");
+
+      expect(nodeLstatSpy).not.toHaveBeenCalled();
+      expect(nodeRmSpy).not.toHaveBeenCalled();
+      expect(readdirSync(appsDir)).toEqual(["Tungstn Desktop.app"]);
+    } finally {
+      nodeLstatSpy.mockRestore();
+      nodeRmSpy.mockRestore();
+    }
+  });
+
+  it("preserves the original staging error and logs a sanitized warning when staging cleanup fails", async () => {
+    const appsDir = path.join(tempDir, "Applications");
+    mkdirSync(appsDir);
+    const installedApp = path.join(appsDir, "Tungstn Desktop.app");
+    mkdirSync(installedApp);
+    const { zipPath, expected } = writeFixtureZip();
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rmMock = vi.fn(async () => {
+      throw Object.assign(
+        new Error("ENOTEMPTY: directory not empty, rmdir '/Users/alice/Applications/.tungstn-update-abc'"),
+        { code: "ENOTEMPTY", syscall: "rmdir" },
+      );
+    });
+    const failingCleanupFs: MacInstallFs = {
+      mkdir: nodeFsPromises.mkdir,
+      lstat: nodeFsPromises.lstat,
+      realpath: nodeFsPromises.realpath,
+      readdir: nodeFsPromises.readdir,
+      readlink: nodeFsPromises.readlink,
+      rm: rmMock,
+    };
+
+    try {
+      await expect(stageMacAppBundle(
+        zipPath,
+        installedApp,
+        expected,
+        "1.0.1",
+        "1.0.0",
+        () => {},
+        makeDeps(dir => createValidStagedBundle(dir), {
+          verifyCodeSign: async () => { throw new Error("codesign verification rejected bundle"); },
+          fs: failingCleanupFs,
+        }),
+      )).rejects.toThrow("codesign verification rejected bundle");
+
+      expect(rmMock).toHaveBeenCalledOnce();
+      expect(warnSpy).toHaveBeenCalledOnce();
+      const warning = String(warnSpy.mock.calls[0]?.[0] ?? "");
+      expect(warning).toContain("Failed to clean up macOS update staging directory");
+      expect(warning).toContain("ENOTEMPTY (rmdir)");
+      expect(warning).not.toContain("/Users/alice");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+describe("resolveUnpatchedFsPromises and removeMacStagingDir", () => {
+  it("falls back to node:fs promises outside Electron", () => {
+    const resolved = resolveUnpatchedFsPromises({ versions: {} });
+    expect(resolved).toBe(nodeFsPromises);
+  });
+
+  it("loads original-fs promises in Electron without mutating process.noAsar", () => {
+    const noAsarBefore = (process as NodeJS.Process & { noAsar?: boolean }).noAsar;
+    const fakeOriginalFsPromises: MacInstallFs = {
+      mkdir: vi.fn(),
+      lstat: vi.fn(),
+      realpath: vi.fn(),
+      readdir: vi.fn(),
+      readlink: vi.fn(),
+      rm: vi.fn(),
+    };
+    const loadOriginalFs = vi.fn(() => ({ promises: fakeOriginalFsPromises }));
+
+    const resolved = resolveUnpatchedFsPromises({
+      versions: { electron: "45.8.0" },
+      loadOriginalFs,
+    });
+
+    expect(loadOriginalFs).toHaveBeenCalledOnce();
+    expect(resolved).toBe(fakeOriginalFsPromises);
+    expect((process as NodeJS.Process & { noAsar?: boolean }).noAsar).toBe(noAsarBefore);
+  });
+
+  it("fails closed in Electron when original-fs cannot be loaded or lacks promises API", () => {
+    expect(() => resolveUnpatchedFsPromises({
+      versions: { electron: "45.8.0" },
+      loadOriginalFs: () => {
+        throw new Error("Cannot find module 'original-fs'");
+      },
+    })).toThrow("Electron original-fs module is unavailable");
+
+    // Default loader in plain Node.js / Vitest also fails closed if Electron version is reported.
+    expect(() => resolveUnpatchedFsPromises({
+      versions: { electron: "45.8.0" },
+    })).toThrow("Electron original-fs module is unavailable");
+
+    expect(() => resolveUnpatchedFsPromises({
+      versions: { electron: "45.8.0" },
+      loadOriginalFs: () => ({ promises: { rm: nodeFsPromises.rm } }),
+    })).toThrow("does not expose required promises API");
+
+    expect(() => resolveUnpatchedFsPromises({
+      versions: { electron: "45.8.0" },
+      loadOriginalFs: () => null,
+    })).toThrow("does not expose required promises API");
+
+    const requiredMethods = ["mkdir", "lstat", "realpath", "readdir", "readlink", "rm"] as const;
+    for (const omitted of requiredMethods) {
+      const partial: Partial<MacInstallFs> = {
+        mkdir: vi.fn(),
+        lstat: vi.fn(),
+        realpath: vi.fn(),
+        readdir: vi.fn(),
+        readlink: vi.fn(),
+        rm: vi.fn(),
+      };
+      delete partial[omitted];
+      expect(() => resolveUnpatchedFsPromises({
+        versions: { electron: "45.8.0" },
+        loadOriginalFs: () => ({ promises: partial }),
+      })).toThrow("does not expose required promises API");
+    }
+  });
+
+  it("rejects unsafe staging directories before invoking rm", async () => {
+    const rmMock = vi.fn();
+    const invalidDirs = [
+      "/",
+      "/Applications",
+      ".",
+      "",
+      "/Applications/Tungstn Desktop.app",
+      "/Applications/.tungstn-update-1/..",
+      "/Applications/.tungstn-update-1/",
+      "/Applications/.tungstn-update-1\0",
+      "/Applications/.tungstn-update-",
+      "/Applications/.tungstn-update-..",
+    ];
+
+    for (const dir of invalidDirs) {
+      expect(() => assertMacStagingDir(dir)).toThrow("Invalid macOS update staging directory");
+      await expect(removeMacStagingDir(dir, { rm: rmMock })).rejects.toThrow("Invalid macOS update staging directory");
+    }
+    expect(rmMock).not.toHaveBeenCalled();
+  });
+
+  it("removes a staging directory containing app.asar recursively", async () => {
+    const stagingDir = path.join(tempDir, ".tungstn-update-rm-test");
+    createValidStagedBundle(stagingDir);
+    expect(existsSync(path.join(stagingDir, "Tungstn Desktop.app", "Contents", "Resources", "app.asar"))).toBe(true);
+
+    await removeMacStagingDir(stagingDir);
+    expect(existsSync(stagingDir)).toBe(false);
+  });
+});
+
+describe("launchMacAppSwapOnExit validation", () => {
+  it("rejects unsafe stagingDir or stagedApp equal to stagingDir", async () => {
+    const installedApp = path.join(tempDir, "Tungstn Desktop.app");
+    const stagingDir = path.join(tempDir, ".tungstn-update-1");
+    const validStagedApp = path.join(stagingDir, "Tungstn Desktop.app");
+
+    await expect(launchMacAppSwapOnExit({
+      pid: process.pid,
+      installedApp,
+      stagedApp: stagingDir,
+      stagingDir,
+      restart: true,
+    })).rejects.toThrow("Staged app must reside inside its staging directory");
+
+    for (const badStagingDir of [
+      "/",
+      "/Applications",
+      ".",
+      "",
+      "/Applications/Tungstn Desktop.app",
+      "/Applications/.tungstn-update-1/..",
+      path.join(tempDir, "not-a-staging-dir"),
+    ]) {
+      await expect(launchMacAppSwapOnExit({
+        pid: process.pid,
+        installedApp,
+        stagedApp: validStagedApp,
+        stagingDir: badStagingDir,
+        restart: true,
+      })).rejects.toThrow("Invalid macOS update staging directory");
+    }
   });
 });
 

@@ -3934,6 +3934,8 @@
     "failedInstall": "更新を完了できませんでした。再試行するか、リリースノートからインストーラーをダウンロードしてください。",
     "installer": "自動更新を受け取るには、リリースノートからデスクトップパッケージをインストールしてください。",
     "installing": "{{version}} をインストール中…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Tungstn を更新するにはパッケージマネージャーを使用してください。",
     "manual": "自動更新を無効にする",
     "manualHint": "手動で更新を確認し、インストールするタイミングを選びます。",
@@ -3944,10 +3946,12 @@
     "progress": "更新のダウンロード",
     "ready": "バージョン {{version}} の準備が整いました。インストールするにはタイトルバーから再起動してください。",
     "restart": "再起動して更新",
+    "restartVersion": "",
     "retry": "再試行",
     "share": "画面共有が停止します。",
     "stay": "作業を続ける",
-    "transfer": "進行中のファイル転送が中断されます。"
+    "transfer": "進行中のファイル転送が中断されます。",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

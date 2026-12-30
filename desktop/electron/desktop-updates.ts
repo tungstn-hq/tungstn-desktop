@@ -7,7 +7,13 @@ import path from "node:path";
 import { AppImageUpdater, MacUpdater, NsisUpdater, type AppUpdater, type UpdateInfo } from "electron-updater";
 import { compareVersions, stableVersion } from "../shared/desktop-release.cjs";
 import { verifyPackage, installAppImage } from "./appimage-install";
-import { launchMacAppSwapOnExit, MacEd25519Updater, stageMacAppBundle } from "./macos-app-install";
+import {
+  launchMacAppSwapOnExit,
+  MacEd25519Updater,
+  removeMacStagingDir,
+  stageMacAppBundle,
+} from "./macos-app-install";
+import { formatSanitizedError } from "./error-log";
 import { desktopReleaseProvider } from "./desktop-update-provider";
 import { installedUpdateTarget, type Installation } from "./desktop-update-installation";
 import { isDesktopUpdateMode, type DesktopUpdateMode, type DesktopUpdateStatus } from "./desktop-update-types";
@@ -345,7 +351,13 @@ export class DesktopUpdates {
               restart,
             });
           } catch (error) {
-            await fs.promises.rm(staged.stagingDir, { recursive: true, force: true });
+            try {
+              await removeMacStagingDir(staged.stagingDir);
+            } catch (cleanupError) {
+              console.warn(
+                `[desktop-updates] Failed to clean up macOS update staging directory: ${formatSanitizedError(cleanupError)}`,
+              );
+            }
             throw error;
           }
           return () => app.quit();
@@ -371,6 +383,9 @@ export class DesktopUpdates {
         [Buffer.from(JSON.stringify(request)).toString("base64")]);
       return () => app.quit();
     } catch (error) {
+      console.error(
+        `[desktop-updates] Update handoff failed (platform=${release.platform}; mode=${release.signingMode}; version=${version}): ${formatSanitizedError(error)}`,
+      );
       this.file = undefined;
       this.set({ phase: "error", version, problem: "install" });
       this.record(version, failures + 1, false);

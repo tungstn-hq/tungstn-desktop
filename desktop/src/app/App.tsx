@@ -125,7 +125,7 @@ export function App() {
         <div className="select-none">
           <ExternalCommandListener />
           <ShortcutListener />
-          {!isLoggedIn && <RestartUpdateButton className="fixed top-2 right-3 z-50" />}
+          {!isLoggedIn && <RestartUpdateButton fullLabel className="fixed top-2 right-3 z-50" />}
           <MediaDownloadToastListener />
           <IncomingCallToastListener />
           <OutgoingCallToastListener />

@@ -18,6 +18,7 @@ const ports = vi.hoisted(() => ({
   execFile: vi.fn(),
   stageMacAppBundle: vi.fn(),
   launchMacAppSwapOnExit: vi.fn(),
+  removeMacStagingDir: vi.fn(),
   instances: [] as { kind: string; autoInstallOnAppQuit: boolean; autoDownload: boolean; verifyUpdateCodeSignature?: unknown }[],
 }));
 vi.mock("electron", () => ({
@@ -79,6 +80,7 @@ vi.mock("./macos-app-install", async () => {
     MacEd25519Updater: MockMacEd25519Updater,
     stageMacAppBundle: ports.stageMacAppBundle,
     launchMacAppSwapOnExit: ports.launchMacAppSwapOnExit,
+    removeMacStagingDir: ports.removeMacStagingDir,
   };
 });
 vi.mock("electron-updater", async () => {
@@ -370,6 +372,98 @@ it("uses MacEd25519Updater and atomic bundle swapper for macOS adhoc mode withou
   expect(ports.squirrelQuitAndInstall).not.toHaveBeenCalled();
   finish();
   expect(ports.quit).toHaveBeenCalledOnce();
+});
+
+it("cleans up macOS adhoc staging via removeMacStagingDir and logs sanitized error on swap launch failure", async () => {
+  const appPath = path.join(ports.directory, "Tungstn Desktop.app");
+  ports.releaseOverride = {
+    platform: "darwin",
+    arch: "arm64",
+    signingMode: "adhoc",
+    location: appPath,
+    quitInstall: true,
+  };
+  const cachedZip = path.join(ports.directory, "Tungstn-1.0.1-mac-arm64.zip");
+  writeFileSync(cachedZip, bytes);
+  ports.check.mockResolvedValue({
+    isUpdateAvailable: true,
+    updateInfo: { version: "1.0.1", files: [{ ...fileInfo, url: "Tungstn-1.0.1-mac-arm64.zip" }] },
+  });
+  ports.download.mockResolvedValue([cachedZip]);
+  const stagingDir = path.join(ports.directory, ".tungstn-update-swap-fail");
+  const stagedApp = path.join(stagingDir, "Tungstn Desktop.app");
+  ports.stageMacAppBundle.mockResolvedValue({ stagingDir, stagedApp });
+  ports.launchMacAppSwapOnExit.mockRejectedValueOnce(
+    new Error("Failed to launch swap helper for '/Users/alice/Applications/Tungstn Desktop.app'"),
+  );
+  ports.removeMacStagingDir.mockResolvedValueOnce(undefined);
+
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const service = new DesktopUpdates(() => {});
+    await service.check(true);
+    await expect(service.handoff(true, () => {})).rejects.toThrow("Failed to launch swap helper");
+    expect(ports.removeMacStagingDir).toHaveBeenCalledWith(stagingDir);
+    expect(service.status).toMatchObject({ phase: "error", version: "1.0.1", problem: "install" });
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledOnce();
+    const errorLog = String(errorSpy.mock.calls[0]?.[0] ?? "");
+    expect(errorLog).toContain("[desktop-updates] Update handoff failed");
+    expect(errorLog).toContain("platform=darwin; mode=adhoc; version=1.0.1");
+    expect(errorLog).not.toContain("/Users/alice");
+  } finally {
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  }
+});
+
+it("preserves the original launchMacAppSwapOnExit error if macOS staging cleanup fails", async () => {
+  const appPath = path.join(ports.directory, "Tungstn Desktop.app");
+  ports.releaseOverride = {
+    platform: "darwin",
+    arch: "arm64",
+    signingMode: "adhoc",
+    location: appPath,
+    quitInstall: true,
+  };
+  const cachedZip = path.join(ports.directory, "Tungstn-1.0.1-mac-arm64.zip");
+  writeFileSync(cachedZip, bytes);
+  ports.check.mockResolvedValue({
+    isUpdateAvailable: true,
+    updateInfo: { version: "1.0.1", files: [{ ...fileInfo, url: "Tungstn-1.0.1-mac-arm64.zip" }] },
+  });
+  ports.download.mockResolvedValue([cachedZip]);
+  const stagingDir = path.join(ports.directory, ".tungstn-update-cleanup-fail");
+  const stagedApp = path.join(stagingDir, "Tungstn Desktop.app");
+  ports.stageMacAppBundle.mockResolvedValue({ stagingDir, stagedApp });
+  ports.launchMacAppSwapOnExit.mockRejectedValueOnce(new Error("spawn /bin/sh EACCES"));
+  ports.removeMacStagingDir.mockRejectedValueOnce(
+    Object.assign(
+      new Error("ENOTEMPTY: directory not empty, rmdir '/Users/alice/Applications/.tungstn-update-cleanup-fail'"),
+      { code: "ENOTEMPTY", syscall: "rmdir" },
+    ),
+  );
+
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const service = new DesktopUpdates(() => {});
+    await service.check(true);
+    await expect(service.handoff(true, () => {})).rejects.toThrow("spawn /bin/sh EACCES");
+    expect(ports.removeMacStagingDir).toHaveBeenCalledWith(stagingDir);
+    expect(service.status).toMatchObject({ phase: "error", version: "1.0.1", problem: "install" });
+    expect(warnSpy).toHaveBeenCalledOnce();
+    const warnLog = String(warnSpy.mock.calls[0]?.[0] ?? "");
+    expect(warnLog).toContain("Failed to clean up macOS update staging directory");
+    expect(warnLog).toContain("ENOTEMPTY (rmdir)");
+    expect(warnLog).not.toContain("/Users/alice");
+    expect(errorSpy).toHaveBeenCalledOnce();
+    expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).toContain("[desktop-updates] Update handoff failed");
+  } finally {
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  }
 });
 
 it("preserves MacUpdater and Squirrel.Mac handoff for macOS developer-id mode", async () => {

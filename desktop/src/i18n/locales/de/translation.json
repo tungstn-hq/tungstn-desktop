@@ -4012,6 +4012,8 @@
     "failedInstall": "Das Update wurde nicht abgeschlossen. Versuche es erneut oder lade den Installer über die Versionshinweise herunter.",
     "installer": "Installiere das Desktop-Paket aus den Versionshinweisen, um automatische Updates zu erhalten.",
     "installing": "{{version}} wird installiert…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Verwende deinen Paketmanager, um Tungstn zu aktualisieren.",
     "manual": "Automatische Updates deaktivieren",
     "manualHint": "Suche manuell nach Updates und entscheide, wann du sie installierst.",
@@ -4022,10 +4024,12 @@
     "progress": "Update-Download",
     "ready": "Version {{version}} ist bereit. Starte über die Titelleiste neu, um sie zu installieren.",
     "restart": "Zum Aktualisieren neu starten",
+    "restartVersion": "",
     "retry": "Erneut versuchen",
     "share": "Die Bildschirmfreigabe wird beendet.",
     "stay": "Weiterarbeiten",
-    "transfer": "Laufende Dateiübertragungen werden unterbrochen."
+    "transfer": "Laufende Dateiübertragungen werden unterbrochen.",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {

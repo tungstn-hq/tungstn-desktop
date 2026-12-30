@@ -8,6 +8,7 @@ import { registerNavigationClickIpc, resetNavigationRenderer } from "./navigatio
 import { assertAccountMayWrite, recordHardRetirement, retryRetiredAccountCleanup } from "./retired-account-cleanup";
 import { registerLocalDraftIpc } from "./local-draft-ipc";
 import { DesktopUpdates } from "./desktop-updates";
+import { formatSanitizedError } from "./error-log";
 import { registerDesktopUpdateIpc } from "./desktop-update-ipc";
 import { QuitPreparation, type QuitIntent } from "./quit-preparation";
 import { app, dialog, Menu, powerMonitor, safeStorage, session, type IpcMainInvokeEvent } from "electron";
@@ -579,6 +580,7 @@ const preparation = new QuitPreparation({
     return () => app.quit();
   },
   report: error => {
+    console.error(`[quit-preparation] Quit preparation failed: ${formatSanitizedError(error)}`);
     windowService.showMainWindow();
     if (error instanceof Error && error.message === "drafts") {
       dialog.showErrorBox("Drafts have not been saved", "Tungstn could not finish saving your drafts securely. Retry saving in the composer before quitting.");

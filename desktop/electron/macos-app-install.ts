@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as nodeFsPromises } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import * as electronUpdater from "electron-updater";
@@ -12,11 +12,13 @@ import type {
 } from "electron-updater/out/AppUpdater";
 import { compareVersions, stableVersion } from "../shared/desktop-release.cjs";
 import { verifyPackage } from "./appimage-install";
+import { formatSanitizedError } from "./error-log";
 
 const execFileAsync = promisify(execFile);
 
 const MAC_BUNDLE_NAME = "Tungstn Desktop.app";
 const MAC_BUNDLE_ID = "chat.tungstn.desktop";
+const MAC_STAGING_DIR_NAME_PATTERN = /^\.tungstn-update-[A-Za-z0-9._-]+$/;
 
 type TaskDownloadOptions = Parameters<DownloadExecutorTask["task"]>[1];
 
@@ -70,10 +72,94 @@ export class MacEd25519Updater extends electronUpdater.AppUpdater {
   }
 }
 
+export interface MacInstallFs {
+  mkdir(targetPath: string, options?: { mode?: number }): Promise<string | undefined | void>;
+  lstat(targetPath: string): Promise<{
+    isSymbolicLink(): boolean;
+    isDirectory(): boolean;
+    isFile(): boolean;
+    size: number;
+  }>;
+  realpath(targetPath: string): Promise<string>;
+  readdir(targetPath: string): Promise<string[]>;
+  readlink(targetPath: string): Promise<string>;
+  rm(targetPath: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
+}
+
+export interface UnpatchedFsResolverOptions {
+  versions?: Partial<NodeJS.ProcessVersions> & { electron?: string };
+  loadOriginalFs?: () => { promises?: Partial<MacInstallFs> } | null | undefined;
+}
+
+function defaultLoadOriginalFs(): { promises?: Partial<MacInstallFs> } {
+  // Electron patches node:fs to treat .asar archives as virtual directories.
+  // Load original-fs directly instead of toggling process-global process.noAsar.
+  return require("original-fs") as { promises?: Partial<MacInstallFs> };
+}
+
+export function resolveUnpatchedFsPromises(
+  options: UnpatchedFsResolverOptions = {},
+): MacInstallFs {
+  const versions = options.versions ?? process.versions;
+  if (!versions.electron) {
+    return nodeFsPromises;
+  }
+  const loadOriginalFs = options.loadOriginalFs ?? defaultLoadOriginalFs;
+  let originalFs: { promises?: Partial<MacInstallFs> } | null | undefined;
+  try {
+    originalFs = loadOriginalFs();
+  } catch (error) {
+    throw new Error(
+      `Electron original-fs module is unavailable: ${formatSanitizedError(error)}`,
+      { cause: error },
+    );
+  }
+  const promises = originalFs?.promises;
+  if (
+    !promises
+    || typeof promises.mkdir !== "function"
+    || typeof promises.lstat !== "function"
+    || typeof promises.realpath !== "function"
+    || typeof promises.readdir !== "function"
+    || typeof promises.readlink !== "function"
+    || typeof promises.rm !== "function"
+  ) {
+    throw new Error("Electron original-fs module does not expose required promises API");
+  }
+  return promises as MacInstallFs;
+}
+
+export function assertMacStagingDir(stagingDir: string): void {
+  if (
+    typeof stagingDir !== "string"
+    || stagingDir.length === 0
+    || stagingDir.includes("\0")
+    || !path.isAbsolute(stagingDir)
+    || path.resolve(stagingDir) !== stagingDir
+    || path.dirname(stagingDir) === stagingDir
+  ) {
+    throw new Error("Invalid macOS update staging directory");
+  }
+  const base = path.basename(stagingDir);
+  if (!MAC_STAGING_DIR_NAME_PATTERN.test(base) || base.includes("..")) {
+    throw new Error("Invalid macOS update staging directory");
+  }
+}
+
+export async function removeMacStagingDir(
+  stagingDir: string,
+  fsPromises?: Pick<MacInstallFs, "rm">,
+): Promise<void> {
+  assertMacStagingDir(stagingDir);
+  const fs = fsPromises ?? resolveUnpatchedFsPromises();
+  await fs.rm(stagingDir, { recursive: true, force: true });
+}
+
 export interface MacAppInstallDeps {
   extractZip: (zipPath: string, stagingDir: string) => Promise<void>;
   readInfoPlistJson: (plistPath: string) => Promise<string>;
   verifyCodeSign: (stagedApp: string) => Promise<void>;
+  fs?: MacInstallFs;
 }
 
 export const defaultMacAppInstallDeps: MacAppInstallDeps = {
@@ -91,16 +177,20 @@ export const defaultMacAppInstallDeps: MacAppInstallDeps = {
 
 function isInsideRoot(root: string, candidate: string): boolean {
   const rel = path.relative(root, candidate);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
 
-async function verifyNoEscapingSymlinks(rootDir: string, currentDir = rootDir): Promise<void> {
-  const entries = await fs.readdir(currentDir, { withFileTypes: true });
-  for (const entry of entries) {
-    const entryPath = path.join(currentDir, entry.name);
-    const stat = await fs.lstat(entryPath);
+async function verifyNoEscapingSymlinks(
+  rootDir: string,
+  currentDir: string,
+  fsPromises: Pick<MacInstallFs, "readdir" | "lstat" | "readlink" | "realpath">,
+): Promise<void> {
+  const entries = await fsPromises.readdir(currentDir);
+  for (const entryName of entries) {
+    const entryPath = path.join(currentDir, entryName);
+    const stat = await fsPromises.lstat(entryPath);
     if (stat.isSymbolicLink()) {
-      const rawTarget = await fs.readlink(entryPath);
+      const rawTarget = await fsPromises.readlink(entryPath);
       if (path.isAbsolute(rawTarget)) {
         throw new Error("Staged macOS bundle contains an absolute symlink");
       }
@@ -110,7 +200,7 @@ async function verifyNoEscapingSymlinks(rootDir: string, currentDir = rootDir): 
       }
       let resolvedTarget: string;
       try {
-        resolvedTarget = await fs.realpath(entryPath);
+        resolvedTarget = await fsPromises.realpath(entryPath);
       } catch {
         throw new Error("Staged macOS bundle contains a broken symlink");
       }
@@ -118,7 +208,7 @@ async function verifyNoEscapingSymlinks(rootDir: string, currentDir = rootDir): 
         throw new Error("Staged macOS bundle symlink resolves outside the bundle");
       }
     } else if (stat.isDirectory()) {
-      await verifyNoEscapingSymlinks(rootDir, entryPath);
+      await verifyNoEscapingSymlinks(rootDir, entryPath, fsPromises);
     }
   }
 }
@@ -144,26 +234,33 @@ export async function stageMacAppBundle(
   if (!path.isAbsolute(installedAppPath) || !installedAppPath.endsWith(".app")) {
     throw new Error("Expected an absolute macOS .app bundle path");
   }
+  const fsPromises = deps.fs ?? resolveUnpatchedFsPromises();
   await verifyPackage(zipPath, expected);
 
   const parentDir = path.dirname(installedAppPath);
   const stagingDir = path.join(parentDir, ".tungstn-update-" + randomUUID());
-  await fs.mkdir(stagingDir, { mode: 0o700 });
+  await fsPromises.mkdir(stagingDir, { mode: 0o700 });
 
   try {
     await deps.extractZip(zipPath, stagingDir);
 
     const stagedApp = path.join(stagingDir, MAC_BUNDLE_NAME);
-    const stagedStat = await fs.lstat(stagedApp);
+    const stagedStat = await fsPromises.lstat(stagedApp);
     if (stagedStat.isSymbolicLink() || !stagedStat.isDirectory()) {
       throw new Error("Staged macOS bundle is missing or invalid");
     }
 
-    const realStagedApp = await fs.realpath(stagedApp);
-    await verifyNoEscapingSymlinks(realStagedApp);
+    const realStagedApp = await fsPromises.realpath(stagedApp);
+    await verifyNoEscapingSymlinks(realStagedApp, realStagedApp, fsPromises);
 
-    const plistPath = path.join(realStagedApp, "Contents", "Info.plist");
-    const plistStat = await fs.lstat(plistPath);
+    const contentsDir = path.join(realStagedApp, "Contents");
+    const contentsStat = await fsPromises.lstat(contentsDir);
+    if (contentsStat.isSymbolicLink() || !contentsStat.isDirectory()) {
+      throw new Error("Staged macOS Contents directory is missing or invalid");
+    }
+
+    const plistPath = path.join(contentsDir, "Info.plist");
+    const plistStat = await fsPromises.lstat(plistPath);
     if (plistStat.isSymbolicLink() || !plistStat.isFile()) {
       throw new Error("Staged macOS Info.plist is missing or invalid");
     }
@@ -182,8 +279,14 @@ export async function stageMacAppBundle(
 
     await deps.verifyCodeSign(realStagedApp);
 
-    const asarPath = path.join(realStagedApp, "Contents", "Resources", "app.asar");
-    const asarStat = await fs.lstat(asarPath);
+    const resourcesDir = path.join(contentsDir, "Resources");
+    const resourcesStat = await fsPromises.lstat(resourcesDir);
+    if (resourcesStat.isSymbolicLink() || !resourcesStat.isDirectory()) {
+      throw new Error("Staged macOS Resources directory is missing or invalid");
+    }
+
+    const asarPath = path.join(resourcesDir, "app.asar");
+    const asarStat = await fsPromises.lstat(asarPath);
     if (asarStat.isSymbolicLink() || !asarStat.isFile() || asarStat.size <= 0) {
       throw new Error("Staged macOS app.asar is missing or empty");
     }
@@ -191,7 +294,13 @@ export async function stageMacAppBundle(
     checkIntent();
     return { stagingDir, stagedApp };
   } catch (error) {
-    await fs.rm(stagingDir, { recursive: true, force: true });
+    try {
+      await removeMacStagingDir(stagingDir, fsPromises);
+    } catch (cleanupError) {
+      console.warn(
+        `[desktop-updates] Failed to clean up macOS update staging directory: ${formatSanitizedError(cleanupError)}`,
+      );
+    }
     throw error;
   }
 }
@@ -252,10 +361,23 @@ export function launchMacAppSwapOnExit({
   if (!Number.isInteger(pid) || pid <= 0) {
     return Promise.reject(new Error("Invalid macOS swap PID"));
   }
-  if (!path.isAbsolute(installedApp) || !path.isAbsolute(stagedApp) || !path.isAbsolute(stagingDir)) {
+  if (
+    typeof installedApp !== "string"
+    || typeof stagedApp !== "string"
+    || installedApp.includes("\0")
+    || stagedApp.includes("\0")
+    || !path.isAbsolute(installedApp)
+    || !path.isAbsolute(stagedApp)
+  ) {
     return Promise.reject(new Error("macOS swap requires absolute paths"));
   }
-  if (!isInsideRoot(stagingDir, stagedApp)) {
+  try {
+    assertMacStagingDir(stagingDir);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  const canonicalStagedApp = path.resolve(stagedApp);
+  if (canonicalStagedApp !== stagedApp || canonicalStagedApp === stagingDir || !isInsideRoot(stagingDir, canonicalStagedApp)) {
     return Promise.reject(new Error("Staged app must reside inside its staging directory"));
   }
   if (!Number.isInteger(waitTimeoutDeciseconds) || waitTimeoutDeciseconds <= 0) {

@@ -4090,6 +4090,8 @@
     "failedInstall": "A atualização não foi concluída. Tente novamente ou baixe o instalador em Notas de lançamento.",
     "installer": "Instale o pacote para computador em Notas de lançamento para receber atualizações automáticas.",
     "installing": "Instalando {{version}}…",
+    "installingGeneric": "",
+    "installingShort": "",
     "managed": "Use seu gerenciador de pacotes para atualizar o Tungstn.",
     "manual": "Desativar atualizações automáticas",
     "manualHint": "Verifique se há atualizações manualmente e escolha quando instalá-las.",
@@ -4100,10 +4102,12 @@
     "progress": "Download da atualização",
     "ready": "A versão {{version}} está pronta. Reinicie pela barra de título para instalá-la.",
     "restart": "Reiniciar para atualizar",
+    "restartVersion": "",
     "retry": "Tentar novamente",
     "share": "O compartilhamento de tela será interrompido.",
     "stay": "Continuar trabalhando",
-    "transfer": "As transferências de arquivos ativas serão interrompidas."
+    "transfer": "As transferências de arquivos ativas serão interrompidas.",
+    "updateShort": ""
   },
   "uploads": {
     "emoticons": {
