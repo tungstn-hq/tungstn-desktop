@@ -8,6 +8,8 @@ import { parseStartupErrorReport, type SidecarStartupErrorReport, type SidecarSt
 
 export type SidecarCommandId =
   | CoreCommandId
+  | "fetch_emoticon_media"
+  | "fetch_emoticon_thumbnail"
   | "fetch_remote_animated_image"
   | "read_cached_emoji"
   | "read_cached_soundboard_audio"

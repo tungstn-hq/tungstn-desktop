@@ -9,8 +9,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { MessageReaction, ReactionGroup } from "@/core/types";
 import { StyledUserName, useCachedProfile } from "@/features/profile";
 import { colorFor, localPart } from "@/shared/user-presentation";
-import { reactionShortcode } from "../emoji-mart-frequent";
 import { ReactionEmoji, type ReactionEmojiProps } from "./reaction-emoji";
+import { formatReactionLabel } from "./reaction-key";
 import { useMessageReactions } from "./use-message-reactions";
 
 function ReactorRow({ clientId, userId, member }: {
@@ -32,7 +32,7 @@ function ReactorRow({ clientId, userId, member }: {
   </div>;
 }
 
-interface Props extends Pick<ReactionEmojiProps, "clientId" | "roomId" | "roomEmoticonMap"> {
+interface Props extends Pick<ReactionEmojiProps, "clientId" | "roomId" | "roomEmoticonMap" | "autoplayGifs"> {
   eventId: string;
   reactions: ReactionGroup[];
   initialKey: string;
@@ -40,12 +40,77 @@ interface Props extends Pick<ReactionEmojiProps, "clientId" | "roomId" | "roomEm
   restoreFocus: () => void;
 }
 
-export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, initialKey, roomEmoticonMap, onClose, restoreFocus }: Props) {
+export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, initialKey, roomEmoticonMap, autoplayGifs, onClose, restoreFocus }: Props) {
   const { t, i18n } = useTranslation();
   const [selectedKey, setSelectedKey] = useState(initialKey);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const { groups, profiles, status, retry } = useMessageReactions(clientId, roomId, eventId, reactions);
   const selected = groups.find(group => group.key === selectedKey) ?? groups[0];
   const title = t("timeline.reactions.title", { defaultValue: "Reactions" });
+  const clearHoveredKey = (key: string) => {
+    setHoveredKey(current => (current === key ? null : current));
+  };
+  const clearFocusedKey = (key: string) => {
+    setFocusedKey(current => (current === key ? null : current));
+  };
+
+  let body;
+  if (selected) {
+    body = <Tabs orientation="vertical" value={selected.key} onValueChange={setSelectedKey} className="flex min-h-0 flex-1 py-3">
+      <TabsList aria-label={title} className="min-w-20 max-w-[40%] shrink-0 overflow-y-auto rounded-none border-r border-border px-2 sm:min-w-24">
+        {groups.map(({ key, senders }) => <TabsTrigger
+          key={key}
+          value={key}
+          aria-label={t("timeline.reactions.summary", {
+            defaultValue: "{{emoji}}, {{count}} reactions",
+            defaultValue_one: "{{emoji}}, {{count}} reaction",
+            emoji: formatReactionLabel(key, roomEmoticonMap, t, { preferNativeShortcode: true }),
+            count: senders.length,
+          })}
+          onMouseOver={event => {
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+            setHoveredKey(key);
+          }}
+          onMouseLeave={() => clearHoveredKey(key)}
+          onMouseOut={event => {
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+            const nextTarget = event.relatedTarget;
+            if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+              clearHoveredKey(key);
+            }
+          }}
+          onFocus={() => setFocusedKey(key)}
+          onBlur={() => clearFocusedKey(key)}
+          className="min-h-9 shrink-0 justify-start gap-1.5 px-2 tabular-nums">
+          <ReactionEmoji
+            clientId={clientId}
+            roomId={roomId}
+            reactionKey={key}
+            roomEmoticonMap={roomEmoticonMap}
+            autoplayGifs={autoplayGifs}
+            forceAnimate={hoveredKey === key || focusedKey === key}
+            className="max-w-8 text-xl"
+          />
+          <span>{senders.length.toLocaleString(i18n.resolvedLanguage)}</span>
+        </TabsTrigger>)}
+      </TabsList>
+      <TabsContent value={selected.key} className="min-h-0 min-w-0 flex-1">
+        <VList key={selected.key} data={selected.senders} itemSize={56} bufferSize={224} className="h-full"
+          role="list" aria-label={t("timeline.reactions.senders", {
+            defaultValue: "People who reacted with {{emoji}}",
+            emoji: formatReactionLabel(selected.key, roomEmoticonMap, t, { preferNativeShortcode: true }),
+          })}>
+          {userId => <ReactorRow key={userId} userId={userId} clientId={clientId} member={profiles.get(userId)} />}
+        </VList>
+      </TabsContent>
+    </Tabs>;
+  } else if (status === "ready") {
+    body = <p className="p-5 text-sm text-muted-foreground">
+      {t("timeline.reactions.empty", { defaultValue: "No reactions." })}
+    </p>;
+  }
+
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent aria-describedby={undefined}
       className="flex h-[min(38rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-lg flex-col overflow-hidden p-0"
@@ -59,24 +124,7 @@ export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, in
       {status === "loading" && <p role="status" className="px-4 pt-2 text-xs text-muted-foreground">
         {t("timeline.reactions.loading", { defaultValue: "Loading reactions…" })}
       </p>}
-      {selected ? <Tabs orientation="vertical" value={selected.key} onValueChange={setSelectedKey} className="flex min-h-0 flex-1 py-3">
-        <TabsList aria-label={title} className="min-w-20 max-w-[40%] shrink-0 overflow-y-auto rounded-none border-r border-border px-2 sm:min-w-24">
-          {groups.map(({ key, senders }) => <TabsTrigger key={key} value={key}
-            aria-label={t("timeline.reactions.summary", { defaultValue: "{{emoji}}, {{count}} reactions", defaultValue_one: "{{emoji}}, {{count}} reaction", emoji: reactionShortcode(key), count: senders.length })}
-            className="min-h-9 shrink-0 justify-start gap-1.5 px-2 tabular-nums">
-            <ReactionEmoji clientId={clientId} roomId={roomId} reactionKey={key} roomEmoticonMap={roomEmoticonMap} className="max-w-8 text-xl" />
-            <span>{senders.length.toLocaleString(i18n.resolvedLanguage)}</span>
-          </TabsTrigger>)}
-        </TabsList>
-        <TabsContent value={selected.key} className="min-h-0 min-w-0 flex-1">
-          <VList key={selected.key} data={selected.senders} itemSize={56} bufferSize={224} className="h-full"
-            role="list" aria-label={t("timeline.reactions.senders", { defaultValue: "People who reacted with {{emoji}}", emoji: reactionShortcode(selected.key) })}>
-            {userId => <ReactorRow key={userId} userId={userId} clientId={clientId} member={profiles.get(userId)} />}
-          </VList>
-        </TabsContent>
-      </Tabs> : status === "ready" && <p className="p-5 text-sm text-muted-foreground">
-        {t("timeline.reactions.empty", { defaultValue: "No reactions." })}
-      </p>}
+      {body}
     </DialogContent>
   </Dialog>;
 }

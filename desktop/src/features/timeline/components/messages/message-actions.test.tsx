@@ -4,10 +4,15 @@ import type { ButtonHTMLAttributes } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
+import { scopedEmoticonUrl } from "@/shared/media-thumbnail-cache-url";
 import type { TimelineEventData } from "@/core/types";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
+import type { QuickReactionItem } from "../emoji-mart-frequent";
 import { MessageInlineActions, ReplyPreview, TimelineEventCopyJsonButton } from "./message-actions";
+
+function quickReaction(key: string): QuickReactionItem {
+  return { wireKey: key, frequentToken: key, label: key };
+}
 
 const clipboardMocks = vi.hoisted(() => ({
   writeClipboardText: vi.fn(),
@@ -85,7 +90,7 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: ["😀", "😘", "❤️"],
+          quickReactions: [quickReaction("😀"), quickReaction("😘"), quickReaction("❤️")],
           roomEmoticonMap,
           onToggleReaction,
           onReply: null,
@@ -118,11 +123,14 @@ describe("MessageInlineActions", () => {
     expect(onToggleReaction).toHaveBeenNthCalledWith(3, "$abc", "❤️");
   });
 
-  it("renders custom quick reactions as emoticon images", async () => {
+  it("renders custom quick reactions as emoticon images using portable mxc:// wire keys without leaking raw mxc:// labels", async () => {
+    const onToggleReaction = vi.fn();
     roomEmoticonMap = new Map([
       ["blobcat", {
         shortcode: "blobcat",
         src: "mxc://example.com/blobcat",
+        portableMxcUrl: "mxc://example.com/blobcat",
+        mxcUrls: ["mxc://example.com/blobcat"],
         emojiId: "te_blobcat",
         sha256: null,
         hasLocalVerifiedCopy: false,
@@ -139,9 +147,13 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: [":blobcat:"],
+          quickReactions: [{
+            wireKey: "mxc://example.com/blobcat",
+            frequentToken: ":blobcat:",
+            label: ":blobcat:",
+          }],
           roomEmoticonMap,
-          onToggleReaction: vi.fn(),
+          onToggleReaction,
           onReply: null,
           onEdit: null,
           onOpenPicker: vi.fn(),
@@ -152,10 +164,21 @@ describe("MessageInlineActions", () => {
       );
     });
 
-    const image = container.querySelector<HTMLImageElement>('button[title="React with :blobcat:"] img');
+    const button = container.querySelector<HTMLButtonElement>('button[title="React with :blobcat:"]');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("aria-label")).toBe("React with :blobcat:");
+    const image = button?.querySelector<HTMLImageElement>("img");
     expect(image).not.toBeNull();
-    expect(image?.getAttribute("src")).toBe(scopedMediaUrl("client-1", "mxc://example.com/blobcat"));
+    expect(image?.getAttribute("src")).toBe(scopedEmoticonUrl("client-1", "mxc://example.com/blobcat"));
     expect(image?.alt).toBe(":blobcat:");
+
+    await act(async () => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onToggleReaction).toHaveBeenCalledExactlyOnceWith("$custom", "mxc://example.com/blobcat");
+    expect(JSON.parse(window.localStorage.getItem("emoji-mart.frequently") ?? "{}")).toMatchObject({
+      "room-blobcat": 1,
+    });
   });
 
   it("opens picker with event id", async () => {
@@ -172,7 +195,7 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: ["👍", "😀", "😘"],
+          quickReactions: [quickReaction("👍"), quickReaction("😀"), quickReaction("😘")],
           roomEmoticonMap,
           onToggleReaction,
           onReply: null,
@@ -210,7 +233,7 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: [],
+          quickReactions: [],
           roomEmoticonMap,
           onToggleReaction: vi.fn(),
           onReply: null,
@@ -249,7 +272,7 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: ["👍", "😀", "😘"],
+          quickReactions: [quickReaction("👍"), quickReaction("😀"), quickReaction("😘")],
           roomEmoticonMap,
           onToggleReaction: vi.fn(),
           onReply: null,
@@ -284,7 +307,7 @@ describe("MessageInlineActions", () => {
           isPickerOpen: false,
           developerMode: false,
           canReact: true,
-          quickReactionKeys: [],
+          quickReactions: [],
           roomEmoticonMap,
           onToggleReaction: vi.fn(),
           onReply: null,

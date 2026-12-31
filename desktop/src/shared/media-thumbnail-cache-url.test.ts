@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   avatarThumbnailDimension,
   buildAvatarThumbnailCacheUrl,
+  buildEmoticonThumbnailCacheUrl,
   buildMediaThumbnailCacheUrl,
   buildOriginalMediaCacheUrl,
   buildTimelineImagePreviewCacheUrl,
@@ -40,7 +41,12 @@ describe("media thumbnail cache URLs", () => {
     expect(scopedEmoticonUrl("alice", local)).toBe(local);
     expect(scopedEmoticonUrl("bob", local)).toBeUndefined();
     expect(scopedMediaUrl("alice", local)).toBeUndefined();
-    expect(scopedEmoticonUrl("alice", "mxc://test/image")).toBe(scopedMediaUrl("alice", "mxc://test/image"));
+    const emoticonMxcUrl = scopedEmoticonUrl("alice", "mxc://test/image");
+    expect(emoticonMxcUrl).toBe(
+      buildOriginalMediaCacheUrl({ clientId: "alice", purpose: "emoticon", source: "mxc://test/image" }),
+    );
+    expect(originalMediaParams(emoticonMxcUrl!).get("purpose")).toBe("emoticon");
+    expect(originalMediaParams(scopedMediaUrl("alice", "mxc://test/image")!).has("purpose")).toBe(false);
   });
   it("scopes IPv6 MXC servers to the requested account", () => {
     const source = "mxc://[2001:db8::1]:8448/media_123";
@@ -190,6 +196,57 @@ describe("media thumbnail cache URLs", () => {
       size: "md",
       source: "https://matrix.example.org/avatar",
     })).toBeNull();
+  });
+
+  it("builds emoticon thumbnail URLs with purpose=emoticon and method=scale", () => {
+    const url = buildEmoticonThumbnailCacheUrl({
+      animated: false,
+      clientId: "@alice:matrix.example.org",
+      height: 128,
+      source: "mxc://matrix.example.org/custom-emoji",
+      width: 128,
+    });
+
+    expect(url).not.toBeNull();
+    const params = thumbnailParams(url!);
+    expect(params.get("animated")).toBe("false");
+    expect(params.get("clientId")).toBe("@alice:matrix.example.org");
+    expect(params.get("source")).toBe("mxc://matrix.example.org/custom-emoji");
+    expect(params.get("originalSource")).toBe("mxc://matrix.example.org/custom-emoji");
+    expect(params.get("purpose")).toBe("emoticon");
+    expect(params.get("method")).toBe("scale");
+    expect(params.get("width")).toBe("128");
+    expect(params.get("height")).toBe("128");
+
+    expect(buildEmoticonThumbnailCacheUrl({
+      clientId: null,
+      height: 128,
+      source: "mxc://matrix.example.org/custom-emoji",
+      width: 128,
+    })).toBeNull();
+    expect(buildEmoticonThumbnailCacheUrl({
+      clientId: "@alice:matrix.example.org",
+      height: 128,
+      source: "https://matrix.example.org/custom-emoji",
+      width: 128,
+    })).toBeNull();
+  });
+
+  it("emits purpose=emoticon on original media URLs only when requested", () => {
+    const emoticonUrl = buildOriginalMediaCacheUrl({
+      clientId: "@alice:matrix.example.org",
+      purpose: "emoticon",
+      source: "mxc://matrix.example.org/custom-emoji",
+    });
+    expect(emoticonUrl).not.toBeNull();
+    expect(originalMediaParams(emoticonUrl!).get("purpose")).toBe("emoticon");
+
+    const defaultUrl = buildOriginalMediaCacheUrl({
+      clientId: "@alice:matrix.example.org",
+      source: "mxc://matrix.example.org/custom-emoji",
+    });
+    expect(defaultUrl).not.toBeNull();
+    expect(originalMediaParams(defaultUrl!).has("purpose")).toBe(false);
   });
 
   it("groups avatar sizes into stable cache buckets", () => {

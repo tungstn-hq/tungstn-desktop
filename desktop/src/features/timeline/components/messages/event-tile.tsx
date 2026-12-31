@@ -358,7 +358,7 @@ function EventTileComponent({
                             canPin={canPin}
                             canRemoveReaction={canRemoveReaction}
                             requireDeleteConfirmation={threadReply}
-                            quickReactionKeys={sharedProps.quickReactionKeys}
+                            quickReactions={sharedProps.quickReactions}
                             roomEmoticonMap={sharedProps.roomEmoticonMap}
                             autoplayGifs={sharedProps.autoplayGifs}
                             onToggleReaction={sharedProps.onToggleReaction}

@@ -9,6 +9,7 @@ import type { ReactionGroup } from "@/core/types";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
 import { ReactionDetailsDialog } from "./reaction-details-dialog";
 import { ReactionEmoji } from "./reaction-emoji";
+import { formatReactionLabel } from "./reaction-key";
 import { ReactionPreview } from "./reaction-preview";
 import { reactionPickerId } from "./use-timeline-reaction-picker";
 
@@ -89,7 +90,10 @@ function MessageReactions({
       <div ref={pillsRef} className="flex flex-wrap gap-1 pt-0.5">
         {reactions.filter(reaction => reaction.failed).map(reaction => (
           <span key={reaction.key} role="status" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            {t("timeline.reactions.sendFailed", { defaultValue: "Could not send {{emoji}}.", emoji: reaction.key })}
+            {t("timeline.reactions.sendFailed", {
+              defaultValue: "Could not send {{emoji}}.",
+              emoji: formatReactionLabel(reaction.key, roomEmoticonMap, t),
+            })}
             {canAdd && <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onToggle(eventId, reaction.key)}>
               {t("common.actions.retry", { defaultValue: "Retry" })}
             </Button>}
@@ -100,8 +104,12 @@ function MessageReactions({
           return <Button key={reaction.key} type="button" variant="ghost"
             aria-pressed={canToggle ? reaction.includes_self : undefined}
             aria-haspopup="dialog" aria-keyshortcuts={reactionKeys.details}
-            aria-label={t("timeline.reactions.summary", { defaultValue: "{{emoji}}, {{count}} reactions",
-              defaultValue_one: "{{emoji}}, {{count}} reaction", emoji: reaction.key, count: reaction.count })}
+            aria-label={t("timeline.reactions.summary", {
+              defaultValue: "{{emoji}}, {{count}} reactions",
+              defaultValue_one: "{{emoji}}, {{count}} reaction",
+              emoji: formatReactionLabel(reaction.key, roomEmoticonMap, t),
+              count: reaction.count,
+            })}
             onMouseOver={event => {
               if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
               setHoveredKey(reaction.key);
@@ -181,11 +189,12 @@ function MessageReactions({
             restoreFocus(preview);
           }
         }}>
-        <ReactionPreview reaction={hovered} clientId={clientId} roomId={roomId} roomEmoticonMap={roomEmoticonMap}
-          actionRef={actionRef} onOpen={() => openDetails(preview)} />
+        <ReactionPreview key={hovered.key} reaction={hovered} clientId={clientId} roomId={roomId} roomEmoticonMap={roomEmoticonMap}
+          autoplayGifs={autoplayGifs} actionRef={actionRef} onOpen={() => openDetails(preview)} />
       </PopoverContent>}
     </Popover>
     {dialog && <ReactionDetailsDialog clientId={clientId} roomId={roomId} eventId={eventId} reactions={reactions}
-      initialKey={dialog.key} roomEmoticonMap={roomEmoticonMap} onClose={() => setDialog(null)} restoreFocus={() => restoreFocus(dialog)} />}
+      initialKey={dialog.key} roomEmoticonMap={roomEmoticonMap} autoplayGifs={autoplayGifs}
+      onClose={() => setDialog(null)} restoreFocus={() => restoreFocus(dialog)} />}
   </>;
 }

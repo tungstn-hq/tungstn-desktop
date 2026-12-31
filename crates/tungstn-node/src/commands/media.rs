@@ -113,6 +113,64 @@ async fn fetch_media_source(
         .map_err(|error| project_media_fetch_error(error, "Media fetch failed"))
 }
 
+fn project_emoticon_media_error(
+    error: tungstn_core::error::CoreError,
+    public_message: &'static str,
+) -> CommandError {
+    let mut command_error = crate::error::project_core_error(error);
+    tracing::warn!(
+        error_kind = ?command_error.kind,
+        error_code = ?command_error.code,
+        matrix_error_code = ?command_error.matrix_error_code,
+        http_status_code = ?command_error.http_status_code,
+        "{public_message}"
+    );
+    command_error.message = public_message.to_owned();
+    command_error
+}
+
+async fn fetch_emoticon_media(
+    state: &AppState,
+    client_id: String,
+    url: String,
+) -> Result<MediaResponse> {
+    let media = resolve_media_handle(state, &client_id)?;
+    let (bytes, mime_type) = media
+        .fetch_emoticon(&url)
+        .await
+        .map_err(|error| project_emoticon_media_error(error, "Emoticon media fetch failed"))?;
+    Ok(MediaResponse {
+        data: general_purpose::STANDARD.encode(bytes),
+        mime_type,
+    })
+}
+
+async fn fetch_emoticon_thumbnail(
+    state: &AppState,
+    client_id: String,
+    url: String,
+    width: u32,
+    height: u32,
+    method: Option<String>,
+    animated: Option<bool>,
+) -> Result<MediaResponse> {
+    let media = resolve_media_handle(state, &client_id)?;
+    let (bytes, mime_type) = media
+        .fetch_emoticon_thumbnail(
+            &url,
+            width,
+            height,
+            method.as_deref(),
+            animated.unwrap_or(false),
+        )
+        .await
+        .map_err(|error| project_emoticon_media_error(error, "Emoticon thumbnail fetch failed"))?;
+    Ok(MediaResponse {
+        data: general_purpose::STANDARD.encode(bytes),
+        mime_type,
+    })
+}
+
 fn project_gif_search_error(error: GifSearchError) -> CommandError {
     tracing::debug!(reason = error.code(), "gif search rejected");
     let kind = match error {
@@ -296,7 +354,89 @@ mod tests {
     use tungstn_core::error::{CoreError, SoundboardErrorCode};
     use tungstn_ipc_types::{CommandErrorCode, ErrorKind};
 
-    use super::project_read_cached_soundboard_audio_error;
+    use super::{project_emoticon_media_error, project_read_cached_soundboard_audio_error};
+
+    #[test]
+    fn emoticon_media_error_projection_logs_at_warn_redacts_details_and_preserves_kinds() {
+        use std::{
+            io::{self, Write},
+            sync::{Arc, Mutex},
+        };
+        use tracing_subscriber::fmt::MakeWriter;
+
+        #[derive(Clone, Default)]
+        struct CapturedLogs(Arc<Mutex<Vec<u8>>>);
+        struct CapturedWriter(Arc<Mutex<Vec<u8>>>);
+        impl Write for CapturedWriter {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.0.lock().expect("lock log buffer").write(buf)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        impl<'w> MakeWriter<'w> for CapturedLogs {
+            type Writer = CapturedWriter;
+            fn make_writer(&'w self) -> Self::Writer {
+                CapturedWriter(self.0.clone())
+            }
+        }
+
+        const SECRET: &str = "mxc://secret-hs.internal/private?token=xyz";
+        tungstn_core::init_logging();
+        let logs = CapturedLogs::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .without_time()
+            .with_target(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(logs.clone())
+            .finish();
+
+        let (invalid, not_found, network) = tracing::subscriber::with_default(subscriber, || {
+            tracing::callsite::rebuild_interest_cache();
+            let invalid = project_emoticon_media_error(
+                CoreError::InvalidInput(format!("bad input {SECRET}")),
+                "Emoticon media fetch failed",
+            );
+            let not_found = project_emoticon_media_error(
+                CoreError::MatrixApi {
+                    kind: "M_NOT_FOUND".to_owned(),
+                    code: Some("404".to_owned()),
+                    msg: format!("missing {SECRET}"),
+                },
+                "Emoticon thumbnail fetch failed",
+            );
+            let network = project_emoticon_media_error(
+                CoreError::Network(format!("timeout {SECRET}")),
+                "Emoticon media fetch failed",
+            );
+            (invalid, not_found, network)
+        });
+
+        assert!(matches!(invalid.kind, ErrorKind::InvalidArguments));
+        assert_eq!(invalid.message, "Emoticon media fetch failed");
+        assert!(matches!(not_found.kind, ErrorKind::MatrixApi));
+        assert_eq!(not_found.http_status_code, Some(404));
+        assert_eq!(not_found.message, "Emoticon thumbnail fetch failed");
+        assert!(matches!(network.kind, ErrorKind::Network));
+        assert_eq!(network.message, "Emoticon media fetch failed");
+
+        let log_output =
+            String::from_utf8(logs.0.lock().expect("read logs").clone()).expect("logs are UTF-8");
+        assert!(
+            log_output.contains("WARN"),
+            "expected WARN log: {log_output}"
+        );
+        assert!(
+            !log_output.contains("ERROR"),
+            "must not log at ERROR: {log_output}"
+        );
+        assert!(
+            !log_output.contains(SECRET),
+            "logs leaked secret: {log_output}"
+        );
+    }
 
     #[test]
     fn read_cached_soundboard_audio_error_projection_preserves_not_found_and_upstream_statuses() {

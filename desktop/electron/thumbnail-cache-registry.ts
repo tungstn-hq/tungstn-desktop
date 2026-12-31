@@ -1,10 +1,14 @@
 import { protocolContentType, sniffMediaContentType } from "./media-protocol-utils";
 import { createHash } from "crypto";
+import { MAX_EMOTICON_BYTES } from "./remote-image-contract";
 import { MEDIA_THUMBNAIL_CACHE_SCHEME } from "./thumbnail-cache-constants";
 
 export type ThumbnailCacheMethod = "scale" | "crop";
-export type ThumbnailCachePurpose = "timeline-image-preview" | "avatar";
+export type ThumbnailCachePurpose = "timeline-image-preview" | "avatar" | "emoticon";
 export type ThumbnailCacheSourceKind = "plain" | "encrypted";
+
+export const MAX_EMOTICON_THUMBNAIL_DIMENSION = 256;
+export const MAX_EMOTICON_THUMBNAIL_BYTES = MAX_EMOTICON_BYTES;
 
 export interface ThumbnailCacheRequest {
   animated: boolean;
@@ -71,11 +75,15 @@ export function isThumbnailCacheMethod(value: unknown): value is ThumbnailCacheM
 }
 
 export function isThumbnailCachePurpose(value: unknown): value is ThumbnailCachePurpose {
-  return value === "timeline-image-preview" || value === "avatar";
+  return value === "timeline-image-preview" || value === "avatar" || value === "emoticon";
 }
 
-export function isValidThumbnailDimension(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 8192;
+export function isValidThumbnailDimension(
+  value: unknown,
+  purpose?: ThumbnailCachePurpose,
+): value is number {
+  const maxDimension = purpose === "emoticon" ? MAX_EMOTICON_THUMBNAIL_DIMENSION : 8192;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= maxDimension;
 }
 
 export function normalizedImageMimeType(value: unknown): string | null {

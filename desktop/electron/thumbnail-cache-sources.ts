@@ -1,8 +1,13 @@
 import { runRemoteImage } from "./remote-image-service";
 import { isMxcUrl } from "./mxc-uri";
-import { decodeRemoteImageBase64 } from "./remote-image-contract";
-import type { CoreCommandId } from "./core-command-ids";
+import { sniffEmoticonRasterContentType } from "./media-protocol-utils";
 import {
+  decodeBoundedBase64,
+  decodeRemoteImageBase64,
+  MAX_EMOTICON_BYTES,
+} from "./remote-image-contract";
+import {
+  MAX_EMOTICON_THUMBNAIL_DIMENSION,
   THUMBNAIL_CACHE_PURPOSE,
   hashBufferSha256,
   isThumbnailCacheMethod,
@@ -12,11 +17,16 @@ import {
   readValidThumbnailCache,
   rememberThumbnailCacheBytes,
   sniffThumbnailContentType,
+  type ThumbnailCachePurpose,
   type ThumbnailCacheRequest,
 } from "./thumbnail-cache-registry";
 import { MEDIA_THUMBNAIL_CACHE_SCHEME } from "./thumbnail-cache-constants";
 
-export type SidecarInvoke = (command: CoreCommandId, args: unknown) => Promise<unknown>;
+export type ThumbnailSidecarCommand =
+  | "fetch_media_thumbnail"
+  | "fetch_emoticon_thumbnail"
+  | "fetch_media_source";
+export type SidecarInvoke = (command: ThumbnailSidecarCommand, args: unknown) => Promise<unknown>;
 
 interface EncryptedThumbnailSourceRegistration {
   clientId: string;
@@ -29,6 +39,7 @@ interface EncryptedThumbnailSourceRegistration {
 interface NegativeThumbnailCacheEntry {
   clientId: string;
   expiresAt: number;
+  status: 415 | 502;
 }
 
 interface InFlightThumbnailEntry {
@@ -38,9 +49,26 @@ interface InFlightThumbnailEntry {
 }
 
 export class CachedThumbnailFailureError extends Error {
-  constructor() {
+  readonly status: 415 | 502;
+
+  constructor(status: 415 | 502 = 502) {
     super("Thumbnail fetch failed (cached)");
     this.name = "CachedThumbnailFailureError";
+    this.status = status;
+  }
+}
+
+export class UnsupportedThumbnailMediaTypeError extends Error {
+  constructor() {
+    super("Unsupported thumbnail media type");
+    this.name = "UnsupportedThumbnailMediaTypeError";
+  }
+}
+
+class EncryptedThumbnailSessionExpiredError extends Error {
+  constructor() {
+    super("Thumbnail session expired");
+    this.name = "EncryptedThumbnailSessionExpiredError";
   }
 }
 
@@ -72,16 +100,16 @@ function thumbnailNegativeCacheTtlMs(error: unknown): number {
   return NEGATIVE_THUMBNAIL_CACHE_TTL_MS;
 }
 
-function isThumbnailNegativelyCached(cacheKey: string): boolean {
+function readNegativeThumbnailCache(cacheKey: string): NegativeThumbnailCacheEntry | null {
   const entry = negativeThumbnailCache.get(cacheKey);
-  if (!entry) return false;
+  if (!entry) return null;
   if (Date.now() >= entry.expiresAt) {
     negativeThumbnailCache.delete(cacheKey);
-    return false;
+    return null;
   }
   negativeThumbnailCache.delete(cacheKey);
   negativeThumbnailCache.set(cacheKey, entry);
-  return true;
+  return entry;
 }
 
 function recordNegativeThumbnailFailure(
@@ -89,6 +117,7 @@ function recordNegativeThumbnailFailure(
   cacheKey: string,
   startGeneration: number,
   error: unknown,
+  status: 415 | 502 = 502,
 ): void {
   if (thumbnailClientGeneration(clientId) !== startGeneration) return;
   negativeThumbnailCache.delete(cacheKey);
@@ -100,6 +129,7 @@ function recordNegativeThumbnailFailure(
   negativeThumbnailCache.set(cacheKey, {
     clientId,
     expiresAt: Date.now() + thumbnailNegativeCacheTtlMs(error),
+    status,
   });
 }
 
@@ -128,10 +158,13 @@ function isValidEncryptedThumbnailSourceJson(value: unknown): value is string {
   }
 }
 
-function parseThumbnailDimension(value: string | null): number | null {
+function parseThumbnailDimension(
+  value: string | null,
+  purpose?: ThumbnailCachePurpose,
+): number | null {
   if (!value) return null;
   const parsed = Number(value);
-  return isValidThumbnailDimension(parsed) ? parsed : null;
+  return isValidThumbnailDimension(parsed, purpose) ? parsed : null;
 }
 
 function encryptedThumbnailSourceToken(clientId: string, sourceJson: string): string {
@@ -187,11 +220,12 @@ export function parseThumbnailCacheRequest(rawUrl: string): ThumbnailCacheReques
   const source = parsed.searchParams.get("source");
   const encryptedSourceToken = parsed.searchParams.get("encryptedSourceToken");
   const clientId = parsed.searchParams.get("clientId");
-  const width = parseThumbnailDimension(parsed.searchParams.get("width"));
-  const height = parseThumbnailDimension(parsed.searchParams.get("height"));
   const method = parsed.searchParams.get("method") ?? "scale";
   const purpose = parsed.searchParams.get("purpose") ?? THUMBNAIL_CACHE_PURPOSE;
-  if (!clientId || clientId.length > 512 || !width || !height || !isThumbnailCacheMethod(method) || !isThumbnailCachePurpose(purpose)) return null;
+  if (!isThumbnailCachePurpose(purpose)) return null;
+  const width = parseThumbnailDimension(parsed.searchParams.get("width"), purpose);
+  const height = parseThumbnailDimension(parsed.searchParams.get("height"), purpose);
+  if (!clientId || clientId.length > 512 || !width || !height || !isThumbnailCacheMethod(method)) return null;
 
   if (isMxcUrl(source)) {
     const originalSource = parsed.searchParams.get("originalSource") ?? source;
@@ -248,11 +282,22 @@ export async function loadThumbnailBytes(
   request: ThumbnailCacheRequest,
   sidecarInvoke: SidecarInvoke,
 ): Promise<{ bytes: Buffer; mimeType: string }> {
+  if (
+    request.purpose === "emoticon"
+    && (
+      request.width > MAX_EMOTICON_THUMBNAIL_DIMENSION
+      || request.height > MAX_EMOTICON_THUMBNAIL_DIMENSION
+    )
+  ) {
+    throw new Error("Emoticon thumbnail dimensions exceed limit");
+  }
+
   const cacheKey = thumbnailCacheKey(request);
 
   if (request.sourceKind === "plain") {
-    if (isThumbnailNegativelyCached(cacheKey)) {
-      throw new CachedThumbnailFailureError();
+    const cachedFailure = readNegativeThumbnailCache(cacheKey);
+    if (cachedFailure) {
+      throw new CachedThumbnailFailureError(cachedFailure.status);
     }
     const existing = inFlightThumbnails.get(cacheKey);
     if (existing) return existing.promise;
@@ -261,7 +306,10 @@ export async function loadThumbnailBytes(
     const token = Symbol("plain-thumbnail-in-flight");
     const promise = (async () => {
       try {
-        const result = (await sidecarInvoke("fetch_media_thumbnail", {
+        const command: ThumbnailSidecarCommand = request.purpose === "emoticon"
+          ? "fetch_emoticon_thumbnail"
+          : "fetch_media_thumbnail";
+        const result = (await sidecarInvoke(command, {
           animated: request.animated,
           clientId: request.clientId,
           height: request.height,
@@ -269,6 +317,18 @@ export async function loadThumbnailBytes(
           url: request.source,
           width: request.width,
         })) as { data: string; mimeType?: string | null };
+        if (request.purpose === "emoticon") {
+          const bytes = decodeBoundedBase64(
+            result.data,
+            MAX_EMOTICON_BYTES,
+            "Emoticon thumbnail exceeds byte limit",
+          );
+          const sniffedMime = sniffEmoticonRasterContentType(bytes);
+          if (!sniffedMime) {
+            throw new UnsupportedThumbnailMediaTypeError();
+          }
+          return { bytes, mimeType: sniffedMime };
+        }
         const bytes = decodeRemoteImageBase64(result.data);
         return {
           bytes,
@@ -279,7 +339,8 @@ export async function loadThumbnailBytes(
           ),
         };
       } catch (error) {
-        recordNegativeThumbnailFailure(request.clientId, cacheKey, startGeneration, error);
+        const status = error instanceof UnsupportedThumbnailMediaTypeError ? 415 : 502;
+        recordNegativeThumbnailFailure(request.clientId, cacheKey, startGeneration, error, status);
         throw error;
       } finally {
         if (inFlightThumbnails.get(cacheKey)?.token === token) {
@@ -301,8 +362,9 @@ export async function loadThumbnailBytes(
   if (!source) throw new Error("Encrypted thumbnail source is not registered");
   const cached = readValidThumbnailCache(cacheKey);
   if (cached) return { bytes: cached.bytes, mimeType: cached.mimeType };
-  if (isThumbnailNegativelyCached(cacheKey)) {
-    throw new CachedThumbnailFailureError();
+  const cachedFailure = readNegativeThumbnailCache(cacheKey);
+  if (cachedFailure) {
+    throw new CachedThumbnailFailureError(cachedFailure.status);
   }
   const existing = inFlightThumbnails.get(cacheKey);
   if (existing) return existing.promise;
@@ -311,31 +373,49 @@ export async function loadThumbnailBytes(
   const token = Symbol("encrypted-thumbnail-in-flight");
   const promise = (async () => {
     try {
-      let result: { data: string; mimeType?: string | null };
-      try {
-        result = (await sidecarInvoke("fetch_media_source", {
-          clientId: request.clientId,
-          sourceJson: source.sourceJson,
-        })) as { data: string; mimeType?: string | null };
-      } catch (error) {
-        recordNegativeThumbnailFailure(request.clientId, cacheKey, startGeneration, error);
-        throw error;
-      }
-      const sourceBytes = decodeRemoteImageBase64(result.data);
+      const result = (await sidecarInvoke("fetch_media_source", {
+        clientId: request.clientId,
+        sourceJson: source.sourceJson,
+      })) as { data: string; mimeType?: string | null };
+      const sourceBytes = request.purpose === "emoticon"
+        ? decodeBoundedBase64(
+            result.data,
+            MAX_EMOTICON_BYTES,
+            "Emoticon thumbnail exceeds byte limit",
+          )
+        : decodeRemoteImageBase64(result.data);
       const bytes = await runRemoteImage(
         { kind: "thumbnail", width: request.width, height: request.height, method: request.method },
         sourceBytes,
       );
-      const mimeType = sniffThumbnailContentType(
-        bytes,
-        "image/png",
-        request.expectedMimeType,
-      );
+      let mimeType: string;
+      if (request.purpose === "emoticon") {
+        if (bytes.length > MAX_EMOTICON_BYTES) {
+          throw new Error("Emoticon thumbnail exceeds byte limit");
+        }
+        const sniffedMime = sniffEmoticonRasterContentType(bytes);
+        if (!sniffedMime) {
+          throw new UnsupportedThumbnailMediaTypeError();
+        }
+        mimeType = sniffedMime;
+      } else {
+        mimeType = sniffThumbnailContentType(
+          bytes,
+          "image/png",
+          request.expectedMimeType,
+        );
+      }
       if (encryptedThumbnailSources.get(source.token) !== source) {
-        throw new Error("Thumbnail session expired");
+        throw new EncryptedThumbnailSessionExpiredError();
       }
       rememberThumbnailCacheBytes(request.clientId, cacheKey, bytes, mimeType);
       return { bytes, mimeType };
+    } catch (error) {
+      if (!(error instanceof EncryptedThumbnailSessionExpiredError)) {
+        const status = error instanceof UnsupportedThumbnailMediaTypeError ? 415 : 502;
+        recordNegativeThumbnailFailure(request.clientId, cacheKey, startGeneration, error, status);
+      }
+      throw error;
     } finally {
       if (inFlightThumbnails.get(cacheKey)?.token === token) {
         inFlightThumbnails.delete(cacheKey);

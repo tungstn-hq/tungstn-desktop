@@ -108,6 +108,29 @@ async fn handle_fetch_media_source(
     super::fetch_media_source(state, request.client_id, request.source_json).await
 }
 
+async fn handle_fetch_emoticon_media(
+    state: &Arc<AppState>,
+    request: FetchMediaRequest,
+) -> Result<MediaResponse> {
+    super::fetch_emoticon_media(state, request.client_id, request.url).await
+}
+
+async fn handle_fetch_emoticon_thumbnail(
+    state: &Arc<AppState>,
+    request: FetchMediaThumbnailRequest,
+) -> Result<MediaResponse> {
+    super::fetch_emoticon_thumbnail(
+        state,
+        request.client_id,
+        request.url,
+        request.width,
+        request.height,
+        request.method,
+        request.animated,
+    )
+    .await
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FetchGifSearchRequest {
@@ -333,6 +356,20 @@ crate::command_registry::declare_mixed_commands! {
         request: FetchMediaSourceRequest,
         response: MediaResponse,
         handler: Async(handle_fetch_media_source)
+    },
+    FETCH_EMOTICON_MEDIA {
+        visibility: Private,
+        id: "fetch_emoticon_media",
+        request: FetchMediaRequest,
+        response: MediaResponse,
+        handler: Async(handle_fetch_emoticon_media)
+    },
+    FETCH_EMOTICON_THUMBNAIL {
+        visibility: Private,
+        id: "fetch_emoticon_thumbnail",
+        request: FetchMediaThumbnailRequest,
+        response: MediaResponse,
+        handler: Async(handle_fetch_emoticon_thumbnail)
     },
     FETCH_REMOTE_ANIMATED_IMAGE {
         visibility: Private,

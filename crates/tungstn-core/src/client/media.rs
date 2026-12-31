@@ -9,7 +9,7 @@ use matrix_sdk::{
 };
 
 use super::ClientSession;
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 
 /// Media request failures that callers project into their stable transport errors.
 #[derive(Debug, thiserror::Error)]
@@ -101,6 +101,127 @@ impl MediaHandle {
             .get_media_content(&request, true)
             .await?)
     }
+
+    async fn read_cached_emoticon(
+        &self,
+        request: &MediaRequestParameters,
+    ) -> Result<Option<(Vec<u8>, String)>> {
+        match self
+            .session
+            .client
+            .media()
+            .get_cached_media_content(request)
+            .await
+        {
+            Ok(Some(bytes)) => {
+                if crate::emoji_cache::valid_blob(&bytes)
+                    && crate::media::valid_emoticon_dimensions(&bytes)
+                {
+                    let mime = crate::media::detect_image_mime(&bytes).to_owned();
+                    Ok(Some((bytes, mime)))
+                } else {
+                    Err(CoreError::msg("Unsupported emoji image"))
+                }
+            }
+            Ok(None) => Ok(None),
+            Err(error) => {
+                tracing::debug!(%error, "Failed to read SDK media cache for emoticon");
+                Ok(None)
+            }
+        }
+    }
+
+    async fn cache_validated_emoticon(&self, request: &MediaRequestParameters, bytes: &[u8]) {
+        if let Ok(store) = self.session.client.media_store().lock().await
+            && let Err(error) = store
+                .add_media_content(
+                    request,
+                    bytes.to_vec(),
+                    matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy::No,
+                )
+                .await
+        {
+            tracing::debug!(%error, "Failed to cache validated emoticon media");
+        }
+    }
+
+    /// Fetch an unencrypted emoticon image through the bounded interactive emoticon pipeline
+    /// (isolated semaphore, 8 MiB streaming cap, 15s timeout, raster MIME allowlist, and
+    /// header/animation dimension bounds).
+    ///
+    /// Performs a cache-only lookup in the SDK media store first. Invalid cached bytes are
+    /// rejected directly without re-fetching; freshly validated downloads are cached back
+    /// into the SDK media store.
+    pub async fn fetch_emoticon(&self, url: &str) -> Result<(Vec<u8>, String)> {
+        let validated = crate::media::validated_mxc(url)
+            .ok_or_else(|| CoreError::InvalidInput("Invalid emoji media URL".to_owned()))?;
+        let request = MediaRequestParameters {
+            source: MediaSource::Plain(OwnedMxcUri::from(validated)),
+            format: MediaFormat::File,
+        };
+
+        if let Some(cached) = self.read_cached_emoticon(&request).await? {
+            return Ok(cached);
+        }
+
+        let (bytes, mime) =
+            crate::emoji_cache::fetch_interactive_emoticon_media(&self.session.client, validated)
+                .await?;
+        self.cache_validated_emoticon(&request, &bytes).await;
+        Ok((bytes, mime))
+    }
+
+    /// Fetch an unencrypted emoticon thumbnail through the bounded interactive emoticon
+    /// pipeline (isolated semaphore, 8 MiB streaming cap, 15s timeout, raster MIME allowlist,
+    /// and header/animation dimension bounds) with `width` and `height` capped at `256`.
+    pub async fn fetch_emoticon_thumbnail(
+        &self,
+        url: &str,
+        width: u32,
+        height: u32,
+        method: Option<&str>,
+        animated: bool,
+    ) -> Result<(Vec<u8>, String)> {
+        let validated = crate::media::validated_mxc(url)
+            .ok_or_else(|| CoreError::InvalidInput("Invalid emoji media URL".to_owned()))?;
+        let parsed_method = thumbnail_method(method)
+            .map_err(|_| CoreError::InvalidInput("Invalid thumbnail resize method".to_owned()))?;
+        let width_uint = emoticon_thumbnail_uint(width, "width")?;
+        let height_uint = emoticon_thumbnail_uint(height, "height")?;
+
+        let mut settings =
+            MediaThumbnailSettings::with_method(parsed_method, width_uint, height_uint);
+        settings.animated = animated;
+        let request = MediaRequestParameters {
+            source: MediaSource::Plain(OwnedMxcUri::from(validated)),
+            format: MediaFormat::Thumbnail(settings.clone()),
+        };
+
+        if let Some(cached) = self.read_cached_emoticon(&request).await? {
+            return Ok(cached);
+        }
+
+        let (bytes, mime) = crate::emoji_cache::fetch_interactive_emoticon_thumbnail(
+            &self.session.client,
+            validated,
+            &settings,
+        )
+        .await?;
+        self.cache_validated_emoticon(&request, &bytes).await;
+        Ok((bytes, mime))
+    }
+}
+
+const MAX_EMOTICON_THUMBNAIL_DIMENSION: u32 = 256;
+
+fn emoticon_thumbnail_uint(value: u32, field: &'static str) -> Result<UInt> {
+    if value == 0 || value > MAX_EMOTICON_THUMBNAIL_DIMENSION {
+        return Err(CoreError::InvalidInput(format!(
+            "Invalid thumbnail {field}"
+        )));
+    }
+    UInt::new(u64::from(value))
+        .ok_or_else(|| CoreError::InvalidInput(format!("Invalid thumbnail {field}")))
 }
 
 fn parse_mxc_uri(url: &str) -> std::result::Result<OwnedMxcUri, MediaFetchError> {
@@ -275,5 +396,270 @@ mod tests {
             .fetch("mxc://remote.example/original502")
             .await
             .expect_err("file 502 should fail without SDK retries");
+    }
+
+    fn png_fixture(width: u32, height: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(45);
+        out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        out.extend_from_slice(&13_u32.to_be_bytes());
+        out.extend_from_slice(b"IHDR");
+        out.extend_from_slice(&width.to_be_bytes());
+        out.extend_from_slice(&height.to_be_bytes());
+        out.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        out.extend_from_slice(&0_u32.to_be_bytes());
+        out.extend_from_slice(b"IEND");
+        out.extend_from_slice(&[0xae, 0x42, 0x60, 0x82]);
+        out
+    }
+
+    #[tokio::test]
+    async fn fetch_emoticon_caches_validated_raster_and_rejects_unvalidated_cache_and_bombs() {
+        use matrix_sdk::{ruma::api::MatrixVersion, test_utils::mocks::MatrixMockServer};
+        use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![MatrixVersion::V1_11])
+            .build()
+            .await;
+        let handle = MediaHandle::new(Arc::new(ClientSession::new(
+            "test".into(),
+            client.clone(),
+            None,
+        )));
+
+        // Reject invalid MXC URIs (including bare strings without mxc:// or >255 media_id).
+        for invalid in [
+            "example.org/no_scheme",
+            "mxc://example.org/",
+            "mxc://../config",
+            &format!("mxc://example.org/{}", "a".repeat(256)),
+        ] {
+            let err = handle
+                .fetch_emoticon(invalid)
+                .await
+                .expect_err("invalid MXC must be rejected");
+            assert!(
+                matches!(err, CoreError::InvalidInput(_)),
+                "expected InvalidInput for {invalid}, got {err:?}"
+            );
+        }
+
+        // Valid PNG is fetched once and served from the SDK media store on the second call.
+        let png = png_fixture(64, 64);
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/cached_emoji",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let first = handle
+            .fetch_emoticon("mxc://example.org/cached_emoji")
+            .await
+            .expect("first fetch should succeed");
+        assert_eq!(first, (png.clone(), "image/png".to_owned()));
+
+        let second = handle
+            .fetch_emoticon("mxc://example.org/cached_emoji")
+            .await
+            .expect("second fetch should hit SDK cache without network");
+        assert_eq!(second, (png, "image/png".to_owned()));
+
+        // Pre-populated invalid cache entries (e.g., SVG or decompression bomb from generic media)
+        // must be rejected directly without triggering a network re-fetch.
+        let bad_uri = "mxc://example.org/cached_svg";
+        let bad_request = MediaRequestParameters {
+            source: MediaSource::Plain(OwnedMxcUri::from(bad_uri)),
+            format: MediaFormat::File,
+        };
+        client
+            .media_store()
+            .lock()
+            .await
+            .expect("media store lock")
+            .add_media_content(
+                &bad_request,
+                b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+                IgnoreMediaRetentionPolicy::No,
+            )
+            .await
+            .expect("seed invalid cache entry");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/cached_svg",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_fixture(64, 64)))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch_emoticon(bad_uri)
+            .await
+            .expect_err("cached SVG must be rejected without network re-fetch");
+
+        // Decompression-bomb PNG is rejected and never cached.
+        let bomb_uri = "mxc://example.org/bomb_png";
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/bomb_png",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_fixture(10_000, 10_000)))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch_emoticon(bomb_uri)
+            .await
+            .expect_err("decompression bomb must be rejected");
+
+        let bomb_cached = client
+            .media()
+            .get_cached_media_content(&MediaRequestParameters {
+                source: MediaSource::Plain(OwnedMxcUri::from(bomb_uri)),
+                format: MediaFormat::File,
+            })
+            .await
+            .expect("cache lookup");
+        assert!(bomb_cached.is_none(), "rejected bomb must not be cached");
+    }
+
+    #[tokio::test]
+    async fn fetch_emoticon_thumbnail_validates_params_caches_and_rejects_invalid_cache_and_bombs()
+    {
+        use matrix_sdk::{ruma::api::MatrixVersion, test_utils::mocks::MatrixMockServer};
+        use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .server_versions(vec![MatrixVersion::V1_11])
+            .build()
+            .await;
+        let handle = MediaHandle::new(Arc::new(ClientSession::new(
+            "test".into(),
+            client.clone(),
+            None,
+        )));
+
+        // Reject invalid MXC, dimensions outside 1..=256, and unsupported resize methods.
+        for (url, w, h, resize_method) in [
+            ("example.org/no_scheme", 64, 64, None),
+            ("mxc://../config", 64, 64, None),
+            ("mxc://example.org/ok", 0, 64, None),
+            ("mxc://example.org/ok", 257, 64, None),
+            ("mxc://example.org/ok", 64, 0, None),
+            ("mxc://example.org/ok", 64, 257, None),
+            ("mxc://example.org/ok", 64, 64, Some("stretch")),
+        ] {
+            let err = handle
+                .fetch_emoticon_thumbnail(url, w, h, resize_method, false)
+                .await
+                .expect_err("invalid thumbnail parameter must fail");
+            assert!(
+                matches!(err, CoreError::InvalidInput(_)),
+                "expected InvalidInput for ({url}, {w}, {h}, {resize_method:?}), got {err:?}"
+            );
+        }
+
+        // Valid thumbnail is fetched once and served from SDK cache on the second call.
+        let thumb_png = png_fixture(64, 64);
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/thumbnail/example.org/cached_thumb",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(thumb_png.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let first = handle
+            .fetch_emoticon_thumbnail(
+                "mxc://example.org/cached_thumb",
+                64,
+                64,
+                Some("scale"),
+                true,
+            )
+            .await
+            .expect("first thumbnail fetch should succeed");
+        assert_eq!(first, (thumb_png.clone(), "image/png".to_owned()));
+
+        let second = handle
+            .fetch_emoticon_thumbnail(
+                "mxc://example.org/cached_thumb",
+                64,
+                64,
+                Some("scale"),
+                true,
+            )
+            .await
+            .expect("second thumbnail fetch should hit SDK cache without network");
+        assert_eq!(second, (thumb_png, "image/png".to_owned()));
+
+        // Pre-populated invalid cached thumbnail fails directly without network re-fetch.
+        let bad_uri = "mxc://example.org/cached_bad_thumb";
+        let mut settings = MediaThumbnailSettings::with_method(Method::Crop, uint!(96), uint!(96));
+        settings.animated = false;
+        let bad_request = MediaRequestParameters {
+            source: MediaSource::Plain(OwnedMxcUri::from(bad_uri)),
+            format: MediaFormat::Thumbnail(settings),
+        };
+        client
+            .media_store()
+            .lock()
+            .await
+            .expect("media store lock")
+            .add_media_content(
+                &bad_request,
+                png_fixture(10_000, 10_000),
+                IgnoreMediaRetentionPolicy::No,
+            )
+            .await
+            .expect("seed invalid cached thumbnail");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/thumbnail/example.org/cached_bad_thumb",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_fixture(96, 96)))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch_emoticon_thumbnail(bad_uri, 96, 96, Some("crop"), false)
+            .await
+            .expect_err("cached bomb thumbnail must be rejected without network re-fetch");
+
+        // Decompression-bomb thumbnail from server is rejected and never cached.
+        let bomb_uri = "mxc://example.org/bomb_thumb";
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/thumbnail/example.org/bomb_thumb",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_fixture(10_000, 10_000)))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        handle
+            .fetch_emoticon_thumbnail(bomb_uri, 64, 64, None, false)
+            .await
+            .expect_err("bomb thumbnail must be rejected");
     }
 }

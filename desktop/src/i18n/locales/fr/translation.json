@@ -3917,6 +3917,7 @@
     },
     "reactions": {
       "add": "Ajouter une réaction",
+      "customEmoji": "",
       "empty": "Aucune réaction.",
       "failed": "Impossible de mettre à jour la réaction. Réessayez.",
       "loadFailed": "Impossible de charger toutes les réactions.",

@@ -3847,6 +3847,7 @@ export default interface Resources {
       },
       "reactions": {
         "add": "Add reaction",
+        "customEmoji": "Custom emoji",
         "empty": "No reactions.",
         "failed": "Could not update the reaction. Try again.",
         "loadFailed": "Couldn’t load all reactions.",

@@ -95,7 +95,7 @@ export function sharedPropsEqualForTile(
         || previous.previewUrls !== next.previewUrls
         || (previous.autoLoadRemoteGifLinks ?? false) !== (next.autoLoadRemoteGifLinks ?? false)
         || previous.showStateEvents !== next.showStateEvents
-        || previous.quickReactionKeys !== next.quickReactionKeys
+        || previous.quickReactions !== next.quickReactions
         || previous.onToggleReaction !== next.onToggleReaction
         || previous.onReply !== next.onReply
         || previous.onBeginEdit !== next.onBeginEdit

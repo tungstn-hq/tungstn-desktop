@@ -3844,6 +3844,7 @@
     },
     "reactions": {
       "add": "Reaktion hinzufügen",
+      "customEmoji": "",
       "empty": "Keine Reaktionen.",
       "failed": "Die Reaktion konnte nicht aktualisiert werden. Versuche es erneut.",
       "loadFailed": "Nicht alle Reaktionen konnten geladen werden.",

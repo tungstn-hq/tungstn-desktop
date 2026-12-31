@@ -6,7 +6,7 @@ const MEDIA_THUMBNAIL_CACHE_SCHEME = "tungstn-media-cache";
 const MEDIA_PLAYBACK_SCHEME = "tungstn-media-playback";
 const ANIMATION_PROBE_VERSION = "2";
 
-export type MediaThumbnailCachePurpose = "timeline-image-preview" | "avatar";
+export type MediaThumbnailCachePurpose = "timeline-image-preview" | "avatar" | "emoticon";
 export type MediaThumbnailCacheMethod = "scale" | "crop";
 export type AvatarThumbnailSize = "xs" | "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "6xl";
 
@@ -139,15 +139,49 @@ export function buildTimelineImagePreviewCacheUrl({
   });
 }
 
+export function buildEmoticonThumbnailCacheUrl({
+  animated = false,
+  clientId,
+  height,
+  mimeType,
+  originalSource,
+  source,
+  width,
+}: {
+  animated?: boolean;
+  clientId?: string | null;
+  height: number;
+  mimeType?: string | null;
+  originalSource?: string | null;
+  source?: string | null;
+  width: number;
+}): string | null {
+  if (!clientId || !isMxcUrl(source) || (originalSource != null && !isMxcUrl(originalSource))) return null;
+
+  return buildMediaThumbnailCacheUrl({
+    animated,
+    clientId,
+    height,
+    method: "scale",
+    mimeType,
+    originalSource: originalSource ?? source,
+    purpose: "emoticon",
+    source,
+    width,
+  });
+}
+
 export function buildOriginalMediaCacheUrl({
   animatedOnly = false,
   clientId,
   mimeType,
+  purpose,
   source,
 }: {
   animatedOnly?: boolean;
   clientId?: string | null;
   mimeType?: string | null;
+  purpose?: "emoticon";
   source?: string | null;
 }): string | null {
   if (!clientId || !isMxcUrl(source)) return null;
@@ -158,6 +192,7 @@ export function buildOriginalMediaCacheUrl({
     params.set("animationProbeVersion", ANIMATION_PROBE_VERSION);
   }
   if (clientId) params.set("clientId", clientId);
+  if (purpose === "emoticon") params.set("purpose", "emoticon");
 
   const normalized = normalizedMediaMimeType(mimeType);
   if (normalized) params.set("mimeType", normalized);
@@ -172,5 +207,5 @@ export function scopedMediaUrl(clientId: string | null | undefined, source: stri
 
 export function scopedEmoticonUrl(clientId: string | null | undefined, source: string | null | undefined): string | undefined {
   if (source && clientId && parseCachedEmojiUrl(source)?.clientId === clientId) return source;
-  return scopedMediaUrl(clientId, source);
+  return buildOriginalMediaCacheUrl({ clientId, purpose: "emoticon", source }) ?? undefined;
 }

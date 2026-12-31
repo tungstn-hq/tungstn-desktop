@@ -126,6 +126,9 @@ impl TimelineManager {
                 if key.trim().is_empty() || !allowed {
                     return Err(CoreError::msg("Reaction is unavailable"));
                 }
+                if !removing {
+                    crate::media::validate_reaction_key_for_add(&key)?;
+                }
                 if let Some(reaction) = remote_id
                     && own.is_none()
                 {

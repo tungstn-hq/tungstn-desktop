@@ -3844,6 +3844,7 @@
     },
     "reactions": {
       "add": "Reactie toevoegen",
+      "customEmoji": "",
       "empty": "Geen reacties.",
       "failed": "Kan de reactie niet bijwerken. Probeer het opnieuw.",
       "loadFailed": "Niet alle reacties konden worden geladen.",

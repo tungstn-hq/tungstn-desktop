@@ -9,6 +9,7 @@ import {
   setMeasuredTimelineRowHeight,
   type TimelineHeightEstimator,
 } from "./timeline-height-estimator";
+import { estimateReactionRows } from "./timeline-height/text";
 
 function textEvent({
   body = "hello",
@@ -236,5 +237,24 @@ describe("timeline-height-estimator", () => {
 
     expect(collapsedEstimate).toBe(88);
     expect(expandedEstimate).toBeGreaterThan(collapsedEstimate ?? 0);
+  });
+
+  it("estimates mxc:// reactions using icon width and clamps overly long text reaction keys", () => {
+    const mxcReactions: TimelineEventData["reactions"] = [
+      { key: "mxc://matrix.example.org/long_custom_emoji_media_id_one", count: 1, senders: ["@a:example.org"], includes_self: false },
+      { key: "mxc://matrix.example.org/long_custom_emoji_media_id_two", count: 2, senders: ["@a:example.org"], includes_self: false },
+      { key: "mxc://matrix.example.org/long_custom_emoji_media_id_three", count: 3, senders: ["@a:example.org"], includes_self: false },
+      { key: "mxc://matrix.example.org/long_custom_emoji_media_id_four", count: 4, senders: ["@a:example.org"], includes_self: false },
+    ];
+    expect(estimateReactionRows(mxcReactions, 320)).toBe(1);
+
+    const longTextReaction: TimelineEventData["reactions"] = [
+      { key: "x".repeat(200), count: 1, senders: ["@a:example.org"], includes_self: false },
+    ];
+    expect(estimateReactionRows(longTextReaction, 320)).toBe(1);
+    expect(estimateReactionRows([
+      ...longTextReaction,
+      { key: "👍", count: 1, senders: ["@a:example.org"], includes_self: false },
+    ], 320)).toBe(2);
   });
 });

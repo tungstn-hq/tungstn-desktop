@@ -3,10 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EMOJI_MART_FREQUENT_CHANGED_EVENT,
+  getEmojiMartFrequentQuickReactions,
   getEmojiMartFrequentReactionKeys,
   reactionShortcode,
   recordEmojiMartFrequentReaction,
 } from "./emoji-mart-frequent";
+import type { RenderedEmoticon } from "./emoticons/emoticon-rendering";
 
 describe("emoji-mart frequent reactions", () => {
   beforeEach(() => {
@@ -98,5 +100,79 @@ describe("emoji-mart frequent reactions", () => {
     expect(listener).toHaveBeenCalledTimes(2);
 
     window.removeEventListener(EMOJI_MART_FREQUENT_CHANGED_EVENT, listener);
+  });
+
+  it("resolves quick reactions to portable mxc:// wire keys while keeping shortcode labels and frequent tokens", () => {
+    window.localStorage.setItem("emoji-mart.frequently", JSON.stringify({
+      "room-blobcat": 9,
+      "room-fallback": 7,
+      "room-nonmxc": 5,
+      joy: 4,
+    }));
+
+    const roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon> = new Map([
+      ["blobcat", {
+        shortcode: "blobcat",
+        src: "mxc://example.org/original",
+        portableMxcUrl: "mxc://example.org/portable",
+        mxcUrls: ["mxc://example.org/original", "mxc://example.org/portable"],
+        emojiId: "te_blobcat",
+        sha256: null,
+        hasLocalVerifiedCopy: false,
+      }],
+      ["fallback", {
+        shortcode: "fallback",
+        src: "mxc://example.org/fallback",
+        emojiId: null,
+        sha256: null,
+        hasLocalVerifiedCopy: false,
+      }],
+      ["nonmxc", {
+        shortcode: "nonmxc",
+        src: "https://example.org/nonmxc.webp",
+        portableMxcUrl: null,
+        mxcUrls: [],
+        emojiId: null,
+        sha256: null,
+        hasLocalVerifiedCopy: false,
+      }],
+    ]);
+
+    expect(getEmojiMartFrequentQuickReactions({
+      limit: 4,
+      roomEmoticonMap,
+    })).toEqual([
+      { wireKey: "mxc://example.org/portable", frequentToken: ":blobcat:", label: ":blobcat:" },
+      { wireKey: "mxc://example.org/fallback", frequentToken: ":fallback:", label: ":fallback:" },
+      { wireKey: ":nonmxc:", frequentToken: ":nonmxc:", label: ":nonmxc:" },
+      { wireKey: "😂", frequentToken: "😂", label: "😂" },
+    ]);
+
+    // Legacy composer autocomplete helper stays on :shortcode: tokens.
+    expect(getEmojiMartFrequentReactionKeys({
+      limit: 2,
+      roomEmoticonMap,
+    })).toEqual([":blobcat:", ":fallback:"]);
+  });
+
+  it("reverse-maps known mxc:// reaction keys to room-<shortcode> when recording frequency and ignores foreign mxc:// keys", () => {
+    const roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon> = new Map([
+      ["blobcat", {
+        shortcode: "blobcat",
+        src: "mxc://example.org/blobcat",
+        mxcUrls: ["mxc://example.org/blobcat", "mxc://example.org/blobcat-repair"],
+        emojiId: "te_blobcat",
+        sha256: null,
+        hasLocalVerifiedCopy: false,
+      }],
+    ]);
+
+    recordEmojiMartFrequentReaction("mxc://example.org/blobcat-repair", roomEmoticonMap);
+    recordEmojiMartFrequentReaction("mxc://foreign.example/unknown", roomEmoticonMap);
+
+    expect(JSON.parse(window.localStorage.getItem("emoji-mart.frequently") ?? "{}")).toEqual({
+      "room-blobcat": 1,
+    });
+    expect(JSON.parse(window.localStorage.getItem("emoji-mart.last") ?? "null")).toBe("room-blobcat");
   });
 });

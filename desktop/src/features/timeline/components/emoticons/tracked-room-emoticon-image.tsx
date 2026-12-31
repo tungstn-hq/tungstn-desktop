@@ -5,10 +5,11 @@ import {
   type FocusEvent as ReactFocusEvent,
   type ImgHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { useWindowActive } from "@/hooks/use-window-active";
 import {
-  buildTimelineImagePreviewCacheUrl,
+  buildEmoticonThumbnailCacheUrl,
   scopedEmoticonUrl,
 } from "@/shared/media-thumbnail-cache-url";
 import { useAnimatedImagePlaybackHover } from "../../renderers/media/animated-image-playback-context";
@@ -30,6 +31,8 @@ export interface TrackedRoomEmoticonImageProps extends Omit<ImgHTMLAttributes<HT
   autoplayGifs?: boolean;
   forceAnimate?: boolean;
   staticThumbnailSize?: number;
+  allowPosterOriginalFallback?: boolean;
+  fallback?: ReactNode;
   hasLocalVerifiedCopy?: boolean;
   hasActiveRepairRequest?: boolean;
   "data-mx-emoticon"?: string;
@@ -45,6 +48,8 @@ export function TrackedRoomEmoticonImage({
   autoplayGifs,
   forceAnimate = false,
   staticThumbnailSize = DEFAULT_EMOTICON_STATIC_THUMBNAIL_SIZE,
+  allowPosterOriginalFallback = true,
+  fallback,
   hasLocalVerifiedCopy = false,
   hasActiveRepairRequest = false,
   onLoad,
@@ -60,21 +65,24 @@ export function TrackedRoomEmoticonImage({
   const seenFailures = useRef(new Set<string>());
   const isWindowActive = useWindowActive();
   const ancestorPlaybackHover = useAnimatedImagePlaybackHover();
-  const [hover, setHover] = useState(false);
-  const [focus, setFocus] = useState(false);
+  const [hoveredSrc, setHoveredSrc] = useState<string | null>(null);
+  const [focusedSrc, setFocusedSrc] = useState<string | null>(null);
   const [failedStaticThumbnailSrc, setFailedStaticThumbnailSrc] = useState<string | null>(null);
+  const [failedOriginalSrc, setFailedOriginalSrc] = useState<string | null>(null);
 
   const resolvedOriginalSrc = scopedEmoticonUrl(clientId, src);
+  const originalFailed = Boolean(resolvedOriginalSrc && failedOriginalSrc === resolvedOriginalSrc);
+  const hover = Boolean(resolvedOriginalSrc && !originalFailed && hoveredSrc === resolvedOriginalSrc);
+  const focus = Boolean(resolvedOriginalSrc && !originalFailed && focusedSrc === resolvedOriginalSrc);
   const observePlaybackPolicy = autoplayGifs !== undefined;
   const mayAnimate = observePlaybackPolicy && mayUnknownMediaAnimate(mimeType);
   const shouldAnimate = !mayAnimate
     || (isWindowActive && (Boolean(autoplayGifs) || hover || focus || forceAnimate || ancestorPlaybackHover));
   const staticThumbnailSrc = resolvedOriginalSrc && mayAnimate
-    ? buildTimelineImagePreviewCacheUrl({
+    ? buildEmoticonThumbnailCacheUrl({
         animated: false,
         clientId,
         height: staticThumbnailSize,
-        method: "scale",
         originalSource: src,
         source: src,
         width: staticThumbnailSize,
@@ -86,7 +94,11 @@ export function TrackedRoomEmoticonImage({
   const useStaticThumbnail = Boolean(staticThumbnailSrc && !staticThumbnailFailed);
   const generatedPoster = useGeneratedStaticImagePoster({
     enabled: Boolean(
-      resolvedOriginalSrc && mayAnimate && !useStaticThumbnail && (!autoplayGifs || !isWindowActive),
+      resolvedOriginalSrc
+      && mayAnimate
+      && !useStaticThumbnail
+      && (!staticThumbnailFailed || allowPosterOriginalFallback)
+      && (!autoplayGifs || !isWindowActive),
     ),
     intrinsicHeight: staticThumbnailSize,
     intrinsicWidth: staticThumbnailSize,
@@ -117,28 +129,32 @@ export function TrackedRoomEmoticonImage({
   }, [clientId, emojiId, generatedPoster.failed, hasActiveRepairRequest, hasLocalVerifiedCopy, roomId, src]);
 
   const handleMouseOver = (event: ReactMouseEvent<HTMLElement>) => {
-    if (observePlaybackPolicy) setHover(true);
+    if (observePlaybackPolicy && resolvedOriginalSrc && !originalFailed) {
+      setHoveredSrc(resolvedOriginalSrc);
+    }
     onMouseOver?.(event as ReactMouseEvent<HTMLImageElement>);
   };
   const handleMouseLeave = (event: ReactMouseEvent<HTMLElement>) => {
-    if (observePlaybackPolicy) setHover(false);
+    if (observePlaybackPolicy) setHoveredSrc(null);
     onMouseLeave?.(event as ReactMouseEvent<HTMLImageElement>);
   };
   const handleMouseOut = (event: ReactMouseEvent<HTMLElement>) => {
     if (observePlaybackPolicy) {
       const nextTarget = event.relatedTarget;
       if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
-        setHover(false);
+        setHoveredSrc(null);
       }
     }
     onMouseOut?.(event as ReactMouseEvent<HTMLImageElement>);
   };
   const handleFocus = (event: ReactFocusEvent<HTMLElement>) => {
-    if (observePlaybackPolicy) setFocus(true);
+    if (observePlaybackPolicy && resolvedOriginalSrc && !originalFailed) {
+      setFocusedSrc(resolvedOriginalSrc);
+    }
     onFocus?.(event as ReactFocusEvent<HTMLImageElement>);
   };
   const handleBlur = (event: ReactFocusEvent<HTMLElement>) => {
-    if (observePlaybackPolicy) setFocus(false);
+    if (observePlaybackPolicy) setFocusedSrc(null);
     onBlur?.(event as ReactFocusEvent<HTMLImageElement>);
   };
 
@@ -154,6 +170,25 @@ export function TrackedRoomEmoticonImage({
   const displayCanvasPoster = !shouldAnimate && !displaySrc ? generatedPoster.canvasPoster : null;
   const mxEmoticonAttr = imgProps["data-mx-emoticon"];
   const originalSrcAttr = imgProps["data-original-src"];
+  const pausedUnavailable = !shouldAnimate
+    && !displaySrc
+    && !displayCanvasPoster
+    && (generatedPoster.failed || (staticThumbnailFailed && !allowPosterOriginalFallback));
+
+  if (fallback !== undefined && (!resolvedOriginalSrc || (shouldAnimate && originalFailed) || pausedUnavailable)) {
+    return (
+      <span
+        className="inline-flex max-w-full items-center"
+        onMouseOver={!originalFailed ? handleMouseOver : undefined}
+        onMouseLeave={handleMouseLeave}
+        onMouseOut={handleMouseOut}
+        onFocus={!originalFailed ? handleFocus : undefined}
+        onBlur={handleBlur}
+      >
+        {fallback}
+      </span>
+    );
+  }
 
   if (!shouldAnimate && !displaySrc) {
     if (displayCanvasPoster) {
@@ -182,7 +217,7 @@ export function TrackedRoomEmoticonImage({
         className={imgProps.className}
         data-mx-emoticon={mxEmoticonAttr}
         data-original-src={originalSrcAttr}
-        data-timeline-animated-placeholder={generatedPoster.failed ? "true" : undefined}
+        data-timeline-animated-placeholder={pausedUnavailable ? "true" : undefined}
         onMouseOver={handleMouseOver}
         onMouseLeave={handleMouseLeave}
         onMouseOut={handleMouseOut}
@@ -215,6 +250,11 @@ export function TrackedRoomEmoticonImage({
         if (!shouldAnimate && staticThumbnailSrc && displaySrc === staticThumbnailSrc) {
           setFailedStaticThumbnailSrc(staticThumbnailSrc);
           return;
+        }
+        if (resolvedOriginalSrc && displaySrc === resolvedOriginalSrc) {
+          setFailedOriginalSrc(resolvedOriginalSrc);
+          setHoveredSrc((current) => (current === resolvedOriginalSrc ? null : current));
+          setFocusedSrc((current) => (current === resolvedOriginalSrc ? null : current));
         }
         onError?.(event);
         const failureKey = `${emojiId ?? "unknown"}:${src}`;

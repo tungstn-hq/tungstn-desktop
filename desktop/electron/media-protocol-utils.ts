@@ -69,6 +69,13 @@ const safeMediaTypes = new Set([
   "video/mp4", "video/mpeg", "video/ogg", "video/quicktime", "video/webm",
 ]);
 
+const allowedEmoticonRasterTypes = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
 export function mediaResponse(body: BodyInit | null, init: ResponseInit): Response {
   const headers = new Headers(init.headers);
   headers.set("X-Content-Type-Options", "nosniff");
@@ -271,6 +278,11 @@ export function sniffMediaContentType(bytes: Buffer, fallback?: string | null): 
   const audioType = sniffAudioContentType(bytes);
   if (audioType) return audioType;
   return protocolContentType(fallback);
+}
+
+export function sniffEmoticonRasterContentType(bytes: Buffer): string | null {
+  const sniffed = sniffMediaContentType(bytes, null);
+  return allowedEmoticonRasterTypes.has(sniffed) ? sniffed : null;
 }
 
 export function mediaBufferResponse(

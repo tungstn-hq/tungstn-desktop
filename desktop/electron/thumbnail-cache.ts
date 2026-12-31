@@ -11,6 +11,7 @@ import { MEDIA_THUMBNAIL_CACHE_SCHEME } from "./thumbnail-cache-constants";
 import { invalidateThumbnailCacheForClient } from "./thumbnail-cache-registry";
 import {
   CachedThumbnailFailureError,
+  UnsupportedThumbnailMediaTypeError,
   clearEncryptedThumbnailSourcesForClient,
   clearThumbnailFetchStateForClient,
   loadThumbnailBytes,
@@ -103,6 +104,12 @@ export class ThumbnailCacheService {
           },
         });
       } catch (error) {
+        if (
+          error instanceof UnsupportedThumbnailMediaTypeError
+          || (error instanceof CachedThumbnailFailureError && error.status === 415)
+        ) {
+          return mediaResponse("Unsupported Media Type", { status: 415 });
+        }
         if (!(error instanceof CachedThumbnailFailureError)) {
           if (this.policy.isDev) {
             console.warn("[thumbnail-cache] fetch failed:", request.url, error);

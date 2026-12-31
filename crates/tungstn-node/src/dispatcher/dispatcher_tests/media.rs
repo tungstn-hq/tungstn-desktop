@@ -7,9 +7,9 @@ use super::test_state;
 use crate::commands::media::{
     MediaResponse,
     routing::{
-        CLEAR_GIF_SEARCH_API_KEY, FETCH_GIF_SEARCH, FETCH_MEDIA, FETCH_MEDIA_SOURCE,
-        FETCH_MEDIA_THUMBNAIL, FETCH_URL_PREVIEW, GET_GIF_SEARCH_AUTH_STATUS,
-        SET_GIF_SEARCH_API_KEY,
+        CLEAR_GIF_SEARCH_API_KEY, FETCH_EMOTICON_MEDIA, FETCH_EMOTICON_THUMBNAIL, FETCH_GIF_SEARCH,
+        FETCH_MEDIA, FETCH_MEDIA_SOURCE, FETCH_MEDIA_THUMBNAIL, FETCH_URL_PREVIEW,
+        GET_GIF_SEARCH_AUTH_STATUS, SET_GIF_SEARCH_API_KEY,
     },
 };
 use crate::dispatcher::dispatch;
@@ -131,6 +131,51 @@ async fn session_backed_commands_preserve_argument_and_handler_order() {
             FETCH_MEDIA_SOURCE,
             json!({ "sourceJson": "not-json", "unknownField": true }),
         ),
+        (
+            FETCH_EMOTICON_MEDIA,
+            json!({
+                "clientId": "missing-client",
+                "url": "mxc://example.org/emoji",
+                "unknownField": true
+            }),
+        ),
+        (
+            FETCH_EMOTICON_MEDIA,
+            json!({ "url": "mxc://example.org/emoji", "unknownField": true }),
+        ),
+        (
+            FETCH_EMOTICON_MEDIA,
+            json!({ "clientId": null, "url": "mxc://example.org/emoji" }),
+        ),
+        (
+            FETCH_EMOTICON_THUMBNAIL,
+            json!({
+                "clientId": "missing-client",
+                "url": "mxc://example.org/emoji",
+                "width": 64,
+                "height": 64,
+                "method": "scale",
+                "animated": false,
+                "unknownField": true
+            }),
+        ),
+        (
+            FETCH_EMOTICON_THUMBNAIL,
+            json!({
+                "url": "mxc://example.org/emoji",
+                "width": 64,
+                "height": 64
+            }),
+        ),
+        (
+            FETCH_EMOTICON_THUMBNAIL,
+            json!({
+                "clientId": null,
+                "url": "mxc://example.org/emoji",
+                "width": 64,
+                "height": 64
+            }),
+        ),
         (FETCH_MEDIA, json!([null, "mxc://example.org/media"])),
         (
             FETCH_MEDIA_THUMBNAIL,
@@ -213,6 +258,31 @@ async fn request_dtos_preserve_decode_error_contracts() {
             FETCH_MEDIA,
             json!({ "clientId": "missing-client" }),
             "Invalid arguments: missing field `url`",
+        ),
+        (
+            FETCH_EMOTICON_MEDIA,
+            Value::Null,
+            "Invalid arguments: invalid type: null, expected struct A",
+        ),
+        (
+            FETCH_EMOTICON_MEDIA,
+            json!({ "clientId": "missing-client" }),
+            "Invalid arguments: missing field `url`",
+        ),
+        (
+            FETCH_EMOTICON_THUMBNAIL,
+            Value::Null,
+            "Invalid arguments: invalid type: null, expected struct A",
+        ),
+        (
+            FETCH_EMOTICON_THUMBNAIL,
+            json!({
+                "clientId": "missing-client",
+                "url": "mxc://example.org/emoji",
+                "width": "64",
+                "height": 64
+            }),
+            "Invalid arguments: invalid type: string \"64\", expected u32",
         ),
         (
             FETCH_MEDIA_THUMBNAIL,

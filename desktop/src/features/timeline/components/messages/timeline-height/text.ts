@@ -1,5 +1,6 @@
 import { layout, prepare, type PreparedText } from "@chenglou/pretext";
 import type { TimelineEventData } from "@/core/types";
+import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import { isRtcNotificationVideoCall } from "../rtc-notification";
 import { isCustomEmojiShortcodeOnlyText } from "../../../rich-text/custom-emoji-html";
 import { getEmojiOnlyHtmlCount, getEmojiOnlyTextCount, LARGE_EMOJI_MAX_COUNT } from "../../../rich-text/emoji";
@@ -149,7 +150,14 @@ export function estimateReactionRows(
   let currentRowWidth = 0;
 
   for (const reaction of reactions) {
-    const pillWidth = Math.max(40, 22 + reaction.key.length * 10 + String(reaction.count).length * 8);
+    const rawKeyLength = reaction.key.length;
+    const keyWidth = isMxcUrl(reaction.key)
+      ? 16
+      : Math.min(contentWidth, rawKeyLength * 10);
+    const pillWidth = Math.min(
+      contentWidth,
+      Math.max(40, 22 + keyWidth + String(reaction.count).length * 8),
+    );
     if (currentRowWidth > 0 && currentRowWidth + 4 + pillWidth > contentWidth) {
       rowCount += 1;
       currentRowWidth = pillWidth;

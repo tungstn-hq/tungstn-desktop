@@ -471,7 +471,7 @@ const thumbnailCache = new ThumbnailCacheService({
   assertMayWrite: assertAccountWrite,
   isTrustedIpcSender,
   policy: appDocumentPolicy,
-  sidecarInvoke,
+  sidecarInvoke: (command, args) => sidecarService.invoke(command, args),
 });
 const oauthService = new BrowserOAuthService({
   prepareLogin: (request) => sidecarInvoke("prepare_oauth_login", request),

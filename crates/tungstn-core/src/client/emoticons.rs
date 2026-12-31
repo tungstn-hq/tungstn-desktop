@@ -1501,11 +1501,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    const VALID_CACHED_GIF: &[u8] = &[
+        b'G', b'I', b'F', b'8', b'9', b'a', 1, 0, 1, 0, 0, 0, 0, // header + 1x1 LSD
+        0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, // 1x1 image descriptor
+        2, 2, 0x4C, 1, 0,    // LZW data + sub-block terminator
+        0x3B, // trailer
+    ];
+
     #[test]
     fn skips_emoticons_already_in_cache() {
         let (cache, dir) = test_cache("enumerate_cached");
 
-        let data = b"GIF89aalready cached bytes";
+        let data = VALID_CACHED_GIF;
         let sha = make_sha256(data);
         cache.put(&sha, data).expect("pre-populate cache");
 
@@ -1560,7 +1567,7 @@ mod tests {
     fn mixed_pack_enumerates_only_uncached_entries_with_sha256() {
         let (cache, dir) = test_cache("enumerate_mixed");
 
-        let cached_data = b"GIF89acached content";
+        let cached_data = VALID_CACHED_GIF;
         let cached_sha = make_sha256(cached_data);
         cache.put(&cached_sha, cached_data).expect("pre-populate");
 

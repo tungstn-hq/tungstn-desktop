@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { EmoticonUsage, type Emoticon, type EmoticonPack } from "@/core/types";
-import { buildEffectiveRoomEmoticonMap, buildEffectiveRoomEmoticonRenderMap, renderTextWithEmoticonsToHtml } from "./emoticon-rendering";
+import {
+  buildEffectiveRoomEmoticonMap,
+  buildEffectiveRoomEmoticonRenderMap,
+  findRoomEmoticonByMxcUrl,
+  renderTextWithEmoticonsToHtml,
+  type RenderedEmoticon,
+} from "./emoticon-rendering";
 
 function makeEmoticon(emoticon: Pick<Emoticon, "shortcode" | "url" | "display_name" | "body" | "usage">): Emoticon {
   return {
@@ -102,5 +108,69 @@ describe("emoticon-rendering", () => {
     const renderMap = buildEffectiveRoomEmoticonRenderMap([roomPack]);
 
     expect(renderMap.get("blobcat")?.src).toBe("https://room/blobcat-animated.webp");
+  });
+
+  it("populates portableMxcUrl and deduplicated mxcUrls and resolves reverse MXC lookups", () => {
+    const roomBlobcat = makeEmoticon({
+      shortcode: "blobcat",
+      url: "mxc://example.org/primary",
+      display_name: null,
+      body: null,
+      usage: EmoticonUsage.Inherit,
+    });
+    roomBlobcat.image.url = "mxc://example.org/image-url";
+    roomBlobcat.repair_url = "mxc://example.org/repair-url";
+    roomBlobcat.bad_candidate_urls = ["mxc://example.org/image-url"];
+
+    const accountBlobcat = makeEmoticon({
+      shortcode: "accountcat",
+      url: "mxc://example.org/repair-url",
+      display_name: null,
+      body: null,
+      usage: EmoticonUsage.Inherit,
+    });
+    const nonMxc = makeEmoticon({
+      shortcode: "legacy",
+      url: "https://example.org/legacy.webp",
+      display_name: null,
+      body: null,
+      usage: EmoticonUsage.Inherit,
+    });
+
+    const renderMap = buildEffectiveRoomEmoticonRenderMap(
+      [makePack("room", EmoticonUsage.Emoji, [roomBlobcat, nonMxc])],
+      [makePack("account", EmoticonUsage.Emoji, [accountBlobcat])],
+    );
+
+    expect(renderMap.get("blobcat")?.portableMxcUrl).toBe("mxc://example.org/primary");
+    expect(renderMap.get("blobcat")?.mxcUrls).toEqual([
+      "mxc://example.org/image-url",
+      "mxc://example.org/primary",
+      "mxc://example.org/repair-url",
+    ]);
+    expect(renderMap.get("legacy")?.portableMxcUrl).toBeNull();
+    expect(renderMap.get("legacy")?.mxcUrls).toEqual([]);
+
+    expect(findRoomEmoticonByMxcUrl(renderMap, "mxc://example.org/image-url")?.shortcode).toBe("blobcat");
+    expect(findRoomEmoticonByMxcUrl(renderMap, "mxc://example.org/primary")?.shortcode).toBe("blobcat");
+    // Room pack precedence beats account pack sharing the same repair MXC.
+    expect(findRoomEmoticonByMxcUrl(renderMap, "mxc://example.org/repair-url")?.shortcode).toBe("blobcat");
+    expect(findRoomEmoticonByMxcUrl(renderMap, "mxc://example.org/unknown")).toBeUndefined();
+    expect(findRoomEmoticonByMxcUrl(renderMap, "https://example.org/legacy.webp")).toBeUndefined();
+  });
+
+  it("falls back to src when reverse-looking up minimal RenderedEmoticon fixtures", () => {
+    const fixtureMap: ReadonlyMap<string, RenderedEmoticon> = new Map([
+      ["wave", {
+        shortcode: "wave",
+        src: "mxc://example.org/wave",
+        emojiId: "te_wave",
+        sha256: null,
+        hasLocalVerifiedCopy: false,
+      }],
+    ]);
+
+    expect(findRoomEmoticonByMxcUrl(fixtureMap, "mxc://example.org/wave")?.shortcode).toBe("wave");
+    expect(findRoomEmoticonByMxcUrl(fixtureMap, "mxc://example.org/other")).toBeUndefined();
   });
 });

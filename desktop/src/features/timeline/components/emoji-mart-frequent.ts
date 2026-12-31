@@ -6,7 +6,18 @@ import {
   EMOJI_PICKER_PER_LINE,
   notifyEmojiMartFrequentChanged,
 } from "@/shared/emoji-picker";
-import { getRoomEmoticonShortcodeFromToken } from "./emoticons/emoticon-rendering";
+import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
+import {
+  findRoomEmoticonByMxcUrl,
+  getRoomEmoticonShortcodeFromToken,
+  type RenderedEmoticon,
+} from "./emoticons/emoticon-rendering";
+
+export interface QuickReactionItem {
+  wireKey: string;
+  frequentToken: string;
+  label: string;
+}
 
 export {
   EMOJI_MART_FREQUENT_CHANGED_EVENT,
@@ -121,9 +132,17 @@ function isDefaultSeededFrequencyIndex(index: FrequencyIndex, perLine: number): 
   return exactSeedMatches >= Math.min(3, Object.keys(defaults).length);
 }
 
-function toStoredEmojiId(reactionKey: string): string | null {
+function toStoredEmojiId(
+  reactionKey: string,
+  roomEmoticonMap?: ReadonlyMap<string, RenderedEmoticon>,
+): string | null {
   const shortcode = getRoomEmoticonShortcodeFromToken(reactionKey);
   if (shortcode) return `${CUSTOM_EMOJI_PREFIX}${shortcode}`;
+
+  if (roomEmoticonMap && isMxcUrl(reactionKey)) {
+    const emoticon = findRoomEmoticonByMxcUrl(roomEmoticonMap, reactionKey);
+    if (emoticon?.shortcode) return `${CUSTOM_EMOJI_PREFIX}${emoticon.shortcode}`;
+  }
 
   return nativeEmojiId(reactionKey) ?? null;
 }
@@ -204,8 +223,77 @@ export function getEmojiMartFrequentReactionKeys({
   return reactionKeys;
 }
 
-export function recordEmojiMartFrequentReaction(reactionKey: string): void {
-  const emojiId = toStoredEmojiId(reactionKey);
+function resolvePortableQuickReactionWireKey(
+  shortcode: string,
+  emoticon: RenderedEmoticon,
+): string {
+  if (emoticon.portableMxcUrl && isMxcUrl(emoticon.portableMxcUrl)) {
+    return emoticon.portableMxcUrl;
+  }
+  if (isMxcUrl(emoticon.src)) {
+    return emoticon.src;
+  }
+  return `:${shortcode}:`;
+}
+
+function resolveEmojiIdToQuickReaction(
+  emojiId: string,
+  roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>,
+): QuickReactionItem | null {
+  if (emojiId.startsWith(CUSTOM_EMOJI_PREFIX)) {
+    const shortcode = emojiId.slice(CUSTOM_EMOJI_PREFIX.length);
+    const emoticon = roomEmoticonMap.get(shortcode);
+    if (!emoticon) return null;
+    return {
+      wireKey: resolvePortableQuickReactionWireKey(shortcode, emoticon),
+      frequentToken: `:${shortcode}:`,
+      label: `:${shortcode}:`,
+    };
+  }
+
+  const resolvedId = data.aliases[emojiId] ?? emojiId;
+  const native = data.emojis[resolvedId]?.skins[0]?.native ?? null;
+  if (!native) return null;
+  return {
+    wireKey: native,
+    frequentToken: native,
+    label: native,
+  };
+}
+
+export function getEmojiMartFrequentQuickReactions({
+  limit = 3,
+  roomEmoticonMap,
+}: {
+  limit?: number;
+  roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
+}): QuickReactionItem[] {
+  const items: QuickReactionItem[] = [];
+  const seenWireKeys = new Set<string>();
+  const addItem = (item: QuickReactionItem | null) => {
+    if (!item || seenWireKeys.has(item.wireKey)) return;
+    seenWireKeys.add(item.wireKey);
+    items.push(item);
+  };
+
+  for (const emojiId of getFrequentEmojiIds()) {
+    addItem(resolveEmojiIdToQuickReaction(emojiId, roomEmoticonMap));
+    if (items.length >= limit) return items;
+  }
+
+  for (const emojiId of DEFAULT_FREQUENT_EMOJI_IDS) {
+    addItem(resolveEmojiIdToQuickReaction(emojiId, roomEmoticonMap));
+    if (items.length >= limit) return items;
+  }
+
+  return items;
+}
+
+export function recordEmojiMartFrequentReaction(
+  reactionKey: string,
+  roomEmoticonMap?: ReadonlyMap<string, RenderedEmoticon>,
+): void {
+  const emojiId = toStoredEmojiId(reactionKey, roomEmoticonMap);
   if (!emojiId) return;
 
   const index = readFrequencyIndex() ?? {};

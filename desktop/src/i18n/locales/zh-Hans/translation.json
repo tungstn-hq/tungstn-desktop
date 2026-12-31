@@ -3771,6 +3771,7 @@
     },
     "reactions": {
       "add": "添加回应",
+      "customEmoji": "",
       "empty": "暂无回应。",
       "failed": "无法更新回应，请重试。",
       "loadFailed": "无法加载所有回应。",

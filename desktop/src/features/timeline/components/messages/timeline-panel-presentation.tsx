@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { floatingEmojiPickerPosition } from "@/shared/emoji-picker";
+import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
 import { ChatEmojiPicker } from "../composer/chat-emoji-picker";
 
@@ -301,7 +302,12 @@ export function ReactionPickerOverlay({
         >
             <ChatEmojiPicker clientId={clientId}
                 entries={emojiEntries}
-                onSelect={(key) => onSelect(pickerState.eventId, key)}
+                onSelect={(value, selection) => {
+                    const key = selection?.kind === "custom" && selection.mxcUrl && isMxcUrl(selection.mxcUrl)
+                        ? selection.mxcUrl
+                        : value;
+                    onSelect(pickerState.eventId, key);
+                }}
             />
         </div>,
         document.body,

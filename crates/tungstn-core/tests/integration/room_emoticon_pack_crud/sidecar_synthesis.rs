@@ -15,7 +15,18 @@ use super::{
 
 const PACK_STATE_KEY: &str = "cats";
 const ROOM_ID: &str = "!emoticon-packs:example.org";
-const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\nsidecar-synthesis";
+const PNG_BYTES: &[u8] = &[
+    0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', // PNG signature
+    0, 0, 0, 13, // IHDR length
+    b'I', b'H', b'D', b'R', // IHDR chunk type
+    0, 0, 0, 1, // width = 1
+    0, 0, 0, 1, // height = 1
+    8, 6, 0, 0, 0, // 8-bit RGBA
+    0x1f, 0x15, 0xc4, 0x89, // IHDR CRC
+    0, 0, 0, 0, // IEND length
+    b'I', b'E', b'N', b'D', // IEND chunk type
+    0xae, 0x42, 0x60, 0x82, // IEND CRC
+];
 
 fn pack_event(fixture: &EmoticonPackFixture, images: Value) -> Value {
     fixture.state_event(

@@ -69,7 +69,7 @@ function DeveloperEventInlineActions({
             isPickerOpen={false}
             developerMode
             canReact={false}
-            quickReactionKeys={[]}
+            quickReactions={[]}
             roomEmoticonMap={sharedProps.roomEmoticonMap}
             onToggleReaction={sharedProps.onToggleReaction}
             onReply={null}

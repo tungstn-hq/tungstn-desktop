@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 313);
+    assert_eq!(declared.len(), 315);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -105,6 +105,8 @@ fn command_ids_preserve_the_public_and_private_contract() {
             "set_space_avatar_file",
             "set_space_banner_file",
             "read_cached_emoji",
+            "fetch_emoticon_media",
+            "fetch_emoticon_thumbnail",
             "fetch_remote_animated_image",
             "read_cached_soundboard_audio",
             "get_native_screen_audio_candidates",
@@ -181,6 +183,8 @@ fn command_ids_preserve_the_public_and_private_contract() {
             public("fetch_media"),
             public("fetch_media_thumbnail"),
             public("fetch_media_source"),
+            private("fetch_emoticon_media"),
+            private("fetch_emoticon_thumbnail"),
             private("fetch_remote_animated_image"),
             public("fetch_url_preview"),
             public("fetch_gif_search"),

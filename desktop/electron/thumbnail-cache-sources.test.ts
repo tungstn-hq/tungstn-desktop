@@ -13,13 +13,18 @@ vi.mock("electron", () => ({
 
 import {
   CachedThumbnailFailureError,
+  UnsupportedThumbnailMediaTypeError,
   clearEncryptedThumbnailSourcesForClient,
   clearThumbnailFetchStateForClient,
   loadThumbnailBytes,
+  parseThumbnailCacheRequest,
   registerEncryptedThumbnailSource,
   type SidecarInvoke,
 } from "./thumbnail-cache-sources";
-import type { ThumbnailCacheRequest } from "./thumbnail-cache-registry";
+import {
+  MAX_EMOTICON_THUMBNAIL_BYTES,
+  type ThumbnailCacheRequest,
+} from "./thumbnail-cache-registry";
 
 vi.mock("./remote-image-service", () => ({ runRemoteImage: (_request: unknown, bytes: Buffer) => Promise.resolve(bytes) }));
 
@@ -195,4 +200,157 @@ it("keeps encrypted thumbnails account-scoped in memory and revokes in-flight lo
   const inFlight = loadThumbnailBytes({ ...request, encryptedSourceToken: fresh.token, source: fresh.token }, sidecar);
   clearEncryptedThumbnailSourcesForClient("alice");
   await expect(inFlight).rejects.toThrow();
+});
+
+describe("emoticon thumbnail hardening", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearThumbnailFetchStateForClient("client-1");
+  });
+
+  it("caps purpose=emoticon thumbnail dimensions at 256x256 in parser and loader", async () => {
+    const valid = parseThumbnailCacheRequest(
+      "tungstn-media-cache://thumbnail?clientId=client-1&source=mxc%3A%2F%2Fexample.org%2Femoji&width=256&height=256&method=scale&purpose=emoticon",
+    );
+    expect(valid).not.toBeNull();
+    expect(valid?.purpose).toBe("emoticon");
+
+    expect(parseThumbnailCacheRequest(
+      "tungstn-media-cache://thumbnail?clientId=client-1&source=mxc%3A%2F%2Fexample.org%2Femoji&width=257&height=128&method=scale&purpose=emoticon",
+    )).toBeNull();
+    expect(parseThumbnailCacheRequest(
+      "tungstn-media-cache://thumbnail?clientId=client-1&source=mxc%3A%2F%2Fexample.org%2Femoji&width=128&height=257&method=scale&purpose=emoticon",
+    )).toBeNull();
+
+    // Non-emoticon purposes retain larger dimensions.
+    expect(parseThumbnailCacheRequest(
+      "tungstn-media-cache://thumbnail?clientId=client-1&source=mxc%3A%2F%2Fexample.org%2Fphoto&width=800&height=600&method=scale&purpose=timeline-image-preview",
+    )).not.toBeNull();
+
+    const sidecarInvoke = vi.fn<SidecarInvoke>();
+    await expect(loadThumbnailBytes({
+      ...plainThumbnailRequest(),
+      purpose: "emoticon",
+      width: 512,
+      height: 128,
+    }, sidecarInvoke)).rejects.toThrow("Emoticon thumbnail dimensions exceed limit");
+    expect(sidecarInvoke).not.toHaveBeenCalled();
+  });
+
+  it("enforces <= 8 MiB before full base64 decode and strict raster MIME on purpose=emoticon", async () => {
+    const fromSpy = vi.spyOn(Buffer, "from");
+    const oversizedBase64 = "A".repeat(4 * Math.ceil(MAX_EMOTICON_THUMBNAIL_BYTES / 3) + 4);
+    const sidecarInvoke = vi.fn<SidecarInvoke>().mockResolvedValueOnce({
+      data: oversizedBase64,
+      mimeType: "image/png",
+    });
+
+    await expect(loadThumbnailBytes({
+      ...plainThumbnailRequest(),
+      purpose: "emoticon",
+      source: "mxc://example.org/huge",
+      originalSource: "mxc://example.org/huge",
+    }, sidecarInvoke)).rejects.toThrow("Emoticon thumbnail exceeds byte limit");
+    expect(fromSpy).not.toHaveBeenCalledWith(oversizedBase64, "base64");
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_emoticon_thumbnail", {
+      animated: false,
+      clientId: "client-1",
+      height: 96,
+      method: "crop",
+      url: "mxc://example.org/huge",
+      width: 96,
+    });
+
+    const nonRasterPayloads = [
+      ["svg", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>")],
+      ["html", Buffer.from("<!doctype html><html></html>")],
+      ["avif", Buffer.from("\x00\x00\x00\x10ftypavif\x00\x00\x00\x00", "latin1")],
+      ["mp4", Buffer.from("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00mp41", "latin1")],
+      ["bin", Buffer.from([1, 2, 3, 4, 5, 6])],
+    ] as const;
+
+    for (const [id, payload] of nonRasterPayloads) {
+      sidecarInvoke.mockResolvedValueOnce({
+        data: payload.toString("base64"),
+        mimeType: "image/png",
+      });
+      await expect(loadThumbnailBytes({
+        ...plainThumbnailRequest(),
+        purpose: "emoticon",
+        expectedMimeType: "image/png",
+        source: `mxc://example.org/${id}`,
+        originalSource: `mxc://example.org/${id}`,
+      }, sidecarInvoke)).rejects.toBeInstanceOf(UnsupportedThumbnailMediaTypeError);
+      expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_emoticon_thumbnail", {
+        animated: false,
+        clientId: "client-1",
+        height: 96,
+        method: "crop",
+        url: `mxc://example.org/${id}`,
+        width: 96,
+      });
+    }
+
+    // Cached 415 failure stays scoped to purpose=emoticon and does not poison timeline-image-preview.
+    await expect(loadThumbnailBytes({
+      ...plainThumbnailRequest(),
+      purpose: "emoticon",
+      source: "mxc://example.org/avif",
+      originalSource: "mxc://example.org/avif",
+    }, sidecarInvoke)).rejects.toMatchObject({ status: 415 });
+
+    sidecarInvoke.mockResolvedValueOnce({
+      data: Buffer.from("\x00\x00\x00\x10ftypavif\x00\x00\x00\x00", "latin1").toString("base64"),
+      mimeType: "image/avif",
+    });
+    const previewResult = await loadThumbnailBytes({
+      ...plainThumbnailRequest(),
+      purpose: "timeline-image-preview",
+      source: "mxc://example.org/avif",
+      originalSource: "mxc://example.org/avif",
+    }, sidecarInvoke);
+    expect(previewResult.mimeType).toBe("image/avif");
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media_thumbnail", {
+      animated: false,
+      clientId: "client-1",
+      height: 96,
+      method: "crop",
+      url: "mxc://example.org/avif",
+      width: 96,
+    });
+  });
+
+  it("negatively caches post-fetch validation failures on encrypted emoticon thumbnails", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://matrix.example.org/encrypted-svg" } });
+    const { token } = registerEncryptedThumbnailSource("client-1", sourceJson);
+    const svgBase64 = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>").toString("base64");
+    const sidecarInvoke = vi.fn<SidecarInvoke>().mockResolvedValue({
+      data: svgBase64,
+      mimeType: "image/png",
+    });
+    const request: ThumbnailCacheRequest = {
+      ...plainThumbnailRequest(),
+      purpose: "emoticon",
+      sourceKind: "encrypted",
+      encryptedSourceToken: token,
+      source: `encrypted:${token}`,
+      originalSource: `encrypted:${token}`,
+    };
+
+    try {
+      await expect(loadThumbnailBytes(request, sidecarInvoke)).rejects.toBeInstanceOf(
+        UnsupportedThumbnailMediaTypeError,
+      );
+      expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+
+      // Repeated load hits negative cache (415) without re-invoking sidecar decrypt.
+      await expect(loadThumbnailBytes(request, sidecarInvoke)).rejects.toMatchObject({
+        name: "CachedThumbnailFailureError",
+        status: 415,
+      });
+      expect(sidecarInvoke).toHaveBeenCalledTimes(1);
+    } finally {
+      clearEncryptedThumbnailSourcesForClient("client-1");
+    }
+  });
 });

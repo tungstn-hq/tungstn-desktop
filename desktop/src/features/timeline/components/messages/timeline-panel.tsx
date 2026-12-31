@@ -22,7 +22,7 @@ import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
 import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
 import {
     EMOJI_MART_FREQUENT_CHANGED_EVENT,
-    getEmojiMartFrequentReactionKeys,
+    getEmojiMartFrequentQuickReactions,
 } from "../emoji-mart-frequent";
 import { useReplyDetails } from "./use-reply-details";
 import { MessagePanel } from "./message-panel";
@@ -486,8 +486,8 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         closePicker();
     }, [closePicker, viewKey]);
 
-    const quickReactionKeys = useMemo(
-        () => getEmojiMartFrequentReactionKeys({ roomEmoticonMap: emoticonMap }),
+    const quickReactions = useMemo(
+        () => getEmojiMartFrequentQuickReactions({ roomEmoticonMap: emoticonMap }),
         [emojiFrequentVersion, emoticonMap],
     );
 
@@ -573,7 +573,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         previewUrls,
         autoLoadRemoteGifLinks,
         showStateEvents,
-        quickReactionKeys,
+        quickReactions,
         onToggleReaction,
         onReply,
         onBeginEdit,
@@ -617,7 +617,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         previewMedia,
         previewUrls,
         autoLoadRemoteGifLinks,
-        quickReactionKeys,
+        quickReactions,
         roomId,
         scrollToReply,
         showStateEvents,

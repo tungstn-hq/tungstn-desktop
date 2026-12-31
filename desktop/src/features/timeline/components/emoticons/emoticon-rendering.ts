@@ -1,8 +1,19 @@
-import type { EmoticonPack } from "@/core/types";
-import { buildEffectiveEmoticonEntries, buildEffectiveEmoticonMap, selectOriginalEmoticonUrl } from "./room-emoticon-utils";
+import type { Emoticon, EmoticonPack } from "@/core/types";
+import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
+import {
+  buildEffectiveEmoticonEntries,
+  buildEffectiveEmoticonMap,
+  selectOriginalEmoticonUrl,
+  selectPortableEmoticonMxcUrl,
+} from "./room-emoticon-utils";
 
 const SHORTCODE_PATTERN = /:([A-Za-z0-9_+\-]+):/g;
 const SHORTCODE_TOKEN_PATTERN = /^:([A-Za-z0-9_+\-]+):$/;
+
+const mxcIndexByRoomEmoticonMap = new WeakMap<
+  ReadonlyMap<string, RenderedEmoticon>,
+  Map<string, RenderedEmoticon>
+>();
 
 function escapeHtml(value: string): string {
   return value
@@ -11,6 +22,20 @@ function escapeHtml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll("\"", "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+function collectEmoticonMxcUrls(
+  emoticon: Pick<Emoticon, "url" | "repair_url" | "image">,
+): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of [emoticon.image.url, emoticon.url, emoticon.repair_url]) {
+    const trimmed = candidate?.trim() ?? "";
+    if (!trimmed || !isMxcUrl(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    urls.push(trimmed);
+  }
+  return urls;
 }
 
 export function buildEffectiveRoomEmoticonMap(
@@ -29,6 +54,8 @@ export interface RenderedEmoticon {
   sha256: string | null;
   hasLocalVerifiedCopy: boolean;
   mime?: string | null;
+  portableMxcUrl?: string | null;
+  mxcUrls?: readonly string[];
 }
 
 export function buildEffectiveRoomEmoticonRenderMap(
@@ -47,10 +74,52 @@ export function buildEffectiveRoomEmoticonRenderMap(
       sha256: emoticon.sha256,
       hasLocalVerifiedCopy: emoticon.has_local_verified_copy,
       mime: emoticon.mime ?? null,
+      portableMxcUrl: selectPortableEmoticonMxcUrl(emoticon),
+      mxcUrls: collectEmoticonMxcUrls(emoticon),
     });
   }
 
   return map;
+}
+
+function getEmoticonMxcIndex(
+  roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>,
+): Map<string, RenderedEmoticon> {
+  let index = mxcIndexByRoomEmoticonMap.get(roomEmoticonMap);
+  if (index) return index;
+
+  index = new Map<string, RenderedEmoticon>();
+  for (const emoticon of roomEmoticonMap.values()) {
+    let candidates: readonly string[];
+    if (emoticon.mxcUrls !== undefined) {
+      candidates = emoticon.mxcUrls;
+    } else {
+      const fallback: string[] = [];
+      if (emoticon.portableMxcUrl && isMxcUrl(emoticon.portableMxcUrl)) {
+        fallback.push(emoticon.portableMxcUrl);
+      }
+      if (isMxcUrl(emoticon.src)) {
+        fallback.push(emoticon.src);
+      }
+      candidates = fallback;
+    }
+    for (const candidate of candidates) {
+      if (isMxcUrl(candidate) && !index.has(candidate)) {
+        index.set(candidate, emoticon);
+      }
+    }
+  }
+
+  mxcIndexByRoomEmoticonMap.set(roomEmoticonMap, index);
+  return index;
+}
+
+export function findRoomEmoticonByMxcUrl(
+  roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>,
+  mxcUrl: string,
+): RenderedEmoticon | undefined {
+  if (!isMxcUrl(mxcUrl) || roomEmoticonMap.size === 0) return undefined;
+  return getEmoticonMxcIndex(roomEmoticonMap).get(mxcUrl);
 }
 
 export function getRoomEmoticonShortcodeFromToken(value: string): string | null {

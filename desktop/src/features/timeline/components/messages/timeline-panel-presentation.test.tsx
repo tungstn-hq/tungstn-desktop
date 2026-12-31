@@ -3,14 +3,20 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EmojiPickerProps, EmojiPickerSelection } from "@/shared/emoji-picker";
 import {
     ReactionPickerOverlay,
     TimelineLoadingOverlay,
     useDelayedTrue,
 } from "./timeline-panel-presentation";
 
+let capturedPickerOnSelect: EmojiPickerProps["onSelect"] | null = null;
+
 vi.mock("../composer/chat-emoji-picker", () => ({
-    ChatEmojiPicker: () => <div data-chat-emoji-picker />,
+    ChatEmojiPicker: ({ onSelect }: EmojiPickerProps) => {
+        capturedPickerOnSelect = onSelect;
+        return <div data-chat-emoji-picker />;
+    },
 }));
 
 function DelayedFlag({ delayMs, value }: { delayMs: number; value: boolean }) {
@@ -118,6 +124,7 @@ describe("reaction picker presentation", () => {
 
     afterEach(() => {
         cleanup?.();
+        capturedPickerOnSelect = null;
     });
 
     it("portals the picker outside the timeline containing block", () => {
@@ -145,5 +152,66 @@ describe("reaction picker presentation", () => {
         expect(picker).toBeTruthy();
         expect(container.querySelector("[data-emoji-picker-root]")).toBeNull();
         expect(picker?.parentElement).toBe(document.body);
+    });
+
+    it("emits portable mxc:// keys for custom emoji reactions and falls back cleanly otherwise", () => {
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        cleanup = () => {
+            act(() => root.unmount());
+            container.remove();
+        };
+        const onSelect = vi.fn();
+
+        act(() => root.render(
+            <ReactionPickerOverlay
+                clientId="client-1"
+                emojiEntries={[]}
+                onSelect={onSelect}
+                pickerState={{
+                    eventId: "$event",
+                    anchorRect: new DOMRect(100, 100, 28, 28),
+                }}
+            />,
+        ));
+
+        expect(capturedPickerOnSelect).toBeTypeOf("function");
+
+        const customWithMxc: EmojiPickerSelection = {
+            kind: "custom",
+            value: ":blobcat:",
+            shortcode: "blobcat",
+            entry: null,
+            previewUrl: "tungstn-media-playback://media?clientId=client-1&source=mxc%3A%2F%2Fexample.org%2Fblobcat&purpose=emoticon",
+            mxcUrl: "mxc://example.org/blobcat",
+        };
+        capturedPickerOnSelect!(":blobcat:", customWithMxc);
+        expect(onSelect).toHaveBeenNthCalledWith(1, "$event", "mxc://example.org/blobcat");
+
+        const customWithoutMxc: EmojiPickerSelection = {
+            kind: "custom",
+            value: ":legacy:",
+            shortcode: "legacy",
+            entry: null,
+            previewUrl: null,
+            mxcUrl: null,
+        };
+        capturedPickerOnSelect!(":legacy:", customWithoutMxc);
+        expect(onSelect).toHaveBeenNthCalledWith(2, "$event", ":legacy:");
+
+        const customWithInvalidMxc: EmojiPickerSelection = {
+            kind: "custom",
+            value: ":bad:",
+            shortcode: "bad",
+            entry: null,
+            previewUrl: null,
+            mxcUrl: "https://example.org/not-mxc.png",
+        };
+        capturedPickerOnSelect!(":bad:", customWithInvalidMxc);
+        expect(onSelect).toHaveBeenNthCalledWith(3, "$event", ":bad:");
+
+        capturedPickerOnSelect!("🔥", { kind: "native", value: "🔥" });
+        expect(onSelect).toHaveBeenNthCalledWith(4, "$event", "🔥");
     });
 });

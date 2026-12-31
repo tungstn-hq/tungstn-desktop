@@ -116,6 +116,7 @@ pub async fn send_reaction(timeline: &Timeline, event_id: &str, key: &str) -> Re
     use matrix_sdk::ruma::events::reaction::ReactionEventContent;
     use matrix_sdk::ruma::events::relation::Annotation;
 
+    crate::media::validate_reaction_key_for_add(key)?;
     let eid: OwnedEventId = event_id.parse()?;
     let content = ReactionEventContent::new(Annotation::new(eid, key.to_owned()));
     let response = timeline.room.send(content).await?;
@@ -133,4 +134,55 @@ pub async fn redact_event(timeline: &Timeline, event_id: &str) -> Result<()> {
 pub async fn send_typing_notice(timeline: &Timeline, typing: bool) -> Result<()> {
     timeline.room.typing_notice(typing).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{
+        ruma::{event_id, room_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+
+    use super::*;
+    use crate::error::CoreError;
+
+    #[tokio::test]
+    async fn send_reaction_accepts_valid_mxc_and_rejects_malformed_mxc() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!send-reaction:example.org");
+        let room = server.sync_joined_room(&client, room_id).await;
+        server.mock_room_state_encryption().plain().mount().await;
+        let timeline = Timeline::from_matrix_room("client".into(), room);
+
+        let overlong_id = format!("mxc://example.org/{}", "z".repeat(256));
+        for malformed in [
+            "mxc://",
+            "mxc://example.org/",
+            "mxc://example.org/a/b",
+            overlong_id.as_str(),
+        ] {
+            let err = timeline
+                .send_reaction("$target", malformed)
+                .await
+                .expect_err("malformed mxc:// must be rejected before sending");
+            assert!(
+                matches!(err, CoreError::InvalidInput(_)),
+                "expected InvalidInput for {malformed}, got {err:?}"
+            );
+        }
+
+        server
+            .mock_room_send()
+            .ok(event_id!("$sent-mxc-reaction"))
+            .expect(1)
+            .mount()
+            .await;
+
+        let sent = timeline
+            .send_reaction("$target", "mxc://example.org/valid_emoji-1")
+            .await
+            .expect("valid mxc:// reaction should send");
+        assert_eq!(sent, "$sent-mxc-reaction");
+    }
 }

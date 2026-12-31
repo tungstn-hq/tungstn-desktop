@@ -121,7 +121,11 @@ export function sharedProps(overrides: Partial<TimelineMessageItemSharedProps> =
         previewMedia: false,
         previewUrls: false,
         showStateEvents: false,
-        quickReactionKeys: ["👍", "😀", "❤️"],
+        quickReactions: [
+            { wireKey: "👍", frequentToken: "👍", label: "👍" },
+            { wireKey: "😀", frequentToken: "😀", label: "😀" },
+            { wireKey: "❤️", frequentToken: "❤️", label: "❤️" },
+        ],
         onToggleReaction: vi.fn(),
         onReply: vi.fn(),
         onBeginEdit: vi.fn(),

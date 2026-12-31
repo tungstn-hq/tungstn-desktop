@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { SELF_MENTION_ROW_CLASS } from "../../rich-text/mention-styles";
 import { formatTimelineTime, formatTimelineTimestamp } from "../../model/timeline-format";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
+import type { QuickReactionItem } from "../emoji-mart-frequent";
 import type { MessageRedactionRequest } from "./message-actions";
 import {
     ReactionPills,
@@ -117,7 +118,7 @@ export interface TimelineMessageItemSharedProps {
     previewUrls: boolean;
     autoLoadRemoteGifLinks?: boolean;
     showStateEvents: boolean;
-    quickReactionKeys: string[];
+    quickReactions: QuickReactionItem[];
     onToggleReaction: (eventId: string, key: string) => void;
     onReply: (event: TimelineEventData) => void;
     onBeginEdit: (event: TimelineEventData) => void;

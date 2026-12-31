@@ -10,7 +10,7 @@ import type { ReplyPreviewEvent } from "@/features/timeline/model/reply-preview-
 import { formatTimelineEventJsonForClipboard } from "../../model/timeline-event-json";
 import { useClipboardCopy } from "@/hooks/use-clipboard-copy";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
-import { recordEmojiMartFrequentReaction } from "../emoji-mart-frequent";
+import { recordEmojiMartFrequentReaction, type QuickReactionItem } from "../emoji-mart-frequent";
 import { ReactionEmoji } from "./reaction-emoji";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { RoomPinAction } from "../chat/room-pin-actions";
@@ -69,7 +69,7 @@ interface MessageInlineActionsProps {
   canPin?: boolean;
   canRemoveReaction?: boolean;
   requireDeleteConfirmation?: boolean;
-  quickReactionKeys: string[];
+  quickReactions: QuickReactionItem[];
   roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
   autoplayGifs?: boolean;
   onToggleReaction: (eventId: string, key: string) => void;
@@ -137,7 +137,7 @@ export function MessageInlineActions({
   canPin,
   canRemoveReaction = true,
   requireDeleteConfirmation = false,
-  quickReactionKeys,
+  quickReactions,
   roomEmoticonMap,
   autoplayGifs,
   onToggleReaction,
@@ -183,48 +183,52 @@ export function MessageInlineActions({
     >
       {hasReactionActions && matrixEventId && (
         <>
-          {quickReactionKeys.map((emoji) => (
-            <Button
-              key={emoji}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onMouseOver={(event) => {
-                if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-                setHoveredQuickReaction(emoji);
-              }}
-              onMouseLeave={() => setHoveredQuickReaction((current) => current === emoji ? null : current)}
-              onMouseOut={(event) => {
-                if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-                const nextTarget = event.relatedTarget;
-                if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
-                  setHoveredQuickReaction((current) => current === emoji ? null : current);
-                }
-              }}
-              onFocus={() => setFocusedQuickReaction(emoji)}
-              onBlur={() => setFocusedQuickReaction((current) => current === emoji ? null : current)}
-              onClick={() => {
-                recordEmojiMartFrequentReaction(emoji);
-                onToggleReaction(matrixEventId, emoji);
-              }}
-              className="h-7 w-7 text-base"
-              disabled={!canRemoveReaction && event.reactions.some((group) => group.key === emoji && group.includes_self)}
-              title={t("timeline.reactions.reactWith", {
-                emoji,
-                defaultValue: "React with {{emoji}}",
-              })}
-            >
-              <ReactionEmoji
-                className="text-xl"
-                clientId={clientId}
-                roomId={roomId}
-                reactionKey={emoji}
-                roomEmoticonMap={roomEmoticonMap}
-                autoplayGifs={autoplayGifs}
-                forceAnimate={hoveredQuickReaction === emoji || focusedQuickReaction === emoji}
-              />
-            </Button>
-          ))}
+          {quickReactions.map((item) => {
+            const actionLabel = t("timeline.reactions.reactWith", {
+              emoji: item.label,
+              defaultValue: "React with {{emoji}}",
+            });
+            return (
+              <Button
+                key={item.wireKey}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onMouseOver={(event) => {
+                  if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+                  setHoveredQuickReaction(item.wireKey);
+                }}
+                onMouseLeave={() => setHoveredQuickReaction((current) => current === item.wireKey ? null : current)}
+                onMouseOut={(event) => {
+                  if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+                  const nextTarget = event.relatedTarget;
+                  if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+                    setHoveredQuickReaction((current) => current === item.wireKey ? null : current);
+                  }
+                }}
+                onFocus={() => setFocusedQuickReaction(item.wireKey)}
+                onBlur={() => setFocusedQuickReaction((current) => current === item.wireKey ? null : current)}
+                onClick={() => {
+                  recordEmojiMartFrequentReaction(item.frequentToken, roomEmoticonMap);
+                  onToggleReaction(matrixEventId, item.wireKey);
+                }}
+                className="h-7 w-7 text-base"
+                disabled={!canRemoveReaction && event.reactions.some((group) => group.key === item.wireKey && group.includes_self)}
+                title={actionLabel}
+                aria-label={actionLabel}
+              >
+                <ReactionEmoji
+                  className="text-xl"
+                  clientId={clientId}
+                  roomId={roomId}
+                  reactionKey={item.wireKey}
+                  roomEmoticonMap={roomEmoticonMap}
+                  autoplayGifs={autoplayGifs}
+                  forceAnimate={hoveredQuickReaction === item.wireKey || focusedQuickReaction === item.wireKey}
+                />
+              </Button>
+            );
+          })}
 
           <ActionSeparator />
 

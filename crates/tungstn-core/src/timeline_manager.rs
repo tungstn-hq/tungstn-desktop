@@ -1174,17 +1174,28 @@ impl TimelineManager {
         // The SDK owns reaction event IDs, pending sends, and redaction rollback.
         // An error must reach the caller: a direct send cannot safely distinguish
         // a failed removal from an add and may duplicate an existing reaction.
-        let failed = timeline.item_by_event_id(&eid).await.is_some_and(|row| {
-            row.reactions()
-                .get(key)
-                .and_then(|senders| senders.get(timeline.room().own_user_id()))
-                .is_some_and(|reaction| {
-                    matches!(
-                        reaction.send_state,
-                        Some(matrix_sdk_ui::timeline::EventSendState::SendingFailed { .. })
-                    )
-                })
-        });
+        let (has_own, failed) = timeline
+            .item_by_event_id(&eid)
+            .await
+            .and_then(|row| {
+                row.reactions()
+                    .get(key)
+                    .and_then(|senders| senders.get(timeline.room().own_user_id()))
+                    .map(|reaction| {
+                        (
+                            true,
+                            matches!(
+                                reaction.send_state,
+                                Some(matrix_sdk_ui::timeline::EventSendState::SendingFailed { .. })
+                            ),
+                        )
+                    })
+            })
+            .unwrap_or((false, false));
+        let removing = has_own && !failed;
+        if !removing {
+            crate::media::validate_reaction_key_for_add(key)?;
+        }
         thread_actions::toggle_or_retry(&timeline, &eid, key, failed).await
     }
 }
