@@ -139,7 +139,7 @@ export function ThreadComposer({ target, generation, original, inputRef, fileRef
   const label = t("timeline.thread.write", { defaultValue: "Write in thread" });
   const focus = () => inputRef.current?.focus({ preventScroll: true });
   const clearReply = () => changeDraft(clientId, roomId, { reply: null }, rootId);
-  const uploading = file?.phase === "uploading";
+  const uploading = file?.phase === "preparing" || file?.phase === "uploading";
   const { canEditPreviousMessage, handleEditShortcut } = useComposerEditShortcut({
     text: displayedText, pendingAttachmentCount: file ? 1 : 0, isUploadingAttachment: uploading, editingEventId, lastEditableOwnEvent,
     closePickers, onBeginEditPreviousMessage, onFocusActiveEdit, onClearReply: clearReply,
@@ -155,7 +155,7 @@ export function ThreadComposer({ target, generation, original, inputRef, fileRef
       toast.error(t("timeline.thread.oneFile", { defaultValue: "Choose one file at a time for this thread." }));
       return;
     }
-    selectThreadFile(target, files[0]!, entry?.draft.reply?.remote_event_id ?? null);
+    selectThreadFile(target, files[0]!, entry?.draft.reply?.remote_event_id ?? null, t);
     closePickers();
     focus();
   }
@@ -213,7 +213,8 @@ export function ThreadComposer({ target, generation, original, inputRef, fileRef
       const current = useDraftStore.getState();
       if (!current.entries[key] || current.submissions[key] || current.entries[key].draft.submission) return;
     }
-    if (posting.allowed && file?.phase === "preview") await sendThreadFileItem(file, t);
+    const currentFile = useThreadFiles.getState().files[key];
+    if (posting.allowed && currentFile?.phase === "preview") await sendThreadFileItem(currentFile, t);
   }
   async function sendGif(gif: GifSearchResult, consumeCommand = false) {
     if (!ready) return;

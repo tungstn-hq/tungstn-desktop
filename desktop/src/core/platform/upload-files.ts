@@ -51,6 +51,19 @@ export function peekUploadGrant(file: File): { grantId?: string } {
   return {};
 }
 
+export function hasUploadGrant(file: File): boolean {
+  const grant = picked.get(file);
+  return Boolean(grant && grant.until > Date.now());
+}
+
+export function registerUploadGrant(file: File, grantId: string): void {
+  const previous = picked.get(file);
+  if (previous && previous.id !== grantId) {
+    void getElectronApi()?.discardUploadFile?.(previous.id).catch(() => {});
+  }
+  picked.set(file, { id: grantId, until: Date.now() + GRANT_CACHE_TTL_MS });
+}
+
 export function consumeUploadGrant(file: File): void {
   picked.delete(file);
   grantBackedOnly.delete(file);

@@ -58,6 +58,12 @@ pub(super) async fn upload_attachment_file(
             &attachment.mime_type,
             attachment.size,
         )? {
+            if attachment.size > crate::image_upload::MAX_IMAGE_BYTES as u64 {
+                return Err(CoreError::ImagePreparation(
+                    crate::image_upload::PreparationError::TooLarge,
+                ));
+            }
+            let admission = crate::image_upload::acquire_preparation_admission()?;
             reporter.report(
                 tungstn_ipc_types::events::AttachmentUploadPhase::Preparing,
                 0,
@@ -82,10 +88,11 @@ pub(super) async fn upload_attachment_file(
                 CoreError::msg(format!("Failed to read image attachment: {error}"))
             })??;
 
-            let prepared = crate::image_upload::prepare_image_upload_with_policy(
+            let prepared = crate::image_upload::prepare_image_upload_admitted(
                 data,
                 &attachment.mime_type,
                 metadata_policy,
+                admission,
             )
             .await?;
 

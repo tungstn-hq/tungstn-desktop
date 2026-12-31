@@ -3,13 +3,15 @@
 use std::sync::Arc;
 
 use tungstn_ipc_types::{
-    MediaUploadConfig, Permissions, RoomSummary, RoomUploadedAttachment, RoomVersionsCapability,
+    MediaUploadConfig, Permissions, PreparedAttachmentPreview, RoomSummary, RoomUploadedAttachment,
+    RoomVersionsCapability,
 };
 
 use super::super::requests::{
     ClientRequest, ClientRoomEventKeyRequest, ClientRoomEventRequest, ClientRoomRequest,
-    ClientRoomTransactionRequest, ResolveLocalSendFailureRequest, SendMessageRequest,
-    SendUploadedAttachmentRequest, UploadAttachmentFileRequest, UploadAttachmentRequest,
+    ClientRoomTransactionRequest, PrepareAttachmentFileRequest, ResolveLocalSendFailureRequest,
+    SendMessageRequest, SendUploadedAttachmentRequest, UploadAttachmentFileRequest,
+    UploadAttachmentRequest,
 };
 use crate::commands::rooms::messaging::{SendMessageEditRequest, UploadedAttachmentMessage};
 use crate::error::Result;
@@ -230,6 +232,19 @@ pub(in crate::commands::rooms::routing) async fn handle_upload_attachment_file(
         request.mime_type,
         request.thread_root_id,
         request.skip_metadata_stripping,
+        request.upload_id,
+    )
+    .await
+}
+
+pub(in crate::commands::rooms::routing) async fn handle_prepare_attachment_file(
+    state: &Arc<AppState>,
+    request: PrepareAttachmentFileRequest,
+) -> Result<PreparedAttachmentPreview> {
+    crate::commands::rooms::messaging::prepare_attachment_file(
+        state,
+        request.path,
+        request.mime_type,
         request.upload_id,
     )
     .await

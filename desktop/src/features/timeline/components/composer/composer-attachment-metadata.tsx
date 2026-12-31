@@ -17,16 +17,29 @@ function MetadataSection({ title, details, empty }: { title: string; details: st
     );
 }
 
-function MetadataDetails({ report, unchanged }: { report: ImageMetadataRemoval | null | undefined; unchanged: boolean }) {
+function MetadataDetails({
+    report,
+    unchanged,
+    uploaded,
+}: {
+    report: ImageMetadataRemoval | null | undefined;
+    unchanged: boolean;
+    uploaded: boolean;
+}) {
     const { t } = useTranslation();
     const emptyRemoved = unchanged
         ? t("timeline.composer.attachments.metadataUnchanged", { defaultValue: "Nothing was stripped." })
         : t("timeline.composer.attachments.metadataEmpty", { defaultValue: "No removable metadata was found." });
+    const gifDetails = uploaded
+        ? t("timeline.composer.attachments.metadataGifDetails", {
+            defaultValue: "Metadata stripping is not supported for GIFs. Uploaded unchanged.",
+        })
+        : t("timeline.composer.attachments.metadataGifPendingDetails", {
+            defaultValue: "Metadata stripping is not supported for GIFs. Will be uploaded unchanged.",
+        });
     return (
         <>
-            {unchanged && <p className="mb-3">{t("timeline.composer.attachments.metadataGifDetails", {
-                defaultValue: "Metadata stripping is not supported for GIFs. Uploaded unchanged.",
-            })}</p>}
+            {unchanged && <p className="mb-3">{gifDetails}</p>}
             {report && (
                 <div className="max-h-72 overflow-y-auto">
                     <MetadataSection
@@ -53,33 +66,48 @@ function MetadataDetails({ report, unchanged }: { report: ImageMetadataRemoval |
 
 export function ComposerAttachmentMetadata({ attachment }: { attachment: PendingAttachment }) {
     const { t } = useTranslation();
-    if (attachment.status !== "uploaded" || !attachment.uploaded) return null;
+    if (
+        attachment.status === "preparing"
+        || attachment.status === "uploading"
+        || attachment.status === "error"
+    ) {
+        return null;
+    }
 
+    const isUploaded = attachment.status === "uploaded";
     if (attachment.metadataStrippingSkipped) {
+        const skippedDetails = isUploaded
+            ? t("timeline.composer.attachments.metadataSkippedDetails", {
+                defaultValue: "Uploaded without removing image metadata.",
+            })
+            : t("timeline.composer.attachments.metadataSkippedPendingDetails", {
+                defaultValue: "Will be uploaded without removing image metadata.",
+            });
         return (
             <Tooltip disableHoverableContent={false}>
                 <TooltipTrigger asChild>
                     <Button
                         type="button"
-                        variant="ghost"
+                        variant="link"
                         size="inline"
-                        className="mt-1 w-fit max-w-full items-start justify-start gap-1 whitespace-normal text-left text-xs font-normal leading-4 text-muted-foreground"
+                        className="group mt-1 w-fit max-w-full items-start justify-start gap-1 whitespace-normal text-left text-xs font-normal leading-4 text-muted-foreground hover:text-foreground hover:no-underline"
                     >
                         <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                        <span>{t("timeline.composer.attachments.metadataNotRemoved", { defaultValue: "Metadata not removed" })}</span>
+                        <span className="underline-offset-4 group-hover:underline">
+                            {t("timeline.composer.attachments.metadataNotRemoved", { defaultValue: "Metadata not removed" })}
+                        </span>
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent side="top" align="start" className="block max-w-[min(32rem,calc(100vw-2rem))] p-3 text-left">
-                    <p>{t("timeline.composer.attachments.metadataSkippedDetails", {
-                        defaultValue: "Uploaded without removing image metadata.",
-                    })}</p>
+                    <p>{skippedDetails}</p>
                 </TooltipContent>
             </Tooltip>
         );
     }
 
-    const unchangedGif = attachment.uploaded.mime_type === "image/gif";
-    const report = attachment.uploaded.metadata_removal;
+    const mimeType = attachment.uploaded?.mime_type ?? attachment.prepared?.mime_type;
+    const report = attachment.uploaded?.metadata_removal ?? attachment.prepared?.metadata_removal;
+    const unchangedGif = mimeType === "image/gif";
     if (!report && !unchangedGif) return null;
     const Icon = unchangedGif ? ShieldMinus : ShieldCheck;
 
@@ -88,16 +116,18 @@ export function ComposerAttachmentMetadata({ attachment }: { attachment: Pending
             <TooltipTrigger asChild>
                 <Button
                     type="button"
-                    variant="ghost"
+                    variant="link"
                     size="inline"
-                    className="mt-1 w-fit max-w-full items-start justify-start gap-1 whitespace-normal text-left text-xs font-normal leading-4 text-muted-foreground"
+                    className="group mt-1 w-fit max-w-full items-start justify-start gap-1 whitespace-normal text-left text-xs font-normal leading-4 text-muted-foreground hover:text-foreground hover:no-underline"
                 >
                     <Icon className={cn("mt-0.5 h-3 w-3 shrink-0", unchangedGif ? "text-muted-foreground" : "text-success")} aria-hidden="true" />
-                    <span>{t("timeline.composer.attachments.metadataReview", { defaultValue: "Review metadata" })}</span>
+                    <span className="underline-offset-4 group-hover:underline">
+                        {t("timeline.composer.attachments.metadataReview", { defaultValue: "Review metadata" })}
+                    </span>
                 </Button>
             </TooltipTrigger>
             <TooltipContent side="top" align="start" className="block max-w-[min(32rem,calc(100vw-2rem))] p-3 text-left">
-                <MetadataDetails report={report} unchanged={unchangedGif} />
+                <MetadataDetails report={report} unchanged={unchangedGif} uploaded={isUploaded} />
             </TooltipContent>
         </Tooltip>
     );

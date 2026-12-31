@@ -18,6 +18,7 @@ export const IPC_INVOKE_CHANNELS = [
   "draft-clear-account",
   "core-invoke",
   "upload-attachment-file",
+  "prepare-attachment-file",
   "upload-emoticon-file",
   "upload-power-level-tag-icon-file",
   "upload-file-transfer",

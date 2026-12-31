@@ -21,7 +21,7 @@ vi.mock("@/core/platform/local-drafts", () => ({ localDraftApi: () => ({
 vi.mock("@/core/bridge/preferences", () => ({ getPreference: vi.fn(async () => null) }));
 
 vi.mock("@/core/bridge/rooms", async (original) => ({
-  ...await original<typeof bridge>(), getMediaUploadConfig: vi.fn(), uploadAttachmentFile: vi.fn(),
+  ...await original<typeof bridge>(), getMediaUploadConfig: vi.fn(), prepareAttachmentFile: vi.fn(), uploadAttachmentFile: vi.fn(),
   uploadAttachment: vi.fn(), sendThreadFile: vi.fn(), checkThreadSubmission: vi.fn(),
   cancelAttachmentUpload: vi.fn(), sendUploadedAttachment: vi.fn(),
 }));
@@ -56,7 +56,10 @@ async function choose(selected = file) {
   const input = fixture.container.querySelector<HTMLInputElement>('input[type="file"]')!;
   expect(input?.disabled).toBe(false);
   Object.defineProperty(input, "files", { value: [selected], configurable: true });
-  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+  });
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -64,6 +67,7 @@ beforeEach(() => {
   fixture = createEventTileFixture();
   useDraftStore.setState({ entries: {}, roomIds: {}, submissions: {} });
   vi.mocked(bridge.getMediaUploadConfig).mockResolvedValue({ maxUploadBytes: 4096 });
+  vi.mocked(bridge.prepareAttachmentFile).mockResolvedValue(null);
   vi.mocked(bridge.uploadAttachmentFile).mockResolvedValue(uploaded);
   vi.mocked(bridge.cancelAttachmentUpload).mockResolvedValue(undefined);
 });
@@ -392,4 +396,74 @@ it("uses only the active client's cached upload limit in a thread when media con
   } finally {
     warnSpy.mockRestore();
   }
+});
+
+it("prepares thread image metadata on select and lets the user review or bypass before sending", async () => {
+  vi.mocked(bridge.prepareAttachmentFile).mockResolvedValueOnce({
+    mime_type: "image/jpeg",
+    size: 8,
+    metadata_removal: {
+      removed_count: 1,
+      details: "Exif.Image.Make: Apple",
+      truncated: false,
+      retained_count: 1,
+      retained_details: "JPEG.ICC_PROFILE (1/1): 536 bytes (hex)",
+      retained_truncated: false,
+    },
+  });
+  await open(a);
+  const img = new File(["jpg-data"], "photo.jpeg", { type: "image/jpeg" });
+  await choose(img);
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+  expect(bridge.prepareAttachmentFile).toHaveBeenCalledTimes(1);
+  expect(bridge.uploadAttachmentFile).not.toHaveBeenCalled();
+  expect(fixture.container.textContent).toContain("Review before sending");
+  expect(fixture.container.textContent).toContain("Review metadata");
+
+  await click("Remove photo.jpeg");
+
+  vi.mocked(bridge.prepareAttachmentFile)
+    .mockRejectedValueOnce(new CoreCommandError({
+      kind: "Other",
+      code: "ImageUnsupported",
+      message: "Unsupported",
+      httpStatusCode: null,
+      matrixErrorCode: null,
+      retryAfterMs: null,
+    }))
+    .mockRejectedValueOnce(new CoreCommandError({
+      kind: "Other",
+      code: "ImageUnsupported",
+      message: "Unsupported",
+      httpStatusCode: null,
+      matrixErrorCode: null,
+      retryAfterMs: null,
+    }));
+  const badImg = new File(["heic-data"], "photo.heic", { type: "image/heic" });
+  await choose(badImg);
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+  expect(bridge.uploadAttachmentFile).not.toHaveBeenCalled();
+  await click("Retry photo.heic");
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(bridge.prepareAttachmentFile).toHaveBeenCalledTimes(3);
+  expect(bridge.uploadAttachmentFile).not.toHaveBeenCalled();
+
+  await click("Send photo.heic anyway without removing metadata");
+  expect(bridge.uploadAttachmentFile).not.toHaveBeenCalled();
+  expect(fixture.container.textContent).toContain("Metadata not removed");
+
+  await click("Send file");
+  expect(bridge.uploadAttachmentFile).toHaveBeenCalledWith(
+    a.clientId,
+    a.roomId,
+    badImg,
+    badImg.name,
+    badImg.type,
+    expect.any(String),
+    "$a",
+    { skipMetadataStripping: true },
+  );
+  expect(bridge.sendThreadFile).toHaveBeenCalledOnce();
 });

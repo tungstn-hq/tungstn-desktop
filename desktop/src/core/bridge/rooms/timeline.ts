@@ -1,5 +1,9 @@
-import { consumeUploadGrant, peekUploadGrant } from "@/core/platform/upload-files";
-import { commands } from "../../../generated/bindings";
+import {
+  consumeUploadGrant,
+  peekUploadGrant,
+  registerUploadGrant,
+} from "@/core/platform/upload-files";
+import { commands, type ImageMetadataRemoval } from "../../../generated/bindings";
 import { getElectronApi } from "../../platform/electron-api";
 import type {
   FullyReadMarkerMode,
@@ -137,6 +141,46 @@ export async function getMediaUploadConfig(
   clientId: string,
 ): Promise<MediaUploadConfig> {
   return unwrap(await commands.getMediaUploadConfig(clientId));
+}
+
+export interface PreparedAttachmentPreview {
+  mime_type: string;
+  size: number;
+  metadata_removal: ImageMetadataRemoval | null;
+}
+
+export async function prepareAttachmentFile(
+  file: File,
+  mimeType: string,
+  uploadId?: string,
+  signal?: AbortSignal,
+): Promise<PreparedAttachmentPreview | null> {
+  const electronApi = getElectronApi();
+  if (!electronApi?.prepareAttachmentFile) return null;
+  try {
+    const grant = peekUploadGrant(file);
+    const prepared = await electronApi.prepareAttachmentFile({
+      ...grant,
+      file,
+      mimeType,
+      uploadId,
+    });
+    if (!prepared) return null;
+    if (!grant.grantId && prepared.grantId) {
+      if (signal?.aborted) {
+        void electronApi.discardUploadFile?.(prepared.grantId).catch(() => {});
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      registerUploadGrant(file, prepared.grantId);
+    }
+    return {
+      mime_type: prepared.mime_type,
+      size: prepared.size,
+      metadata_removal: prepared.metadata_removal ?? null,
+    };
+  } catch (error) {
+    rethrowCommandError(error);
+  }
 }
 
 export async function uploadAttachmentFile(

@@ -59,13 +59,14 @@ pub use profile::{
     UsernameHoverEffect, UsernamePaint, UsernameStyle, UsernameStyleState,
 };
 pub use room::{
-    CreateRoomRequest, KnockRequestSummary, Permissions, RoomAccessPreview,
-    RoomAccessSettingsState, RoomAttachmentUpload, RoomBridgeReference, RoomBridgeState,
-    RoomBridgeStateEvent, RoomDirectoryVisibility, RoomGuestAccess, RoomHistoryVisibility,
-    RoomJoinRule, RoomKnockRequests, RoomMembership, RoomModerationMember, RoomModerationState,
-    RoomPollHistoryAnswer, RoomPollHistoryEntry, RoomPollHistoryState, RoomPowerLevelDefaults,
-    RoomPowerLevelDefaultsPatch, RoomPowerLevelEvent, RoomPowerLevelState, RoomPowerLevelUser,
-    RoomSummary, RoomType, RoomUpgradeRelation, RoomUploadedAttachment, RoomVisibility,
+    CreateRoomRequest, KnockRequestSummary, Permissions, PreparedAttachmentPreview,
+    RoomAccessPreview, RoomAccessSettingsState, RoomAttachmentUpload, RoomBridgeReference,
+    RoomBridgeState, RoomBridgeStateEvent, RoomDirectoryVisibility, RoomGuestAccess,
+    RoomHistoryVisibility, RoomJoinRule, RoomKnockRequests, RoomMembership, RoomModerationMember,
+    RoomModerationState, RoomPollHistoryAnswer, RoomPollHistoryEntry, RoomPollHistoryState,
+    RoomPowerLevelDefaults, RoomPowerLevelDefaultsPatch, RoomPowerLevelEvent, RoomPowerLevelState,
+    RoomPowerLevelUser, RoomSummary, RoomType, RoomUpgradeRelation, RoomUploadedAttachment,
+    RoomVisibility,
 };
 pub use search::{
     SearchContextEvent, SearchIndexJob, SearchIndexJobState, SearchIndexRoomKind,

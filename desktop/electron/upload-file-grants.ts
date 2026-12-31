@@ -11,6 +11,14 @@ const MAX_CONCURRENT_GRANTS = 32;
 export const CHUNK_BYTES = 1024 * 1024;
 const GRANT_LIFETIME_MS = 60 * 60_000;
 const JOB_NAME = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const RETRYABLE_REMOVE_CODES = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
+const DEFERRED_REMOVE_DELAYS_MS = [500, 2000];
+
+function isRetryableRemoveError(error: unknown): boolean {
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === "string" && RETRYABLE_REMOVE_CODES.has(code);
+}
 
 interface Grant {
   id: string;
@@ -27,6 +35,7 @@ interface Grant {
 
 export interface WithFileOptions {
   retainOnError?: boolean;
+  retainOnSuccess?: boolean;
 }
 
 function validateSize(purpose: UploadPurpose, size: number) {
@@ -63,6 +72,9 @@ export class UploadFileGrants {
   constructor(
     private readonly root: () => string,
     private readonly lifetimeMs = GRANT_LIFETIME_MS,
+    private readonly removeDir: (directory: string) => Promise<void> = (directory) =>
+      rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }),
+    private readonly deferredRemoveDelaysMs: readonly number[] = DEFERRED_REMOVE_DELAYS_MS,
   ) {}
 
   initialize(): Promise<void> {
@@ -95,12 +107,31 @@ export class UploadFileGrants {
     }
   }
 
+  private scheduleDeferredRemove(directory: string, attempt = 0) {
+    const delay = this.deferredRemoveDelaysMs[attempt];
+    if (delay === undefined) return;
+    const timer = setTimeout(() => {
+      void this.removeDir(directory).catch((error) => {
+        if (isRetryableRemoveError(error)) {
+          this.scheduleDeferredRemove(directory, attempt + 1);
+        }
+      });
+    }, delay);
+    timer.unref();
+  }
+
   private async remove(entry: Grant) {
     entry.busy = true;
     clearTimeout(entry.timeout);
     await this.closeWriteHandle(entry);
     try {
-      await rm(entry.directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      await this.removeDir(entry.directory);
+    } catch (error) {
+      if (isRetryableRemoveError(error)) {
+        this.scheduleDeferredRemove(entry.directory);
+        return;
+      }
+      throw error;
     } finally {
       this.entries.delete(entry.id);
     }
@@ -222,7 +253,12 @@ export class UploadFileGrants {
     }
     try {
       const result = await action(path.join(entry.directory, "source"));
-      await this.remove(entry);
+      if (options?.retainOnSuccess === true && !entry.discardRequested) {
+        entry.busy = false;
+        this.arm(entry);
+      } else {
+        await this.remove(entry);
+      }
       return result;
     } catch (error) {
       if (options?.retainOnError === true && !entry.discardRequested) {

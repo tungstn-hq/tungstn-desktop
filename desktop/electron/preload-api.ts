@@ -197,6 +197,27 @@ export interface UploadPowerLevelTagIconFileOptions {
   skipMetadataStripping?: boolean;
 }
 
+export interface PrepareAttachmentFileOptions {
+  grantId?: string;
+  file: File;
+  mimeType: string;
+  uploadId?: string;
+}
+
+export interface PreparedAttachmentPreview {
+  mime_type: string;
+  size: number;
+  metadata_removal?: {
+    removed_count: number;
+    details: string;
+    truncated: boolean;
+    retained_count: number;
+    retained_details: string;
+    retained_truncated: boolean;
+  } | null;
+  grantId?: string;
+}
+
 export interface UploadAttachmentFileOptions {
   grantId?: string;
   clientId: string;
@@ -403,6 +424,8 @@ export interface ElectronAPI {
   pickUploadFiles?(purpose: UploadPurpose, multiple: boolean): Promise<PickedUploadFile[]>;
   readPickedFileChunk(grantId: string, offset: number): Promise<Uint8Array<ArrayBuffer>>;
   discardUploadFile(grantId: string): Promise<void>;
+  /** Locally strip/inspect image metadata for a staged attachment before Matrix upload. */
+  prepareAttachmentFile?(options: PrepareAttachmentFileOptions): Promise<PreparedAttachmentPreview | null>;
   /** Upload a user-selected local file and return message-ready media metadata. */
   uploadAttachmentFile?(options: UploadAttachmentFileOptions): Promise<UploadedAttachment | null>;
   cancelAttachmentUpload?(uploadId: string): Promise<void>;

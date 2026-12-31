@@ -34,7 +34,7 @@ describe("attachment metadata preview", () => {
     async function render(item: PendingAttachment) {
         await act(async () => root.render(<ComposerAttachmentTray
             actions={{ onClearPreview: vi.fn(), onRemove: vi.fn(), onRetryUpload: vi.fn() }}
-            state={{ attachments: [item], isSending: false, isUploading: item.status === "uploading" }}
+            state={{ attachments: [item], isSending: false }}
         />));
     }
 
@@ -132,5 +132,38 @@ describe("attachment metadata preview", () => {
         expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
             "Uploaded without removing image metadata.",
         );
+    });
+
+    it("shows pre-send metadata review while selected and hides it while preparing", async () => {
+        const report = attachment().uploaded!.metadata_removal!;
+        await render(attachment({
+            status: "selected",
+            uploaded: null,
+            prepared: { mime_type: "image/jpeg", size: 5, metadata_removal: report },
+        }));
+        expect(container.textContent).toContain("Review before sending");
+        expect(container.textContent).toContain("Review metadata");
+        await act(async () => metadataButton().focus());
+        expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("Removed (2)");
+        expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("PRIVATE-AUTHOR");
+
+        await render(attachment({
+            status: "selected",
+            uploaded: null,
+            metadataStrippingSkipped: true,
+        }));
+        await act(async () => metadataButton().focus());
+        expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+            "Will be uploaded without removing image metadata.",
+        );
+
+        await render(attachment({
+            status: "preparing",
+            uploaded: null,
+            prepared: null,
+            progress: { phase: "preparing", bytesSent: 0, totalBytes: 5 },
+        }));
+        expect(container.textContent).toContain("Preparing...");
+        expect(container.textContent).not.toContain("Review metadata");
     });
 });

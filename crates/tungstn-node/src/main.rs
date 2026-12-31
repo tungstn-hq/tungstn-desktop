@@ -264,7 +264,7 @@ async fn main() -> anyhow::Result<()> {
 
         let upload_id = matches!(
             req.command.as_str(),
-            "upload_attachment" | "upload_attachment_file"
+            "upload_attachment" | "upload_attachment_file" | "prepare_attachment_file"
         )
         .then(|| req.id.clone());
         let shortcut_control = matches!(

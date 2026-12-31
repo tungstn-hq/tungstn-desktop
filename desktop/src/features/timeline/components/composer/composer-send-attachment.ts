@@ -8,6 +8,12 @@ import {
     type AttachmentUploadProgressState,
 } from "./composer-attachments";
 
+interface PrepareComposerAttachmentArgs {
+    file: File;
+    signal?: AbortSignal;
+    onProgress?: (progress: AttachmentUploadProgressState) => void;
+}
+
 interface ComposerAttachmentArgs {
     clientId: string;
     roomId: string;
@@ -43,6 +49,39 @@ async function refreshTimelineForEvent(
 ): Promise<void> {
     if (eventId) {
         await openTimeline(clientId, roomId, { forceRefresh: true });
+    }
+}
+
+export async function prepareComposerAttachment({
+    file,
+    signal,
+    onProgress,
+}: PrepareComposerAttachmentArgs): Promise<roomBridge.PreparedAttachmentPreview | null> {
+    signal?.throwIfAborted();
+    const uploadId = signal || onProgress ? crypto.randomUUID() : undefined;
+    const cancel = () => {
+        if (uploadId) void roomBridge.cancelAttachmentUpload(uploadId).catch(() => {});
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    const unlistenProgress = uploadId && onProgress
+        ? onCoreEvent((event) => {
+            if (
+                event.domain === "AttachmentUploadProgress"
+                && event.payload.progress.uploadId === uploadId
+            ) {
+                const { phase, bytesSent, totalBytes } = event.payload.progress;
+                onProgress({ phase, bytesSent, totalBytes });
+            }
+        })
+        : null;
+    try {
+        const mimeType = attachmentMimeType(file);
+        const prepared = await roomBridge.prepareAttachmentFile(file, mimeType, uploadId, signal);
+        signal?.throwIfAborted();
+        return prepared;
+    } finally {
+        unlistenProgress?.();
+        signal?.removeEventListener("abort", cancel);
     }
 }
 

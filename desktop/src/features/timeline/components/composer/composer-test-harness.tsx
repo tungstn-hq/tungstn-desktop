@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     getMediaUploadConfig: vi.fn(),
     uploadAttachment: vi.fn(),
     uploadAttachmentFile: vi.fn(),
+    prepareAttachmentFile: vi.fn(),
     cancelAttachmentUpload: vi.fn(async (..._args: unknown[]) => {}),
     getRoomMembers: vi.fn(),
     kickRoomUser: vi.fn(),
@@ -38,6 +39,7 @@ export const mockSendUploadedAttachment = mocks.sendUploadedAttachment;
 export const mockGetMediaUploadConfig = mocks.getMediaUploadConfig;
 export const mockUploadAttachment = mocks.uploadAttachment;
 export const mockUploadAttachmentFile = mocks.uploadAttachmentFile;
+export const mockPrepareAttachmentFile = mocks.prepareAttachmentFile;
 export const mockCancelAttachmentUpload = mocks.cancelAttachmentUpload;
 export const mockGetRoomMembers = mocks.getRoomMembers;
 export const mockKickRoomUser = mocks.kickRoomUser;
@@ -191,6 +193,7 @@ export function resetComposerTestMocks() {
     mockGetMediaUploadConfig.mockReset();
     mockUploadAttachment.mockReset();
     mockUploadAttachmentFile.mockReset();
+    mockPrepareAttachmentFile.mockReset();
     mockGetRoomMembers.mockReset();
     mockKickRoomUser.mockReset();
     mockBanRoomUser.mockReset();
@@ -246,6 +249,7 @@ export function resetComposerTestMocks() {
         url: `mxc://example.org/${filename}`,
     }));
     mockUploadAttachmentFile.mockResolvedValue(null);
+    mockPrepareAttachmentFile.mockResolvedValue(null);
     mockOpenTimeline.mockResolvedValue(undefined);
 }
 
@@ -326,6 +330,7 @@ vi.mock("@/core/bridge/rooms", () => ({
     sendTypingNotice: (...args: unknown[]) => mockSendTypingNotice(...args),
     uploadAttachment: (...args: unknown[]) => mockUploadAttachment(...args),
     uploadAttachmentFile: (...args: unknown[]) => mockUploadAttachmentFile(...args),
+    prepareAttachmentFile: (...args: unknown[]) => mockPrepareAttachmentFile(...args),
     cancelAttachmentUpload: (...args: unknown[]) => mockCancelAttachmentUpload(...args),
 }));
 

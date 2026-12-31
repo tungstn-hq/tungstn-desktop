@@ -23,6 +23,12 @@ export function attachmentErrorSummary(attachments: PendingAttachment[], t: TFun
     const failedAttachments = attachments.filter((attachment) => attachment.error);
     if (failedAttachments.length === 0) return null;
     if (failedAttachments.length === 1) return failedAttachments[0]?.error ?? null;
+    if (failedAttachments.every((attachment) => attachment.errorStage === "prepare")) {
+        return String(t("timeline.composer.attachments.errors.multiplePrepareFailed", {
+            count: failedAttachments.length,
+            defaultValue: "{{count}} attachments couldn't be prepared. Review the failed files below.",
+        }));
+    }
     return String(t("timeline.composer.attachments.errors.multipleFailed", {
         count: failedAttachments.length,
         defaultValue: "{{count}} attachments couldn't be uploaded. Review the failed files below.",
@@ -49,12 +55,19 @@ export function oversizedAttachmentError(
     };
 }
 
-export function failedUploadAttachmentError(error: unknown, t: TFunction): AttachmentErrorDetails {
+export function failedUploadAttachmentError(
+    error: unknown,
+    t: TFunction,
+    stage: "prepare" | "upload" = "upload",
+): AttachmentErrorDetails {
     if (error instanceof CoreCommandError && error.code?.startsWith("Image")) {
+        const label = stage === "prepare"
+            ? String(t("uploads.images.prepareFailedLabel", { defaultValue: "Image not prepared" }))
+            : String(t("uploads.images.preparationFailedLabel", { defaultValue: "Image not uploaded" }));
         return {
             canSendWithoutMetadata: canBypassImageMetadataStripping(error.code, { allowTooLarge: true }),
             code: "upload_failed",
-            label: String(t("uploads.images.preparationFailedLabel", { defaultValue: "Image not uploaded" })),
+            label,
             message: error.message,
         };
     }
@@ -65,6 +78,18 @@ export function failedUploadAttachmentError(error: unknown, t: TFunction): Attac
                 defaultValue: "Too large",
             })),
             message: error.message,
+        };
+    }
+
+    if (stage === "prepare") {
+        return {
+            code: "upload_failed",
+            label: String(t("timeline.composer.attachments.errors.prepareFailedLabel", {
+                defaultValue: "Preparation failed",
+            })),
+            message: String(t("timeline.composer.attachments.errors.prepareFailed", {
+                defaultValue: "Failed to prepare attachment.",
+            })),
         };
     }
 

@@ -13,6 +13,7 @@ export type SidecarCommandId =
   | "read_cached_soundboard_audio"
   | "get_native_screen_audio_candidates"
   | "upload_attachment_file"
+  | "prepare_attachment_file"
   | "upload_power_level_tag_icon_file"
   | "set_avatar_file"
   | "set_room_avatar_file"
@@ -246,7 +247,11 @@ export class SidecarService {
         reject(new Error("Sidecar request exceeds size limit"));
         return;
       }
-      const uploadId = (command === "upload_attachment" || command === "upload_attachment_file")
+      const uploadId = (
+        command === "upload_attachment"
+        || command === "upload_attachment_file"
+        || command === "prepare_attachment_file"
+      )
         && args && typeof args === "object" && "uploadId" in args && typeof args.uploadId === "string"
         ? args.uploadId : null;
       if (uploadId) this.attachmentRequests.set(uploadId, id);
@@ -272,7 +277,9 @@ export class SidecarService {
       if (transfer) this.activeTransfers++;
       this.pending.set(id, ({ ok, err }) => {
         if (transfer) this.activeTransfers--;
-        if (uploadId) this.attachmentRequests.delete(uploadId);
+        if (uploadId && this.attachmentRequests.get(uploadId) === id) {
+          this.attachmentRequests.delete(uploadId);
+        }
         if (err !== undefined) reject(err);
         else resolve(ok);
       });

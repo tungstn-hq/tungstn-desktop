@@ -27,7 +27,11 @@ import { ComposerInputSurface } from "./composer-input-surface";
 import { ImageUploadErrorBanner } from "@/shared/image-upload-error-banner";
 import { buildSendSafeCustomEmojiMap } from "../../model/composer-mentions";
 import { buildComposerMessagePayload, composerBodyMayContainMention } from "../../model/composer-rich-text/payload-builder";
-import { sendComposerUploadedAttachment, uploadComposerAttachment } from "./composer-send-attachment";
+import {
+    prepareComposerAttachment,
+    sendComposerUploadedAttachment,
+    uploadComposerAttachment,
+} from "./composer-send-attachment";
 import { defaultSlashCommandController, type SlashCommandExecutionResult } from "./composer-slash-commands";
 import { resolveUrlCleanupPolicy } from "../../model/url-cleanup/use-url-cleanup-policy";
 
@@ -147,6 +151,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         },
         [clientId, onMessageSent, openTimeline, posting, roomId, t],
     );
+    const prepareAttachment = useCallback(
+        (
+            file: File,
+            signal?: AbortSignal,
+            options?: {
+                onProgress?: (progress: AttachmentUploadProgressState) => void;
+            },
+        ) =>
+            prepareComposerAttachment({
+                file,
+                signal,
+                ...(options?.onProgress ? { onProgress: options.onProgress } : {}),
+            }),
+        [],
+    );
     const uploadAttachment = useCallback(
         (
             file: File,
@@ -218,6 +237,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         editorRef,
         closePickers,
         getMediaUploadConfig,
+        prepareAttachment,
         uploadAttachment,
         sendUploadedAttachment,
         onClearReply: () => undefined,
@@ -451,13 +471,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 canSendAnyway={hasMetadataBypassableFailures}
                 disabled={isSendingAttachment || isUploadingAttachment}
                 onSendAnyway={handleSendMetadataFailedAttachmentsAnyway}
-                className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                className="mb-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
             />
             <ComposerAttachmentTray
                 state={{
                     attachments: pendingAttachments,
                     isSending: isSendingAttachment,
-                    isUploading: isUploadingAttachment,
                     canCancelUpload: true,
                 }}
                 actions={{

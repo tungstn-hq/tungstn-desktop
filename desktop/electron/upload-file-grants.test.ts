@@ -228,4 +228,36 @@ describe("UploadFileGrants", () => {
     }
     expect(await readdir(root)).toEqual([]);
   });
+
+  it("defers retryable EBUSY/EPERM removal without masking caller errors and cleans up on retry", async () => {
+    const root = await makeTempDir("tungstn-upload-grants-");
+    let removeAttempts = 0;
+    const grants = new UploadFileGrants(
+      () => root,
+      60_000,
+      async (directory) => {
+        removeAttempts += 1;
+        if (removeAttempts === 1) {
+          throw Object.assign(new Error("resource busy or locked"), { code: "EBUSY" });
+        }
+        await rm(directory, { recursive: true, force: true });
+      },
+      [15, 30],
+    );
+
+    const grantId = await grants.begin(8, "attachment", 4);
+    await grants.append(8, grantId, Buffer.from("busy"));
+    await expect(
+      grants.withFile(8, grantId, "attachment", async () => {
+        throw new Error("Image preparation was cancelled.");
+      }),
+    ).rejects.toThrow("Image preparation was cancelled.");
+
+    expect(removeAttempts).toBe(1);
+    // Grant entry is already freed immediately; background retry removes the directory.
+    await expect(grants.discard(8, grantId)).rejects.toThrow("File grant is unavailable");
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(removeAttempts).toBe(2);
+    expect(await exists(path.join(root, grantId))).toBe(false);
+  });
 });

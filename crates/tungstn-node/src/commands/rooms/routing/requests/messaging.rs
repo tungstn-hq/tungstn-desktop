@@ -140,6 +140,18 @@ mod upload_attachment_file_request {
 }
 pub(in crate::commands::rooms::routing) use upload_attachment_file_request::A as UploadAttachmentFileRequest;
 
+mod prepare_attachment_file_request {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(in crate::commands::rooms::routing) struct A {
+        pub(in crate::commands::rooms::routing) path: String,
+        pub(in crate::commands::rooms::routing) mime_type: String,
+        #[serde(default)]
+        pub(in crate::commands::rooms::routing) upload_id: Option<String>,
+    }
+}
+pub(in crate::commands::rooms::routing) use prepare_attachment_file_request::A as PrepareAttachmentFileRequest;
+
 mod client_room_transaction_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]

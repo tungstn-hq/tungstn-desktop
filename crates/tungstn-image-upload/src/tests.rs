@@ -220,13 +220,20 @@ fn arot_fixture_parts() -> (&'static [u8], &'static [u8]) {
     jpeg[2..].split_at(2 + length)
 }
 
+fn arot_marker_with_padding(marker: &[u8], padding_len: usize) -> Vec<u8> {
+    assert!(marker.ends_with(&[0; 6]));
+    let mut resized = marker[..marker.len() - 6].to_vec();
+    resized.resize(resized.len() + padding_len, 0);
+    let length = (resized.len() - 2) as u16;
+    resized[2..4].copy_from_slice(&length.to_be_bytes());
+    resized
+}
+
 #[tokio::test]
 async fn verified_arot_table_survives_jpeg_metadata_removal() {
     let (marker, rest) = arot_fixture_parts();
-    for trim_padding in [0, 6] {
-        let mut marker = marker[..marker.len() - trim_padding].to_vec();
-        let length = (marker.len() - 2) as u16;
-        marker[2..4].copy_from_slice(&length.to_be_bytes());
+    for padding_len in [0, 6, 14, 64] {
+        let marker = arot_marker_with_padding(marker, padding_len);
         let jpeg = [b"\xff\xd8".as_slice(), &marker, rest].concat();
         let prepared = prepare(jpeg, "image/jpeg", Some(engine()))
             .await
@@ -255,6 +262,14 @@ fn arot_requires_one_table_matching_every_restart_of_a_single_scan() {
         wrong[index] ^= 1;
         reject(&[soi, &wrong, rest]);
     }
+    let padded_14 = arot_marker_with_padding(marker, 14);
+    for index in [padded_14.len() - 14, padded_14.len() - 1] {
+        let mut wrong = padded_14.clone();
+        wrong[index] ^= 1;
+        reject(&[soi, &wrong, rest]);
+    }
+    let over_padded = arot_marker_with_padding(marker, 65);
+    reject(&[soi, &over_padded, rest]);
     reject(&[soi, marker, marker, rest]);
     let (before_eoi, eoi) = rest.split_at(rest.len() - 2);
     reject(&[soi, before_eoi, marker, eoi]);

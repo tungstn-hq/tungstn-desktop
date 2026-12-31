@@ -21,15 +21,16 @@ export function ImageUploadErrorBanner({
   return (
     <div
       role="alert"
-      className={`flex flex-wrap items-center justify-between gap-2 ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 ${className}`}
     >
       <span className="wrap-anywhere">{error}</span>
       {canSendAnyway && onSendAnyway && (
         <Button
           type="button"
-          variant="destructive-outline"
-          size="sm"
+          variant="link"
+          size="inline"
           disabled={disabled}
+          className="shrink-0 font-medium text-destructive"
           onClick={onSendAnyway}
         >
           {t("uploads.images.sendAnyway", { defaultValue: "Send anyway" })}

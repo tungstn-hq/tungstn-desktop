@@ -49,6 +49,8 @@ pub const ENGINE_VERSION: &str = "0.28.9";
 const MAX_ACTIVE_JOBS: usize = 2;
 const MAX_ADMITTED_JOBS: usize = 16;
 
+pub struct PreparationAdmission(tokio::sync::OwnedSemaphorePermit);
+
 pub(crate) struct PreparationLimiter {
     jobs: Arc<Semaphore>,
     admission: Arc<Semaphore>,
@@ -68,22 +70,46 @@ impl PreparationLimiter {
         declared_mime: &str,
         executable: Option<PathBuf>,
     ) -> Result<PreparedMedia> {
+        self.prepare_cancellable_with_admission(bytes, declared_mime, executable, None)
+            .await
+    }
+
+    pub(crate) async fn prepare_cancellable_with_admission(
+        &self,
+        bytes: Vec<u8>,
+        declared_mime: &str,
+        executable: Option<PathBuf>,
+        admission: Option<tokio::sync::OwnedSemaphorePermit>,
+    ) -> Result<PreparedMedia> {
         if let Ok(token) = UPLOAD_CANCELLATION.try_with(Clone::clone) {
             tokio::select! {
                 biased;
                 _ = token.cancelled() => Err(PreparationError::Cancelled),
-                result = self.prepare(bytes, declared_mime, executable) => result,
+                result = self.prepare_with_admission(bytes, declared_mime, executable, admission) => result,
             }
         } else {
-            self.prepare(bytes, declared_mime, executable).await
+            self.prepare_with_admission(bytes, declared_mime, executable, admission)
+                .await
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn prepare(
         &self,
         bytes: Vec<u8>,
         declared_mime: &str,
         executable: Option<PathBuf>,
+    ) -> Result<PreparedMedia> {
+        self.prepare_with_admission(bytes, declared_mime, executable, None)
+            .await
+    }
+
+    async fn prepare_with_admission(
+        &self,
+        bytes: Vec<u8>,
+        declared_mime: &str,
+        executable: Option<PathBuf>,
+        admission: Option<tokio::sync::OwnedSemaphorePermit>,
     ) -> Result<PreparedMedia> {
         let format = container::detect(&bytes, declared_mime)?;
         let Some(format) = format else {
@@ -108,9 +134,12 @@ impl PreparationLimiter {
         }
         // Bound queued buffers as well as active native processes. Dropping a queued
         // future releases admission; dropping an active future signals its worker.
-        let admission = Arc::clone(&self.admission)
-            .try_acquire_owned()
-            .map_err(|_| PreparationError::Busy)?;
+        let admission = match admission {
+            Some(permit) => permit,
+            None => Arc::clone(&self.admission)
+                .try_acquire_owned()
+                .map_err(|_| PreparationError::Busy)?,
+        };
         let permit = Arc::clone(&self.jobs)
             .acquire_owned()
             .await
@@ -228,6 +257,41 @@ pub async fn prepare_image_upload(bytes: Vec<u8>, declared_mime: &str) -> Result
     global_limiter()
         .prepare_cancellable(bytes, declared_mime, None)
         .await
+}
+
+/// Reserves a slot in the global image-preparation admission limiter before
+/// reading up to `MAX_IMAGE_BYTES` from disk into memory.
+pub fn acquire_preparation_admission() -> Result<PreparationAdmission> {
+    Arc::clone(&global_limiter().admission)
+        .try_acquire_owned()
+        .map(PreparationAdmission)
+        .map_err(|_| PreparationError::Busy)
+}
+
+/// Prepare an attachment upload according to an explicit metadata policy,
+/// consuming a pre-acquired [`PreparationAdmission`] permit.
+pub async fn prepare_image_upload_admitted(
+    bytes: Vec<u8>,
+    declared_mime: &str,
+    policy: ImageMetadataPolicy,
+    admission: PreparationAdmission,
+) -> Result<PreparedMedia> {
+    match policy {
+        ImageMetadataPolicy::Strip => {
+            global_limiter()
+                .prepare_cancellable_with_admission(bytes, declared_mime, None, Some(admission.0))
+                .await
+        }
+        ImageMetadataPolicy::SkipStripping => {
+            drop(admission);
+            Ok(PreparedMedia {
+                bytes,
+                mime_type: declared_mime.to_owned(),
+                disposition: Disposition::Skipped,
+                metadata_removal: None,
+            })
+        }
+    }
 }
 
 /// Prepare an attachment upload according to an explicit metadata policy.

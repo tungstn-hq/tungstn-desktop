@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 312);
+    assert_eq!(declared.len(), 313);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -88,6 +88,7 @@ fn command_ids_preserve_the_public_and_private_contract() {
         PRIVATE_COMMAND_IDS,
         &[
             "upload_attachment_file",
+            "prepare_attachment_file",
             "upload_power_level_tag_icon_file",
             "set_room_avatar_file",
             "create_room_emoticon_pack_file",

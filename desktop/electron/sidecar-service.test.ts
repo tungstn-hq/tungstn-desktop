@@ -79,6 +79,11 @@ describe("SidecarService", () => {
     service.cancelAttachmentUpload("removed");
     expect(JSON.parse(child.stdin.read().toString())).toEqual({ cancel_upload: request.id });
     expect(await failed).toMatchObject({ code: "ImagePreparationCancelled" });
+    const prepFailed = service.invoke("prepare_attachment_file", { uploadId: "prep-1" }).catch((error: unknown) => error);
+    const prepRequest = JSON.parse(child.stdin.read().toString());
+    service.cancelAttachmentUpload("prep-1");
+    expect(JSON.parse(child.stdin.read().toString())).toEqual({ cancel_upload: prepRequest.id });
+    expect(await prepFailed).toMatchObject({ code: "ImagePreparationCancelled" });
     child.stdout.write(`${JSON.stringify({ id: otherRequest.id, type: "response", ok: "uploaded" })}\n`);
     expect(await otherResult).toBe("uploaded");
     service.setQuitting();

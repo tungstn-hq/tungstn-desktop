@@ -351,4 +351,164 @@ describe("upload file IPC", () => {
       warnSpy.mockRestore();
     }
   });
+
+  it("retains picker grants across local preparation success/error and cleans up failed dropped grants", async () => {
+    const selected = path.join(root, "prep.jpeg");
+    await writeFile(selected, "jpeg-bytes");
+    picker.mockResolvedValueOnce({ canceled: false, filePaths: [selected] });
+    const [grant] = await transfer("pick", { purpose: "attachment" });
+
+    // Picker grant survives prepare error AND prepare success, then is consumed by upload.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      sidecarInvoke.mockRejectedValueOnce({ kind: "Other", code: "ImageUnsupported", message: "Unsupported" });
+      await expect(api.prepareAttachmentFile!({
+        grantId: grant.grantId,
+        file: new File(["jpeg-bytes"], "prep.jpeg", { type: "image/jpeg" }),
+        mimeType: "image/jpeg",
+      })).rejects.toMatchObject({ code: "ImageUnsupported" });
+
+      sidecarInvoke.mockResolvedValueOnce({
+        mime_type: "image/jpeg",
+        size: 10,
+        metadata_removal: { removed_count: 1, details: "Exif.Image.Make: Test", truncated: false, retained_count: 0, retained_details: "", retained_truncated: false },
+      });
+      const prepared = await api.prepareAttachmentFile!({
+        grantId: grant.grantId,
+        file: new File(["jpeg-bytes"], "prep.jpeg", { type: "image/jpeg" }),
+        mimeType: "image/jpeg",
+      });
+      expect(prepared).toMatchObject({ mime_type: "image/jpeg", size: 10 });
+      expect(prepared?.grantId).toBeUndefined();
+
+      sidecarInvoke.mockImplementationOnce(async (_command, request) => ({
+        filename: "prep.jpeg",
+        size: (await readFile(request.path)).length,
+      }));
+      expect(await api.uploadAttachmentFile!({
+        ...upload,
+        grantId: grant.grantId,
+        filename: "prep.jpeg",
+        mimeType: "image/jpeg",
+        file: new File(["jpeg-bytes"], "prep.jpeg", { type: "image/jpeg" }),
+      })).toEqual({ filename: "prep.jpeg", size: 10 });
+      expect(await readdir(path.join(root, "image-preparation", "desktop-uploads"))).toEqual([]);
+
+      // Dropped file: failed prepare discards the temporary grant immediately.
+      sidecarInvoke.mockRejectedValueOnce({ kind: "Other", code: "ImageUnsupported", message: "Unsupported" });
+      await expect(api.prepareAttachmentFile!({
+        file: new File(["bad-img"], "bad.jpeg", { type: "image/jpeg" }),
+        mimeType: "image/jpeg",
+      })).rejects.toMatchObject({ code: "ImageUnsupported" });
+      expect(await readdir(path.join(root, "image-preparation", "desktop-uploads"))).toEqual([]);
+
+      // Dropped file: successful prepare returns grantId and retains grant for upload reuse.
+      sidecarInvoke.mockResolvedValueOnce({
+        mime_type: "image/jpeg",
+        size: 7,
+        metadata_removal: { removed_count: 1, details: "Exif.Image.Artist: Me", truncated: false, retained_count: 0, retained_details: "", retained_truncated: false },
+      });
+      const droppedFile = new File(["ok-jpeg"], "ok.jpeg", { type: "image/jpeg" });
+      const droppedPrepared = await api.prepareAttachmentFile!({
+        file: droppedFile,
+        mimeType: "image/jpeg",
+      });
+      expect(droppedPrepared?.grantId).toEqual(expect.any(String));
+
+      sidecarInvoke.mockImplementationOnce(async (_command, request) => ({
+        filename: "ok.jpeg",
+        size: (await readFile(request.path)).length,
+      }));
+      expect(await api.uploadAttachmentFile!({
+        ...upload,
+        grantId: droppedPrepared?.grantId,
+        filename: "ok.jpeg",
+        mimeType: "image/jpeg",
+        file: droppedFile,
+      })).toEqual({ filename: "ok.jpeg", size: 7 });
+      expect(await readdir(path.join(root, "image-preparation", "desktop-uploads"))).toEqual([]);
+
+      // Abort right after stageUploadFile finishes must not invoke prepare_attachment_file and must clean up grant.
+      sidecarInvoke.mockClear();
+      const slowDropped = new File(["abort-me"], "abort.jpeg", { type: "image/jpeg" });
+      const origInvoke = invoke.getMockImplementation();
+      invoke.mockImplementation(async (channel, ...args) => {
+        const res = await handlers.get(channel)(sender, ...args);
+        if (channel === "upload-file-transfer" && args[0] === "append") {
+          void api.cancelAttachmentUpload!("abort-prep-1");
+        }
+        return res;
+      });
+      try {
+        await expect(api.prepareAttachmentFile!({
+          file: slowDropped,
+          mimeType: "image/jpeg",
+          uploadId: "abort-prep-1",
+        })).rejects.toThrow();
+      } finally {
+        if (origInvoke) invoke.mockImplementation(origInvoke);
+      }
+      expect(sidecarInvoke).not.toHaveBeenCalled();
+      expect(await readdir(path.join(root, "image-preparation", "desktop-uploads"))).toEqual([]);
+
+      // Reject untrusted sender, cross-sender grants, wrong-purpose grants, invalid uploadId/retainOnError, and pre-withFile dropped errors.
+      const origHandle = handlers.get("prepare-attachment-file");
+      expect(origHandle).toBeTypeOf("function");
+
+      const savedCancel = handlers.get("cancel-attachment-upload");
+      const savedUpload = handlers.get("upload-attachment-file");
+      const savedPrepare = handlers.get("prepare-attachment-file");
+      registerAttachmentUploadIpc({
+        isDev: false,
+        isTrustedIpcSender: () => false,
+        sidecarInvoke,
+        cancelAttachmentUpload: vi.fn(),
+      });
+      const untrustedPrepare = handlers.get("prepare-attachment-file");
+      handlers.set("cancel-attachment-upload", savedCancel);
+      handlers.set("upload-attachment-file", savedUpload);
+      handlers.set("prepare-attachment-file", savedPrepare);
+      await expect(
+        untrustedPrepare(sender, {
+          grantId: "11111111-1111-4111-8111-111111111111",
+          mimeType: "image/jpeg",
+        }),
+      ).rejects.toThrow("Blocked IPC call from untrusted sender");
+
+      const crossSenderGrant = await transfer("begin", { purpose: "attachment", size: 0 });
+      const crossSenderRes = await origHandle({ sender: { id: 999 } }, {
+        grantId: crossSenderGrant,
+        mimeType: "image/jpeg",
+      });
+      expect(crossSenderRes).toMatchObject({ __coreInvokeError: true });
+      await transfer("discard", { grantId: crossSenderGrant });
+
+      const wrongPurposeGrant = await transfer("begin", { purpose: "avatar", size: 0 });
+      const wrongPurposeRes = await origHandle(sender, {
+        grantId: wrongPurposeGrant,
+        mimeType: "image/jpeg",
+      });
+      expect(wrongPurposeRes).toMatchObject({ __coreInvokeError: true });
+
+      for (const badArgs of [
+        { grantId: "11111111-1111-4111-8111-111111111111", mimeType: "image/jpeg", retainOnError: "yes" },
+        { grantId: "11111111-1111-4111-8111-111111111111", mimeType: "image/jpeg", uploadId: "" },
+        { grantId: "11111111-1111-4111-8111-111111111111", mimeType: "image/jpeg", uploadId: "a".repeat(129) },
+        { grantId: "11111111-1111-4111-8111-111111111111", mimeType: "image/jpeg", uploadId: 42 },
+      ]) {
+        const res = await origHandle(sender, badArgs);
+        expect(res).toMatchObject({ __coreInvokeError: true });
+      }
+      expect(sidecarInvoke).not.toHaveBeenCalled();
+
+      // Pre-withFile failure on a dropped file (e.g. empty mimeType) must still discard the freshly staged grant.
+      await expect(api.prepareAttachmentFile!({
+        file: new File(["bytes"], "empty-mime.jpeg", { type: "image/jpeg" }),
+        mimeType: "",
+      })).rejects.toThrow("Invalid attachment file request");
+      expect(await readdir(path.join(root, "image-preparation", "desktop-uploads"))).toEqual([]);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

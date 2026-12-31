@@ -4,9 +4,11 @@ import { discardUploadGrant } from "@/core/platform/upload-files";
 import {
     canPreviewImage,
     revokePendingAttachment,
+    shouldPrepareAttachmentLocally,
     type AttachmentUploadProgressState,
     type PendingAttachment,
 } from "../composer-attachments";
+import type { PreparedAttachmentPreview } from "@/core/bridge/rooms";
 import {
     attachmentErrorSummary,
     failedUploadAttachmentError,
@@ -22,6 +24,13 @@ interface UseComposerAttachmentsArgs {
     editorRef: RefObject<ComposerEditorHandle | null>;
     closePickers: () => void;
     getMediaUploadConfig: () => Promise<MediaUploadConfig>;
+    prepareAttachment?: (
+        file: File,
+        signal?: AbortSignal,
+        options?: {
+            onProgress?: (progress: AttachmentUploadProgressState) => void;
+        },
+    ) => Promise<PreparedAttachmentPreview | null>;
     uploadAttachment: (
         file: File,
         signal?: AbortSignal,
@@ -69,6 +78,22 @@ interface UseComposerAttachmentsResult {
     handleAttachmentInputChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }
 
+const MAX_CONCURRENT_PREPARATIONS = 2;
+
+const CLEAR_ERROR_FIELDS = {
+    canSendWithoutMetadata: false,
+    error: null,
+    errorCode: null,
+    errorLabel: null,
+    errorStage: null,
+} as const;
+
+interface QueuedPreparation {
+    attachment: PendingAttachment;
+    generation: number;
+    resolve: (prepared: boolean) => void;
+}
+
 function isBlockingAttachmentError(attachment: PendingAttachment): boolean {
     if (attachment.status !== "error") return false;
     return attachment.errorCode === "too_large"
@@ -82,6 +107,7 @@ export function useComposerAttachments({
     editorRef,
     closePickers,
     getMediaUploadConfig,
+    prepareAttachment,
     uploadAttachment,
     sendUploadedAttachment,
     onClearReply,
@@ -97,7 +123,10 @@ export function useComposerAttachments({
     const uploadControllersRef = useRef(new Map<string, AbortController>());
     const inFlightRetryIdsRef = useRef(new Set<string>());
     const removedAttachmentIdsRef = useRef(new Set<string>());
-    const sendingBatchRef = useRef(false);
+    const sendingBatchIdsRef = useRef(new Set<string>());
+    const activePrepareCountRef = useRef(0);
+    const prepareQueueRef = useRef<QueuedPreparation[]>([]);
+    const drainPrepareQueueRef = useRef<() => void>(() => {});
 
     const focusEditorSoon = useCallback(() => {
         requestAnimationFrame(() => {
@@ -123,26 +152,34 @@ export function useComposerAttachments({
 
     const getPendingAttachments = useCallback(() => pendingAttachmentsRef.current, []);
 
+    const clearPrepareQueue = useCallback(() => {
+        const queued = prepareQueueRef.current;
+        prepareQueueRef.current = [];
+        queued.forEach((entry) => entry.resolve(false));
+    }, []);
+
     useEffect(() => () => {
         uploadGenerationRef.current += 1;
+        clearPrepareQueue();
         uploadControllersRef.current.forEach((controller) => controller.abort());
         uploadControllersRef.current.clear();
         inFlightRetryIdsRef.current.clear();
-        sendingBatchRef.current = false;
+        sendingBatchIdsRef.current.clear();
         pendingAttachmentsRef.current.forEach((attachment) => {
             revokePendingAttachment(attachment);
             discardUploadGrant(attachment.file);
         });
         pendingAttachmentsRef.current = [];
-    }, []);
+    }, [clearPrepareQueue]);
 
     useEffect(() => {
         uploadGenerationRef.current += 1;
+        clearPrepareQueue();
         uploadControllersRef.current.forEach((controller) => controller.abort());
         uploadControllersRef.current.clear();
         inFlightRetryIdsRef.current.clear();
         removedAttachmentIdsRef.current.clear();
-        sendingBatchRef.current = false;
+        sendingBatchIdsRef.current.clear();
         const previous = pendingAttachmentsRef.current;
         previous.forEach((attachment) => {
             revokePendingAttachment(attachment);
@@ -151,7 +188,173 @@ export function useComposerAttachments({
         pendingAttachmentsRef.current = [];
         setPendingAttachments([]);
         setAttachmentError(null);
-    }, [clientId, roomId]);
+    }, [clearPrepareQueue, clientId, roomId]);
+
+    const runPreparedAttachment = useCallback(async (
+        attachment: PendingAttachment,
+        generation: number,
+    ): Promise<boolean> => {
+        if (!prepareAttachment) return false;
+        if (
+            uploadGenerationRef.current !== generation
+            || removedAttachmentIdsRef.current.has(attachment.id)
+            || sendingBatchIdsRef.current.has(attachment.id)
+            || uploadControllersRef.current.has(attachment.id)
+        ) {
+            return false;
+        }
+        const live = pendingAttachmentsRef.current.find((item) => item.id === attachment.id);
+        if (!live || live.status !== "preparing") {
+            return false;
+        }
+        const controller = new AbortController();
+        uploadControllersRef.current.set(attachment.id, controller);
+        const handleProgress = (progress: AttachmentUploadProgressState) => {
+            if (
+                controller.signal.aborted
+                || uploadGenerationRef.current !== generation
+                || removedAttachmentIdsRef.current.has(attachment.id)
+            ) {
+                return;
+            }
+            updatePendingAttachments((current) => current.map((item) => (
+                item.id === attachment.id && item.status === "preparing"
+                    ? { ...item, progress }
+                    : item
+            )));
+        };
+        try {
+            const prepared = await prepareAttachment(attachment.file, controller.signal, {
+                onProgress: handleProgress,
+            });
+            if (
+                controller.signal.aborted
+                || uploadGenerationRef.current !== generation
+                || removedAttachmentIdsRef.current.has(attachment.id)
+            ) {
+                discardUploadGrant(attachment.file);
+                return false;
+            }
+            updatePendingAttachments(
+                (current) => current.map((item) => (
+                    item.id === attachment.id && item.status === "preparing"
+                        ? {
+                            ...item,
+                            ...CLEAR_ERROR_FIELDS,
+                            metadataStrippingSkipped: false,
+                            prepared: prepared ?? null,
+                            progress: null,
+                            status: "selected" as const,
+                            uploaded: null,
+                        }
+                        : item
+                )),
+                { syncErrorSummary: true },
+            );
+            return prepared !== null;
+        } catch (error) {
+            if (
+                controller.signal.aborted
+                || uploadGenerationRef.current !== generation
+                || removedAttachmentIdsRef.current.has(attachment.id)
+            ) {
+                discardUploadGrant(attachment.file);
+                return false;
+            }
+            console.error("Failed to prepare attachment", error);
+            const details = failedUploadAttachmentError(error, t, "prepare");
+            updatePendingAttachments(
+                (current) => current.map((item) => (
+                    item.id === attachment.id && item.status === "preparing"
+                        ? {
+                            ...item,
+                            canSendWithoutMetadata: Boolean(details.canSendWithoutMetadata),
+                            error: details.message,
+                            errorCode: details.code,
+                            errorLabel: details.label,
+                            errorStage: "prepare" as const,
+                            metadataStrippingSkipped: false,
+                            prepared: null,
+                            progress: null,
+                            status: "error" as const,
+                            uploaded: null,
+                        }
+                        : item
+                )),
+                { syncErrorSummary: true },
+            );
+            return false;
+        } finally {
+            if (uploadControllersRef.current.get(attachment.id) === controller) {
+                uploadControllersRef.current.delete(attachment.id);
+            }
+        }
+    }, [prepareAttachment, t, updatePendingAttachments]);
+
+    const drainPrepareQueue = useCallback(() => {
+        while (
+            activePrepareCountRef.current < MAX_CONCURRENT_PREPARATIONS
+            && prepareQueueRef.current.length > 0
+        ) {
+            const next = prepareQueueRef.current.shift()!;
+            activePrepareCountRef.current += 1;
+            void runPreparedAttachment(next.attachment, next.generation)
+                .then(next.resolve)
+                .finally(() => {
+                    activePrepareCountRef.current = Math.max(0, activePrepareCountRef.current - 1);
+                    drainPrepareQueueRef.current();
+                });
+        }
+    }, [runPreparedAttachment]);
+
+    useEffect(() => {
+        drainPrepareQueueRef.current = drainPrepareQueue;
+    }, [drainPrepareQueue]);
+
+    const preparePendingAttachment = useCallback(async (
+        attachment: PendingAttachment,
+        generation: number,
+    ): Promise<boolean> => {
+        if (!prepareAttachment) return false;
+        if (uploadGenerationRef.current !== generation || removedAttachmentIdsRef.current.has(attachment.id)) {
+            return false;
+        }
+        const shouldPrepare = await shouldPrepareAttachmentLocally(attachment.file);
+        if (
+            !shouldPrepare
+            || uploadGenerationRef.current !== generation
+            || removedAttachmentIdsRef.current.has(attachment.id)
+            || sendingBatchIdsRef.current.has(attachment.id)
+            || uploadControllersRef.current.has(attachment.id)
+            || prepareQueueRef.current.some((entry) => entry.attachment.id === attachment.id)
+        ) {
+            return false;
+        }
+        const live = pendingAttachmentsRef.current.find((item) => item.id === attachment.id);
+        if (!live || (live.status !== "selected" && !(live.status === "error" && live.errorStage === "prepare"))) {
+            return false;
+        }
+        updatePendingAttachments(
+            (current) => current.map((item) => (
+                item.id === attachment.id
+                    ? {
+                        ...item,
+                        ...CLEAR_ERROR_FIELDS,
+                        metadataStrippingSkipped: false,
+                        prepared: null,
+                        progress: { phase: "preparing" as const, bytesSent: 0, totalBytes: item.file.size },
+                        status: "preparing" as const,
+                        uploaded: null,
+                    }
+                    : item
+            )),
+            { syncErrorSummary: true },
+        );
+        return await new Promise<boolean>((resolve) => {
+            prepareQueueRef.current.push({ attachment, generation, resolve });
+            drainPrepareQueue();
+        });
+    }, [drainPrepareQueue, prepareAttachment, updatePendingAttachments]);
 
     const uploadPendingAttachment = useCallback(async (
         attachment: PendingAttachment,
@@ -167,17 +370,7 @@ export function useComposerAttachments({
         updatePendingAttachments(
             (current) => current.map((item) => (
                 item.id === attachment.id
-                    ? {
-                        ...item,
-                        canSendWithoutMetadata: false,
-                        error: null,
-                        errorCode: null,
-                        errorLabel: null,
-                        metadataStrippingSkipped: false,
-                        progress: null,
-                        status: "uploading" as const,
-                        uploaded: null,
-                    }
+                    ? { ...item, ...CLEAR_ERROR_FIELDS, metadataStrippingSkipped: false, progress: null, status: "uploading" as const, uploaded: null }
                     : item
             )),
             { syncErrorSummary: true },
@@ -211,17 +404,7 @@ export function useComposerAttachments({
             updatePendingAttachments(
                 (current) => current.map((item) => (
                     item.id === attachment.id
-                        ? {
-                            ...item,
-                            canSendWithoutMetadata: false,
-                            error: null,
-                            errorCode: null,
-                            errorLabel: null,
-                            metadataStrippingSkipped: skipMetadataStripping,
-                            progress: null,
-                            status: "uploaded" as const,
-                            uploaded,
-                        }
+                        ? { ...item, ...CLEAR_ERROR_FIELDS, metadataStrippingSkipped: skipMetadataStripping, progress: null, status: "uploaded" as const, uploaded }
                         : item
                 )),
                 { syncErrorSummary: true },
@@ -249,6 +432,7 @@ export function useComposerAttachments({
                             error: details.message,
                             errorCode: details.code,
                             errorLabel: details.label,
+                            errorStage: "upload" as const,
                             metadataStrippingSkipped: false,
                             progress: null,
                             status: "error" as const,
@@ -308,13 +492,24 @@ export function useComposerAttachments({
                 { syncErrorSummary: true },
             );
             focusEditorSoon();
+            for (const attachment of nextAttachments) {
+                if (attachment.status === "selected") {
+                    void preparePendingAttachment(attachment, generation);
+                }
+            }
         })();
-    }, [closePickers, focusEditorSoon, loadMediaUploadConfig, t, updatePendingAttachments]);
+    }, [closePickers, focusEditorSoon, loadMediaUploadConfig, preparePendingAttachment, t, updatePendingAttachments]);
 
     const removePendingAttachment = useCallback((id: string) => {
         if (isSendingAttachment) return;
         removedAttachmentIdsRef.current.add(id);
         inFlightRetryIdsRef.current.delete(id);
+        const remainingQueue: QueuedPreparation[] = [];
+        for (const entry of prepareQueueRef.current) {
+            if (entry.attachment.id === id) entry.resolve(false);
+            else remainingQueue.push(entry);
+        }
+        prepareQueueRef.current = remainingQueue;
         uploadControllersRef.current.get(id)?.abort();
         const existing = pendingAttachmentsRef.current.find((item) => item.id === id);
         if (existing) {
@@ -335,7 +530,29 @@ export function useComposerAttachments({
         if (isSendingAttachment) return false;
         if (inFlightRetryIdsRef.current.has(id) || uploadControllersRef.current.has(id)) return false;
         const attachment = pendingAttachmentsRef.current.find((item) => item.id === id);
-        if (!attachment || attachment.status === "uploading") return false;
+        if (!attachment || attachment.status === "uploading" || attachment.status === "preparing") return false;
+
+        if (attachment.errorStage === "prepare") {
+            if (options?.skipMetadataStripping) {
+                updatePendingAttachments(
+                    (current) => current.map((item) => (
+                        item.id === id
+                            ? { ...item, ...CLEAR_ERROR_FIELDS, metadataStrippingSkipped: true, prepared: null, progress: null, status: "selected" as const, uploaded: null }
+                            : item
+                    )),
+                    { syncErrorSummary: true },
+                );
+                return false;
+            }
+            inFlightRetryIdsRef.current.add(id);
+            const generation = uploadGenerationRef.current;
+            try {
+                await preparePendingAttachment(attachment, generation);
+                return false;
+            } finally {
+                inFlightRetryIdsRef.current.delete(id);
+            }
+        }
 
         inFlightRetryIdsRef.current.add(id);
         const generation = uploadGenerationRef.current;
@@ -374,7 +591,7 @@ export function useComposerAttachments({
         } finally {
             inFlightRetryIdsRef.current.delete(id);
         }
-    }, [isSendingAttachment, loadMediaUploadConfig, t, updatePendingAttachments, uploadPendingAttachment]);
+    }, [isSendingAttachment, loadMediaUploadConfig, preparePendingAttachment, t, updatePendingAttachments, uploadPendingAttachment]);
 
     const retryPendingAttachmentUpload = useCallback(
         (id: string) => startPendingAttachmentRetry(id),
@@ -412,22 +629,43 @@ export function useComposerAttachments({
         attachments: PendingAttachment[],
         options: SendPendingAttachmentOptions,
     ) => {
-        if (attachments.length === 0 || isSendingAttachment || sendingBatchRef.current) return false;
+        if (attachments.length === 0 || isSendingAttachment || sendingBatchIdsRef.current.size > 0) return false;
         if (attachments.some(isBlockingAttachmentError)) return false;
+        const targetIds = new Set(attachments.map((item) => item.id));
+        const liveTargetsBefore = pendingAttachmentsRef.current.filter(
+            (item) => targetIds.has(item.id) && !removedAttachmentIdsRef.current.has(item.id),
+        );
+        if (
+            liveTargetsBefore.length === 0
+            || liveTargetsBefore.some(
+                (item) => isBlockingAttachmentError(item) || item.status === "preparing" || item.status === "uploading",
+            )
+        ) {
+            return false;
+        }
 
-        sendingBatchRef.current = true;
+        targetIds.forEach((id) => sendingBatchIdsRef.current.add(id));
         const generation = uploadGenerationRef.current;
         try {
-            const needsUpload = attachments.filter(
+            const needsUpload = liveTargetsBefore.filter(
                 (attachment) => attachment.status !== "uploaded" || !attachment.uploaded,
             );
             if (needsUpload.length > 0) {
                 const uploadConfig = await loadMediaUploadConfig();
                 if (uploadGenerationRef.current !== generation) return false;
 
+                const liveNeedsUpload = pendingAttachmentsRef.current.filter(
+                    (item) => targetIds.has(item.id)
+                        && !removedAttachmentIdsRef.current.has(item.id)
+                        && (item.status !== "uploaded" || !item.uploaded),
+                );
+                if (liveNeedsUpload.some((item) => item.status === "preparing" || item.status === "uploading")) {
+                    return false;
+                }
+
                 let hasOversized = false;
                 const oversizedById = new Map<string, ReturnType<typeof oversizedAttachmentError>>();
-                for (const attachment of needsUpload) {
+                for (const attachment of liveNeedsUpload) {
                     const tooLargeError = uploadConfig
                         ? oversizedAttachmentError(attachment.file, uploadConfig, t)
                         : null;
@@ -460,12 +698,15 @@ export function useComposerAttachments({
                 }
 
                 await Promise.all(
-                    needsUpload.map((attachment) => uploadPendingAttachment(attachment, generation)),
+                    liveNeedsUpload.map((attachment) => uploadPendingAttachment(
+                        attachment,
+                        generation,
+                        attachment.metadataStrippingSkipped ? { skipMetadataStripping: true } : undefined,
+                    )),
                 );
                 if (uploadGenerationRef.current !== generation) return false;
             }
 
-            const targetIds = new Set(attachments.map((item) => item.id));
             const remaining = pendingAttachmentsRef.current.filter(
                 (item) => targetIds.has(item.id) && !removedAttachmentIdsRef.current.has(item.id),
             );
@@ -532,7 +773,7 @@ export function useComposerAttachments({
                 focusEditorSoon();
             }
         } finally {
-            sendingBatchRef.current = false;
+            targetIds.forEach((id) => sendingBatchIdsRef.current.delete(id));
         }
     }, [
         focusEditorSoon,
@@ -554,9 +795,15 @@ export function useComposerAttachments({
     }, [addPendingAttachmentFiles]);
 
     const isUploadingAttachment = isSendingAttachment
-        || pendingAttachments.some((attachment) => attachment.status === "uploading");
+        || pendingAttachments.some(
+            (attachment) => attachment.status === "preparing" || attachment.status === "uploading",
+        );
     const arePendingAttachmentsReady = pendingAttachments.length > 0
-        && pendingAttachments.every((attachment) => !isBlockingAttachmentError(attachment) && attachment.status !== "uploading");
+        && pendingAttachments.every((attachment) => (
+            !isBlockingAttachmentError(attachment)
+            && attachment.status !== "preparing"
+            && attachment.status !== "uploading"
+        ));
     const hasAttachmentUploadFailures = pendingAttachments.some((attachment) => attachment.status === "error");
     const hasBlockingAttachmentFailures = pendingAttachments.some(isBlockingAttachmentError);
     const hasMetadataBypassableFailures = pendingAttachments.some(

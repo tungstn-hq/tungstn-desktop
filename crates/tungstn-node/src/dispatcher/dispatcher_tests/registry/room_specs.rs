@@ -23,6 +23,7 @@ pub(super) const EXPECTED: &[CommandSpec] = &[
     public("upload_attachment"),
     public("send_uploaded_attachment"),
     private("upload_attachment_file"),
+    private("prepare_attachment_file"),
     public("retry_local_message"),
     public("discard_local_message"),
     public("resolve_local_send_failure"),

@@ -229,6 +229,11 @@ pub(super) fn inspect(input: &[u8], clean: bool) -> Result<Container> {
     Err(Error::Invalid)
 }
 
+// Apple pads AROT segments with trailing zero bytes for alignment (observed
+// with 6 or 14 zero bytes); cap accepted zero padding so unexpected trailers
+// fail closed.
+const MAX_AROT_PADDING: usize = 64;
+
 // This observed APP10 layout contains only a count, scan-relative restart
 // offsets and optional zero padding. Other AROT layouts may have other uses.
 fn arot_offsets(data: &[u8]) -> Result<&[[u8; 4]]> {
@@ -241,7 +246,7 @@ fn arot_offsets(data: &[u8]) -> Result<&[[u8; 4]]> {
         return Err(Error::Unsupported);
     }
     let (offsets, padding) = body.split_at(count * 4);
-    if !padding.is_empty() && padding != [0; 6] {
+    if padding.len() > MAX_AROT_PADDING || padding.iter().any(|&byte| byte != 0) {
         return Err(Error::Unsupported);
     }
     Ok(offsets.as_chunks::<4>().0)

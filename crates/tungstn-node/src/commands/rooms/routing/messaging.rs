@@ -48,6 +48,12 @@ crate::command_registry::declare_mixed_commands! {
         response: tungstn_ipc_types::RoomUploadedAttachment,
         handler: Async(handlers::handle_upload_attachment_file)
     },
+    PREPARE_ATTACHMENT_FILE {
+        visibility: Private, id: "prepare_attachment_file",
+        request: requests::PrepareAttachmentFileRequest,
+        response: tungstn_ipc_types::PreparedAttachmentPreview,
+        handler: Async(handlers::handle_prepare_attachment_file)
+    },
     RETRY_LOCAL_MESSAGE {
         visibility: Public, id: "retry_local_message",
         request: requests::ClientRoomTransactionRequest, response: (),

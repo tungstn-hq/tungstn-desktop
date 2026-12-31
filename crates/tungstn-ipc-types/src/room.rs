@@ -291,6 +291,18 @@ pub struct RoomAttachmentUpload {
     pub data: Vec<u8>,
 }
 
+/// Result of locally preparing (stripping metadata from) a staged attachment
+/// before Matrix upload so the user can review removed/retained metadata.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PreparedAttachmentPreview {
+    pub mime_type: String,
+    pub size: u64,
+    /// Sensitive, local-only information for the pending attachment preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub metadata_removal: Option<ImageMetadataRemoval>,
+}
+
 /// Attachment media that has already been uploaded and can be sent as a room message.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RoomUploadedAttachment {

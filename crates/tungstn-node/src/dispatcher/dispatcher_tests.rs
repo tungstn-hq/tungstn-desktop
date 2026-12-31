@@ -355,3 +355,102 @@ async fn preference_dispatch_persists_repeated_identical_writes_and_events() {
     drop(reopened);
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+#[tokio::test]
+async fn prepare_attachment_file_strips_image_metadata_and_preserves_source_file() {
+    let (state, data_dir) = test_state("prepare-attachment-file");
+    let uploads_root = data_dir.join("desktop-uploads");
+
+    let jpeg_fixture = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tungstn-image-upload/tests/fixtures/arot-restarts.jpeg"),
+    )
+    .expect("read arot-restarts.jpeg fixture");
+    let jpeg_job = uploads_root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&jpeg_job).expect("create jpeg job dir");
+    let jpeg_source = jpeg_job.join("source");
+    std::fs::write(&jpeg_source, &jpeg_fixture).expect("write jpeg source");
+
+    let jpeg_result = dispatch(
+        &state,
+        "prepare_attachment_file",
+        json!({
+            "path": jpeg_source.to_string_lossy(),
+            "mimeType": "image/jpeg",
+            "uploadId": "prep-jpeg-1",
+        }),
+    )
+    .await
+    .expect("JPEG local preparation should succeed");
+    let preview: tungstn_ipc_types::PreparedAttachmentPreview =
+        serde_json::from_value(jpeg_result).expect("deserialize PreparedAttachmentPreview");
+    assert_eq!(preview.mime_type, "image/jpeg");
+    assert!(preview.size > 0);
+    let report = preview
+        .metadata_removal
+        .expect("JPEG preparation should return a metadata removal report");
+    assert!(report.removed_count > 0);
+    assert!(report.retained_details.contains("JPEG.AROT"));
+    assert_eq!(
+        std::fs::read(&jpeg_source).expect("source remains readable"),
+        jpeg_fixture,
+        "local preparation must not modify the staged source file"
+    );
+
+    let text_job = uploads_root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&text_job).expect("create text job dir");
+    let text_source = text_job.join("source");
+    std::fs::write(&text_source, b"plain text attachment").expect("write text source");
+    let text_result = dispatch(
+        &state,
+        "prepare_attachment_file",
+        json!({
+            "path": text_source.to_string_lossy(),
+            "mimeType": "text/plain",
+        }),
+    )
+    .await
+    .expect("non-image preparation should succeed without stripping");
+    let text_preview: tungstn_ipc_types::PreparedAttachmentPreview =
+        serde_json::from_value(text_result).expect("deserialize non-image preview");
+    assert_eq!(text_preview.mime_type, "text/plain");
+    assert_eq!(text_preview.size, 21);
+    assert!(text_preview.metadata_removal.is_none());
+
+    let unsupported_job = uploads_root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&unsupported_job).expect("create unsupported job dir");
+    let unsupported_source = unsupported_job.join("source");
+    std::fs::write(
+        &unsupported_source,
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+    )
+    .expect("write svg source");
+    let unsupported_err = dispatch(
+        &state,
+        "prepare_attachment_file",
+        json!({
+            "path": unsupported_source.to_string_lossy(),
+            "mimeType": "image/svg+xml",
+        }),
+    )
+    .await
+    .expect_err("unsupported image should fail closed");
+    assert_eq!(
+        unsupported_err.code,
+        Some(tungstn_ipc_types::CommandErrorCode::ImageUnsupported)
+    );
+
+    let bad_path = dispatch(
+        &state,
+        "prepare_attachment_file",
+        json!({
+            "path": data_dir.join("outside.jpeg").to_string_lossy(),
+            "mimeType": "image/jpeg",
+        }),
+    )
+    .await
+    .expect_err("path outside staged desktop-uploads must fail");
+    assert!(matches!(bad_path.kind, ErrorKind::InvalidArguments));
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}

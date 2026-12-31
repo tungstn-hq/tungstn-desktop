@@ -463,6 +463,48 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("upload-file-transfer", "discard", { grantId });
   },
 
+  async prepareAttachmentFile(options) {
+    const controller = new AbortController();
+    if (options.uploadId) preparingUploads.set(options.uploadId, controller);
+    try {
+      const hasExternalGrant = typeof options.grantId === "string" && options.grantId.length > 0;
+      const grantId = hasExternalGrant
+        ? options.grantId
+        : await stageUploadFile(options.file, "attachment", controller.signal, options.uploadId);
+      try {
+        if (controller.signal.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        const result = await ipcRenderer.invoke("prepare-attachment-file", {
+          grantId,
+          mimeType: options.mimeType,
+          uploadId: options.uploadId,
+          ...(hasExternalGrant ? { retainOnError: true } : {}),
+        });
+        if (isCoreInvokeErrorPayload(result)) throw result.error ?? new Error(result.message);
+        if (controller.signal.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        if (!result || typeof result !== "object") {
+          if (!hasExternalGrant) {
+            await ipcRenderer.invoke("upload-file-transfer", "discard", { grantId }).catch(() => {});
+          }
+          return null;
+        }
+        return hasExternalGrant ? result : { ...result, grantId };
+      } catch (error) {
+        if (!hasExternalGrant) {
+          await ipcRenderer.invoke("upload-file-transfer", "discard", { grantId }).catch(() => {});
+        }
+        throw error;
+      }
+    } finally {
+      if (options.uploadId && preparingUploads.get(options.uploadId) === controller) {
+        preparingUploads.delete(options.uploadId);
+      }
+    }
+  },
+
   async uploadAttachmentFile(options) {
     const controller = new AbortController();
     if (options.uploadId) preparingUploads.set(options.uploadId, controller);
@@ -485,7 +527,9 @@ const api: ElectronAPI = {
       if (isCoreInvokeErrorPayload(result)) throw result.error ?? new Error(result.message);
       return result && typeof result === "object" ? result : null;
     } finally {
-      if (options.uploadId) preparingUploads.delete(options.uploadId);
+      if (options.uploadId && preparingUploads.get(options.uploadId) === controller) {
+        preparingUploads.delete(options.uploadId);
+      }
     }
   },
 

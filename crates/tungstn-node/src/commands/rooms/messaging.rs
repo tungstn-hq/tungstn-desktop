@@ -2,7 +2,9 @@
 
 use base64::{Engine as _, engine::general_purpose};
 use tungstn_core::timeline_manager::TimelineMessageEdit;
-use tungstn_ipc_types::{CommandErrorCode, RoomAttachmentUpload, RoomUploadedAttachment};
+use tungstn_ipc_types::{
+    CommandErrorCode, PreparedAttachmentPreview, RoomAttachmentUpload, RoomUploadedAttachment,
+};
 
 use crate::commands::error_projection::{log_command_error, log_command_warn, map_command_error};
 use crate::commands::helpers::with_visible_non_space_room_handle;
@@ -284,6 +286,111 @@ pub(super) async fn upload_attachment_file(
     .await
 }
 
+pub(super) async fn prepare_attachment_file(
+    state: &AppState,
+    path: String,
+    mime_type: String,
+    upload_id: Option<String>,
+) -> Result<PreparedAttachmentPreview> {
+    use std::io::SeekFrom;
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    if tungstn_core::image_upload::current_upload_cancellation_token()
+        .as_ref()
+        .is_some_and(tungstn_core::image_upload::CancellationToken::is_cancelled)
+    {
+        return Err(map_prepare_attachment_error(
+            tungstn_core::error::CoreError::ImagePreparation(
+                tungstn_core::image_upload::PreparationError::Cancelled,
+            ),
+        ));
+    }
+
+    let (mut file, _temp_dir) =
+        crate::commands::staged_upload::open_attachment(state, &path).await?;
+    let size = file
+        .metadata()
+        .await
+        .map_err(|_| CommandError::invalid_arguments("Staged upload file is unavailable"))?
+        .len();
+    let mut prefix = vec![0u8; size.min(4096) as usize];
+    file.read_exact(&mut prefix)
+        .await
+        .map_err(|_| CommandError::invalid_arguments("Staged upload file is unavailable"))?;
+    file.seek(SeekFrom::Start(0))
+        .await
+        .map_err(|_| CommandError::invalid_arguments("Staged upload file is unavailable"))?;
+
+    let needs_preparation =
+        tungstn_core::image_upload::inspect_prefix_for_preparation(&prefix, &mime_type, size)
+            .map_err(|error| map_prepare_attachment_error(error.into()))?;
+
+    if !needs_preparation {
+        return Ok(PreparedAttachmentPreview {
+            mime_type,
+            size,
+            metadata_removal: None,
+        });
+    }
+
+    if size > tungstn_core::image_upload::MAX_IMAGE_BYTES as u64 {
+        return Err(map_prepare_attachment_error(
+            tungstn_core::image_upload::PreparationError::TooLarge.into(),
+        ));
+    }
+
+    let admission = tungstn_core::image_upload::acquire_preparation_admission()
+        .map_err(|error| map_prepare_attachment_error(error.into()))?;
+
+    if let Some(upload_id) = upload_id.filter(|id| !id.is_empty() && id.len() <= 128) {
+        state.app.events().emit(
+            tungstn_ipc_types::events::AppEvent::AttachmentUploadProgress {
+                progress: tungstn_ipc_types::events::AttachmentUploadProgress {
+                    upload_id,
+                    phase: tungstn_ipc_types::events::AttachmentUploadPhase::Preparing,
+                    bytes_sent: 0,
+                    total_bytes: size,
+                },
+            },
+        );
+    }
+
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(size.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| CommandError::invalid_arguments("Staged upload file is unavailable"))?;
+    if bytes.len() as u64 != size {
+        return Err(map_prepare_attachment_error(
+            tungstn_core::error::CoreError::msg("Attachment file changed during preparation"),
+        ));
+    }
+
+    let prepared = tungstn_core::image_upload::prepare_image_upload_admitted(
+        bytes,
+        &mime_type,
+        tungstn_core::image_upload::ImageMetadataPolicy::Strip,
+        admission,
+    )
+    .await
+    .map_err(|error| map_prepare_attachment_error(error.into()))?;
+
+    Ok(PreparedAttachmentPreview {
+        mime_type: prepared.mime_type,
+        size: prepared.bytes.len() as u64,
+        metadata_removal: prepared.metadata_removal.map(|report| {
+            tungstn_ipc_types::room::ImageMetadataRemoval {
+                removed_count: report.removed_count,
+                details: report.details,
+                truncated: report.truncated,
+                retained_count: report.retained_count,
+                retained_details: report.retained_details,
+                retained_truncated: report.retained_truncated,
+            }
+        }),
+    })
+}
+
 fn attachment_filename(filename: String) -> String {
     let filename = filename.trim();
     if !filename.is_empty() {
@@ -371,6 +478,13 @@ fn map_upload_attachment_error(error: tungstn_core::error::CoreError) -> Command
     if !matches!(command_error.code, Some(CommandErrorCode::MatrixTooLarge)) {
         command_error.message = "Failed to upload attachment".to_string();
     }
+    command_error
+}
+
+fn map_prepare_attachment_error(error: tungstn_core::error::CoreError) -> CommandError {
+    log_command_error("Failed to prepare attachment", &error);
+    let mut command_error = project_core_error(error);
+    command_error.message = "Failed to prepare attachment".to_string();
     command_error
 }
 

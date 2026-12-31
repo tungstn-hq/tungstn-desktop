@@ -29,6 +29,7 @@ describe("IPC allowlists", () => {
   it("accepts known IPC invoke channels", () => {
     expect(isKnownIpcInvokeChannel("core-invoke")).toBe(true);
     expect(isKnownIpcInvokeChannel("upload-attachment-file")).toBe(true);
+    expect(isKnownIpcInvokeChannel("prepare-attachment-file")).toBe(true);
     expect(isKnownIpcInvokeChannel("upload-emoticon-file")).toBe(true);
     expect(isKnownIpcInvokeChannel("upload-power-level-tag-icon-file")).toBe(true);
     expect(isKnownIpcInvokeChannel("save-avatar-image")).toBe(true);
@@ -63,6 +64,7 @@ describe("IPC allowlists", () => {
     expect(() => assertAllowedCoreCommandId("read_cached_soundboard_audio")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("set_space_banner_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("upload_power_level_tag_icon_file")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("prepare_attachment_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("create_room_emoticon_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("create_account_emoticon_file")).toThrow("Unknown core command");
   });

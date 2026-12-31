@@ -6,17 +6,21 @@ import { checkThreadSubmission, getMediaUploadConfig, sendThreadFile } from "@/c
 import {
   canPreviewImage,
   revokePendingAttachment,
+  shouldPrepareAttachmentLocally,
   type AttachmentUploadProgressState,
   type PendingAttachment,
 } from "../components/composer/composer-attachments";
-import { uploadComposerAttachment } from "../components/composer/composer-send-attachment";
+import {
+  prepareComposerAttachment,
+  uploadComposerAttachment,
+} from "../components/composer/composer-send-attachment";
 import {
   failedUploadAttachmentError, oversizedAttachmentError, type AttachmentErrorDetails,
 } from "../components/composer/composer-attachment-errors";
 import { resolveMediaUploadConfig } from "./media-upload-config-cache";
 
 type ThreadFileView = TimelineView & { scope: { kind: "thread"; root_event_id: string } };
-type Phase = "preview" | "uploading" | "submitting" | "unknown" | "checking" | "failed";
+type Phase = "preparing" | "preview" | "uploading" | "submitting" | "unknown" | "checking" | "failed";
 
 export interface ThreadFile {
   view: ThreadFileView;
@@ -47,7 +51,12 @@ function replace(original: ThreadFile, next?: ThreadFile) {
   return true;
 }
 
-export function selectThreadFile({ clientId, roomId, scope }: ThreadFileView, file: File, replyTo: string | null) {
+export function selectThreadFile(
+  { clientId, roomId, scope }: ThreadFileView,
+  file: File,
+  replyTo: string | null,
+  t?: TFunction,
+) {
   const view: ThreadFileView = { clientId, roomId, scope: { ...scope } };
   const key = threadFileKey(view);
   if (useThreadFiles.getState().files[key]) {
@@ -65,9 +74,13 @@ export function selectThreadFile({ clientId, roomId, scope }: ThreadFileView, fi
     errorLabel: null,
     error: null,
   };
+  const created: ThreadFile = { view, replyTo, attachment, phase: "preview", submissionId: id };
   useThreadFiles.setState(({ files }) => ({
-    files: { ...files, [key]: { view, replyTo, attachment, phase: "preview", submissionId: id } },
+    files: { ...files, [key]: created },
   }));
+  if (t) {
+    void prepareThreadFileItem(created, t);
+  }
 }
 
 export function clearThreadFilePreview(item: ThreadFile) {
@@ -92,7 +105,7 @@ export function clearAccountThreadFiles(clientId: string) {
 function fail(
   item: ThreadFile,
   error: AttachmentErrorDetails,
-  options?: { skipMetadataStripping?: boolean },
+  options?: { skipMetadataStripping?: boolean; stage?: "prepare" | "upload" | "send" },
 ) {
   replace(item, {
     ...item,
@@ -102,13 +115,137 @@ function fail(
       ...item.attachment,
       canSendWithoutMetadata: !options?.skipMetadataStripping && Boolean(error.canSendWithoutMetadata),
       metadataStrippingSkipped: false,
+      prepared: null,
       progress: null,
       status: "error",
       error: error.message,
       errorCode: error.code,
       errorLabel: error.label,
+      errorStage: options?.stage ?? "upload",
     },
   });
+}
+
+export async function prepareThreadFileItem(item: ThreadFile, t: TFunction) {
+  if (item.phase !== "preview" && item.phase !== "failed") return;
+  if (item.attachment.errorCode === "too_large") return;
+  const key = threadFileKey(item.view);
+  const shouldPrepare = await shouldPrepareAttachmentLocally(item.attachment.file);
+  if (!shouldPrepare) return;
+  const latestStart = useThreadFiles.getState().files[key];
+  if (!latestStart || latestStart.submissionId !== item.submissionId || latestStart.phase !== item.phase) return;
+
+  const controller = new AbortController();
+  const pending: ThreadFile = {
+    ...latestStart,
+    phase: "preparing",
+    controller,
+    attachment: {
+      ...latestStart.attachment,
+      canSendWithoutMetadata: false,
+      metadataStrippingSkipped: false,
+      prepared: null,
+      progress: {
+        phase: "preparing",
+        bytesSent: 0,
+        totalBytes: latestStart.attachment.file.size,
+      },
+      status: "preparing",
+      error: null,
+      errorLabel: null,
+      errorCode: null,
+      errorStage: null,
+    },
+  };
+  if (!replace(latestStart, pending)) return;
+
+  const handleProgress = (progress: AttachmentUploadProgressState) => {
+    if (controller.signal.aborted) return;
+    const latest = useThreadFiles.getState().files[key];
+    if (!latest || latest.submissionId !== pending.submissionId || latest.phase !== "preparing") return;
+    replace(latest, {
+      ...latest,
+      attachment: { ...latest.attachment, progress },
+    });
+  };
+
+  try {
+    const prepared = await prepareComposerAttachment({
+      file: pending.attachment.file,
+      signal: controller.signal,
+      onProgress: handleProgress,
+    });
+    if (controller.signal.aborted) {
+      discardUploadGrant(pending.attachment.file);
+      return;
+    }
+    const latestAfter = useThreadFiles.getState().files[key];
+    if (!latestAfter || latestAfter.submissionId !== pending.submissionId || latestAfter.phase !== "preparing") {
+      discardUploadGrant(pending.attachment.file);
+      return;
+    }
+    replace(latestAfter, {
+      ...latestAfter,
+      phase: "preview",
+      controller: undefined,
+      attachment: {
+        ...latestAfter.attachment,
+        canSendWithoutMetadata: false,
+        metadataStrippingSkipped: false,
+        prepared: prepared ?? null,
+        progress: null,
+        status: "selected",
+        error: null,
+        errorLabel: null,
+        errorCode: null,
+        errorStage: null,
+      },
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      discardUploadGrant(pending.attachment.file);
+      return;
+    }
+    const latestOnError = useThreadFiles.getState().files[key];
+    if (!latestOnError || latestOnError.submissionId !== pending.submissionId || latestOnError.phase !== "preparing") {
+      discardUploadGrant(pending.attachment.file);
+      return;
+    }
+    const details = failedUploadAttachmentError(error, t, "prepare");
+    fail(latestOnError, details, { stage: "prepare" });
+  }
+}
+
+export function retryThreadFileItem(item: ThreadFile, t: TFunction) {
+  if (item.attachment.errorStage === "prepare") {
+    void prepareThreadFileItem(item, t);
+    return;
+  }
+  void sendThreadFileItem(item, t);
+}
+
+export function allowThreadFileWithoutMetadata(item: ThreadFile, t: TFunction) {
+  if (item.attachment.errorStage === "prepare") {
+    replace(item, {
+      ...item,
+      phase: "preview",
+      controller: undefined,
+      attachment: {
+        ...item.attachment,
+        canSendWithoutMetadata: false,
+        metadataStrippingSkipped: true,
+        prepared: null,
+        progress: null,
+        status: "selected",
+        error: null,
+        errorCode: null,
+        errorLabel: null,
+        errorStage: null,
+      },
+    });
+    return;
+  }
+  void sendThreadFileItem(item, t, { skipMetadataStripping: true });
 }
 
 export async function checkThreadFile(item: ThreadFile, t: TFunction) {
@@ -124,7 +261,7 @@ export async function checkThreadFile(item: ThreadFile, t: TFunction) {
     if (replace(checking, retry)) fail(retry, {
       code: "send_failed", label: t("timeline.thread.fileNotSent", { defaultValue: "File not sent" }),
       message: t("timeline.thread.fileSendFailed", { defaultValue: "Couldn’t send this file to its original thread. Retry sending it here or remove it." }),
-    });
+    }, { stage: "send" });
   } else {
     replace(checking, { ...checking, phase: "unknown" });
   }
@@ -137,7 +274,8 @@ export async function sendThreadFileItem(
 ) {
   if (item.phase !== "preview" && item.phase !== "failed") return;
   if (item.attachment.errorCode === "too_large") return;
-  const skipMetadataStripping = options?.skipMetadataStripping === true;
+  const skipMetadataStripping = options?.skipMetadataStripping === true
+    || item.attachment.metadataStrippingSkipped === true;
   let uploaded = item.attachment.uploaded;
   let current = item;
   if (!uploaded) {
@@ -150,12 +288,13 @@ export async function sendThreadFileItem(
       attachment: {
         ...item.attachment,
         canSendWithoutMetadata: false,
-        metadataStrippingSkipped: false,
+        metadataStrippingSkipped: skipMetadataStripping,
         progress: null,
         status: "uploading",
         error: null,
         errorLabel: null,
         errorCode: null,
+        errorStage: null,
       },
     };
     if (!replace(item, pending)) return;
