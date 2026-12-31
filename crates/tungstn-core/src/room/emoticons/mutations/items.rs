@@ -1,3 +1,4 @@
+use matrix_sdk::ruma::events::StateEventType;
 use serde_json::{Map, Value, json};
 
 use crate::emoticons::{
@@ -6,18 +7,20 @@ use crate::emoticons::{
 };
 use crate::error::Result;
 use crate::image_upload::ImageMetadataPolicy;
-use crate::room::ROOM_IMAGE_PACK_EVENT_TYPE;
+use crate::room::{ROOM_IMAGE_PACK_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPES};
 
 use super::super::state::{
-    get_emoticon_state, get_room_pack_content, next_pack_state_key, room_image_pack_state_events,
+    get_emoticon_state, get_room_pack_content, get_room_pack_contents_for_key, next_pack_state_key,
+    preferred_create_pack_event_type, resolve_winning_live_pack_from_copies,
+    room_image_pack_state_events,
 };
 use super::{
     RoomEmoticons, delete_emoticon_metadata, send_state_event_raw, upsert_emoticon_metadata,
     upsert_emoticon_repair,
 };
 use support::{
-    delete_emoticon_content, insert_emoticon_content, new_meta, repair_for_upload,
-    update_emoticon_content, upload_emoticon_media,
+    EmoticonImageInfo, delete_emoticon_content, insert_emoticon_content, new_meta,
+    repair_for_upload, update_emoticon_content, upload_emoticon_media,
 };
 
 mod support;
@@ -63,14 +66,12 @@ pub async fn create_emoticon_pack_with_policy(
         None => None,
     };
 
-    let content = apply_pack_content(Map::new(), name, usage, avatar_url);
-    send_state_event_raw(
-        handle,
-        ROOM_IMAGE_PACK_EVENT_TYPE,
-        &state_key,
-        Value::Object(content),
-    )
-    .await
+    let event_type = preferred_create_pack_event_type(handle).await;
+    let mut content = apply_pack_content(Map::new(), name, usage, avatar_url);
+    content
+        .entry("images".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    send_state_event_raw(handle, event_type, &state_key, Value::Object(content)).await
 }
 
 pub async fn update_emoticon_pack(
@@ -116,27 +117,71 @@ pub async fn update_emoticon_pack_with_policy(
         None => None,
     };
 
+    let mut content = apply_pack_content(existing.content, name, usage, avatar_url);
+    if existing.event_type == ROOM_IMAGE_PACK_EVENT_TYPE {
+        content
+            .entry("images".to_string())
+            .or_insert_with(|| Value::Object(Map::new()));
+    }
+
     send_state_event_raw(
         handle,
         &existing.event_type,
         state_key,
-        Value::Object(apply_pack_content(
-            existing.content,
-            name,
-            usage,
-            avatar_url,
-        )),
+        Value::Object(content),
     )
     .await
 }
 
 pub async fn delete_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> Result<()> {
-    let event_type = get_room_pack_content(handle, state_key)
-        .await?
-        .map(|existing| existing.event_type)
-        .unwrap_or_else(|| ROOM_IMAGE_PACK_EVENT_TYPE.to_string());
+    let copies = get_room_pack_contents_for_key(handle, state_key).await?;
+    let power_levels = handle.room.power_levels_or_default().await;
+    let own_user_id = handle.room.own_user_id();
+    let can_send = |event_type: &str| {
+        power_levels.user_can_send_state(own_user_id, StateEventType::from(event_type))
+    };
 
-    send_state_event_raw(handle, &event_type, state_key, json!({})).await
+    let winning_live = resolve_winning_live_pack_from_copies(&copies)
+        .or_else(|| copies.iter().find(|copy| !copy.content.is_empty()));
+
+    let Some(winner) = winning_live else {
+        let target_event_type = copies
+            .iter()
+            .map(|copy| copy.event_type.as_str())
+            .find(|event_type| can_send(event_type))
+            .or_else(|| {
+                ROOM_IMAGE_PACK_EVENT_TYPES
+                    .iter()
+                    .copied()
+                    .find(|event_type| can_send(event_type))
+            })
+            .unwrap_or(ROOM_IMAGE_PACK_EVENT_TYPE);
+        return send_state_event_raw(handle, target_event_type, state_key, json!({})).await;
+    };
+
+    send_state_event_raw(handle, &winner.event_type, state_key, json!({})).await?;
+
+    for copy in &copies {
+        if copy.content.is_empty() || copy.event_type == winner.event_type {
+            continue;
+        }
+        if !can_send(&copy.event_type) {
+            continue;
+        }
+        if let Err(error) =
+            send_state_event_raw(handle, &copy.event_type, state_key, json!({})).await
+        {
+            tracing::warn!(
+                room_id = %handle.room_id(),
+                state_key,
+                event_type = %copy.event_type,
+                error = %error,
+                "Failed to tombstone shadowed image pack copy during pack deletion"
+            );
+        }
+    }
+
+    Ok(())
 }
 
 pub async fn create_emoticon(
@@ -169,28 +214,27 @@ pub async fn create_emoticon_with_policy(
     metadata_policy: ImageMetadataPolicy,
 ) -> Result<()> {
     ensure_emoticon_size(data.len())?;
-    let event_type = get_room_pack_content(handle, state_key)
-        .await?
-        .map(|existing| existing.event_type)
-        .unwrap_or_else(|| ROOM_IMAGE_PACK_EVENT_TYPE.to_string());
-    let content = get_room_pack_content(handle, state_key)
-        .await?
-        .map(|existing| existing.content)
-        .ok_or_else(|| anyhow::anyhow!("Emoticon pack not found"))?;
+    let Some(existing) = get_room_pack_content(handle, state_key).await? else {
+        return Err(crate::error::CoreError::msg(
+            "Emoticon pack not found".to_string(),
+        ));
+    };
 
     let prepared = prepare_emoticon_image(data, &mime_type, metadata_policy).await?;
+    let image_info = EmoticonImageInfo::from_prepared(&prepared);
     let url = upload_emoticon_media(handle, &prepared).await?;
     let (data, mime_type) = prepared.into_parts();
     send_state_event_raw(
         handle,
-        &event_type,
+        &existing.event_type,
         state_key,
         Value::Object(insert_emoticon_content(
-            content,
+            existing.content,
             shortcode,
             usage,
             url.clone(),
-            &event_type,
+            Some(&image_info),
+            &existing.event_type,
         )),
     )
     .await?;
@@ -256,6 +300,7 @@ pub async fn update_emoticon_with_policy(
         }
         None => None,
     };
+    let image_info = prepared.as_ref().map(EmoticonImageInfo::from_prepared);
     let url = match prepared.as_ref() {
         Some(prepared) => Some(upload_emoticon_media(handle, prepared).await?),
         None => None,
@@ -272,6 +317,7 @@ pub async fn update_emoticon_with_policy(
             shortcode,
             usage,
             url.clone(),
+            image_info.as_ref(),
             &existing.event_type,
         )?),
     )

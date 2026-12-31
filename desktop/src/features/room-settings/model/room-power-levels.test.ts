@@ -53,6 +53,10 @@ describe("room power levels model", () => {
     expect(hasInvalidPowerLevelDraft(draft)).toBe(true);
   });
 
+  it("includes m.room.image_pack in common room power level events", () => {
+    expect(commonRoomPowerLevelEvents).toContain("m.room.image_pack");
+  });
+
   it("includes org.matrix.msc3401.call.member in common room power level events", () => {
     expect(commonRoomPowerLevelEvents).toContain("org.matrix.msc3401.call.member");
   });

@@ -54,8 +54,23 @@ pub(crate) use self::settings::local_soundboard_policy;
 pub use self::soundboard::{AddSoundboardSoundInput, RoomSoundboard, UpdateSoundboardSoundInput};
 pub(crate) use self::summary::local_push_rule_state_with_settings;
 
-pub(crate) const ROOM_IMAGE_PACK_EVENT_TYPE: &str = "m.image_pack";
+pub(crate) const ROOM_IMAGE_PACK_EVENT_TYPE: &str = "m.room.image_pack";
+pub(crate) const LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE: &str = "m.image_pack";
 pub(crate) const LEGACY_ROOM_EMOTES_EVENT_TYPE: &str = "im.ponies.room_emotes";
+pub(crate) const ROOM_IMAGE_PACK_EVENT_TYPES: [&str; 3] = [
+    ROOM_IMAGE_PACK_EVENT_TYPE,
+    LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+    LEGACY_ROOM_EMOTES_EVENT_TYPE,
+];
+
+pub(crate) fn room_image_pack_event_precedence(event_type: &str) -> Option<u8> {
+    match event_type {
+        ROOM_IMAGE_PACK_EVENT_TYPE => Some(3),
+        LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE => Some(2),
+        LEGACY_ROOM_EMOTES_EVENT_TYPE => Some(1),
+        _ => None,
+    }
+}
 pub(crate) const MATRIX_BRIDGE_EVENT_TYPE: &str = "m.bridge";
 pub(crate) const HALF_SHOT_BRIDGE_EVENT_TYPE: &str = "uk.half-shot.bridge";
 pub(crate) const TUNGSTN_EMOJI_META_EVENT_TYPE: &str = "com.tungstn.emoji.meta";

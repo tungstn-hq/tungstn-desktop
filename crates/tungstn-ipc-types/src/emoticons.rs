@@ -117,7 +117,8 @@ pub struct Emoticon {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RoomEmoticonState {
-    /// `true` if the local user can write `m.image_pack` / definition sidecars.
+    /// `true` if the local user can write `m.room.image_pack` (or legacy room
+    /// image pack event types) / definition sidecars.
     pub can_edit: bool,
     /// `true` if the local user can write repair location sidecars
     /// (`com.tungstn.emoji.repair`).  May be `true` even when `can_edit` is

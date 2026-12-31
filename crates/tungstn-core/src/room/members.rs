@@ -21,7 +21,7 @@ use crate::error::Result;
 use crate::matrix_ops::{room_members_via_ops, room_permissions_via_ops};
 use crate::models::member::{MemberInfo, MemberPresence, MemberRole};
 use crate::models::permissions::Permissions;
-use crate::room::{LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE, RoomMembership};
+use crate::room::{ROOM_IMAGE_PACK_EVENT_TYPES, RoomMembership};
 
 /// Focused room membership and power-level API.
 ///
@@ -187,10 +187,9 @@ pub(crate) fn permissions_from_power_levels(
         can_pin_events: power_levels.user_can_send_state(user_id, StateEventType::RoomPinnedEvents),
         can_redact_own: power_levels.user_can_redact_own_event(user_id),
         can_redact_others: power_levels.user_can_redact_event_of_other(user_id),
-        can_edit_emoticons: power_levels
-            .user_can_send_state(user_id, StateEventType::from(ROOM_IMAGE_PACK_EVENT_TYPE))
-            || power_levels
-                .user_can_send_state(user_id, StateEventType::from(LEGACY_ROOM_EMOTES_EVENT_TYPE)),
+        can_edit_emoticons: ROOM_IMAGE_PACK_EVENT_TYPES.iter().any(|event_type| {
+            power_levels.user_can_send_state(user_id, StateEventType::from(*event_type))
+        }),
         can_edit_children: power_levels.user_can_send_state(user_id, StateEventType::SpaceChild),
         can_upgrade_room: power_levels.user_can_send_state(user_id, StateEventType::RoomTombstone),
         can_join_voice: power_levels.user_can_send_state(user_id, StateEventType::CallMember),
@@ -420,5 +419,42 @@ mod tests {
             .insert(TimelineEventType::CallMember, int!(100));
         assert!(permissions_from_power_levels(&v12_levels, &creator, false).can_join_voice);
         assert!(!permissions_from_power_levels(&v12_levels, &member, false).can_join_voice);
+    }
+
+    #[test]
+    fn can_edit_emoticons_accepts_any_of_the_three_room_image_pack_event_types() {
+        use crate::room::{
+            LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE, LEGACY_ROOM_EMOTES_EVENT_TYPE,
+            ROOM_IMAGE_PACK_EVENT_TYPE,
+        };
+        use matrix_sdk::ruma::events::TimelineEventType;
+
+        let member = owned_user_id!("@member:example.org");
+        let base_levels = || {
+            let mut levels =
+                RoomPowerLevels::new(RoomPowerLevelsSource::None, &AuthorizationRules::V11, []);
+            levels.state_default = int!(50);
+            levels.users.insert(member.clone(), int!(10));
+            levels
+        };
+
+        // None permitted when all inherit state_default (50) > user PL (10).
+        assert!(!permissions_from_power_levels(&base_levels(), &member, false).can_edit_emoticons);
+
+        // Permitting any single event type enables `can_edit_emoticons`.
+        for allowed_type in [
+            ROOM_IMAGE_PACK_EVENT_TYPE,
+            LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+            LEGACY_ROOM_EMOTES_EVENT_TYPE,
+        ] {
+            let mut levels = base_levels();
+            levels
+                .events
+                .insert(TimelineEventType::from(allowed_type), int!(10));
+            assert!(
+                permissions_from_power_levels(&levels, &member, false).can_edit_emoticons,
+                "allowing only {allowed_type} must enable can_edit_emoticons"
+            );
+        }
     }
 }

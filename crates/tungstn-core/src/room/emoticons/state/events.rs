@@ -1,30 +1,62 @@
 use std::collections::{HashMap, HashSet};
 
+use matrix_sdk::room::Room as MatrixRoom;
 use matrix_sdk::ruma::api::client::state::get_state_events;
+use matrix_sdk::ruma::events::StateEventType;
 use serde_json::{Map, Value};
 
 use crate::emoticons::{EmoticonUsage, ImagePack, ImagePackImage, content::usage_from_content};
 use crate::error::Result;
 use crate::room::{
-    LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE, TUNGSTN_EMOJI_META_EVENT_TYPE,
+    LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE, LEGACY_ROOM_EMOTES_EVENT_TYPE,
+    ROOM_IMAGE_PACK_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPES, TUNGSTN_EMOJI_META_EVENT_TYPE,
     TUNGSTN_EMOJI_REPAIR_EVENT_TYPE, TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
-    state_event::state_content_objects_for_type,
+    room_image_pack_event_precedence, state_event::state_event_objects_for_type,
 };
 
 use super::super::RoomEmoticons;
+
+/// Maximum allowable clock skew into the future for a higher-ranked tombstone's
+/// `origin_server_ts`. Tombstones timestamped further in the future are treated
+/// as untrusted so a federated homeserver with a spoofed clock cannot permanently
+/// shadow lower-ranked live packs.
+pub(super) const MAX_FUTURE_TOMBSTONE_SKEW_MS: i64 = 5 * 60 * 1000;
+
+fn current_timestamp_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct RoomPackContent {
     pub event_type: String,
     pub state_key: String,
     pub content: Map<String, Value>,
+    pub origin_server_ts: Option<i64>,
+}
+
+impl RoomPackContent {
+    fn from_parsed(event: &ParsedStateEvent) -> Self {
+        Self {
+            event_type: event.event_type.clone(),
+            state_key: event.state_key.clone(),
+            content: event.content.clone(),
+            origin_server_ts: event.origin_server_ts,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct ParsedStateEvent {
-    pub(super) event_type: String,
-    pub(super) state_key: String,
-    pub(super) content: Map<String, Value>,
+pub(crate) struct ParsedStateEvent {
+    pub(crate) event_type: String,
+    pub(crate) state_key: String,
+    pub(crate) content: Map<String, Value>,
+    pub(crate) origin_server_ts: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+struct RankSlot {
+    is_empty: bool,
+    origin_server_ts: Option<i64>,
 }
 
 pub(super) async fn can_edit_emoticons(handle: &RoomEmoticons) -> bool {
@@ -33,50 +65,68 @@ pub(super) async fn can_edit_emoticons(handle: &RoomEmoticons) -> bool {
         return false;
     };
 
-    member.can_send_state(matrix_sdk::ruma::events::StateEventType::from(
-        ROOM_IMAGE_PACK_EVENT_TYPE,
-    )) || member.can_send_state(matrix_sdk::ruma::events::StateEventType::from(
-        LEGACY_ROOM_EMOTES_EVENT_TYPE,
-    ))
+    ROOM_IMAGE_PACK_EVENT_TYPES
+        .iter()
+        .any(|event_type| member.can_send_state(StateEventType::from(*event_type)))
+}
+
+pub(in crate::room::emoticons) async fn preferred_create_pack_event_type(
+    handle: &RoomEmoticons,
+) -> &'static str {
+    let user_id = handle.room.own_user_id();
+    let power_levels = handle.room.power_levels_or_default().await;
+
+    ROOM_IMAGE_PACK_EVENT_TYPES
+        .iter()
+        .copied()
+        .find(|event_type| {
+            power_levels.user_can_send_state(user_id, StateEventType::from(*event_type))
+        })
+        .unwrap_or(ROOM_IMAGE_PACK_EVENT_TYPE)
+}
+
+async fn fetch_server_state_events(
+    room: &MatrixRoom,
+    event_types: &[&str],
+) -> Result<Vec<ParsedStateEvent>> {
+    let event_types_set = event_types.iter().copied().collect::<HashSet<_>>();
+    let response = room
+        .client()
+        .send(get_state_events::v3::Request::new(
+            room.room_id().to_owned(),
+        ))
+        .await?;
+
+    Ok(response
+        .room_state
+        .into_iter()
+        .filter_map(|raw| {
+            let event_type = raw.get_field::<String>("type").ok().flatten()?;
+            if !event_types_set.contains(event_type.as_str()) {
+                return None;
+            }
+            let state_key = raw.get_field::<String>("state_key").ok().flatten()?;
+            let content = raw
+                .get_field::<Map<String, Value>>("content")
+                .ok()
+                .flatten()?;
+            let origin_server_ts = raw.get_field::<i64>("origin_server_ts").ok().flatten();
+            Some(ParsedStateEvent {
+                event_type,
+                state_key,
+                content,
+                origin_server_ts,
+            })
+        })
+        .collect())
 }
 
 async fn relevant_state_events(
     handle: &RoomEmoticons,
     event_types: &[&str],
 ) -> Result<Vec<ParsedStateEvent>> {
-    let event_types_set = event_types.iter().copied().collect::<HashSet<_>>();
-
-    let server_result = handle
-        .room
-        .client()
-        .send(get_state_events::v3::Request::new(
-            handle.room.room_id().to_owned(),
-        ))
-        .await;
-
-    match server_result {
-        Ok(response) => Ok(response
-            .room_state
-            .into_iter()
-            .filter_map(|raw| {
-                let event_type = raw.get_field::<String>("type").ok().flatten()?;
-                if !event_types_set.contains(event_type.as_str()) {
-                    return None;
-                }
-                let state_key = raw.get_field::<String>("state_key").ok().flatten()?;
-                let content = raw
-                    .get_field::<Value>("content")
-                    .ok()
-                    .flatten()?
-                    .as_object()?
-                    .clone();
-                Some(ParsedStateEvent {
-                    event_type,
-                    state_key,
-                    content,
-                })
-            })
-            .collect()),
+    match fetch_server_state_events(&handle.room, event_types).await {
+        Ok(events) => Ok(events),
         Err(error) => {
             tracing::warn!(
                 room_id = %handle.room_id(),
@@ -86,16 +136,13 @@ async fn relevant_state_events(
 
             let mut events = Vec::new();
             for event_type in event_types {
-                let entries = state_content_objects_for_type(&handle.room, event_type).await?;
-                events.extend(
-                    entries
-                        .into_iter()
-                        .map(|(state_key, content)| ParsedStateEvent {
-                            event_type: (*event_type).to_string(),
-                            state_key,
-                            content,
-                        }),
-                );
+                let entries = state_event_objects_for_type(&handle.room, event_type).await?;
+                events.extend(entries.into_iter().map(|entry| ParsedStateEvent {
+                    event_type: (*event_type).to_string(),
+                    state_key: entry.state_key,
+                    content: entry.content,
+                    origin_server_ts: entry.origin_server_ts,
+                }));
             }
             Ok(events)
         }
@@ -108,8 +155,9 @@ pub(super) async fn read_emoticon_state_events(
     relevant_state_events(
         handle,
         &[
-            LEGACY_ROOM_EMOTES_EVENT_TYPE,
             ROOM_IMAGE_PACK_EVENT_TYPE,
+            LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+            LEGACY_ROOM_EMOTES_EVENT_TYPE,
             TUNGSTN_EMOJI_META_EVENT_TYPE,
             TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
             TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
@@ -118,40 +166,182 @@ pub(super) async fn read_emoticon_state_events(
     .await
 }
 
-fn room_pack_contents_from_state_events(state_events: &[ParsedStateEvent]) -> Vec<RoomPackContent> {
-    let mut merged = HashMap::<String, RoomPackContent>::new();
+fn collapse_candidates_by_rank<'a>(
+    candidates: &[&'a ParsedStateEvent],
+) -> [Option<&'a ParsedStateEvent>; 3] {
+    let mut by_rank: [Option<&'a ParsedStateEvent>; 3] = [None, None, None];
 
-    for event in state_events {
-        if !matches!(
-            event.event_type.as_str(),
-            LEGACY_ROOM_EMOTES_EVENT_TYPE | ROOM_IMAGE_PACK_EVENT_TYPE
-        ) {
+    for &event in candidates {
+        let Some(rank) = room_image_pack_event_precedence(&event.event_type) else {
             continue;
-        }
-
-        merged.insert(
-            event.state_key.clone(),
-            RoomPackContent {
-                event_type: event.event_type.clone(),
-                state_key: event.state_key.clone(),
-                content: event.content.clone(),
+        };
+        let slot = &mut by_rank[usize::from(rank - 1)];
+        let should_replace = match slot {
+            None => true,
+            Some(existing) => match (existing.origin_server_ts, event.origin_server_ts) {
+                (Some(existing_ts), Some(candidate_ts)) => candidate_ts >= existing_ts,
+                (None, Some(_)) => true,
+                (Some(_), None) => false,
+                (None, None) => !event.content.is_empty() || existing.content.is_empty(),
             },
-        );
+        };
+        if should_replace {
+            *slot = Some(event);
+        }
     }
 
-    let mut packs = merged.into_values().collect::<Vec<_>>();
+    by_rank
+}
+
+fn trusted_tombstone_ts(origin_server_ts: Option<i64>, now_ms: i64) -> Option<i64> {
+    origin_server_ts.filter(|&ts| ts <= now_ms.saturating_add(MAX_FUTURE_TOMBSTONE_SKEW_MS))
+}
+
+fn is_shadowed_by_higher_tombstone(
+    slots: &[Option<RankSlot>; 3],
+    rank: u8,
+    live_ts: Option<i64>,
+    now_ms: i64,
+) -> bool {
+    let Some(live_ts) = live_ts else {
+        return false;
+    };
+
+    ((rank + 1)..=3).any(|higher_rank| {
+        slots[usize::from(higher_rank - 1)].is_some_and(|higher| {
+            higher.is_empty
+                && trusted_tombstone_ts(higher.origin_server_ts, now_ms)
+                    .is_some_and(|tombstone_ts| tombstone_ts >= live_ts)
+        })
+    })
+}
+
+fn winning_live_rank_index(slots: &[Option<RankSlot>; 3], now_ms: i64) -> Option<usize> {
+    for rank in [3u8, 2, 1] {
+        let index = usize::from(rank - 1);
+        let Some(slot) = slots[index] else {
+            continue;
+        };
+        if !slot.is_empty
+            && !is_shadowed_by_higher_tombstone(slots, rank, slot.origin_server_ts, now_ms)
+        {
+            return Some(index);
+        }
+    }
+
+    None
+}
+
+fn resolve_pack_content_for_candidates_at(
+    candidates: &[&ParsedStateEvent],
+    now_ms: i64,
+) -> Option<RoomPackContent> {
+    let by_rank = collapse_candidates_by_rank(candidates);
+    let slots = by_rank.map(|entry| {
+        entry.map(|event| RankSlot {
+            is_empty: event.content.is_empty(),
+            origin_server_ts: event.origin_server_ts,
+        })
+    });
+
+    if let Some(winner_index) = winning_live_rank_index(&slots, now_ms) {
+        return by_rank[winner_index].map(RoomPackContent::from_parsed);
+    }
+
+    for rank in [3u8, 2, 1] {
+        if let Some(event) = by_rank[usize::from(rank - 1)]
+            && event.content.is_empty()
+        {
+            return Some(RoomPackContent::from_parsed(event));
+        }
+    }
+
+    None
+}
+
+pub(crate) fn resolve_room_pack_content_for_key_at(
+    state_events: &[ParsedStateEvent],
+    state_key: &str,
+    now_ms: i64,
+) -> Option<RoomPackContent> {
+    let candidates = state_events
+        .iter()
+        .filter(|event| {
+            event.state_key == state_key
+                && room_image_pack_event_precedence(&event.event_type).is_some()
+        })
+        .collect::<Vec<_>>();
+
+    resolve_pack_content_for_candidates_at(&candidates, now_ms)
+}
+
+pub(crate) fn resolve_room_pack_content_for_key(
+    state_events: &[ParsedStateEvent],
+    state_key: &str,
+) -> Option<RoomPackContent> {
+    resolve_room_pack_content_for_key_at(state_events, state_key, current_timestamp_ms())
+}
+
+fn resolve_winning_live_pack_from_copies_at(
+    copies: &[RoomPackContent],
+    now_ms: i64,
+) -> Option<&RoomPackContent> {
+    let mut by_rank: [Option<&RoomPackContent>; 3] = [None, None, None];
+    for copy in copies {
+        if let Some(rank) = room_image_pack_event_precedence(&copy.event_type)
+            && by_rank[usize::from(rank - 1)].is_none()
+        {
+            by_rank[usize::from(rank - 1)] = Some(copy);
+        }
+    }
+    let slots = by_rank.map(|entry| {
+        entry.map(|copy| RankSlot {
+            is_empty: copy.content.is_empty(),
+            origin_server_ts: copy.origin_server_ts,
+        })
+    });
+
+    winning_live_rank_index(&slots, now_ms).and_then(|index| by_rank[index])
+}
+
+pub(in crate::room::emoticons) fn resolve_winning_live_pack_from_copies(
+    copies: &[RoomPackContent],
+) -> Option<&RoomPackContent> {
+    resolve_winning_live_pack_from_copies_at(copies, current_timestamp_ms())
+}
+
+fn room_pack_contents_from_state_events_at(
+    state_events: &[ParsedStateEvent],
+    now_ms: i64,
+) -> Vec<RoomPackContent> {
+    let mut grouped = HashMap::<&str, Vec<&ParsedStateEvent>>::new();
+
+    for event in state_events {
+        if room_image_pack_event_precedence(&event.event_type).is_none() {
+            continue;
+        }
+        grouped
+            .entry(event.state_key.as_str())
+            .or_default()
+            .push(event);
+    }
+
+    let mut packs = grouped
+        .into_values()
+        .filter_map(|candidates| resolve_pack_content_for_candidates_at(&candidates, now_ms))
+        .collect::<Vec<_>>();
     packs.sort_by(|left, right| left.state_key.cmp(&right.state_key));
     packs
+}
+
+fn room_pack_contents_from_state_events(state_events: &[ParsedStateEvent]) -> Vec<RoomPackContent> {
+    room_pack_contents_from_state_events_at(state_events, current_timestamp_ms())
 }
 
 pub(in crate::room::emoticons) async fn room_image_pack_state_events(
     handle: &RoomEmoticons,
 ) -> Result<Vec<RoomPackContent>> {
-    let state_events = relevant_state_events(
-        handle,
-        &[LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE],
-    )
-    .await?;
+    let state_events = relevant_state_events(handle, &ROOM_IMAGE_PACK_EVENT_TYPES).await?;
     Ok(room_pack_contents_from_state_events(&state_events))
 }
 
@@ -219,36 +409,32 @@ pub(in crate::room::emoticons) async fn get_room_pack_content(
     handle: &RoomEmoticons,
     state_key: &str,
 ) -> Result<Option<RoomPackContent>> {
-    let mut legacy = None;
+    let state_events = relevant_state_events(handle, &ROOM_IMAGE_PACK_EVENT_TYPES).await?;
+    Ok(resolve_room_pack_content_for_key(&state_events, state_key)
+        .filter(|pack| !pack.content.is_empty()))
+}
 
-    for event in relevant_state_events(
-        handle,
-        &[ROOM_IMAGE_PACK_EVENT_TYPE, LEGACY_ROOM_EMOTES_EVENT_TYPE],
-    )
-    .await?
-    {
-        if event.state_key != state_key {
-            continue;
-        }
+pub(in crate::room::emoticons) async fn get_room_pack_contents_for_key(
+    handle: &RoomEmoticons,
+    state_key: &str,
+) -> Result<Vec<RoomPackContent>> {
+    let state_events = relevant_state_events(handle, &ROOM_IMAGE_PACK_EVENT_TYPES).await?;
+    let matching = state_events
+        .iter()
+        .filter(|event| {
+            event.state_key == state_key
+                && room_image_pack_event_precedence(&event.event_type).is_some()
+        })
+        .collect::<Vec<_>>();
+    let by_rank = collapse_candidates_by_rank(&matching);
 
-        if event.event_type == ROOM_IMAGE_PACK_EVENT_TYPE {
-            return Ok(Some(RoomPackContent {
-                event_type: event.event_type,
-                state_key: event.state_key,
-                content: event.content,
-            }));
-        }
-
-        if event.event_type == LEGACY_ROOM_EMOTES_EVENT_TYPE {
-            legacy = Some(RoomPackContent {
-                event_type: event.event_type,
-                state_key: event.state_key,
-                content: event.content,
-            });
+    let mut copies = Vec::new();
+    for rank in [3u8, 2, 1] {
+        if let Some(event) = by_rank[usize::from(rank - 1)] {
+            copies.push(RoomPackContent::from_parsed(event));
         }
     }
-
-    Ok(legacy)
+    Ok(copies)
 }
 
 pub(in crate::room::emoticons) fn next_pack_state_key(

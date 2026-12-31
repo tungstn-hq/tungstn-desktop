@@ -37,6 +37,29 @@ pub(crate) fn usage_to_value(usage: EmoticonUsage, allow_inherit: bool) -> Optio
     }
 }
 
+pub(crate) fn resolve_room_pack_display_name(
+    pack_display_name: Option<&str>,
+    room_name: Option<&str>,
+    state_key: &str,
+) -> String {
+    pack_display_name
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| room_name.filter(|value| !value.trim().is_empty()))
+        .or_else(|| (!state_key.trim().is_empty()).then_some(state_key))
+        .unwrap_or("Room Emotes")
+        .to_string()
+}
+
+pub(crate) fn resolve_room_pack_avatar_url(
+    pack_avatar_url: Option<&str>,
+    room_avatar_url: Option<&str>,
+) -> Option<String> {
+    pack_avatar_url
+        .and_then(crate::media::validated_mxc)
+        .or_else(|| room_avatar_url.and_then(crate::media::validated_mxc))
+        .map(str::to_owned)
+}
+
 pub(crate) fn apply_pack_content(
     mut content: Map<String, Value>,
     name: &str,
@@ -62,7 +85,10 @@ pub(crate) fn apply_pack_content(
 mod tests {
     use serde_json::json;
 
-    use super::{apply_pack_content, object_field, usage_from_content, usage_to_value};
+    use super::{
+        apply_pack_content, object_field, resolve_room_pack_avatar_url,
+        resolve_room_pack_display_name, usage_from_content, usage_to_value,
+    };
     use crate::emoticons::EmoticonUsage;
 
     #[test]
@@ -117,5 +143,58 @@ mod tests {
         assert_eq!(updated["pack"]["usage"], json!(["emoticon"]));
         assert_eq!(updated["pack"]["avatar_url"], "mxc://avatar");
         assert!(updated.get("images").is_some());
+    }
+
+    #[test]
+    fn room_pack_display_name_and_avatar_fallbacks_follow_v119_order() {
+        assert_eq!(
+            resolve_room_pack_display_name(Some("Pack Name"), Some("Room Name"), "key"),
+            "Pack Name"
+        );
+        assert_eq!(
+            resolve_room_pack_display_name(None, Some("Room Name"), ""),
+            "Room Name"
+        );
+        assert_eq!(
+            resolve_room_pack_display_name(Some("   "), Some("Room Name"), "key"),
+            "Room Name"
+        );
+        assert_eq!(
+            resolve_room_pack_display_name(None, None, "custom_key"),
+            "custom_key"
+        );
+        assert_eq!(
+            resolve_room_pack_display_name(None, Some("   "), ""),
+            "Room Emotes"
+        );
+        assert_eq!(
+            resolve_room_pack_display_name(None, None, ""),
+            "Room Emotes"
+        );
+
+        assert_eq!(
+            resolve_room_pack_avatar_url(
+                Some("mxc://example.org/pack"),
+                Some("mxc://example.org/room")
+            )
+            .as_deref(),
+            Some("mxc://example.org/pack")
+        );
+        assert_eq!(
+            resolve_room_pack_avatar_url(None, Some("mxc://example.org/room")).as_deref(),
+            Some("mxc://example.org/room")
+        );
+        assert_eq!(
+            resolve_room_pack_avatar_url(
+                Some("https://not-mxc.example.org/x"),
+                Some("mxc://example.org/room")
+            )
+            .as_deref(),
+            Some("mxc://example.org/room")
+        );
+        assert_eq!(
+            resolve_room_pack_avatar_url(None, Some("https://not-mxc.example.org/x")),
+            None
+        );
     }
 }

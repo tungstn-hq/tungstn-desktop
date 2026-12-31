@@ -211,6 +211,38 @@ describe("RoomRolesSettingsTab", () => {
     });
   });
 
+  it("suggests m.room.image_pack in event override options and saves its power level", async () => {
+    await renderRolesTab();
+
+    await openAdvanced();
+    const eventTypeInput = await waitForPlaceholder("m.room.message");
+    const eventPowerInput = getInputByLabel("Power level");
+    const datalistId = eventTypeInput.getAttribute("list");
+    expect(datalistId).toBe("room-role-common-events");
+    const options = Array.from(
+      container.querySelectorAll<HTMLOptionElement>(`datalist#${datalistId} option`),
+    ).map((option) => option.value);
+    expect(options).toContain("m.room.image_pack");
+
+    await act(async () => {
+      setInputValue(eventTypeInput, "m.room.image_pack");
+      setInputValue(eventPowerInput, "50");
+    });
+
+    await act(async () => {
+      getButton("Add")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      expect(roomBridgeMocks.setRoomEventPowerLevel).toHaveBeenCalledWith(
+        "client-1",
+        "!room:example.org",
+        "m.room.image_pack",
+        50,
+      );
+    });
+  });
+
   it("applies one scoped permission only after review and refreshes the audience", async () => {
     const levels = makePowerLevels();
     roomBridgeMocks.getRoomPowerLevels.mockImplementation(async () => structuredClone(levels));

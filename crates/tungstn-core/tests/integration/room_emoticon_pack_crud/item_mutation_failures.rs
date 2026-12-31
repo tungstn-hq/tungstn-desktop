@@ -14,7 +14,7 @@ use super::{
 };
 
 const PACK_STATE_KEY: &str = "Cats";
-const PACK_WRITE_PATH: &str = r"^/_matrix/client/v3/rooms/.*/state/m\.image_pack/Cats$";
+const PACK_WRITE_PATH: &str = r"^/_matrix/client/v3/rooms/.*/state/m\.room\.image_pack/Cats$";
 const META_WRITE_PATH: &str = r"^/_matrix/client/v3/rooms/.*/state/com\.tungstn\.emoji\.meta/.*$";
 
 fn pack_event(fixture: &EmoticonPackFixture) -> Value {
@@ -63,21 +63,27 @@ async fn rejected_pack_trace() -> (String, Vec<Mutation>) {
 
 #[tokio::test]
 async fn focused_item_create_stops_after_a_rejected_pack_write() {
+    let image_bytes =
+        include_bytes!("../../../../tungstn-image-upload/tests/fixtures/plain.png").to_vec();
+    let expected_size = image_bytes.len() as u64;
     let result = rejected_pack_trace().await;
     assert_eq!(
         result.1,
         vec![
             Mutation::Upload {
                 mime_type: "image/png".to_string(),
-                body: include_bytes!("../../../../tungstn-image-upload/tests/fixtures/plain.png")
-                    .to_vec(),
+                body: image_bytes,
             },
             Mutation::State {
-                path: "m.image_pack/Cats".to_string(),
+                path: "m.room.image_pack/Cats".to_string(),
                 body: json!({
                     "images": {
                         "new": {
-                            "display_name": "new",
+                            "body": "new",
+                            "info": {
+                                "mimetype": "image/png",
+                                "size": expected_size,
+                            },
                             "url": "mxc://example.org/pack-avatar",
                         },
                         "stay": { "url": "mxc://example.org/stay" },
@@ -128,7 +134,7 @@ async fn focused_item_create_stops_after_a_rejected_metadata_write() {
     assert!(matches!(result.1[0], Mutation::Upload { .. }));
     assert!(matches!(
         &result.1[1],
-        Mutation::State { path, .. } if path == "m.image_pack/Cats"
+        Mutation::State { path, .. } if path == "m.room.image_pack/Cats"
     ));
     assert!(matches!(
         &result.1[2],

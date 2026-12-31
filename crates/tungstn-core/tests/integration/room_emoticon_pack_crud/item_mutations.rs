@@ -7,7 +7,10 @@ use super::{
         mock_all_state_writes, mock_room_state, mutation_trace, normalize_generated_sidecar,
         sha256,
     },
-    support::{EmoticonPackFixture, LEGACY_PACK_EVENT_TYPE, STABLE_PACK_EVENT_TYPE},
+    support::{
+        EmoticonPackFixture, LEGACY_MSC2545_PACK_EVENT_TYPE, LEGACY_PACK_EVENT_TYPE,
+        STABLE_PACK_EVENT_TYPE,
+    },
 };
 
 const PACK_STATE_KEY: &str = "Cats";
@@ -60,6 +63,7 @@ async fn stable_create_trace(bytes: Vec<u8>) -> Vec<Mutation> {
 async fn focused_item_create_preserves_stable_content_and_order() {
     let bytes =
         include_bytes!("../../../../tungstn-image-upload/tests/fixtures/plain.png").to_vec();
+    let expected_size = bytes.len() as u64;
     let trace = stable_create_trace(bytes.clone()).await;
     let digest = sha256(&bytes);
     assert_eq!(
@@ -70,11 +74,15 @@ async fn focused_item_create_preserves_stable_content_and_order() {
                 body: bytes,
             },
             Mutation::State {
-                path: "m.image_pack/Cats".to_string(),
+                path: "m.room.image_pack/Cats".to_string(),
                 body: json!({
                     "images": {
                         "party": {
-                            "display_name": "party",
+                            "body": "party",
+                            "info": {
+                                "mimetype": "image/png",
+                                "size": expected_size,
+                            },
                             "url": UPLOADED_MXC,
                         },
                         "wave": {
@@ -313,7 +321,7 @@ async fn focused_item_delete_preserves_siblings_and_tombstone_order() {
         trace,
         vec![
             Mutation::State {
-                path: "m.image_pack/Cats".to_string(),
+                path: "m.room.image_pack/Cats".to_string(),
                 body: json!({
                     "images": {
                         "stay": {
@@ -328,6 +336,96 @@ async fn focused_item_delete_preserves_siblings_and_tombstone_order() {
             Mutation::State {
                 path: format!("{META_EVENT_TYPE}/te_remove"),
                 body: json!({}),
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn focused_item_update_on_legacy_msc2545_writes_in_place_and_keeps_sidecars() {
+    let fixture = EmoticonPackFixture::joined().await;
+    let events = vec![
+        fixture.state_event(
+            LEGACY_MSC2545_PACK_EVENT_TYPE,
+            PACK_STATE_KEY,
+            json!({
+                "images": {
+                    "old": {
+                        "display_name": "Old",
+                        "order": 1,
+                        "url": "mxc://example.org/old",
+                    },
+                },
+                "pack": {
+                    "attribution": "legacy",
+                    "display_name": "Cats",
+                },
+            }),
+        ),
+        fixture.state_event(
+            META_EVENT_TYPE,
+            "te_msc",
+            json!({
+                "deleted": false,
+                "emoji_id": "te_msc",
+                "height": 48,
+                "mime": "image/png",
+                "pack_ref": {
+                    "image_key": "old",
+                    "pack_state_key": PACK_STATE_KEY,
+                    "room_id": ROOM_ID,
+                },
+                "sha256": "base64:msc",
+                "shortcode": "old",
+                "width": 48,
+            }),
+        ),
+    ];
+    mock_room_state(&fixture, events).await;
+    mock_all_state_writes(&fixture, 2).await;
+
+    fixture
+        .handle
+        .emoticons()
+        .update(PACK_STATE_KEY, "old", "renamed", EmoticonUsage::Emoji, None)
+        .await
+        .expect("legacy m.image_pack item rename should succeed");
+
+    assert_eq!(
+        mutation_trace(&fixture).await,
+        vec![
+            Mutation::State {
+                path: "m.image_pack/Cats".to_string(),
+                body: json!({
+                    "images": {
+                        "renamed": {
+                            "display_name": "renamed",
+                            "order": 1,
+                            "url": "mxc://example.org/old",
+                        },
+                    },
+                    "pack": {
+                        "attribution": "legacy",
+                        "display_name": "Cats",
+                    },
+                }),
+            },
+            Mutation::State {
+                path: format!("{META_EVENT_TYPE}/te_msc"),
+                body: json!({
+                    "deleted": false,
+                    "emoji_id": "te_msc",
+                    "height": 48,
+                    "mime": "image/png",
+                    "pack_ref": {
+                        "image_key": "renamed",
+                        "pack_state_key": PACK_STATE_KEY,
+                        "room_id": ROOM_ID,
+                    },
+                    "sha256": "base64:msc",
+                    "shortcode": "renamed",
+                    "width": 48,
+                }),
             },
         ]
     );

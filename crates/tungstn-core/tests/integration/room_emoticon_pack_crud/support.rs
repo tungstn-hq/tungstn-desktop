@@ -18,10 +18,16 @@ use wiremock::{
 };
 
 pub(super) const LEGACY_PACK_EVENT_TYPE: &str = "im.ponies.room_emotes";
-pub(super) const STABLE_PACK_EVENT_TYPE: &str = "m.image_pack";
+pub(super) const LEGACY_MSC2545_PACK_EVENT_TYPE: &str = "m.image_pack";
+pub(super) const STABLE_PACK_EVENT_TYPE: &str = "m.room.image_pack";
 pub(super) const ROOM_STATE_PATH: &str = r"^/_matrix/client/v3/rooms/.*/state$";
-const ROOM_STATE_WRITE_PATH: &str =
-    r"^/_matrix/client/v3/rooms/.*/state/(m\.image_pack|im\.ponies\.room_emotes)/.*$";
+const ROOM_STATE_WRITE_PATH: &str = r"^/_matrix/client/v3/rooms/.*/state/(m\.room\.image_pack|m\.image_pack|im\.ponies\.room_emotes)/.*$";
+
+struct CustomPowerLevels {
+    own_power_level: i64,
+    state_default: i64,
+    event_power_levels: Vec<(String, i64)>,
+}
 
 pub(super) struct EmoticonPackFixture {
     pub(super) server: MatrixMockServer,
@@ -35,20 +41,41 @@ impl EmoticonPackFixture {
     }
 
     pub(super) async fn joined_with_local_state(local_state: Vec<(String, String, Value)>) -> Self {
-        Self::joined_configured(local_state, None).await
+        Self::joined_configured(local_state, None, None).await
+    }
+
+    pub(super) async fn joined_with_power_levels(
+        own_power_level: i64,
+        state_default: i64,
+        event_power_levels: Vec<(&str, i64)>,
+    ) -> Self {
+        Self::joined_configured(
+            Vec::new(),
+            None,
+            Some(CustomPowerLevels {
+                own_power_level,
+                state_default,
+                event_power_levels: event_power_levels
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+            }),
+        )
+        .await
     }
 
     pub(super) async fn joined_with_repair_authority() -> Self {
-        Self::joined_configured(Vec::new(), Some(true)).await
+        Self::joined_configured(Vec::new(), Some(true), None).await
     }
 
     pub(super) async fn joined_without_repair_authority() -> Self {
-        Self::joined_configured(Vec::new(), Some(false)).await
+        Self::joined_configured(Vec::new(), Some(false), None).await
     }
 
     async fn joined_configured(
         local_state: Vec<(String, String, Value)>,
         repair_authority: Option<bool>,
+        custom_power_levels: Option<CustomPowerLevels>,
     ) -> Self {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
@@ -66,7 +93,34 @@ impl EmoticonPackFixture {
                     .membership(MembershipState::Join),
             );
 
-        if let Some(can_repair) = repair_authority {
+        if let Some(CustomPowerLevels {
+            own_power_level: own_pl,
+            state_default,
+            event_power_levels: event_pls,
+        }) = custom_power_levels
+        {
+            let mut events_map = serde_json::Map::new();
+            for (event_type, level) in event_pls {
+                events_map.insert(event_type, json!(level));
+            }
+            let pl_event: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+                "content": {
+                    "events": events_map,
+                    "state_default": state_default,
+                    "users": {
+                        own_user_id.as_str(): own_pl,
+                    },
+                    "users_default": 0,
+                },
+                "event_id": "$custom-power-levels:example.org",
+                "origin_server_ts": 1,
+                "sender": own_user_id.as_str(),
+                "state_key": "",
+                "type": "m.room.power_levels",
+            }))
+            .expect("valid raw custom power-levels state event");
+            room = room.add_state_event(pl_event);
+        } else if let Some(can_repair) = repair_authority {
             let power_level = if can_repair { int!(100) } else { int!(0) };
             let mut power_levels =
                 matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent::new(
@@ -114,10 +168,20 @@ impl EmoticonPackFixture {
     }
 
     pub(super) fn state_event(&self, event_type: &str, state_key: &str, content: Value) -> Value {
+        self.state_event_with_ts(event_type, state_key, 1, content)
+    }
+
+    pub(super) fn state_event_with_ts(
+        &self,
+        event_type: &str,
+        state_key: &str,
+        origin_server_ts: i64,
+        content: Value,
+    ) -> Value {
         json!({
             "content": content,
-            "event_id": format!("${state_key}:example.org"),
-            "origin_server_ts": 1,
+            "event_id": format!("${event_type}-{state_key}-{origin_server_ts}:example.org"),
+            "origin_server_ts": origin_server_ts,
             "sender": self.own_user_id,
             "state_key": state_key,
             "type": event_type,

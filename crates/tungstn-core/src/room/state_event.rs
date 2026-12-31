@@ -1,9 +1,35 @@
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::room::Room as MatrixRoom;
-use matrix_sdk::ruma::events::StateEventType;
+use matrix_sdk::ruma::{events::StateEventType, serde::Raw};
 use serde_json::{Map, Value};
 
 use crate::error::Result;
+
+#[derive(Debug, Clone)]
+pub(crate) struct LocalStateEventObject {
+    pub(crate) state_key: String,
+    pub(crate) content: Map<String, Value>,
+    pub(crate) origin_server_ts: Option<i64>,
+}
+
+fn extract_state_content_and_ts<T>(raw: &Raw<T>) -> Option<(Map<String, Value>, Option<i64>)> {
+    let content = raw
+        .get_field::<Map<String, Value>>("content")
+        .ok()
+        .flatten()?;
+    let origin_server_ts = raw.get_field::<i64>("origin_server_ts").ok().flatten();
+    Some((content, origin_server_ts))
+}
+
+fn extract_state_event_object<T>(raw: &Raw<T>) -> Option<LocalStateEventObject> {
+    let state_key = raw.get_field::<String>("state_key").ok().flatten()?;
+    let (content, origin_server_ts) = extract_state_content_and_ts(raw)?;
+    Some(LocalStateEventObject {
+        state_key,
+        content,
+        origin_server_ts,
+    })
+}
 
 pub(crate) fn raw_state_content(raw: RawAnySyncOrStrippedState) -> Option<Value> {
     match raw {
@@ -14,31 +40,41 @@ pub(crate) fn raw_state_content(raw: RawAnySyncOrStrippedState) -> Option<Value>
     }
 }
 
+pub(crate) fn raw_state_content_and_ts(
+    raw: RawAnySyncOrStrippedState,
+) -> Option<(Map<String, Value>, Option<i64>)> {
+    match raw {
+        RawAnySyncOrStrippedState::Sync(raw) => extract_state_content_and_ts(&raw),
+        RawAnySyncOrStrippedState::Stripped(raw) => extract_state_content_and_ts(&raw),
+    }
+}
+
+fn raw_state_event_object(raw: RawAnySyncOrStrippedState) -> Option<LocalStateEventObject> {
+    match raw {
+        RawAnySyncOrStrippedState::Sync(raw) => extract_state_event_object(&raw),
+        RawAnySyncOrStrippedState::Stripped(raw) => extract_state_event_object(&raw),
+    }
+}
+
 fn raw_state_content_object_with_key(
     raw: RawAnySyncOrStrippedState,
 ) -> Option<(String, Map<String, Value>)> {
-    match raw {
-        RawAnySyncOrStrippedState::Sync(raw) => {
-            let state_key = raw.get_field::<String>("state_key").ok().flatten()?;
-            let content = raw
-                .get_field::<Value>("content")
-                .ok()
-                .flatten()?
-                .as_object()?
-                .clone();
-            Some((state_key, content))
-        }
-        RawAnySyncOrStrippedState::Stripped(raw) => {
-            let state_key = raw.get_field::<String>("state_key").ok().flatten()?;
-            let content = raw
-                .get_field::<Value>("content")
-                .ok()
-                .flatten()?
-                .as_object()?
-                .clone();
-            Some((state_key, content))
-        }
-    }
+    let event = raw_state_event_object(raw)?;
+    Some((event.state_key, event.content))
+}
+
+pub(crate) async fn state_event_objects_for_type(
+    room: &MatrixRoom,
+    event_type: &str,
+) -> Result<Vec<LocalStateEventObject>> {
+    let events = room
+        .get_state_events(StateEventType::from(event_type))
+        .await?;
+
+    Ok(events
+        .into_iter()
+        .filter_map(raw_state_event_object)
+        .collect())
 }
 
 pub(crate) async fn state_content_objects_for_type(
@@ -66,7 +102,10 @@ mod tests {
     };
     use serde_json::{Value, json};
 
-    use super::{raw_state_content, raw_state_content_object_with_key};
+    use super::{
+        raw_state_content, raw_state_content_and_ts, raw_state_content_object_with_key,
+        raw_state_event_object,
+    };
 
     fn sync(value: Value) -> RawAnySyncOrStrippedState {
         let raw: Raw<AnySyncStateEvent> =
@@ -130,5 +169,32 @@ mod tests {
             .is_none(),
             "non-object content is filtered"
         );
+    }
+
+    #[test]
+    fn extracts_origin_server_ts_when_present_on_sync_or_stripped_state() {
+        let sync_event = raw_state_event_object(sync(json!({
+            "state_key": "cats",
+            "origin_server_ts": 1_700_000_000_123_i64,
+            "content": {"pack": {}}
+        })))
+        .expect("sync event with timestamp");
+        assert_eq!(sync_event.state_key, "cats");
+        assert_eq!(sync_event.origin_server_ts, Some(1_700_000_000_123));
+
+        let stripped_event = raw_state_event_object(stripped(json!({
+            "state_key": "cats",
+            "content": {"pack": {}}
+        })))
+        .expect("stripped event without timestamp");
+        assert_eq!(stripped_event.origin_server_ts, None);
+
+        let (content, ts) = raw_state_content_and_ts(sync(json!({
+            "origin_server_ts": 42,
+            "content": {"pack": {}}
+        })))
+        .expect("content and timestamp");
+        assert!(content.contains_key("pack"));
+        assert_eq!(ts, Some(42));
     }
 }

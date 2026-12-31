@@ -6,7 +6,8 @@ use wiremock::{
 };
 
 use super::support::{
-    EmoticonPackFixture, LEGACY_PACK_EVENT_TYPE, ROOM_STATE_PATH, STABLE_PACK_EVENT_TYPE,
+    EmoticonPackFixture, LEGACY_MSC2545_PACK_EVENT_TYPE, LEGACY_PACK_EVENT_TYPE, ROOM_STATE_PATH,
+    STABLE_PACK_EVENT_TYPE,
 };
 
 const META_EVENT_TYPE: &str = "com.tungstn.emoji.meta";
@@ -240,4 +241,114 @@ fn assert_mixed_projection(state: &RoomEmoticonState) {
     );
     assert_eq!(state.orphaned_meta.len(), 1, "orphaned metadata");
     assert_eq!(state.orphaned_meta[0].emoji_id, "te_orphan");
+}
+
+#[tokio::test]
+async fn unnamed_default_pack_falls_back_to_room_name_and_avatar_and_respects_three_way_merge() {
+    let fixture = EmoticonPackFixture::joined_with_local_state(vec![
+        (
+            "m.room.name".to_owned(),
+            String::new(),
+            json!({ "name": "Cozy Lounge" }),
+        ),
+        (
+            "m.room.avatar".to_owned(),
+            String::new(),
+            json!({ "url": "mxc://example.org/lounge-avatar" }),
+        ),
+    ])
+    .await;
+
+    fixture
+        .mock_room_state(
+            vec![
+                // Unnamed default v1.19 pack (`state_key == ""`) without display_name/avatar_url.
+                fixture.state_event_with_ts(
+                    STABLE_PACK_EVENT_TYPE,
+                    "",
+                    100,
+                    json!({
+                        "images": {
+                            "wave": { "url": "mxc://example.org/wave", "body": "Wave" },
+                        },
+                    }),
+                ),
+                // Shadowed legacy pack (v1.19 tombstone ts=200 >= legacy ts=100).
+                fixture.state_event_with_ts(
+                    LEGACY_PACK_EVENT_TYPE,
+                    "deleted-pack",
+                    100,
+                    json!({
+                        "pack": { "display_name": "Zombie" },
+                        "images": { "z": { "url": "mxc://example.org/z" } },
+                    }),
+                ),
+                fixture.state_event_with_ts(STABLE_PACK_EVENT_TYPE, "deleted-pack", 200, json!({})),
+                // Legacy m.image_pack coexisting alongside v1.19.
+                fixture.state_event_with_ts(
+                    LEGACY_MSC2545_PACK_EVENT_TYPE,
+                    "draft-pack",
+                    50,
+                    json!({
+                        "pack": { "display_name": "Draft Pack" },
+                        "images": { "d": { "url": "mxc://example.org/d" } },
+                    }),
+                ),
+            ],
+            1,
+        )
+        .await;
+
+    let state = fixture
+        .handle
+        .emoticons()
+        .state()
+        .await
+        .expect("room emoticon state should resolve 3-way merge and unnamed fallbacks");
+
+    assert_eq!(
+        state
+            .packs
+            .iter()
+            .map(|pack| (pack.state_key.as_str(), pack.name.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("", "Cozy Lounge"), ("draft-pack", "Draft Pack")],
+        "shadowed pack must be excluded and unnamed default pack must inherit room name"
+    );
+    assert_eq!(
+        state.packs[0].avatar_url.as_deref(),
+        Some("mxc://example.org/lounge-avatar"),
+        "unnamed default pack must inherit validated room avatar"
+    );
+}
+
+#[tokio::test]
+async fn unnamed_default_pack_uses_room_emotes_fallback_when_room_has_no_name() {
+    let fixture = EmoticonPackFixture::joined().await;
+    fixture
+        .mock_room_state(
+            vec![fixture.state_event(
+                STABLE_PACK_EVENT_TYPE,
+                "",
+                json!({
+                    "images": {
+                        "hi": { "url": "mxc://example.org/hi" },
+                    },
+                }),
+            )],
+            1,
+        )
+        .await;
+
+    let state = fixture
+        .handle
+        .emoticons()
+        .state()
+        .await
+        .expect("unnamed pack without room name should fall back to Room Emotes");
+
+    assert_eq!(state.packs.len(), 1);
+    assert_eq!(state.packs[0].state_key, "");
+    assert_eq!(state.packs[0].name, "Room Emotes");
+    assert!(state.packs[0].avatar_url.is_none());
 }

@@ -61,6 +61,7 @@ export const commonRoomPowerLevelEvents = [
   "m.room.join_rules",
   "m.room.history_visibility",
   "m.room.canonical_alias",
+  "m.room.image_pack",
   "org.matrix.msc3401.call.member",
 ] as const;
 

@@ -88,6 +88,14 @@ pub(super) struct MemberReadFixture {
 
 impl MemberReadFixture {
     pub(super) async fn joined_space() -> Self {
+        Self::joined_space_with_emoticon_power_levels(73, 71, 70).await
+    }
+
+    pub(super) async fn joined_space_with_emoticon_power_levels(
+        room_image_pack_pl: i64,
+        legacy_msc2545_pl: i64,
+        legacy_ponies_pl: i64,
+    ) -> Self {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
         let room_id = room_id!("!member-reads:example.org");
@@ -144,7 +152,12 @@ impl MemberReadFixture {
                     .membership(MembershipState::Ban)
                     .reason("Repeated abuse"),
             )
-            .add_state_event(raw_power_levels_state(&own_user_id));
+            .add_state_event(raw_power_levels_state(
+                &own_user_id,
+                room_image_pack_pl,
+                legacy_msc2545_pl,
+                legacy_ponies_pl,
+            ));
         server.sync_room(&client, room).await;
         let room = client
             .get_room(room_id)
@@ -242,15 +255,21 @@ fn member_events(own_user_id: &UserId) -> Vec<Raw<RoomMemberEvent>> {
     ]
 }
 
-fn raw_power_levels_state(own_user_id: &UserId) -> Raw<AnySyncStateEvent> {
+fn raw_power_levels_state(
+    own_user_id: &UserId,
+    room_image_pack_pl: i64,
+    legacy_msc2545_pl: i64,
+    legacy_ponies_pl: i64,
+) -> Raw<AnySyncStateEvent> {
     serde_json::from_value(json!({
         "content": {
             "ban": 70,
             "events": {
-                "im.ponies.room_emotes": 70,
-                "m.image_pack": 71,
+                "im.ponies.room_emotes": legacy_ponies_pl,
+                "m.image_pack": legacy_msc2545_pl,
                 "m.room.avatar": 71,
                 "m.room.encryption": 70,
+                "m.room.image_pack": room_image_pack_pl,
                 "m.room.join_rules": 69,
                 "m.room.message": 60,
                 "m.room.name": 70,

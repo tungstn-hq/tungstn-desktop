@@ -3108,7 +3108,8 @@ export type RoomDirectoryVisibility = "Public" | "Private" | "Unsupported" | "Un
 
 export type RoomEmoticonState = {
 /**
- * `true` if the local user can write `m.image_pack` / definition sidecars.
+ * `true` if the local user can write `m.room.image_pack` (or legacy room
+ * image pack event types) / definition sidecars.
  */
 can_edit: boolean;
 /**

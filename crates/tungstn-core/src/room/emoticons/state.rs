@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::emoticons::{
     Emoticon, EmoticonPack, EmoticonPackRef, ImagePack, RoomEmoticonState, TungstnEmojiMeta,
     TungstnEmojiRepair,
+    content::{resolve_room_pack_avatar_url, resolve_room_pack_display_name},
 };
 use crate::error::Result;
 
@@ -11,7 +12,12 @@ use super::RoomEmoticons;
 mod events;
 mod sidecars;
 
-pub(super) use events::{get_room_pack_content, next_pack_state_key, room_image_pack_state_events};
+pub(crate) use events::{ParsedStateEvent, resolve_room_pack_content_for_key};
+pub(super) use events::{
+    get_room_pack_content, get_room_pack_contents_for_key, next_pack_state_key,
+    preferred_create_pack_event_type, resolve_winning_live_pack_from_copies,
+    room_image_pack_state_events,
+};
 use events::{image_packs_from_state_events, read_emoticon_state_events};
 pub(super) use sidecars::can_repair_emoticons;
 pub(crate) use sidecars::parse_repair;
@@ -21,16 +27,20 @@ use sidecars::{
 
 fn build_emoticon_pack(
     room_id: &str,
+    room_name: Option<&str>,
+    room_avatar_url: Option<&str>,
     image_pack: ImagePack,
     meta_by_ref: &HashMap<(String, String), TungstnEmojiMeta>,
     repair_by_emoji_id: &HashMap<String, TungstnEmojiRepair>,
     missing_sidecars: &mut Vec<EmoticonPackRef>,
 ) -> EmoticonPack {
-    let name = image_pack
-        .display_name
-        .clone()
-        .unwrap_or_else(|| image_pack.state_key.clone());
-    let avatar_url = image_pack.avatar_url.clone();
+    let name = resolve_room_pack_display_name(
+        image_pack.display_name.as_deref(),
+        room_name,
+        &image_pack.state_key,
+    );
+    let avatar_url =
+        resolve_room_pack_avatar_url(image_pack.avatar_url.as_deref(), room_avatar_url);
     let usage = image_pack.usage;
 
     let emoticons = image_pack
@@ -107,6 +117,8 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
     let sidecars = sidecars_from_state_events(&state_events);
 
     let room_id = handle.room_id();
+    let room_name = handle.room.name();
+    let room_avatar_url = handle.room.avatar_url().map(|url| url.to_string());
     let meta_by_ref = metadata_by_pack_ref(&room_id, &sidecars.emoji_meta);
     let repair_by_emoji_id = repairs_by_emoji_id(&sidecars.emoji_repairs);
 
@@ -117,6 +129,8 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
         .map(|image_pack| {
             build_emoticon_pack(
                 &room_id,
+                room_name.as_deref(),
+                room_avatar_url.as_deref(),
                 image_pack,
                 &meta_by_ref,
                 &repair_by_emoji_id,
@@ -187,6 +201,8 @@ mod characterization {
         let mut missing = Vec::new();
         let with_metadata = build_emoticon_pack(
             "!room:example.org",
+            None,
+            None,
             image_pack(),
             &HashMap::from([(metadata_key, metadata)]),
             &repairs,
@@ -202,6 +218,8 @@ mod characterization {
         let mut missing = Vec::new();
         let without_metadata = build_emoticon_pack(
             "!room:example.org",
+            None,
+            None,
             image_pack(),
             &HashMap::new(),
             &repairs,
@@ -217,5 +235,44 @@ mod characterization {
                 image_key: "blobcat".to_owned(),
             }]
         );
+    }
+
+    #[test]
+    fn unnamed_default_pack_falls_back_to_room_name_and_validated_room_avatar() {
+        let unnamed = ImagePack {
+            id: String::new(),
+            state_key: String::new(),
+            display_name: None,
+            avatar_url: None,
+            usage: EmoticonUsage::All,
+            images: Vec::new(),
+        };
+        let mut missing = Vec::new();
+        let pack = build_emoticon_pack(
+            "!room:example.org",
+            Some("Lounge"),
+            Some("mxc://example.org/room-avatar"),
+            unnamed.clone(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &mut missing,
+        );
+        assert_eq!(pack.name, "Lounge");
+        assert_eq!(
+            pack.avatar_url.as_deref(),
+            Some("mxc://example.org/room-avatar")
+        );
+
+        let fallback = build_emoticon_pack(
+            "!room:example.org",
+            None,
+            Some("https://invalid.example.org/avatar"),
+            unnamed,
+            &HashMap::new(),
+            &HashMap::new(),
+            &mut missing,
+        );
+        assert_eq!(fallback.name, "Room Emotes");
+        assert!(fallback.avatar_url.is_none());
     }
 }

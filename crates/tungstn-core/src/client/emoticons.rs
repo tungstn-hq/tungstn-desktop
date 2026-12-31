@@ -1,14 +1,24 @@
 use crate::client::ClientSession;
 use crate::error::{CoreError, Result};
-use crate::room::emoticons::parse_repair;
+use crate::room::emoticons::{ParsedStateEvent, parse_repair, resolve_room_pack_content_for_key};
+use matrix_sdk::RoomState;
 use matrix_sdk::ruma::{
-    OwnedRoomId,
-    api::client::config::set_global_account_data,
-    events::{AnyGlobalAccountDataEventContent, GlobalAccountDataEventType},
+    OwnedRoomId, RoomId,
+    api::{
+        client::{
+            config::set_global_account_data,
+            state::get_state_event_for_key::v3::{
+                Request as GetStateEventForKeyRequest, StateEventFormat,
+            },
+        },
+        error::ErrorKind,
+    },
+    events::{AnyGlobalAccountDataEventContent, GlobalAccountDataEventType, StateEventType},
     serde::Raw,
 };
 use mime::Mime;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{
@@ -20,26 +30,32 @@ use crate::{
     emoticons::{
         AccountImagePackRoomRef, EmojiRepairRunResult, Emoticon, EmoticonPack, EmoticonPackRef,
         EmoticonUsage, ImagePack, ImagePackImage, TungstnEmojiMeta, TungstnEmojiRepair, best_url,
-        content::{apply_pack_content, object_field, usage_from_content, usage_to_value},
+        content::{
+            apply_pack_content, object_field, resolve_room_pack_avatar_url,
+            resolve_room_pack_display_name, usage_from_content, usage_to_value,
+        },
         ensure_emoticon_size, verify_sha256,
     },
     image_upload::ImageMetadataPolicy,
     room::{
-        LEGACY_ROOM_EMOTES_EVENT_TYPE, ROOM_IMAGE_PACK_EVENT_TYPE, RoomHandle,
-        TUNGSTN_EMOJI_META_EVENT_TYPE, TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
-        state_event::{raw_state_content, state_content_objects_for_type},
+        ROOM_IMAGE_PACK_EVENT_TYPES, RoomHandle, TUNGSTN_EMOJI_META_EVENT_TYPE,
+        TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
+        state_event::{raw_state_content_and_ts, state_content_objects_for_type},
     },
 };
 
 const USER_EMOTES_EVENT_TYPE: &str = "im.ponies.user_emotes";
 const LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE: &str = "im.ponies.emote_rooms";
 const IMAGE_PACK_ROOMS_EVENT_TYPE: &str = "m.image_pack.rooms";
+const MAX_GLOBAL_PACK_SERVER_FALLBACKS: usize = 32;
 const REPAIR_WORKER_PUBLISH_SUPPRESSION_MS: i64 = 30 * 60 * 1000;
 const REPAIR_WORKER_FAILURE_BACKOFF_MS: i64 = 5 * 60 * 1000;
 const MAX_REPAIRS_PER_PASS: usize = 16;
 
 fn emote_pack_from_state_key(
     room_id: Option<&str>,
+    room_name: Option<&str>,
+    room_avatar_url: Option<&str>,
     state_key: String,
     content: &Map<String, Value>,
     meta: &[TungstnEmojiMeta],
@@ -50,16 +66,27 @@ fn emote_pack_from_state_key(
     }
 
     let pack = content.get("pack").and_then(Value::as_object);
-    let name = pack
+    let raw_display_name = pack
         .and_then(|pack| pack.get("display_name"))
-        .and_then(Value::as_str)
-        .unwrap_or(&state_key)
-        .to_string();
-    let avatar_url = pack
+        .and_then(Value::as_str);
+    let raw_avatar_url = pack
         .and_then(|pack| pack.get("avatar_url"))
-        .and_then(Value::as_str)
-        .and_then(crate::media::validated_mxc)
-        .map(ToString::to_string);
+        .and_then(Value::as_str);
+    let name = if room_id.is_some() {
+        resolve_room_pack_display_name(raw_display_name, room_name, &state_key)
+    } else {
+        raw_display_name
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or(&state_key)
+            .to_string()
+    };
+    let avatar_url = if room_id.is_some() {
+        resolve_room_pack_avatar_url(raw_avatar_url, room_avatar_url)
+    } else {
+        raw_avatar_url
+            .and_then(crate::media::validated_mxc)
+            .map(ToString::to_string)
+    };
     let usage = usage_from_content(pack.and_then(|pack| pack.get("usage")), EmoticonUsage::All);
 
     let images = content
@@ -335,7 +362,7 @@ fn owned_packs_from_content(content: &Map<String, Value>) -> Vec<EmoticonPack> {
         .iter()
         .filter_map(|(state_key, value)| {
             value.as_object().and_then(|content| {
-                emote_pack_from_state_key(None, state_key.clone(), content, &[], &[])
+                emote_pack_from_state_key(None, None, None, state_key.clone(), content, &[], &[])
             })
         })
         .collect()
@@ -403,21 +430,195 @@ fn parse_room_references(content: &Map<String, Value>) -> Vec<AccountImagePackRo
         .collect()
 }
 
-async fn fetch_room_state_object(
+fn merge_room_references(
+    canonical: &Map<String, Value>,
+    legacy: &Map<String, Value>,
+) -> Vec<AccountImagePackRoomRef> {
+    let mut seen = HashSet::<(String, String)>::new();
+    let mut merged = Vec::new();
+
+    for reference in parse_room_references(canonical)
+        .into_iter()
+        .chain(parse_room_references(legacy))
+    {
+        if seen.insert((reference.room_id.clone(), reference.pack_state_key.clone())) {
+            merged.push(reference);
+        }
+    }
+
+    merged
+}
+
+fn remove_room_reference_from_content(
+    content: &mut Map<String, Value>,
+    room_id: &str,
+    state_key: &str,
+) -> bool {
+    let Some(rooms) = content.get_mut("rooms").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let Some(pack_refs) = rooms.get_mut(room_id).and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let removed = pack_refs.remove(state_key).is_some();
+    if removed && pack_refs.is_empty() {
+        rooms.remove(room_id);
+    }
+    removed
+}
+
+async fn local_pack_events_for_key(
     room: &matrix_sdk::room::Room,
+    state_key: &str,
+) -> Result<Vec<ParsedStateEvent>> {
+    let mut events = Vec::new();
+
+    for event_type in ROOM_IMAGE_PACK_EVENT_TYPES {
+        let Some(raw) = room
+            .get_state_event(StateEventType::from(event_type), state_key)
+            .await?
+        else {
+            continue;
+        };
+        let Some((content, origin_server_ts)) = raw_state_content_and_ts(raw) else {
+            continue;
+        };
+        events.push(ParsedStateEvent {
+            event_type: event_type.to_string(),
+            state_key: state_key.to_string(),
+            content,
+            origin_server_ts,
+        });
+    }
+
+    Ok(events)
+}
+
+fn parse_targeted_state_event_response(
     event_type: &str,
     state_key: &str,
-) -> Result<Option<Map<String, Value>>> {
-    let event = room
-        .get_state_event(
-            matrix_sdk::ruma::events::StateEventType::from(event_type),
-            state_key,
-        )
-        .await?;
+    body: Map<String, Value>,
+) -> Option<ParsedStateEvent> {
+    if body.get("type").and_then(Value::as_str) == Some(event_type)
+        && body.get("state_key").and_then(Value::as_str) == Some(state_key)
+    {
+        let content = body.get("content").and_then(Value::as_object)?.clone();
+        let origin_server_ts = body.get("origin_server_ts").and_then(Value::as_i64);
+        return Some(ParsedStateEvent {
+            event_type: event_type.to_string(),
+            state_key: state_key.to_string(),
+            content,
+            origin_server_ts,
+        });
+    }
 
-    Ok(event
-        .and_then(raw_state_content)
-        .and_then(|value| value.as_object().cloned()))
+    Some(ParsedStateEvent {
+        event_type: event_type.to_string(),
+        state_key: state_key.to_string(),
+        content: body,
+        origin_server_ts: None,
+    })
+}
+
+async fn fetch_targeted_pack_events_for_key(
+    room: &matrix_sdk::room::Room,
+    state_key: &str,
+) -> Vec<ParsedStateEvent> {
+    let mut events = Vec::new();
+    let mut saw_higher_tombstone = false;
+
+    for event_type in ROOM_IMAGE_PACK_EVENT_TYPES {
+        let mut request = GetStateEventForKeyRequest::new(
+            room.room_id().to_owned(),
+            StateEventType::from(event_type),
+            state_key.to_owned(),
+        );
+        request.format = StateEventFormat::Event;
+
+        match room.client().send(request).await {
+            Ok(response) => {
+                let Ok(body) = response
+                    .into_content()
+                    .deserialize_as_unchecked::<Map<String, Value>>()
+                else {
+                    continue;
+                };
+                let Some(parsed) = parse_targeted_state_event_response(event_type, state_key, body)
+                else {
+                    continue;
+                };
+                let is_live = !parsed.content.is_empty();
+                events.push(parsed);
+
+                if is_live && !saw_higher_tombstone {
+                    break;
+                }
+                if !is_live {
+                    saw_higher_tombstone = true;
+                }
+            }
+            Err(error) => {
+                if error.client_api_error_kind() == Some(&ErrorKind::NotFound) {
+                    continue;
+                }
+                tracing::warn!(
+                    room_id = %room.room_id(),
+                    event_type,
+                    state_key,
+                    error = %error,
+                    "Failed to fetch targeted room image pack state event; skipping pack fallback"
+                );
+                break;
+            }
+        }
+    }
+
+    events
+}
+
+async fn resolve_global_pack_content(
+    room: &matrix_sdk::room::Room,
+    state_key: &str,
+    server_fallbacks_remaining: &mut usize,
+) -> Result<Option<Map<String, Value>>> {
+    let local_events = local_pack_events_for_key(room, state_key).await?;
+    if !local_events.is_empty() {
+        return Ok(resolve_room_pack_content_for_key(&local_events, state_key)
+            .filter(|pack| !pack.content.is_empty())
+            .map(|pack| pack.content));
+    }
+
+    if *server_fallbacks_remaining == 0 {
+        tracing::debug!(
+            room_id = %room.room_id(),
+            state_key,
+            limit = MAX_GLOBAL_PACK_SERVER_FALLBACKS,
+            "Skipping global image pack server fallback because per-request budget is exhausted"
+        );
+        return Ok(None);
+    }
+    *server_fallbacks_remaining -= 1;
+
+    let server_events = fetch_targeted_pack_events_for_key(room, state_key).await;
+    Ok(resolve_room_pack_content_for_key(&server_events, state_key)
+        .filter(|pack| !pack.content.is_empty())
+        .map(|pack| pack.content))
+}
+
+async fn load_room_sidecars(
+    room: &matrix_sdk::room::Room,
+) -> Result<(Vec<TungstnEmojiMeta>, Vec<TungstnEmojiRepair>)> {
+    let room_meta = state_content_objects_for_type(room, TUNGSTN_EMOJI_META_EVENT_TYPE)
+        .await?
+        .into_iter()
+        .filter_map(|(state_key, content)| parse_meta(&content, &state_key))
+        .collect();
+    let room_repairs = state_content_objects_for_type(room, TUNGSTN_EMOJI_REPAIR_EVENT_TYPE)
+        .await?
+        .into_iter()
+        .filter_map(|(state_key, content)| parse_repair(&content, &state_key))
+        .collect();
+    Ok((room_meta, room_repairs))
 }
 
 /// Enumerate emoji that need to be downloaded and cached.
@@ -462,6 +663,37 @@ fn collect_uncached_emoji<'a>(
 }
 
 impl ClientManager {
+    async fn fetch_merged_room_references(
+        &self,
+        client_id: &str,
+    ) -> Result<Vec<AccountImagePackRoomRef>> {
+        let canonical =
+            fetch_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE).await;
+        let legacy =
+            fetch_account_data_content(self, client_id, LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE).await;
+
+        let (canonical_content, legacy_content) = match (canonical, legacy) {
+            (Ok(canonical), Ok(legacy)) => (canonical, legacy),
+            (Ok(canonical), Err(error)) => {
+                tracing::warn!(
+                    error = %error,
+                    "Failed to fetch legacy im.ponies.emote_rooms account data; using m.image_pack.rooms only"
+                );
+                (canonical, Map::new())
+            }
+            (Err(error), Ok(legacy)) => {
+                tracing::warn!(
+                    error = %error,
+                    "Failed to fetch m.image_pack.rooms account data; falling back to im.ponies.emote_rooms"
+                );
+                (Map::new(), legacy)
+            }
+            (Err(error), Err(_)) => return Err(error),
+        };
+
+        Ok(merge_room_references(&canonical_content, &legacy_content))
+    }
+
     pub async fn get_account_emoticon_state(
         &self,
         client_id: &str,
@@ -475,82 +707,81 @@ impl ClientManager {
             .map(|pack| pack.image_pack.clone())
             .collect();
 
-        let image_pack_rooms_content =
-            match fetch_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE).await {
-                Ok(content) => content,
-                Err(_) => {
-                    fetch_account_data_content(
-                        self,
-                        client_id,
-                        LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
-                    )
-                    .await?
-                }
-            };
-        let room_references = parse_room_references(&image_pack_rooms_content);
+        let room_references = self
+            .fetch_merged_room_references(client_id)
+            .await?
+            .into_iter()
+            .filter(|reference| {
+                <&RoomId>::try_from(reference.room_id.as_str())
+                    .map(|room_id| !session.is_hidden_vault_room(room_id))
+                    .unwrap_or(true)
+            })
+            .collect::<Vec<_>>();
 
+        let mut server_fallbacks_remaining = MAX_GLOBAL_PACK_SERVER_FALLBACKS;
+        let mut resolved_packs = Vec::new();
+
+        for reference in &room_references {
+            let Ok(room_id) = <&RoomId>::try_from(reference.room_id.as_str()) else {
+                continue;
+            };
+            let Some(room) = session.client.get_room(room_id) else {
+                continue;
+            };
+            if room.state() != RoomState::Joined || session.is_hidden_vault_room(room.room_id()) {
+                continue;
+            }
+
+            let Some(content) = resolve_global_pack_content(
+                &room,
+                &reference.pack_state_key,
+                &mut server_fallbacks_remaining,
+            )
+            .await?
+            else {
+                continue;
+            };
+
+            resolved_packs.push((reference, room, content));
+        }
+
+        let mut room_sidecars_cache =
+            HashMap::<OwnedRoomId, (Vec<TungstnEmojiMeta>, Vec<TungstnEmojiRepair>)>::new();
         let mut global_packs = Vec::new();
         let mut emoji_meta = Vec::new();
         let mut emoji_repairs = Vec::new();
 
-        for reference in &room_references {
-            let Ok(room_id_owned) = OwnedRoomId::try_from(reference.room_id.clone()) else {
-                continue;
-            };
-            let Some(room) = session.client.get_room(&room_id_owned) else {
-                continue;
-            };
+        for (reference, room, content) in resolved_packs {
+            let room_id = room.room_id();
+            if !room_sidecars_cache.contains_key(room_id) {
+                let (room_meta, room_repairs) = load_room_sidecars(&room).await?;
+                emoji_meta.extend(room_meta.iter().cloned());
+                emoji_repairs.extend(room_repairs.iter().cloned());
+                room_sidecars_cache.insert(room_id.to_owned(), (room_meta, room_repairs));
+            }
 
-            let content = match fetch_room_state_object(
-                &room,
-                ROOM_IMAGE_PACK_EVENT_TYPE,
-                &reference.pack_state_key,
-            )
-            .await?
-            {
-                Some(content) => Some(content),
-                None => {
-                    fetch_room_state_object(
-                        &room,
-                        LEGACY_ROOM_EMOTES_EVENT_TYPE,
-                        &reference.pack_state_key,
-                    )
-                    .await?
-                }
-            };
-
-            let Some(content) = content else {
-                continue;
-            };
-
-            let room_meta = state_content_objects_for_type(&room, TUNGSTN_EMOJI_META_EVENT_TYPE)
-                .await?
-                .into_iter()
-                .filter_map(|(state_key, content)| parse_meta(&content, &state_key))
-                .collect::<Vec<_>>();
-            let room_repairs =
-                state_content_objects_for_type(&room, TUNGSTN_EMOJI_REPAIR_EVENT_TYPE)
-                    .await?
-                    .into_iter()
-                    .filter_map(|(state_key, content)| parse_repair(&content, &state_key))
-                    .collect::<Vec<_>>();
-
-            emoji_meta.extend(room_meta.iter().cloned());
-            emoji_repairs.extend(room_repairs.iter().cloned());
+            let (room_meta, room_repairs) = &room_sidecars_cache[room_id];
+            let room_name = room.name();
+            let room_avatar_url = room.avatar_url().map(|url| url.to_string());
 
             let Some(pack) = emote_pack_from_state_key(
                 Some(&reference.room_id),
+                room_name.as_deref(),
+                room_avatar_url.as_deref(),
                 reference.pack_state_key.clone(),
                 &content,
-                &room_meta,
-                &room_repairs,
+                room_meta,
+                room_repairs,
             ) else {
                 continue;
             };
 
             global_packs.push(GlobalEmoticonPack {
                 room_id: reference.room_id.clone(),
-                room_name: room.cached_display_name().map(|name| name.to_string()),
+                room_name: room
+                    .cached_display_name()
+                    .map(|name| name.to_string())
+                    .or(room_name),
                 pack_state_key: reference.pack_state_key.clone(),
                 pack,
             });
@@ -830,18 +1061,22 @@ impl ClientManager {
         room_id: &str,
         state_key: &str,
     ) -> Result<()> {
-        let mut content = fetch_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE)
-            .await
-            .unwrap_or_default();
-        let mut rooms = object_field(&mut content, "rooms");
-        let mut pack_refs = rooms
-            .remove(room_id)
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default();
-        pack_refs.insert(state_key.to_string(), json!({}));
-        rooms.insert(room_id.to_string(), Value::Object(pack_refs));
-        content.insert("rooms".to_string(), Value::Object(rooms));
-        set_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE, content).await?;
+        let session = self.resolve_session(Some(client_id))?;
+        let room_id_owned = OwnedRoomId::try_from(room_id)?;
+        if session.is_hidden_vault_room(&room_id_owned) {
+            return Err(CoreError::msg(format!("Room not found: {room_id}")));
+        }
+        let Some(room) = session.client.get_room(&room_id_owned) else {
+            return Err(CoreError::msg(format!("Room not found: {room_id}")));
+        };
+        if room.state() != RoomState::Joined {
+            return Err(CoreError::msg(format!("Room is not joined: {room_id}")));
+        }
+        session
+            .client
+            .account()
+            .set_image_pack_enabled_globally(&room_id_owned, state_key, true)
+            .await?;
         Ok(())
     }
 
@@ -1130,21 +1365,38 @@ impl ClientManager {
         room_id: &str,
         state_key: &str,
     ) -> Result<()> {
-        let mut content = fetch_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE)
-            .await
-            .unwrap_or_else(|_| Map::new());
-        let mut rooms = object_field(&mut content, "rooms");
-        let mut pack_refs = rooms
-            .remove(room_id)
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default();
+        let session = self.resolve_session(Some(client_id))?;
+        let room_id_owned = OwnedRoomId::try_from(room_id)?;
+        session
+            .client
+            .account()
+            .set_image_pack_enabled_globally(&room_id_owned, state_key, false)
+            .await?;
 
-        pack_refs.remove(state_key);
-        if !pack_refs.is_empty() {
-            rooms.insert(room_id.to_string(), Value::Object(pack_refs));
+        match fetch_account_data_content(self, client_id, LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE)
+            .await
+        {
+            Ok(mut legacy_content) => {
+                if remove_room_reference_from_content(&mut legacy_content, room_id, state_key) {
+                    set_account_data_content(
+                        self,
+                        client_id,
+                        LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
+                        legacy_content,
+                    )
+                    .await?;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(
+                    room_id,
+                    state_key,
+                    error = %error,
+                    "Failed to fetch legacy im.ponies.emote_rooms while removing global pack"
+                );
+            }
         }
-        content.insert("rooms".to_string(), Value::Object(rooms));
-        set_account_data_content(self, client_id, IMAGE_PACK_ROOMS_EVENT_TYPE, content).await?;
+
         Ok(())
     }
 }
@@ -1429,6 +1681,8 @@ mod tests {
             let good = "mxc://example.org/ok";
             let pack = json!({"pack":{"avatar_url":invalid}, "images":{"a":{"url":invalid}, "b":{"url":good}}});
             let pack = super::emote_pack_from_state_key(
+                None,
+                None,
                 None,
                 "p".into(),
                 pack.as_object().expect("pack JSON must be an object"),
@@ -1726,6 +1980,964 @@ mod tests {
         assert_eq!(
             classify_repair_error(RepairFailurePhase::Upload, &img_prep),
             "image_preparation_failed"
+        );
+    }
+
+    #[test]
+    fn merge_room_references_puts_canonical_first_and_deduplicates_legacy() {
+        let canonical = json!({
+            "rooms": {
+                "!a:example.org": { "alpha": {} },
+                "!b:example.org": { "shared": {} }
+            }
+        });
+        let legacy = json!({
+            "rooms": {
+                "!b:example.org": { "shared": {}, "legacy_only": {} },
+                "!c:example.org": { "retro": {} }
+            }
+        });
+
+        let merged = super::merge_room_references(
+            canonical.as_object().expect("canonical object"),
+            legacy.as_object().expect("legacy object"),
+        );
+
+        let pairs = merged
+            .iter()
+            .map(|entry| (entry.room_id.as_str(), entry.pack_state_key.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pairs,
+            vec![
+                ("!a:example.org", "alpha"),
+                ("!b:example.org", "shared"),
+                ("!b:example.org", "legacy_only"),
+                ("!c:example.org", "retro"),
+            ]
+        );
+    }
+
+    #[test]
+    fn remove_room_reference_from_content_drops_empty_rooms_and_preserves_siblings() {
+        let mut content = json!({
+            "rooms": {
+                "!a:example.org": { "one": {} },
+                "!b:example.org": { "keep": {}, "drop": {} }
+            },
+            "custom": true
+        })
+        .as_object()
+        .expect("object")
+        .clone();
+
+        assert!(!super::remove_room_reference_from_content(
+            &mut content,
+            "!missing:example.org",
+            "x"
+        ));
+        assert!(super::remove_room_reference_from_content(
+            &mut content,
+            "!a:example.org",
+            "one"
+        ));
+        assert!(content["rooms"].get("!a:example.org").is_none());
+
+        assert!(super::remove_room_reference_from_content(
+            &mut content,
+            "!b:example.org",
+            "drop"
+        ));
+        assert_eq!(content["rooms"]["!b:example.org"], json!({ "keep": {} }));
+        assert_eq!(content["custom"], true);
+    }
+
+    struct GlobalPackTestContext {
+        manager: std::sync::Arc<crate::client::ClientManager>,
+        data_dir: std::path::PathBuf,
+    }
+
+    impl GlobalPackTestContext {
+        fn new() -> Self {
+            let data_dir = std::env::temp_dir().join(format!(
+                "tungstn-global-emoticons-test-{}",
+                uuid::Uuid::new_v4()
+            ));
+            let search = std::sync::Arc::new(
+                crate::search::SearchIndexService::open(
+                    data_dir.join("search").join("search-index.sqlite3"),
+                )
+                .expect("open test search index"),
+            );
+            let manager = crate::client::ClientManager::new(
+                data_dir.clone(),
+                std::sync::Arc::new(crate::EventBus::new()),
+                search,
+            )
+            .expect("create test client manager");
+            Self {
+                manager: std::sync::Arc::new(manager),
+                data_dir,
+            }
+        }
+
+        fn register_client(
+            &self,
+            client_id: &str,
+            client: matrix_sdk::Client,
+        ) -> std::sync::Arc<crate::client::ClientSession> {
+            let session = std::sync::Arc::new(crate::client::ClientSession::new(
+                client_id.to_owned(),
+                client,
+                None,
+            ));
+            assert!(self.manager.try_insert_session(session.clone()).is_some());
+            session
+        }
+    }
+
+    impl Drop for GlobalPackTestContext {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.data_dir);
+        }
+    }
+
+    async fn mount_account_data_store(
+        server: &matrix_sdk::test_utils::mocks::MatrixMockServer,
+        initial: Vec<(&str, serde_json::Value)>,
+    ) -> std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, serde_json::Value>>>
+    {
+        use wiremock::{
+            Mock, Request, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+
+        let store = std::sync::Arc::new(parking_lot::Mutex::new(
+            initial
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect::<std::collections::HashMap<_, _>>(),
+        ));
+
+        let get_store = std::sync::Arc::clone(&store);
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/v3/user/[^/]+/account_data/[^/]+$",
+            ))
+            .respond_with(move |req: &Request| {
+                let event_type = req
+                    .url
+                    .path_segments()
+                    .and_then(|mut s| s.next_back())
+                    .unwrap_or_default();
+                let guard = get_store.lock();
+                if let Some(value) = guard.get(event_type) {
+                    ResponseTemplate::new(200).set_body_json(value.clone())
+                } else {
+                    ResponseTemplate::new(404).set_body_json(json!({
+                        "errcode": "M_NOT_FOUND",
+                        "error": "Account data not found"
+                    }))
+                }
+            })
+            .mount(server)
+            .await;
+
+        let put_store = std::sync::Arc::clone(&store);
+        Mock::given(method("PUT"))
+            .and(path_regex(
+                r"^/_matrix/client/v3/user/[^/]+/account_data/[^/]+$",
+            ))
+            .respond_with(move |req: &Request| {
+                let event_type = req
+                    .url
+                    .path_segments()
+                    .and_then(|mut s| s.next_back())
+                    .unwrap_or_default()
+                    .to_owned();
+                let body: serde_json::Value = req
+                    .body_json()
+                    .expect("account data PUT body should be JSON");
+                put_store.lock().insert(event_type, body);
+                ResponseTemplate::new(200).set_body_json(json!({}))
+            })
+            .mount(server)
+            .await;
+
+        store
+    }
+
+    fn raw_sync_state(
+        event_type: &str,
+        state_key: &str,
+        origin_server_ts: i64,
+        sender: &matrix_sdk::ruma::UserId,
+        content: serde_json::Value,
+    ) -> matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncStateEvent> {
+        serde_json::from_value(json!({
+            "content": content,
+            "event_id": format!("${event_type}-{state_key}-{origin_server_ts}:example.org"),
+            "origin_server_ts": origin_server_ts,
+            "sender": sender.as_str(),
+            "state_key": state_key,
+            "type": event_type,
+        }))
+        .expect("valid raw sync state event")
+    }
+
+    #[tokio::test]
+    async fn account_emoticon_state_reads_legacy_emote_rooms_when_canonical_returns_404() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+        let room_id = room_id!("!legacy-global:example.org");
+        let events = EventFactory::new().room(room_id).sender(&own_user_id);
+
+        let room = JoinedRoomBuilder::new(room_id)
+            .add_state_event(events.create(&own_user_id, RoomVersionId::V1))
+            .add_state_event(
+                events
+                    .member(&own_user_id)
+                    .membership(MembershipState::Join),
+            )
+            .add_state_event(raw_sync_state(
+                crate::room::LEGACY_ROOM_EMOTES_EVENT_TYPE,
+                "retro",
+                100,
+                &own_user_id,
+                json!({
+                    "pack": { "display_name": "Retro Pack" },
+                    "images": { "cat": { "url": "mxc://example.org/cat" } },
+                }),
+            ));
+        server.sync_room(&client, room).await;
+
+        // `m.image_pack.rooms` is absent (404); `im.ponies.emote_rooms` must still be read!
+        mount_account_data_store(
+            &server,
+            vec![(
+                super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
+                json!({
+                    "rooms": {
+                        "!legacy-global:example.org": { "retro": {} }
+                    }
+                }),
+            )],
+        )
+        .await;
+
+        let ctx = GlobalPackTestContext::new();
+        ctx.register_client("client-a", client);
+
+        let state = ctx
+            .manager
+            .get_account_emoticon_state("client-a")
+            .await
+            .expect("account emoticon state should load from legacy im.ponies.emote_rooms");
+
+        assert_eq!(state.room_references.len(), 1);
+        assert_eq!(state.global_packs.len(), 1);
+        assert_eq!(state.global_packs[0].room_id, "!legacy-global:example.org");
+        assert_eq!(state.global_packs[0].pack_state_key, "retro");
+        assert_eq!(state.global_packs[0].pack.name, "Retro Pack");
+    }
+
+    #[tokio::test]
+    async fn account_emoticon_state_filters_to_joined_non_vault_rooms_only() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{
+            InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder, SyncResponseBuilder,
+            event_factory::EventFactory,
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+
+        let joined_id = room_id!("!joined-ok:example.org");
+        let vault_id = room_id!("!hidden-vault:example.org");
+        let invited_id = room_id!("!invited-room:example.org");
+        let left_id = room_id!("!left-room:example.org");
+
+        let pack_content = |name: &str| {
+            json!({
+                "pack": { "display_name": name },
+                "images": { "wave": { "url": "mxc://example.org/wave" } },
+            })
+        };
+
+        let joined_events = EventFactory::new().room(joined_id).sender(&own_user_id);
+        let vault_events = EventFactory::new().room(vault_id).sender(&own_user_id);
+        let left_events = EventFactory::new().room(left_id).sender(&own_user_id);
+
+        let mut sync_builder = SyncResponseBuilder::new();
+        sync_builder
+            .add_joined_room(
+                JoinedRoomBuilder::new(joined_id)
+                    .add_state_event(joined_events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        joined_events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(raw_sync_state(
+                        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                        "ok",
+                        10,
+                        &own_user_id,
+                        pack_content("Joined Pack"),
+                    )),
+            )
+            .add_joined_room(
+                JoinedRoomBuilder::new(vault_id)
+                    .add_state_event(vault_events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        vault_events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(raw_sync_state(
+                        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                        "secret",
+                        10,
+                        &own_user_id,
+                        pack_content("Vault Pack"),
+                    )),
+            )
+            .add_invited_room(InvitedRoomBuilder::new(invited_id))
+            .add_left_room(
+                LeftRoomBuilder::new(left_id).add_state_bulk([
+                    left_events
+                        .create(&own_user_id, RoomVersionId::V1)
+                        .into_raw_sync_state(),
+                    raw_sync_state(
+                        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                        "old",
+                        10,
+                        &own_user_id,
+                        pack_content("Left Pack"),
+                    ),
+                ]),
+            );
+
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                *builder = sync_builder;
+            })
+            .await;
+
+        mount_account_data_store(
+            &server,
+            vec![(
+                super::IMAGE_PACK_ROOMS_EVENT_TYPE,
+                json!({
+                    "rooms": {
+                        "!joined-ok:example.org": { "ok": {} },
+                        "!hidden-vault:example.org": { "secret": {} },
+                        "!invited-room:example.org": { "inv": {} },
+                        "!left-room:example.org": { "old": {} },
+                    }
+                }),
+            )],
+        )
+        .await;
+
+        let ctx = GlobalPackTestContext::new();
+        let session = ctx.register_client("client-a", client);
+        session.add_hidden_vault_room(vault_id.to_owned());
+
+        let state = ctx
+            .manager
+            .get_account_emoticon_state("client-a")
+            .await
+            .expect("account emoticon state should filter non-joined and vault rooms");
+
+        assert_eq!(state.global_packs.len(), 1);
+        assert_eq!(state.global_packs[0].room_id, "!joined-ok:example.org");
+        assert_eq!(state.global_packs[0].pack.name, "Joined Pack");
+
+        // Hidden vault rooms must be filtered out of `room_references`, while
+        // non-joined non-vault stale references remain visible so users can remove them.
+        let ref_rooms = state
+            .room_references
+            .iter()
+            .map(|entry| entry.room_id.as_str())
+            .collect::<Vec<_>>();
+        assert!(!ref_rooms.contains(&"!hidden-vault:example.org"));
+        assert_eq!(
+            ref_rooms,
+            vec![
+                "!invited-room:example.org",
+                "!joined-ok:example.org",
+                "!left-room:example.org",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn account_emoticon_state_uses_targeted_single_state_fallback_without_full_room_state() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{
+            JoinedRoomBuilder, SyncResponseBuilder, event_factory::EventFactory,
+        };
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path, path_regex, query_param},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+
+        let local_room_id = room_id!("!local-room:example.org");
+        let remote_room_id = room_id!("!remote-room:example.org");
+
+        let local_events = EventFactory::new().room(local_room_id).sender(&own_user_id);
+        let remote_events = EventFactory::new()
+            .room(remote_room_id)
+            .sender(&own_user_id);
+
+        let mut sync_builder = SyncResponseBuilder::new();
+        sync_builder
+            .add_joined_room(
+                JoinedRoomBuilder::new(local_room_id)
+                    .add_state_event(local_events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        local_events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(raw_sync_state(
+                        "m.room.name",
+                        "",
+                        1,
+                        &own_user_id,
+                        json!({ "name": "Local Lounge" }),
+                    ))
+                    .add_state_event(raw_sync_state(
+                        "m.room.avatar",
+                        "",
+                        2,
+                        &own_user_id,
+                        json!({ "url": "mxc://example.org/lounge-avatar" }),
+                    ))
+                    // Unnamed default pack (`state_key == ""`) present locally.
+                    .add_state_event(raw_sync_state(
+                        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                        "",
+                        10,
+                        &own_user_id,
+                        json!({
+                            "images": { "hi": { "url": "mxc://example.org/hi", "body": "hi" } },
+                        }),
+                    ))
+                    // Shadowed local legacy pack (v1.19 tombstone ts=200 >= ponies ts=100).
+                    .add_state_event(raw_sync_state(
+                        crate::room::LEGACY_ROOM_EMOTES_EVENT_TYPE,
+                        "shadowed",
+                        100,
+                        &own_user_id,
+                        json!({
+                            "pack": { "display_name": "Dead" },
+                            "images": { "x": { "url": "mxc://example.org/x" } },
+                        }),
+                    ))
+                    .add_state_event(raw_sync_state(
+                        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                        "shadowed",
+                        200,
+                        &own_user_id,
+                        json!({}),
+                    ))
+                    // Legacy-only tombstone (`im.ponies.room_emotes == {}`) must NOT trigger server fallback retries.
+                    .add_state_event(raw_sync_state(
+                        crate::room::LEGACY_ROOM_EMOTES_EVENT_TYPE,
+                        "legacy-tombstone",
+                        250,
+                        &own_user_id,
+                        json!({}),
+                    )),
+            )
+            .add_joined_room(
+                JoinedRoomBuilder::new(remote_room_id)
+                    .add_state_event(remote_events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        remote_events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(raw_sync_state(
+                        crate::room::TUNGSTN_EMOJI_META_EVENT_TYPE,
+                        "te_alpha",
+                        70,
+                        &own_user_id,
+                        json!({
+                            "emoji_id": "te_alpha",
+                            "pack_ref": {
+                                "room_id": "!remote-room:example.org",
+                                "pack_state_key": "alpha",
+                                "image_key": "a"
+                            },
+                            "shortcode": "a",
+                            "sha256": "base64:alpha",
+                            "mime": "image/png",
+                            "deleted": false
+                        }),
+                    )),
+            );
+
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                *builder = sync_builder;
+            })
+            .await;
+
+        // Full-room `/state` MUST NEVER be called by `get_account_emoticon_state`.
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/_matrix/client/v3/rooms/.*/state$"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        // Local room must NOT receive ANY state requests (including for legacy-only tombstones).
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/v3/rooms/!local-room:example\.org/state/.*$",
+            ))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let not_found = || {
+            ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "State event not found",
+            }))
+        };
+
+        // `"alpha"` resolves on first targeted lookup (`m.room.image_pack`, full `?format=event` response) and short-circuits.
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.room.image_pack/alpha",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "type": "m.room.image_pack",
+                "state_key": "alpha",
+                "origin_server_ts": 50,
+                "sender": own_user_id.as_str(),
+                "event_id": "$alpha:example.org",
+                "content": {
+                    "pack": { "display_name": "Remote Alpha" },
+                    "images": { "a": { "url": "mxc://example.org/a", "body": "a" } }
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.image_pack/alpha",
+            ))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        // `"beta"` 404s on `m.room.image_pack`, resolves on `m.image_pack` using bare content (older server ignoring `?format=event`), and short-circuits before ponies.
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.room.image_pack/beta",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(not_found())
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.image_pack/beta",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pack": { "display_name": "Remote Beta" },
+                "images": { "b": { "url": "mxc://example.org/b" } }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/im.ponies.room_emotes/beta",
+            ))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        // `"dead"` has a newer `m.room.image_pack` tombstone (ts=150) shadowing `im.ponies.room_emotes` (ts=100).
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.room.image_pack/dead",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "type": "m.room.image_pack",
+                "state_key": "dead",
+                "origin_server_ts": 150,
+                "sender": own_user_id.as_str(),
+                "event_id": "$dead-tomb:example.org",
+                "content": {}
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/m.image_pack/dead",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(not_found())
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v3/rooms/!remote-room:example.org/state/im.ponies.room_emotes/dead",
+            ))
+            .and(query_param("format", "event"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "type": "im.ponies.room_emotes",
+                "state_key": "dead",
+                "origin_server_ts": 100,
+                "sender": own_user_id.as_str(),
+                "event_id": "$dead-old:example.org",
+                "content": {
+                    "pack": { "display_name": "Dead" },
+                    "images": { "d": { "url": "mxc://example.org/d" } }
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        mount_account_data_store(
+            &server,
+            vec![
+                (
+                    super::IMAGE_PACK_ROOMS_EVENT_TYPE,
+                    json!({
+                        "rooms": {
+                            "!local-room:example.org": {
+                                "": {},
+                                "legacy-tombstone": {},
+                                "shadowed": {}
+                            },
+                            "!remote-room:example.org": { "alpha": {}, "dead": {} }
+                        }
+                    }),
+                ),
+                (
+                    super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
+                    json!({
+                        "rooms": {
+                            "!remote-room:example.org": { "alpha": {}, "beta": {} }
+                        }
+                    }),
+                ),
+            ],
+        )
+        .await;
+
+        let ctx = GlobalPackTestContext::new();
+        ctx.register_client("client-a", client);
+
+        let state = ctx
+            .manager
+            .get_account_emoticon_state("client-a")
+            .await
+            .expect("global packs should resolve locally and via targeted state fallback");
+
+        let resolved = state
+            .global_packs
+            .iter()
+            .map(|entry| {
+                (
+                    entry.room_id.as_str(),
+                    entry.pack_state_key.as_str(),
+                    entry.pack.name.as_str(),
+                    entry.pack.avatar_url.as_deref(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            resolved,
+            vec![
+                (
+                    "!local-room:example.org",
+                    "",
+                    "Local Lounge",
+                    Some("mxc://example.org/lounge-avatar"),
+                ),
+                ("!remote-room:example.org", "alpha", "Remote Alpha", None),
+                ("!remote-room:example.org", "beta", "Remote Beta", None),
+            ]
+        );
+        // Sidecars from local room store should be included once (not duplicated for alpha+beta).
+        assert_eq!(state.emoji_meta.len(), 1);
+        assert_eq!(state.emoji_meta[0].emoji_id, "te_alpha");
+        assert_eq!(
+            state.global_packs[1].pack.emoticons[0].emoji_id.as_deref(),
+            Some("te_alpha")
+        );
+    }
+
+    #[tokio::test]
+    async fn account_emoticon_state_bounds_targeted_server_fallbacks_per_request() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+        let room_id = room_id!("!many-packs:example.org");
+        let events = EventFactory::new().room(room_id).sender(&own_user_id);
+
+        let room = JoinedRoomBuilder::new(room_id)
+            .add_state_event(events.create(&own_user_id, RoomVersionId::V1))
+            .add_state_event(
+                events
+                    .member(&own_user_id)
+                    .membership(MembershipState::Join),
+            );
+        server.sync_room(&client, room).await;
+
+        let total_packs = super::MAX_GLOBAL_PACK_SERVER_FALLBACKS + 5;
+        let mut pack_refs = serde_json::Map::new();
+        for idx in 0..total_packs {
+            pack_refs.insert(format!("pack-{idx:02}"), json!({}));
+        }
+
+        mount_account_data_store(
+            &server,
+            vec![(
+                super::IMAGE_PACK_ROOMS_EVENT_TYPE,
+                json!({
+                    "rooms": {
+                        "!many-packs:example.org": serde_json::Value::Object(pack_refs)
+                    }
+                }),
+            )],
+        )
+        .await;
+
+        // Every targeted `m.room.image_pack/{key}` succeeds (1 request per fallback pack);
+        // wiremock enforces at most MAX_GLOBAL_PACK_SERVER_FALLBACKS requests.
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/v3/rooms/!many-packs:example\.org/state/m\.room\.image_pack/pack-[0-9]+$",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pack": { "display_name": "Remote" },
+                "images": { "x": { "url": "mxc://example.org/x" } }
+            })))
+            .expect(super::MAX_GLOBAL_PACK_SERVER_FALLBACKS as u64)
+            .mount(&server)
+            .await;
+
+        let ctx = GlobalPackTestContext::new();
+        ctx.register_client("client-a", client);
+
+        let state = ctx
+            .manager
+            .get_account_emoticon_state("client-a")
+            .await
+            .expect("bounded global pack fallback should succeed");
+
+        assert_eq!(
+            state.global_packs.len(),
+            super::MAX_GLOBAL_PACK_SERVER_FALLBACKS
+        );
+    }
+
+    #[tokio::test]
+    async fn add_and_remove_global_pack_uses_sdk_and_cleans_legacy_emote_rooms() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+        let room_a = room_id!("!room-a:example.org");
+        let events = EventFactory::new().room(room_a).sender(&own_user_id);
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_a)
+                    .add_state_event(events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    ),
+            )
+            .await;
+
+        let store = mount_account_data_store(
+            &server,
+            vec![(
+                super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
+                json!({
+                    "rooms": {
+                        "!room-a:example.org": { "cats": {} },
+                        "!room-b:example.org": { "keep": {} }
+                    }
+                }),
+            )],
+        )
+        .await;
+
+        let ctx = GlobalPackTestContext::new();
+        ctx.register_client("client-a", client);
+
+        // Add via `set_image_pack_enabled_globally`.
+        ctx.manager
+            .add_global_emoticon_pack("client-a", "!room-a:example.org", "cats")
+            .await
+            .expect("adding global pack for joined room should succeed");
+
+        assert_eq!(
+            store.lock().get(super::IMAGE_PACK_ROOMS_EVENT_TYPE),
+            Some(&json!({
+                "rooms": {
+                    "!room-a:example.org": { "cats": {} }
+                }
+            }))
+        );
+
+        // Remove must remove from BOTH `m.image_pack.rooms` and legacy `im.ponies.emote_rooms`.
+        ctx.manager
+            .remove_global_emoticon_pack("client-a", "!room-a:example.org", "cats")
+            .await
+            .expect("removing global pack should succeed");
+
+        assert_eq!(
+            store.lock().get(super::IMAGE_PACK_ROOMS_EVENT_TYPE),
+            Some(&json!({ "rooms": {} }))
+        );
+        assert_eq!(
+            store
+                .lock()
+                .get(super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE),
+            Some(&json!({
+                "rooms": {
+                    "!room-b:example.org": { "keep": {} }
+                }
+            }))
+        );
+
+        // Removing a pack when `im.ponies.emote_rooms` is absent must not create it.
+        store
+            .lock()
+            .remove(super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE);
+        ctx.manager
+            .remove_global_emoticon_pack("client-a", "!room-b:example.org", "keep")
+            .await
+            .expect("removing when legacy event absent should succeed");
+        assert!(
+            !store
+                .lock()
+                .contains_key(super::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE)
+        );
+    }
+
+    #[tokio::test]
+    async fn add_global_emoticon_pack_rejects_vault_and_non_joined_rooms() {
+        use matrix_sdk::ruma::{RoomVersionId, events::room::member::MembershipState, room_id};
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{
+            InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder, SyncResponseBuilder,
+            event_factory::EventFactory,
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client.user_id().expect("mock user id").to_owned();
+
+        let vault_id = room_id!("!vault:example.org");
+        let invited_id = room_id!("!invited:example.org");
+        let left_id = room_id!("!left:example.org");
+
+        let vault_events = EventFactory::new().room(vault_id).sender(&own_user_id);
+        let left_events = EventFactory::new().room(left_id).sender(&own_user_id);
+
+        let mut sync_builder = SyncResponseBuilder::new();
+        sync_builder
+            .add_joined_room(
+                JoinedRoomBuilder::new(vault_id)
+                    .add_state_event(vault_events.create(&own_user_id, RoomVersionId::V1))
+                    .add_state_event(
+                        vault_events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    ),
+            )
+            .add_invited_room(InvitedRoomBuilder::new(invited_id))
+            .add_left_room(
+                LeftRoomBuilder::new(left_id).add_state_bulk([left_events
+                    .create(&own_user_id, RoomVersionId::V1)
+                    .into_raw_sync_state()]),
+            );
+
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                *builder = sync_builder;
+            })
+            .await;
+
+        let store = mount_account_data_store(&server, Vec::new()).await;
+
+        let ctx = GlobalPackTestContext::new();
+        let session = ctx.register_client("client-a", client);
+        session.add_hidden_vault_room(vault_id.to_owned());
+
+        for (rejected_room, label) in [
+            ("!vault:example.org", "hidden vault room"),
+            ("!invited:example.org", "invited room"),
+            ("!left:example.org", "left room"),
+            ("!unknown:example.org", "unknown room"),
+        ] {
+            let err = ctx
+                .manager
+                .add_global_emoticon_pack("client-a", rejected_room, "pack")
+                .await
+                .expect_err(&format!("add_global_emoticon_pack must reject {label}"));
+            assert!(
+                !err.to_string().is_empty(),
+                "error message for {label} should be descriptive"
+            );
+        }
+
+        assert!(
+            store.lock().is_empty(),
+            "rejected global pack additions must never mutate account data"
         );
     }
 }

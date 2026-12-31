@@ -40,6 +40,36 @@ async fn room_permission_boundaries_preserve_every_field_and_legacy_emoticon_fal
 }
 
 #[tokio::test]
+async fn can_edit_emoticons_accepts_each_of_the_three_room_image_pack_types() {
+    // Current user has PL 70; test permitting only each single type, and none permitted.
+    let cases = [
+        ("m.room.image_pack only", (70, 71, 71), true),
+        ("m.image_pack only", (71, 70, 71), true),
+        ("im.ponies.room_emotes only", (71, 71, 70), true),
+        ("none permitted", (71, 71, 71), false),
+    ];
+
+    for (label, (v119_pl, msc2545_pl, ponies_pl), expected) in cases {
+        let fixture = MemberReadFixture::joined_space_with_emoticon_power_levels(
+            v119_pl, msc2545_pl, ponies_pl,
+        )
+        .await;
+        fixture.mock_members_ok().await;
+
+        let room_permissions = fixture.room_handle.room_members().permissions().await;
+        assert_eq!(
+            room_permissions.can_edit_emoticons, expected,
+            "room permissions ({label})"
+        );
+        let space_permissions = fixture.space_handle.permissions().await;
+        assert_eq!(
+            space_permissions.can_edit_emoticons, expected,
+            "space permissions ({label})"
+        );
+    }
+}
+
+#[tokio::test]
 async fn room_permission_boundaries_swallow_matrix_member_errors_after_projection() {
     for api in RoomPermissionApi::ALL {
         let fixture = MemberReadFixture::joined_space().await;

@@ -1,6 +1,6 @@
 mod mutations;
 mod state;
-pub(crate) use state::parse_repair;
+pub(crate) use state::{ParsedStateEvent, parse_repair, resolve_room_pack_content_for_key};
 
 use crate::error::Result;
 use matrix_sdk::room::Room as MatrixRoom;
