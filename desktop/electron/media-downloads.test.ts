@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { pathToFileURL } from "node:url";
 import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, NativeImage } from "electron";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -2111,5 +2112,465 @@ describe("MediaDownloadService resumable downloads and legacy status IPC", () =>
     });
     expect(await statusHandler(makeIpcEvent(), newKey, null)).toMatchObject({ downloaded: true });
     expect(await statusHandler(makeIpcEvent(), legacyKey)).toMatchObject({ downloaded: false });
+  });
+});
+
+describe("MediaDownloadService direct clipboard file copy (media-download-copy-file)", () => {
+  it("verifies file on disk, closes fd, writes OS-native file clipboard entries, and returns { ok: true } without leaking path", async () => {
+    const filePath = path.join(downloadsDir, "quarterly report #1.pdf");
+    const content = Buffer.from("%PDF-1.7 verified-file-copy-content");
+    await writeFile(filePath, content);
+    const mediaKey = makeMediaKey("alice", "copy-file-happy");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "quarterly report #1.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    mocks.clipboardWrite.mockResolvedValue(undefined);
+    const expectedUri = pathToFileURL(filePath, { windows: false }).toString();
+
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const closeSpy = vi.fn();
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      const origClose = handle.close.bind(handle);
+      handle.close = (async () => {
+        closeSpy();
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+
+    const { win } = makeMockWindow();
+    const linuxService = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    linuxService.registerIpc();
+    const linuxHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+
+    const linuxResult = await linuxHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    expect(linuxResult).toEqual({ ok: true });
+    expect(Object.keys(linuxResult as Record<string, unknown>)).toEqual(["ok"]);
+    expect(JSON.stringify(linuxResult)).not.toContain(downloadsDir);
+
+    const darwinService = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "darwin",
+    });
+    darwinService.registerIpc();
+    const darwinHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+    expect(await darwinHandler(makeIpcEvent(), { clientId: "alice", mediaKey })).toEqual({ ok: true });
+
+    const win32Service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "win32",
+    });
+    win32Service.registerIpc();
+    const win32Handler = mocks.ipcHandlers.get("media-download-copy-file")!;
+    expect(await win32Handler(makeIpcEvent(), { clientId: "alice", mediaKey })).toEqual({ ok: true });
+    openSpy.mockRestore();
+
+    expect(closeSpy).toHaveBeenCalledTimes(3);
+    expect(mocks.clipboardWrite).toHaveBeenCalledTimes(3);
+
+    const linuxItems = mocks.clipboardWrite.mock.calls[0]?.[0] as InstanceType<
+      typeof mocks.ClipboardItem
+    >[];
+    expect(linuxItems).toHaveLength(1);
+    expect(linuxItems[0]?.items["text/plain"]).toBeUndefined();
+    const uriListBlob = linuxItems[0]?.items[
+      'electron application/osclipboard;format="text/uri-list"'
+    ] as Blob;
+    const gnomeBlob = linuxItems[0]?.items[
+      'electron application/osclipboard;format="x-special/gnome-copied-files"'
+    ] as Blob;
+    expect(uriListBlob).toBeInstanceOf(Blob);
+    expect(gnomeBlob).toBeInstanceOf(Blob);
+    expect(await uriListBlob.text()).toBe(`${expectedUri}\r\n`);
+    expect(await gnomeBlob.text()).toBe(`copy\n${expectedUri}`);
+
+    const darwinItems = mocks.clipboardWrite.mock.calls[1]?.[0] as InstanceType<
+      typeof mocks.ClipboardItem
+    >[];
+    expect(darwinItems).toHaveLength(1);
+    expect(darwinItems[0]?.items["text/plain"]).toBeUndefined();
+    const macBlob = darwinItems[0]?.items[
+      'electron application/osclipboard;format="public.file-url"'
+    ] as Blob;
+    expect(macBlob).toBeInstanceOf(Blob);
+    expect(await macBlob.text()).toBe(expectedUri);
+
+    const win32Items = mocks.clipboardWrite.mock.calls[2]?.[0] as InstanceType<
+      typeof mocks.ClipboardItem
+    >[];
+    expect(win32Items).toHaveLength(1);
+    expect(win32Items[0]?.items["text/plain"]).toBeUndefined();
+    const winBlob = win32Items[0]?.items[
+      'electron application/osclipboard;format="FileNameW"'
+    ] as Blob;
+    expect(winBlob).toBeInstanceOf(Blob);
+    expect(Buffer.from(await winBlob.arrayBuffer()).toString("utf16le")).toBe(
+      `${filePath}\0\0`,
+    );
+  });
+
+  it("enforces trust, request validation, account binding, and assertMayWrite before disk or clipboard access", async () => {
+    const { win } = makeMockWindow();
+    let trusted = true;
+    let allowWrite = true;
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => trusted,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyFileHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+    const validKey = makeMediaKey("alice", "copy-file-validation");
+
+    trusted = false;
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: validKey }))
+      .rejects.toThrow("untrusted sender");
+    trusted = true;
+
+    await expect(copyFileHandler(makeIpcEvent(), null)).rejects.toThrow(
+      "Invalid media download copy file request",
+    );
+    await expect(copyFileHandler(makeIpcEvent(), [])).rejects.toThrow(
+      "Invalid media download copy file request",
+    );
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "", mediaKey: validKey }))
+      .rejects.toThrow("Invalid client id");
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "a".repeat(513), mediaKey: validKey }))
+      .rejects.toThrow("Invalid client id");
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: "bad-key" }))
+      .rejects.toThrow("Invalid media download key");
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "bob", mediaKey: validKey }))
+      .rejects.toThrow("does not match account");
+
+    allowWrite = false;
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: validKey }))
+      .rejects.toThrow("Account retirement in progress");
+
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing, deleted, symlinked, tampered, and post-open mutated files, invalidating the registry without leaking paths", async () => {
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyFileHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+
+    // 1. Missing record.
+    await expect(
+      copyFileHandler(makeIpcEvent(), {
+        clientId: "alice",
+        mediaKey: makeMediaKey("alice", "copy-file-never-downloaded"),
+      }),
+    ).rejects.toThrow("[missing]");
+
+    // 2. Deleted file on disk invalidates record.
+    const deletedPath = path.join(downloadsDir, "deleted-secret.pdf");
+    const bytes = Buffer.from("verified-bytes-for-copy-file");
+    await writeFile(deletedPath, bytes);
+    const deletedKey = makeMediaKey("alice", "copy-file-deleted");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: deletedPath,
+      filename: "deleted-secret.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: deletedKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    await rm(deletedPath);
+    let deletedErr: unknown;
+    try {
+      await copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: deletedKey });
+    } catch (error) {
+      deletedErr = error;
+    }
+    expect((deletedErr as Error).message).toBe("[missing] Media download not found");
+    expect((deletedErr as Error).message).not.toContain(deletedPath);
+    expect(await getMediaDownloadStatus(deletedKey)).toMatchObject({ downloaded: false });
+
+    // 3. Symlink target rejected via O_NOFOLLOW.
+    const realFile = path.join(downloadsDir, "real-doc.pdf");
+    const linkFile = path.join(downloadsDir, "link-doc.pdf");
+    await writeFile(realFile, bytes);
+    await symlink(realFile, linkFile);
+    const symKey = makeMediaKey("alice", "copy-file-symlink");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: linkFile,
+      filename: "link-doc.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: symKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: symKey }))
+      .rejects.toThrow("[missing]");
+    expect(await getMediaDownloadStatus(symKey)).toMatchObject({ downloaded: false });
+
+    // 4. Externally tampered file rejected and invalidated.
+    const tamperedPath = path.join(downloadsDir, "tampered-doc.pdf");
+    await writeFile(tamperedPath, bytes);
+    const tamperedKey = makeMediaKey("alice", "copy-file-tampered");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: tamperedPath,
+      filename: "tampered-doc.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: tamperedKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    await writeFile(tamperedPath, Buffer.from("tampered-evil-payload-bytes!"));
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: tamperedKey }))
+      .rejects.toThrow("[missing]");
+    expect(await getMediaDownloadStatus(tamperedKey)).toMatchObject({ downloaded: false });
+
+    // 5. Post-open fstat tamper (inode metadata drifts between open and re-stat) invalidates record & closes fd.
+    const postStatPath = path.join(downloadsDir, "post-stat-tamper.pdf");
+    await writeFile(postStatPath, bytes);
+    const postStatKey = makeMediaKey("alice", "copy-file-post-stat");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: postStatPath,
+      filename: "post-stat-tamper.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: postStatKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const closeSpy = vi.fn();
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      if (args[0] === postStatPath) {
+        const origStat = handle.stat.bind(handle);
+        let statCalls = 0;
+        handle.stat = (async (opts?: unknown) => {
+          statCalls += 1;
+          const result = await origStat(opts as { bigint: true });
+          // First two stats belong to openRegularFileReadOnly + verifyOpenedHandle; 3rd is handleCopyFileRequest re-stat.
+          if (statCalls >= 3) {
+            return { ...result, isFile: () => true, mtimeNs: result.mtimeNs + 1n };
+          }
+          return result;
+        }) as typeof handle.stat;
+        const origClose = handle.close.bind(handle);
+        handle.close = (async () => {
+          closeSpy();
+          return origClose();
+        }) as typeof handle.close;
+      }
+      return handle;
+    });
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: postStatKey }))
+      .rejects.toThrow("[missing]");
+    openSpy.mockRestore();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(await getMediaDownloadStatus(postStatKey)).toMatchObject({ downloaded: false });
+
+    // 6. Path unlinked/swapped after open before lstat invalidates record & closes fd.
+    const swapPath = path.join(downloadsDir, "swap-race.pdf");
+    await writeFile(swapPath, bytes);
+    const swapKey = makeMediaKey("alice", "copy-file-swap-race");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: swapPath,
+      filename: "swap-race.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: swapKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    const origLstat = fs.promises.lstat.bind(fs.promises);
+    const lstatSpy = vi.spyOn(fs.promises, "lstat").mockImplementation(async (targetPath, opts) => {
+      if (targetPath === swapPath) {
+        await rm(swapPath, { force: true });
+        await symlink(realFile, swapPath);
+      }
+      return origLstat(targetPath, opts as { bigint: true });
+    });
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: swapKey }))
+      .rejects.toThrow("[missing]");
+    lstatSpy.mockRestore();
+    expect(await getMediaDownloadStatus(swapKey)).toMatchObject({ downloaded: false });
+
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("aborts before clipboard write if downloadGeneration bumps or assertMayWrite flips mid-flight", async () => {
+    const filePath = path.join(downloadsDir, "retiring-doc.pdf");
+    const bytes = Buffer.from("account-retirement-race-bytes");
+    await writeFile(filePath, bytes);
+    const mediaKey = makeMediaKey("alice", "copy-file-retirement-gen");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "retiring-doc.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+
+    let allowWrite = true;
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyFileHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+
+    // 1. Account generation bumps while re-stat is in flight.
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const openSpy1 = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      if (args[0] === filePath) {
+        const origStat = handle.stat.bind(handle);
+        let calls = 0;
+        handle.stat = (async (opts?: unknown) => {
+          calls += 1;
+          const res = await origStat(opts as { bigint: true });
+          if (calls === 3) {
+            await clearAccountDownloads("alice");
+          }
+          return res;
+        }) as typeof handle.stat;
+      }
+      return handle;
+    });
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey }))
+      .rejects.toThrow("[missing]");
+    openSpy1.mockRestore();
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+
+    // 2. Re-record and flip assertMayWrite after disk verification but before clipboard write.
+    const mediaKey2 = makeMediaKey("alice", "copy-file-retirement-guard");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "retiring-doc.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey: mediaKey2,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    const openSpy2 = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      if (args[0] === filePath) {
+        const origStat = handle.stat.bind(handle);
+        let calls = 0;
+        handle.stat = (async (opts?: unknown) => {
+          calls += 1;
+          const res = await origStat(opts as { bigint: true });
+          if (calls === 3) {
+            allowWrite = false;
+          }
+          return res;
+        }) as typeof handle.stat;
+      }
+      return handle;
+    });
+    await expect(copyFileHandler(makeIpcEvent(), { clientId: "alice", mediaKey: mediaKey2 }))
+      .rejects.toThrow("Account retirement in progress");
+    openSpy2.mockRestore();
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("propagates [unsupported_platform] and sanitizes unexpected clipboard write errors without leaking local paths", async () => {
+    const filePath = path.join(downloadsDir, "private-contract.pdf");
+    const bytes = Buffer.from("private-contract-bytes");
+    await writeFile(filePath, bytes);
+    const mediaKey = makeMediaKey("alice", "copy-file-error-sanitization");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "private-contract.pdf",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+
+    const { win } = makeMockWindow();
+    const unsupportedService = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "freebsd",
+    });
+    unsupportedService.registerIpc();
+    const unsupportedHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+
+    let unsupportedErr: unknown;
+    try {
+      await unsupportedHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    } catch (error) {
+      unsupportedErr = error;
+    }
+    expect((unsupportedErr as Error).message).toContain("[unsupported_platform]");
+    expect((unsupportedErr as Error).message).not.toContain(filePath);
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+
+    const linuxService = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    linuxService.registerIpc();
+    const linuxHandler = mocks.ipcHandlers.get("media-download-copy-file")!;
+
+    mocks.clipboardWrite.mockRejectedValueOnce(
+      new Error(`X11 clipboard error while writing ${filePath}`),
+    );
+    let writeErr: unknown;
+    try {
+      await linuxHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    } catch (error) {
+      writeErr = error;
+    }
+    expect((writeErr as Error).message).toBe("[clipboard_failed] Could not copy file to clipboard");
+    expect((writeErr as Error).message).not.toContain(filePath);
+    expect((writeErr as Error).message).not.toContain("private-contract.pdf");
   });
 });

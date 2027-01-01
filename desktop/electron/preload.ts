@@ -828,6 +828,10 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-download-copy-image", options);
   },
 
+  copyMediaDownloadFile(options) {
+    return ipcRenderer.invoke("media-download-copy-file", options);
+  },
+
   startMediaDownloadDrag(options) {
     ipcRenderer.send("media-download-start-drag", options);
   },

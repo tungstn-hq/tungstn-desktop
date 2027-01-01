@@ -552,6 +552,15 @@ describe("sandboxed preload", () => {
       copyReq,
     );
 
+    electronMock.ipcRenderer.invoke.mockClear();
+    const copyFileReq = { clientId: "alice", mediaKey: `alice~sha256:${"f".repeat(64)}` };
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce({ ok: true });
+    await expect(api!.copyMediaDownloadFile(copyFileReq)).resolves.toEqual({ ok: true });
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(
+      "media-download-copy-file",
+      copyFileReq,
+    );
+
     electronMock.ipcRenderer.send.mockClear();
     const dragReq = { clientId: "alice", mediaKey: `alice~sha256:${"b".repeat(64)}` };
     expect(api!.startMediaDownloadDrag(dragReq)).toBeUndefined();

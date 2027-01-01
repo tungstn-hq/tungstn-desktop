@@ -12,6 +12,7 @@ import {
 } from "electron";
 import fs from "fs";
 import path from "path";
+import { writeClipboardFileReference } from "./clipboard-file";
 import { writeSanitizedClipboardImage } from "./clipboard-image";
 import { downloadKeyClientId } from "./download-key";
 import {
@@ -56,6 +57,7 @@ import {
 } from "./remote-image-contract";
 import type {
   ActiveMediaDownloadInfo,
+  MediaDownloadCopyFileResult,
   MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
@@ -801,6 +803,14 @@ export class MediaDownloadService {
       },
     );
 
+    handle(
+      "media-download-copy-file",
+      async (event, rawRequest: unknown): Promise<MediaDownloadCopyFileResult> => {
+        assertTrusted(event);
+        return this.handleCopyFileRequest(rawRequest);
+      },
+    );
+
     listen(
       "media-download-start-drag",
       (event, rawRequest: unknown): void => {
@@ -1281,6 +1291,90 @@ export class MediaDownloadService {
     this.assertMayWrite?.(clientId);
 
     return writeSanitizedClipboardImage(bytes);
+  }
+
+  private async handleCopyFileRequest(
+    rawRequest: unknown,
+  ): Promise<MediaDownloadCopyFileResult> {
+    if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
+      throw new Error("Invalid media download copy file request");
+    }
+    const req = rawRequest as Record<string, unknown>;
+    const clientId = req.clientId;
+    if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
+      throw new Error("Invalid client id");
+    }
+    const mediaKey = req.mediaKey;
+    if (!isValidMediaDownloadKey(mediaKey)) {
+      throw new Error("Invalid media download key");
+    }
+    if (downloadKeyClientId(mediaKey) !== clientId) {
+      throw new Error("Media download key does not match account");
+    }
+    this.assertMayWrite?.(clientId);
+
+    const generation = downloadGeneration(clientId);
+    const verified = await openVerifiedMediaDownload(mediaKey, {
+      platform: this.platform,
+    });
+    if (!verified) {
+      throw new Error("[missing] Media download not found");
+    }
+
+    const { handle, record, stats } = verified;
+    try {
+      if (record.clientId !== clientId) {
+        throw new Error("[missing] Media download not found");
+      }
+      let postStats: fs.BigIntStats;
+      let pathStats: fs.BigIntStats;
+      try {
+        postStats = await handle.stat({ bigint: true });
+        pathStats = await fs.promises.lstat(record.path, { bigint: true });
+      } catch {
+        invalidateMediaDownloadRecord(mediaKey);
+        throw new Error("[missing] Media download not found");
+      }
+      if (
+        !postStats.isFile()
+        || postStats.size !== stats.size
+        || postStats.dev !== stats.dev
+        || postStats.ino !== stats.ino
+        || postStats.mtimeNs !== stats.mtimeNs
+        || postStats.ctimeNs !== stats.ctimeNs
+        || pathStats.isSymbolicLink()
+        || !pathStats.isFile()
+        || pathStats.size !== stats.size
+        || pathStats.dev !== stats.dev
+        || pathStats.ino !== stats.ino
+        || pathStats.mtimeNs !== stats.mtimeNs
+        || pathStats.ctimeNs !== stats.ctimeNs
+      ) {
+        invalidateMediaDownloadRecord(mediaKey);
+        throw new Error("[missing] Media download not found");
+      }
+    } finally {
+      await handle.close().catch(() => {});
+    }
+
+    if (downloadGeneration(clientId) !== generation) {
+      throw new Error("[missing] Media download not found");
+    }
+    this.assertMayWrite?.(clientId);
+
+    try {
+      await writeClipboardFileReference(record.path, this.platform);
+    } catch (error) {
+      if (
+        error instanceof Error
+        && error.message.startsWith("[unsupported_platform]")
+      ) {
+        throw error;
+      }
+      throw new Error("[clipboard_failed] Could not copy file to clipboard");
+    }
+
+    return { ok: true };
   }
 
   private getDragIcon(): NativeImage | null {

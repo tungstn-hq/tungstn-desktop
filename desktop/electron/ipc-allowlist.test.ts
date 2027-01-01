@@ -50,6 +50,8 @@ describe("IPC allowlists", () => {
     expect(assertKnownIpcInvokeChannel("media-download-discard")).toBe("media-download-discard");
     expect(isKnownIpcInvokeChannel("media-download-copy-image")).toBe(true);
     expect(assertKnownIpcInvokeChannel("media-download-copy-image")).toBe("media-download-copy-image");
+    expect(isKnownIpcInvokeChannel("media-download-copy-file")).toBe(true);
+    expect(assertKnownIpcInvokeChannel("media-download-copy-file")).toBe("media-download-copy-file");
     expect(isKnownIpcInvokeChannel("media-download-register-intent")).toBe(false);
     expect(assertKnownIpcInvokeChannel("list-bundled-licenses")).toBe("list-bundled-licenses");
     expect(assertKnownIpcInvokeChannel("read-bundled-license")).toBe("read-bundled-license");

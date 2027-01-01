@@ -216,6 +216,10 @@ export interface MediaDownloadReadResult {
   reason?: string;
 }
 
+export interface MediaDownloadCopyFileResult {
+  ok: true;
+}
+
 export interface SoundboardAudioRequest {
   accountId: string;
   mxc: string;
@@ -643,6 +647,10 @@ export interface ElectronAPI {
     clientId: string;
     mediaKey: string;
   }): Promise<ClipboardImageResult>;
+  copyMediaDownloadFile(options: {
+    clientId: string;
+    mediaKey: string;
+  }): Promise<MediaDownloadCopyFileResult>;
   startMediaDownloadDrag(options: {
     clientId: string;
     mediaKey: string;
