@@ -49,8 +49,8 @@ parking_lot.workspace = true
 ammonia.workspace = true
 html5ever = "0.35"
 aws-lc-rs = "1.17"
-aes = { version = "0.9.4", default-features = false }
-ctr = { version = "0.10.1", default-features = false }
+aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
+ctr = { version = "0.10.1", default-features = false, features = ["zeroize"] }
 sha2.workspace = true
 matrix-sdk-ui.workspace = true
 futures-util = { workspace = true, features = ["sink"] }

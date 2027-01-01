@@ -398,7 +398,9 @@ mod tests {
             Some(r#"{"one_time_key_counts":{"signed_curve25519":50}}"#)
         } else if req.contains("/_matrix/client/v3/keys/query") {
             Some(r#"{"device_keys":{}}"#)
-        } else if req.contains("/.well-known/matrix/client") {
+        } else if req.contains("/_matrix/client/v3/logout")
+            || req.contains("/.well-known/matrix/client")
+        {
             Some(r#"{}"#)
         } else {
             None
@@ -1323,6 +1325,288 @@ mod tests {
 
         state.shutdown_downloads().await;
         drop(state);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn logout_purges_staged_and_active_partials_without_touching_other_accounts() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let homeserver = tungstn_core::testing::loopback_fixture::endpoint(
+            listener.local_addr().expect("addr"),
+            false,
+        );
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = socket.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if respond_matrix_auth_request(&mut socket, &req).await {
+                        return;
+                    }
+                    if req.contains("/stall_during_logout") {
+                        let _ = socket
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nETag: \"logout-v1\"\r\n\r\n",
+                            )
+                            .await;
+                        let _ = socket.write_all(&vec![0x33u8; 4096]).await;
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                    }
+                });
+            }
+        });
+
+        let staging_dir =
+            std::env::temp_dir().join(format!("tungstn-node-dl-logout-staging-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&staging_dir).expect("create staging dir");
+        let (state, client_id, data_dir, mut rx) =
+            setup_state_with_login(&homeserver, Some(staging_dir.clone())).await;
+
+        let seed = |key: &str, owner: &str| {
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.part")),
+                b"partial-bytes",
+            )
+            .expect("write part");
+            let meta = json!({
+                "version": 1,
+                "resumeKey": key,
+                "clientId": owner,
+                "sourceHash": "c".repeat(64),
+                "encrypted": false,
+                "bytesWritten": 13,
+                "totalBytes": 1000,
+                "etag": "\"tag\"",
+                "lastModified": null,
+                "contentType": null,
+                "updatedAtMs": 4_000_000_000_000u64
+            });
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.meta.json")),
+                serde_json::to_vec(&meta).expect("encode meta"),
+            )
+            .expect("write meta");
+        };
+
+        let k_own_1 = "a".repeat(64);
+        let k_own_2 = "b".repeat(64);
+        let k_other = "d".repeat(64);
+        let k_active = "e".repeat(64);
+        seed(&k_own_1, &client_id);
+        seed(&k_own_2, &client_id);
+        seed(&k_other, "other-client");
+
+        // Start an active resumable download for `client_id` so we verify logout retires/cancels
+        // it and leaves zero `.part` / `.meta.json` residue behind.
+        dispatch(
+            &state,
+            "start_media_download",
+            json!({
+                "downloadId": Uuid::new_v4().hyphenated().to_string(),
+                "clientId": client_id,
+                "sourceJson": "\"mxc://example.org/stall_during_logout\"",
+                "resumeKey": k_active
+            }),
+        )
+        .await
+        .expect("start active resumable download");
+
+        loop {
+            let line = timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .expect("wait for downloading progress")
+                .expect("stdout open");
+            let val: Value = serde_json::from_str(&line).expect("parse line");
+            if val["payload"]["domain"] == "MediaDownloadProgress"
+                && val["payload"]["payload"]["phase"] == "downloading"
+            {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        dispatch(&state, "logout", json!({ "clientId": client_id }))
+            .await
+            .expect("logout should succeed");
+
+        for removed in [&k_own_1, &k_own_2, &k_active] {
+            assert!(
+                !staging_dir
+                    .join(format!("tungstn-res-{removed}.part"))
+                    .exists(),
+                "expected part removed on logout for {removed}"
+            );
+            assert!(
+                !staging_dir
+                    .join(format!("tungstn-res-{removed}.meta.json"))
+                    .exists(),
+                "expected meta removed on logout for {removed}"
+            );
+        }
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{k_other}.part"))
+                .exists(),
+            "other account's partial must remain untouched"
+        );
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{k_other}.meta.json"))
+                .exists(),
+            "other account's metadata must remain untouched"
+        );
+
+        state.shutdown_downloads().await;
+        server_task.abort();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn purge_account_download_partials_holds_all_resume_key_locks_across_purge() {
+        let staging_dir = std::env::temp_dir().join(format!(
+            "tungstn-node-dl-purge-lock-staging-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&staging_dir).expect("create staging dir");
+
+        let data_dir =
+            std::env::temp_dir().join(format!("tungstn-node-dl-purge-lock-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&data_dir).expect("create data dir");
+        let app = App::new(data_dir.clone()).expect("init app");
+        let state =
+            Arc::new(AppState::new_for_test(app).with_download_staging_dir(staging_dir.clone()));
+
+        let client_id = "lock-test-client".to_owned();
+        let seed = |key: &str, owner: &str| {
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.part")),
+                b"locked-data",
+            )
+            .expect("write part");
+            let meta = json!({
+                "version": 1,
+                "resumeKey": key,
+                "clientId": owner,
+                "sourceHash": "c".repeat(64),
+                "encrypted": false,
+                "bytesWritten": 11,
+                "totalBytes": 100,
+                "etag": "\"tag\"",
+                "lastModified": null,
+                "contentType": null,
+                "updatedAtMs": 4_000_000_000_000u64
+            });
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.meta.json")),
+                serde_json::to_vec(&meta).expect("encode meta"),
+            )
+            .expect("write meta");
+        };
+
+        // Use unique canonical keys unlikely to collide with parallel tests.
+        let k1 = format!("{:064x}", 0x1001u64);
+        let k2 = format!("{:064x}", 0x1002u64);
+        let k_other = format!("{:064x}", 0x1003u64);
+        seed(&k1, &client_id);
+        seed(&k2, &client_id);
+        seed(&k_other, "other-account");
+
+        // Hold k2's lock so purge (which locks in sorted order: k1 then k2) acquires k1 and
+        // waits on k2 before running the blocking purge.
+        let guard_k2 = tungstn_core::media_download::lock_resume_key(&k2).await;
+
+        let purge_task = tokio::spawn({
+            let state = Arc::clone(&state);
+            let client_id = client_id.clone();
+            async move {
+                dispatch(
+                    &state,
+                    "purge_account_download_partials",
+                    json!({ "clientId": client_id }),
+                )
+                .await
+            }
+        });
+
+        // Wait until purge_task has acquired k1's lock.
+        let mut acquired_k1 = false;
+        for _ in 0..50 {
+            if timeout(
+                Duration::from_millis(20),
+                tungstn_core::media_download::lock_resume_key(&k1),
+            )
+            .await
+            .is_err()
+            {
+                acquired_k1 = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            acquired_k1,
+            "purge_account_download_partials must acquire and hold k1's lock while awaiting k2"
+        );
+
+        // Confirm k1 remains locked (not dropped inside the acquisition loop) and files are still
+        // untouched while k2 is held.
+        assert!(
+            timeout(
+                Duration::from_millis(120),
+                tungstn_core::media_download::lock_resume_key(&k1),
+            )
+            .await
+            .is_err(),
+            "k1 lock must stay held until purge finishes"
+        );
+        assert!(staging_dir.join(format!("tungstn-res-{k1}.part")).exists());
+        assert!(staging_dir.join(format!("tungstn-res-{k2}.part")).exists());
+
+        // Release k2 so purge runs while holding both k1 and k2, deletes both, and releases locks.
+        drop(guard_k2);
+        let result = timeout(Duration::from_secs(5), purge_task)
+            .await
+            .expect("purge finishes promptly after k2 released")
+            .expect("join purge")
+            .expect("purge succeeds");
+        assert_eq!(result, json!({ "removedCount": 2 }));
+
+        assert!(!staging_dir.join(format!("tungstn-res-{k1}.part")).exists());
+        assert!(!staging_dir.join(format!("tungstn-res-{k2}.part")).exists());
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{k_other}.part"))
+                .exists()
+        );
+
+        // Both locks must be released once purge returns.
+        let _g1 = timeout(
+            Duration::from_secs(1),
+            tungstn_core::media_download::lock_resume_key(&k1),
+        )
+        .await
+        .expect("k1 lock released");
+        let _g2 = timeout(
+            Duration::from_secs(1),
+            tungstn_core::media_download::lock_resume_key(&k2),
+        )
+        .await
+        .expect("k2 lock released");
+
+        state.shutdown_downloads().await;
+        drop(state);
+        let _ = std::fs::remove_dir_all(&staging_dir);
         let _ = std::fs::remove_dir_all(&data_dir);
     }
 }

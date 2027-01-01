@@ -279,7 +279,10 @@ async fn discard_resumable_media_download(
     .map_err(sanitize_err("Failed to discard resumable media download"))
 }
 
-async fn purge_account_download_partials(state: &AppState, client_id: String) -> Result<u64> {
+pub(crate) async fn purge_client_download_partials(
+    state: &AppState,
+    client_id: &str,
+) -> Result<u64> {
     if client_id.trim().is_empty() {
         return Err(CommandError::invalid_arguments("Client ID is required"));
     }
@@ -289,12 +292,11 @@ async fn purge_account_download_partials(state: &AppState, client_id: String) ->
             "Media download staging directory is unavailable",
         ));
     };
-    let active_keys = state.cancel_downloads_for_client(&client_id);
-    for key in &active_keys {
-        let _guard = tungstn_core::media_download::lock_resume_key(key).await;
-    }
-    tokio::task::spawn_blocking(move || {
-        tungstn_core::media_download::purge_account_download_partials(&staging_dir, &client_id)
+    let active_keys = state.cancel_downloads_for_client(client_id);
+    let scan_dir = staging_dir.clone();
+    let scan_client_id = client_id.to_owned();
+    let disk_keys = tokio::task::spawn_blocking(move || {
+        tungstn_core::media_download::list_account_partial_resume_keys(&scan_dir, &scan_client_id)
     })
     .await
     .map_err(|_| {
@@ -303,7 +305,41 @@ async fn purge_account_download_partials(state: &AppState, client_id: String) ->
             "Failed to purge account download partials",
         )
     })?
-    .map_err(sanitize_err("Failed to purge account download partials"))
+    .map_err(sanitize_err("Failed to purge account download partials"))?;
+
+    // Deduplicate and lock in strict sorted order to prevent lock-ordering deadlocks,
+    // and hold every guard across the blocking purge.
+    let mut keys = std::collections::BTreeSet::new();
+    keys.extend(active_keys);
+    keys.extend(disk_keys);
+
+    let mut guards = Vec::with_capacity(keys.len());
+    for key in &keys {
+        guards.push(tungstn_core::media_download::lock_resume_key(key).await);
+    }
+
+    let purge_client_id = client_id.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        tungstn_core::media_download::purge_account_download_partials(
+            &staging_dir,
+            &purge_client_id,
+        )
+    })
+    .await
+    .map_err(|_| {
+        CommandError::new(
+            ErrorKind::Other,
+            "Failed to purge account download partials",
+        )
+    })?
+    .map_err(sanitize_err("Failed to purge account download partials"));
+
+    drop(guards);
+    result
+}
+
+async fn purge_account_download_partials(state: &AppState, client_id: String) -> Result<u64> {
+    purge_client_download_partials(state, &client_id).await
 }
 
 async fn fetch_media(state: &AppState, client_id: String, url: String) -> Result<MediaResponse> {

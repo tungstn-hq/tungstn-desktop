@@ -24,8 +24,6 @@ use aes::{
     Aes256,
     cipher::{KeyIvInit, StreamCipher},
 };
-#[cfg(test)]
-use bytes::Buf;
 use bytes::Bytes;
 use matrix_sdk::ruma::{
     MxcUri,
@@ -39,8 +37,6 @@ use matrix_sdk::ruma::{
         MediaSource,
     },
 };
-#[cfg(test)]
-use matrix_sdk_base::crypto::AttachmentDecryptor;
 use parking_lot::Mutex;
 use reqwest::{
     Method, StatusCode,
@@ -49,7 +45,7 @@ use reqwest::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tungstn_ipc_types::{
@@ -653,6 +649,50 @@ pub fn discard_resumable_download(
     Ok(removed_part || removed_meta)
 }
 
+/// List all canonical `resume_key`s with metadata owned by `client_id` in `staging_dir`.
+///
+/// Includes expired or mismatched pairs as long as their `.meta.json` belongs to `client_id`
+/// so account-scoped purge operations can acquire and hold every relevant per-key lock before
+/// deleting files.
+pub fn list_account_partial_resume_keys(
+    staging_dir: &Path,
+    client_id: &str,
+) -> crate::error::Result<Vec<String>> {
+    if client_id.trim().is_empty() {
+        return Err(CoreError::InvalidInput("Client ID is required".to_owned()));
+    }
+    let root_meta = match fs::symlink_metadata(staging_dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(CoreError::Io(error)),
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(CoreError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid download staging directory",
+        )));
+    }
+
+    let mut keys = BTreeSet::new();
+    for entry in fs::read_dir(staging_dir)?.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(resume_key) = parse_resumable_meta_filename(name_str) else {
+            continue;
+        };
+        let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+        let Some(meta) = read_resumable_meta(&meta_path) else {
+            continue;
+        };
+        if meta.client_id == client_id {
+            keys.insert(resume_key.to_owned());
+        }
+    }
+    Ok(keys.into_iter().collect())
+}
+
 /// Purge all resumable partial downloads owned by `client_id`.
 ///
 /// Returns the number of resumable download entries removed.
@@ -767,6 +807,8 @@ struct DownloadConfig {
     stall_window: Duration,
     min_throughput_bytes_per_sec: u64,
     disk_space_fn: DiskSpaceFn,
+    #[cfg(test)]
+    prefix_replay_delay: Duration,
 }
 
 impl Default for DownloadConfig {
@@ -780,6 +822,8 @@ impl Default for DownloadConfig {
             stall_window: STALL_WINDOW,
             min_throughput_bytes_per_sec: MIN_THROUGHPUT_BYTES_PER_SEC,
             disk_space_fn: Arc::new(available_disk_space_bytes),
+            #[cfg(test)]
+            prefix_replay_delay: Duration::ZERO,
         }
     }
 }
@@ -802,6 +846,11 @@ impl DiskReservationGuard {
             let mut total = self.tracker.total_reserved.lock();
             *total = total.saturating_sub(delta);
         }
+    }
+
+    fn other_reserved_bytes(&self) -> u64 {
+        let total = *self.tracker.total_reserved.lock();
+        total.saturating_sub(self.remaining)
     }
 }
 
@@ -1041,7 +1090,7 @@ impl ProgressReporter {
     }
 }
 
-struct ThroughputWindow {
+pub(crate) struct ThroughputWindow {
     window: Duration,
     bucket_duration: Duration,
     min_window_bytes: u64,
@@ -1051,7 +1100,7 @@ struct ThroughputWindow {
 }
 
 impl ThroughputWindow {
-    fn new(window: Duration, min_bytes_per_sec: u64) -> Self {
+    pub(crate) fn new(window: Duration, min_bytes_per_sec: u64) -> Self {
         let bucket_duration = (window / 60).max(Duration::from_millis(10));
         let min_window_bytes =
             u64::try_from(u128::from(min_bytes_per_sec).saturating_mul(window.as_millis()) / 1000)
@@ -1066,9 +1115,9 @@ impl ThroughputWindow {
         }
     }
 
-    fn record(&mut self, bytes: u64, now: Instant) -> Result<(), DownloadError> {
+    pub(crate) fn record_within_floor(&mut self, bytes: u64, now: Instant) -> bool {
         if bytes == 0 {
-            return Ok(());
+            return true;
         }
         let started_at = match self.started_at {
             Some(ts) => ts,
@@ -1076,7 +1125,7 @@ impl ThroughputWindow {
                 self.started_at = Some(now);
                 self.buckets.push_back((now, bytes));
                 self.window_bytes = bytes;
-                return Ok(());
+                return true;
             }
         };
         if let Some(cutoff) = now.checked_sub(self.window) {
@@ -1098,12 +1147,16 @@ impl ThroughputWindow {
         }
         self.window_bytes = self.window_bytes.saturating_add(bytes);
 
-        if now.duration_since(started_at) >= self.window
-            && self.window_bytes < self.min_window_bytes
-        {
-            return Err(DownloadError::Stalled);
+        !(now.duration_since(started_at) >= self.window
+            && self.window_bytes < self.min_window_bytes)
+    }
+
+    fn record(&mut self, bytes: u64, now: Instant) -> Result<(), DownloadError> {
+        if self.record_within_floor(bytes, now) {
+            Ok(())
+        } else {
+            Err(DownloadError::Stalled)
         }
-        Ok(())
     }
 }
 
@@ -1361,7 +1414,7 @@ fn validate_source_json(source_json: &str) -> Result<ValidatedSource, DownloadEr
     }
 }
 
-fn extract_mxc_server(mxc_uri: &str) -> Option<String> {
+pub(crate) fn extract_mxc_server(mxc_uri: &str) -> Option<String> {
     let rest = mxc_uri.strip_prefix("mxc://")?;
     let (server, _) = rest.split_once('/')?;
     (!server.is_empty()).then(|| server.to_ascii_lowercase())
@@ -1541,88 +1594,6 @@ impl V2StreamDecryptor {
     }
 }
 
-#[cfg(test)]
-struct ChannelReader {
-    rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
-    current: Bytes,
-    cancel: CancellationToken,
-    network_error: Arc<Mutex<Option<DownloadError>>>,
-    recorded_error: Arc<Mutex<Option<DownloadError>>>,
-}
-
-#[cfg(test)]
-impl ChannelReader {
-    fn new(
-        rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
-        cancel: CancellationToken,
-        network_error: Arc<Mutex<Option<DownloadError>>>,
-        recorded_error: Arc<Mutex<Option<DownloadError>>>,
-    ) -> Self {
-        Self {
-            rx,
-            current: Bytes::new(),
-            cancel,
-            network_error,
-            recorded_error,
-        }
-    }
-
-    fn record_error(&self, error: DownloadError) {
-        let mut slot = self.recorded_error.lock();
-        if slot.is_none() {
-            *slot = Some(error);
-        }
-    }
-}
-
-#[cfg(test)]
-impl Read for ChannelReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        while self.current.is_empty() {
-            if self.cancel.is_cancelled() {
-                self.record_error(DownloadError::Cancelled);
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "download cancelled",
-                ));
-            }
-            match self.rx.blocking_recv() {
-                Some(Ok(chunk)) => {
-                    if chunk.is_empty() {
-                        continue;
-                    }
-                    self.current = chunk;
-                }
-                Some(Err(err)) => {
-                    self.record_error(err);
-                    return Err(io::Error::other("download transport error"));
-                }
-                None => {
-                    if let Some(err) = self.network_error.lock().take() {
-                        self.record_error(err);
-                        return Err(io::Error::other("download transport error"));
-                    }
-                    if self.cancel.is_cancelled() {
-                        self.record_error(DownloadError::Cancelled);
-                        return Err(io::Error::new(
-                            io::ErrorKind::Interrupted,
-                            "download cancelled",
-                        ));
-                    }
-                    return Ok(0);
-                }
-            }
-        }
-        let to_copy = self.current.len().min(buf.len());
-        buf[..to_copy].copy_from_slice(&self.current[..to_copy]);
-        self.current.advance(to_copy);
-        Ok(to_copy)
-    }
-}
-
 #[derive(Clone)]
 struct ResumablePlan {
     resume_key: String,
@@ -1710,6 +1681,7 @@ struct BlockingWriterArgs {
     download_id: Uuid,
     staging_dir: PathBuf,
     rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
+    ready_tx: oneshot::Sender<()>,
     signals: CancelSignals,
     network_error: Arc<Mutex<Option<DownloadError>>>,
     encrypted: Option<EncryptedFile>,
@@ -1790,6 +1762,20 @@ impl PlaintextSink {
             decryptor.as_mut(),
             signals,
         )?;
+        #[cfg(test)]
+        if !config.prefix_replay_delay.is_zero() {
+            let deadline = std::time::Instant::now() + config.prefix_replay_delay;
+            while std::time::Instant::now() < deadline {
+                if signals.is_cancelled() {
+                    return Err(match signals.kind() {
+                        CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                        _ => DownloadError::Cancelled,
+                    });
+                }
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+            }
+        }
         file.seek(SeekFrom::Start(resume_offset))
             .map_err(map_io_error)?;
 
@@ -1807,6 +1793,24 @@ impl PlaintextSink {
         })
     }
 
+    fn maybe_recheck_disk_space(&mut self) -> Result<(), DownloadError> {
+        if self.bytes_since_disk_check < self.config.disk_recheck_interval_bytes {
+            return Ok(());
+        }
+        self.bytes_since_disk_check = 0;
+        let available = (self.config.disk_space_fn)(&self.staging_dir).map_err(map_io_error)?;
+        let other_reserved = self.reservation.other_reserved_bytes();
+        if available
+            < self
+                .config
+                .free_disk_reserve_bytes
+                .saturating_add(other_reserved)
+        {
+            return Err(DownloadError::DiskFull);
+        }
+        Ok(())
+    }
+
     fn write_chunk(&mut self, bytes: &[u8]) -> Result<(), DownloadError> {
         if bytes.is_empty() {
             return Ok(());
@@ -1820,15 +1824,7 @@ impl PlaintextSink {
             .ok_or(DownloadError::TooLarge)?;
         self.bytes_since_disk_check = self.bytes_since_disk_check.saturating_add(len);
         self.reservation.consume(len);
-
-        if self.bytes_since_disk_check >= self.config.disk_recheck_interval_bytes {
-            self.bytes_since_disk_check = 0;
-            let available = (self.config.disk_space_fn)(&self.staging_dir).map_err(map_io_error)?;
-            if available < self.config.free_disk_reserve_bytes {
-                return Err(DownloadError::DiskFull);
-            }
-        }
-        Ok(())
+        self.maybe_recheck_disk_space()
     }
 
     fn finalize(
@@ -2067,6 +2063,7 @@ fn run_blocking_writer(
         download_id,
         staging_dir,
         mut rx,
+        ready_tx,
         signals,
         network_error,
         encrypted,
@@ -2121,6 +2118,10 @@ fn run_blocking_writer(
             Err(err) => return Err(DownloadFailureDetail::non_resumable(err)),
         }
     };
+
+    // Signal the async network pump only after prefix replay / file setup has succeeded so
+    // `ThroughputWindow` never ticks while replaying a large resumed partial.
+    let _ = ready_tx.send(());
 
     let mut scratch = Vec::new();
     let stream_res: Result<(), DownloadError> = loop {
@@ -2288,6 +2289,7 @@ fn finalize_complete_partial_on_disk(
 struct PumpResponseArgs<'a> {
     response: reqwest::Response,
     tx: mpsc::Sender<Result<Bytes, DownloadError>>,
+    writer_ready_rx: oneshot::Receiver<()>,
     signals: CancelSignals,
     network_error: Arc<Mutex<Option<DownloadError>>>,
     start_offset: u64,
@@ -2302,6 +2304,7 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
     let PumpResponseArgs {
         mut response,
         tx,
+        writer_ready_rx,
         signals,
         network_error,
         start_offset,
@@ -2311,6 +2314,38 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
         config,
         reporter,
     } = args;
+
+    if start_offset > 0 {
+        reporter.report(
+            MediaDownloadPhase::Verifying,
+            start_offset,
+            reported_total_bytes,
+        );
+    }
+
+    let writer_ready = tokio::select! {
+        biased;
+        () = signals.merged.cancelled() => {
+            let err = match signals.kind() {
+                CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                _ => DownloadError::Cancelled,
+            };
+            let mut slot = network_error.lock();
+            if slot.is_none() {
+                *slot = Some(err.clone());
+            }
+            drop(tx);
+            return Err(err);
+        }
+        res = writer_ready_rx => res,
+    };
+    if writer_ready.is_err() {
+        // Blocking writer exited before signalling readiness (e.g. `open_resumed` failed);
+        // return `Ok(())` so the caller surfaces the writer's error without deadlocking.
+        drop(tx);
+        return Ok(());
+    }
+
     let mut bytes_from_response: u64 = 0;
     let mut throughput =
         ThroughputWindow::new(config.stall_window, config.min_throughput_bytes_per_sec);
@@ -2762,6 +2797,27 @@ struct PreparedStreamPlan {
     resumable_snapshot: Option<ResumableMetaSnapshot>,
 }
 
+struct Prepare206Error {
+    error: DownloadError,
+    existing_cleaned: bool,
+}
+
+impl Prepare206Error {
+    fn keep_existing(error: DownloadError) -> Self {
+        Self {
+            error,
+            existing_cleaned: false,
+        }
+    }
+
+    fn cleaned(error: DownloadError) -> Self {
+        Self {
+            error,
+            existing_cleaned: true,
+        }
+    }
+}
+
 fn prepare_stream_from_206(
     response: reqwest::Response,
     existing: &ExistingPartial,
@@ -2769,42 +2825,42 @@ fn prepare_stream_from_206(
     staging_dir: &Path,
     max_bytes: Option<u64>,
     coordinator: &Arc<MediaDownloadCoordinator>,
-) -> Result<PreparedStreamPlan, DownloadError> {
-    validate_content_encoding(response.headers())?;
+) -> Result<PreparedStreamPlan, Prepare206Error> {
+    validate_content_encoding(response.headers()).map_err(Prepare206Error::keep_existing)?;
     let Ok(Some(ParsedContentRange::Range { start, end, total })) =
         parse_content_range_header(response.headers())
     else {
-        return Err(DownloadError::Network);
+        return Err(Prepare206Error::keep_existing(DownloadError::Network));
     };
     if start != existing.offset {
-        return Err(DownloadError::Network);
+        return Err(Prepare206Error::keep_existing(DownloadError::Network));
     }
     let remaining_len = end
         .checked_sub(start)
         .and_then(|diff| diff.checked_add(1))
-        .ok_or(DownloadError::Network)?;
+        .ok_or_else(|| Prepare206Error::keep_existing(DownloadError::Network))?;
     if let Some(t) = total
         && end.checked_add(1) != Some(t)
     {
-        return Err(DownloadError::Network);
+        return Err(Prepare206Error::keep_existing(DownloadError::Network));
     }
     if let Some(cl) = parse_content_length_header(response.headers())
         && cl != remaining_len
     {
-        return Err(DownloadError::Network);
+        return Err(Prepare206Error::keep_existing(DownloadError::Network));
     }
     let total_bytes = total.or_else(|| start.checked_add(remaining_len));
     if let (Some(prev), Some(curr)) = (existing.total_bytes, total_bytes)
         && prev != curr
     {
         plan.cleanup_files();
-        return Err(DownloadError::Network);
+        return Err(Prepare206Error::cleaned(DownloadError::Network));
     }
     if let (Some(limit), Some(total)) = (max_bytes, total_bytes)
         && total > limit
     {
         plan.cleanup_files();
-        return Err(DownloadError::TooLarge);
+        return Err(Prepare206Error::cleaned(DownloadError::TooLarge));
     }
     let effective_limit = max_bytes.or_else(|| {
         total_bytes
@@ -2813,11 +2869,10 @@ fn prepare_stream_from_206(
     });
 
     // Reserve ONLY the remaining `T - N` bytes on resume!
-    let reservation = coordinator.disk_reservations.reserve(
-        staging_dir,
-        Some(remaining_len),
-        &coordinator.config,
-    )?;
+    let reservation = coordinator
+        .disk_reservations
+        .reserve(staging_dir, Some(remaining_len), &coordinator.config)
+        .map_err(Prepare206Error::keep_existing)?;
 
     let etag =
         extract_sanitized_header_value(response.headers(), ETAG).or_else(|| existing.etag.clone());
@@ -3035,6 +3090,11 @@ async fn download_with_coordinator_detail(
             && let Ok(Some(ParsedContentRange::Unsatisfied { total })) =
                 parse_content_range_header(response.headers())
             && total == ex.offset
+            && if validated.encrypted.is_some() {
+                ex.total_bytes.is_none_or(|prev| prev == total)
+            } else {
+                ex.total_bytes == Some(total)
+            }
         {
             drop(response);
             reporter.report(MediaDownloadPhase::Verifying, ex.offset, Some(total));
@@ -3107,32 +3167,39 @@ async fn download_with_coordinator_detail(
             ) {
                 Ok(prepared) => prepared,
                 Err(err) => {
+                    let preserved = if err.existing_cleaned {
+                        None
+                    } else {
+                        existing.as_ref()
+                    };
                     return Err(handle_pre_stream_error(
-                        err,
+                        err.error,
                         plan.as_ref(),
-                        existing.as_ref(),
+                        preserved,
                         &signals,
                     ));
                 }
             }
         }
-        StatusCode::OK => match prepare_stream_from_200(
-            response,
-            plan.as_ref(),
-            &request.staging_dir,
-            request.max_bytes,
-            coordinator,
-        ) {
-            Ok(prepared) => prepared,
-            Err(err) => {
-                return Err(handle_pre_stream_error(
-                    err,
-                    plan.as_ref(),
-                    existing.as_ref(),
-                    &signals,
-                ));
+        StatusCode::OK => {
+            if existing.take().is_some()
+                && let Some(ref p) = plan
+            {
+                p.cleanup_files();
             }
-        },
+            match prepare_stream_from_200(
+                response,
+                plan.as_ref(),
+                &request.staging_dir,
+                request.max_bytes,
+                coordinator,
+            ) {
+                Ok(prepared) => prepared,
+                Err(err) => {
+                    return Err(handle_pre_stream_error(err, plan.as_ref(), None, &signals));
+                }
+            }
+        }
         _ => {
             return Err(handle_pre_stream_error(
                 DownloadError::Network,
@@ -3144,6 +3211,7 @@ async fn download_with_coordinator_detail(
     };
 
     let (tx, rx) = mpsc::channel::<Result<Bytes, DownloadError>>(CHANNEL_CAPACITY);
+    let (ready_tx, writer_ready_rx) = oneshot::channel::<()>();
     let network_error = Arc::new(Mutex::new(None));
 
     let writer_handle = tokio::task::spawn_blocking({
@@ -3161,6 +3229,7 @@ async fn download_with_coordinator_detail(
                 download_id,
                 staging_dir,
                 rx,
+                ready_tx,
                 signals,
                 network_error,
                 encrypted: validated.encrypted,
@@ -3176,6 +3245,7 @@ async fn download_with_coordinator_detail(
     let net_fut = pump_response_to_channel(PumpResponseArgs {
         response: prepared.response,
         tx,
+        writer_ready_rx,
         signals: signals.clone(),
         network_error: Arc::clone(&network_error),
         start_offset: prepared.start_offset,
@@ -3461,65 +3531,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn e2ee_v2_single_pass_decrypt_and_channel_reader_invariants() {
+    async fn e2ee_v2_single_pass_decrypt_end_to_end() {
         let plaintext: Vec<u8> = (0..(210 * 1024 + 13))
             .map(|i| ((i * 31) % 251) as u8)
             .collect();
         let expected_sha256 = format_sha256_hex(&Sha256::digest(&plaintext));
         let (ciphertext, source_json) = encrypt_blob(&plaintext, "mxc://example.org/enc1");
 
-        // 1. Direct ChannelReader tests: empty Bytes chunks skipped & oversized tails buffered.
-        let (tx, rx) = mpsc::channel::<Result<Bytes, DownloadError>>(16);
-        let cancel = CancellationToken::new();
-        let net_err = Arc::new(Mutex::new(None));
-        let rec_err = Arc::new(Mutex::new(None));
-
-        let ct_for_sender = ciphertext.clone();
-        let sender = tokio::spawn(async move {
-            // Interleave empty chunks before, between, and after oversized chunks.
-            tx.send(Ok(Bytes::new())).await.expect("send empty 1");
-            for chunk in ct_for_sender.chunks(4096) {
-                tx.send(Ok(Bytes::new())).await.expect("send empty mid");
-                tx.send(Ok(Bytes::copy_from_slice(chunk)))
-                    .await
-                    .expect("send chunk");
-            }
-            tx.send(Ok(Bytes::new())).await.expect("send empty end");
-            drop(tx);
-        });
-
-        let parsed: MediaSource = serde_json::from_str(&source_json).expect("parse source");
-        let MediaSource::Encrypted(enc_file) = parsed else {
-            panic!("expected encrypted source");
-        };
-
-        // Track reads after first Ok(0) to prove we break immediately on first EOF.
-        let decrypt_res = tokio::task::spawn_blocking(move || {
-            let mut reader = ChannelReader::new(rx, cancel, net_err, rec_err);
-            let mut decryptor =
-                AttachmentDecryptor::new(&mut reader, (*enc_file).into()).expect("decryptor");
-            // Intentionally tiny odd buffer size (137 bytes) to force tail buffering on every 4096-byte chunk.
-            let mut small_buf = [0u8; 137];
-            let mut out = Vec::new();
-            let mut eof_count = 0usize;
-            loop {
-                match decryptor.read(&mut small_buf).expect("decrypt chunk") {
-                    0 => {
-                        eof_count += 1;
-                        break;
-                    }
-                    n => out.extend_from_slice(&small_buf[..n]),
-                }
-            }
-            (out, eof_count)
-        })
-        .await
-        .expect("join blocking");
-        sender.await.expect("join sender");
-        assert_eq!(decrypt_res.1, 1);
-        assert_eq!(decrypt_res.0, plaintext);
-
-        // 2. End-to-end V2 E2EE download through HTTP server.
+        // End-to-end V2 E2EE download through HTTP server.
         let (server, client) = mock_v1_server_and_client(None).await;
         Mock::given(method("GET"))
             .and(path("/_matrix/client/v1/media/download/example.org/enc1"))
@@ -3564,7 +3583,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn channel_reader_error_cancel_and_disk_full_exit_paths_leave_zero_residue() {
+    async fn e2ee_writer_error_cancel_and_disk_full_exit_paths_leave_zero_residue() {
         let plaintext = vec![0xABu8; 256 * 1024];
         let (mut tampered_ct, source_json) = encrypt_blob(&plaintext, "mxc://example.org/tampered");
         tampered_ct[1024] ^= 0xFF;
@@ -3604,7 +3623,7 @@ mod tests {
         assert_eq!(err, DownloadError::IntegrityMismatch);
         assert!(staging_entries(staging.path()).is_empty());
 
-        // Exit path 3: Cancel while E2EE ChannelReader::blocking_recv() is stalled mid-stream.
+        // Exit path 3: Cancel while E2EE blocking writer is stalled on `blocking_recv()` mid-stream.
         let (ct_stall, stall_source_json) =
             encrypt_blob(&plaintext, "mxc://example.org/e2ee_stall");
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -3646,7 +3665,7 @@ mod tests {
         let cancel_trigger = cancel.clone();
         tokio::spawn(async move {
             if entered_dl_rx.await.is_ok() {
-                // Allow the first 8 KiB chunk to enter ChannelReader so blocking_recv() is stalled.
+                // Allow the first 8 KiB chunk to enter the writer so blocking_recv() is stalled.
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 cancel_trigger.cancel();
             }
@@ -5903,5 +5922,792 @@ mod tests {
         );
 
         stall_server.abort();
+    }
+
+    #[tokio::test]
+    async fn pre_stream_206_total_mismatch_and_200_fallback_failures_never_report_resumable() {
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        let seed_partial = |key: &str, src: &str| {
+            let data = vec![0x41u8; 100];
+            fs::write(staging.path().join(resumable_part_filename(key)), &data)
+                .expect("write part");
+            let meta = ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key.to_owned(),
+                client_id: "acct-pre".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src.as_bytes())),
+                encrypted: false,
+                bytes_written: 100,
+                total_bytes: Some(1000),
+                etag: Some("\"etag-v1\"".to_owned()),
+                last_modified: None,
+                content_type: Some("application/octet-stream".to_owned()),
+                updated_at_ms: now_epoch_ms(),
+            };
+            atomic_write_resumable_meta(
+                staging.path(),
+                &staging.path().join(resumable_meta_filename(key)),
+                &meta,
+            )
+            .expect("write meta");
+        };
+
+        // 1. 206 with mismatched Content-Range total cleans up partial and must NOT report resumable=true.
+        let k_206 = test_resume_key(0x51);
+        let src_206 = "\"mxc://example.org/mismatch_206_total\"";
+        seed_partial(&k_206, src_206);
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/mismatch_206_total",
+            ))
+            .and(header("range", "bytes=100-"))
+            .respond_with(
+                ResponseTemplate::new(206)
+                    .insert_header("content-range", "bytes 100-1999/2000")
+                    .insert_header("content-length", "1900")
+                    .set_body_bytes(vec![0x42u8; 1900]),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err_206 = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-pre".to_owned(),
+                source_json: Zeroizing::new(src_206.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_206.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("206 total mismatch must fail");
+        assert_eq!(err_206.error, DownloadError::Network);
+        assert_eq!(err_206.resumable_progress, None);
+        assert_eq!(MediaDownloadFailure::from_detail(err_206).resumable, None);
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_206))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_206))
+                .exists()
+        );
+
+        // 2. 200 OK fallback failing on DiskFull cleans up stale partial and must NOT report resumable=true.
+        let k_200_disk = test_resume_key(0x52);
+        let src_200_disk = "\"mxc://example.org/fallback_200_diskfull\"";
+        seed_partial(&k_200_disk, src_200_disk);
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/fallback_200_diskfull",
+            ))
+            .and(header("range", "bytes=100-"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0x43u8; 4096]))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let reserve = 1024 * 1024;
+        let tight_coord = Arc::new(MediaDownloadCoordinator::new(DownloadConfig {
+            free_disk_reserve_bytes: reserve,
+            disk_space_fn: Arc::new(move |_| Ok(reserve + 500)),
+            ..DownloadConfig::default()
+        }));
+        let err_200_disk = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-pre".to_owned(),
+                source_json: Zeroizing::new(src_200_disk.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_200_disk.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &tight_coord,
+        )
+        .await
+        .expect_err("200 fallback exceeding free space must fail with DiskFull");
+        assert_eq!(err_200_disk.error, DownloadError::DiskFull);
+        assert_eq!(err_200_disk.resumable_progress, None);
+        assert_eq!(
+            MediaDownloadFailure::from_detail(err_200_disk).resumable,
+            None
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_200_disk))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_200_disk))
+                .exists()
+        );
+
+        // 3. 200 OK fallback failing on bad Content-Encoding cleans up stale partial and must NOT report resumable=true.
+        let k_200_enc = test_resume_key(0x53);
+        let src_200_enc = "\"mxc://example.org/fallback_200_gzip\"";
+        seed_partial(&k_200_enc, src_200_enc);
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/fallback_200_gzip",
+            ))
+            .and(header("range", "bytes=100-"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-encoding", "gzip")
+                    .set_body_bytes(b"compressed".to_vec()),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err_200_enc = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-pre".to_owned(),
+                source_json: Zeroizing::new(src_200_enc.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_200_enc.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("200 fallback with gzip encoding must fail");
+        assert_eq!(err_200_enc.error, DownloadError::Network);
+        assert_eq!(err_200_enc.resumable_progress, None);
+        assert_eq!(
+            MediaDownloadFailure::from_detail(err_200_enc).resumable,
+            None
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_200_enc))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_200_enc))
+                .exists()
+        );
+    }
+
+    #[tokio::test]
+    async fn resumable_416_shrunk_unencrypted_partial_restarts_from_zero_instead_of_finalizing() {
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        // 1. Plain partial (500 / 1000) receives 416 `bytes */500` (server shrank resource while
+        //    ignoring If-Range) -> MUST clean up and restart from byte 0 instead of promoting stale bytes.
+        let stale_bytes = vec![0x53u8; 500];
+        let fresh_bytes = vec![0x46u8; 500];
+        let src_shrunk = "\"mxc://example.org/plain_416_shrunk\"";
+        let key_shrunk = test_resume_key(0x61);
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_shrunk)),
+            &stale_bytes,
+        )
+        .expect("write stale part");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_shrunk)),
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key_shrunk.clone(),
+                client_id: "acct-416".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src_shrunk.as_bytes())),
+                encrypted: false,
+                bytes_written: 500,
+                total_bytes: Some(1000),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_epoch_ms(),
+            },
+        )
+        .expect("write shrunk meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/plain_416_shrunk",
+            ))
+            .and(header("range", "bytes=500-"))
+            .respond_with(ResponseTemplate::new(416).insert_header("content-range", "bytes */500"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/plain_416_shrunk",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(fresh_bytes.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let done_shrunk = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-416".to_owned(),
+                source_json: Zeroizing::new(src_shrunk.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(key_shrunk),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("shrunk plain 416 must restart from 0");
+        assert_eq!(
+            fs::read(staging.path().join(&done_shrunk.staged_filename)).expect("read"),
+            fresh_bytes
+        );
+        let _ = fs::remove_file(staging.path().join(&done_shrunk.staged_filename));
+
+        // 2. Plain partial with unknown total (`total_bytes: None`) receiving 416 `bytes */500`
+        //    also restarts from 0 rather than promoting an unverified partial.
+        let fresh_unknown = vec![0x55u8; 500];
+        let src_unknown = "\"mxc://example.org/plain_416_unknown\"";
+        let key_unknown = test_resume_key(0x62);
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_unknown)),
+            &stale_bytes,
+        )
+        .expect("write part");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_unknown)),
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key_unknown.clone(),
+                client_id: "acct-416".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src_unknown.as_bytes())),
+                encrypted: false,
+                bytes_written: 500,
+                total_bytes: None,
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_epoch_ms(),
+            },
+        )
+        .expect("write unknown meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/plain_416_unknown",
+            ))
+            .and(header("range", "bytes=500-"))
+            .respond_with(ResponseTemplate::new(416).insert_header("content-range", "bytes */500"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/plain_416_unknown",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(fresh_unknown.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let done_unknown = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-416".to_owned(),
+                source_json: Zeroizing::new(src_unknown.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(key_unknown),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("plain 416 with unknown previous total must restart from 0");
+        assert_eq!(
+            fs::read(staging.path().join(&done_unknown.staged_filename)).expect("read"),
+            fresh_unknown
+        );
+        let _ = fs::remove_file(staging.path().join(&done_unknown.staged_filename));
+
+        // 3. E2EE partial with `total_bytes: None` still verifies ciphertext SHA-256 and finalizes!
+        let enc_plain = b"e2ee-complete-with-unknown-previous-total-verified-by-sha256".to_vec();
+        let (_ct, src_e2ee) = encrypt_blob(&enc_plain, "mxc://example.org/e2ee_416_unknown");
+        let key_e2ee = test_resume_key(0x63);
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_e2ee)),
+            &enc_plain,
+        )
+        .expect("write e2ee part");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_e2ee)),
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key_e2ee.clone(),
+                client_id: "acct-416".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src_e2ee.as_bytes())),
+                encrypted: true,
+                bytes_written: enc_plain.len() as u64,
+                total_bytes: None,
+                etag: Some("\"enc-v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_epoch_ms(),
+            },
+        )
+        .expect("write e2ee meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/e2ee_416_unknown",
+            ))
+            .and(header(
+                "range",
+                format!("bytes={}-", enc_plain.len()).as_str(),
+            ))
+            .respond_with(
+                ResponseTemplate::new(416)
+                    .insert_header("content-range", format!("bytes */{}", enc_plain.len())),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let done_e2ee = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-416".to_owned(),
+                source_json: Zeroizing::new(src_e2ee),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(key_e2ee),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("E2EE 416 with total_bytes=None must verify SHA-256 and finalize");
+        assert_eq!(
+            fs::read(staging.path().join(&done_e2ee.staged_filename)).expect("read"),
+            enc_plain
+        );
+    }
+
+    #[tokio::test]
+    async fn resumable_prefix_replay_emits_verifying_and_does_not_trip_throughput_window() {
+        const PREFIX_LEN: usize = 64 * 1024;
+        const TAIL_LEN: usize = 64 * 1024;
+        const TOTAL_LEN: usize = PREFIX_LEN + TAIL_LEN;
+        let payload: Vec<u8> = (0..TOTAL_LEN).map(|i| ((i * 37 + 9) % 251) as u8).collect();
+        let expected_sha = format_sha256_hex(&Sha256::digest(&payload));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let client = mock_client_for_url(&base_url, None).await;
+
+        let staging = tempfile::tempdir().expect("staging");
+        let part_to_corrupt = staging
+            .path()
+            .join(resumable_part_filename(&test_resume_key(0x72)));
+        let tail_srv = payload[PREFIX_LEN..].to_vec();
+        let corrupt_path_srv = part_to_corrupt.clone();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                let tail = tail_srv.clone();
+                let corrupt_path = corrupt_path_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = peer.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                    } else if req.contains("/replay_ok") {
+                        let hdr = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {PREFIX_LEN}-{}/{TOTAL_LEN}\r\nContent-Length: {TAIL_LEN}\r\nETag: \"rep-v1\"\r\nConnection: close\r\n\r\n",
+                            TOTAL_LEN - 1
+                        );
+                        let _ = peer.write_all(hdr.as_bytes()).await;
+                        // Send in 32 x 2 KiB chunks (> CHANNEL_CAPACITY = 8) so the old code
+                        // would fill the channel, block while replay runs, and trip ThroughputWindow.
+                        for chunk in tail.chunks(2048) {
+                            if peer.write_all(chunk).await.is_err() {
+                                break;
+                            }
+                        }
+                    } else if req.contains("/replay_fail") {
+                        // Truncate `.part` right after prepare_resumable_plan and before open_resumed
+                        // so `open_resumed` fails and drops `ready_tx` before sending.
+                        let _ = fs::write(&corrupt_path, b"x");
+                        let hdr = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {PREFIX_LEN}-{}/{TOTAL_LEN}\r\nContent-Length: {TAIL_LEN}\r\nETag: \"rep-v1\"\r\nConnection: close\r\n\r\n",
+                            TOTAL_LEN - 1
+                        );
+                        let _ = peer.write_all(hdr.as_bytes()).await;
+                        let _ = peer.write_all(&tail).await;
+                    }
+                });
+            }
+        });
+
+        // 1. Prefix replay delay (350ms) exceeds stall_window (120ms); download must still succeed
+        //    and emit Verifying before Downloading.
+        let key_ok = test_resume_key(0x71);
+        let src_ok = "\"mxc://example.org/replay_ok\"";
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_ok)),
+            &payload[..PREFIX_LEN],
+        )
+        .expect("write prefix part");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_ok)),
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key_ok.clone(),
+                client_id: "acct-rep".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src_ok.as_bytes())),
+                encrypted: false,
+                bytes_written: PREFIX_LEN as u64,
+                total_bytes: Some(TOTAL_LEN as u64),
+                etag: Some("\"rep-v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_epoch_ms(),
+            },
+        )
+        .expect("write meta");
+
+        let replay_coord = Arc::new(MediaDownloadCoordinator::new(DownloadConfig {
+            free_disk_reserve_bytes: 1024 * 1024,
+            disk_space_fn: Arc::new(|_| Ok(10 * 1024 * 1024 * 1024)),
+            stall_window: Duration::from_millis(120),
+            min_throughput_bytes_per_sec: 100_000,
+            prefix_replay_delay: Duration::from_millis(350),
+            ..DownloadConfig::default()
+        }));
+
+        let phases = Arc::new(Mutex::new(Vec::<MediaDownloadPhase>::new()));
+        let phases_cb = Arc::clone(&phases);
+        let completed = timeout(
+            Duration::from_secs(5),
+            download_with_coordinator_detail(
+                &client,
+                CancellationToken::new(),
+                MediaDownloadRequest {
+                    download_id: Uuid::new_v4(),
+                    client_id: "acct-rep".to_owned(),
+                    source_json: Zeroizing::new(src_ok.to_owned()),
+                    staging_dir: staging.path().to_path_buf(),
+                    max_bytes: None,
+                    resume_key: Some(key_ok),
+                    discard_partial: false,
+                    cancel: CancellationToken::new(),
+                    shutdown: CancellationToken::new(),
+                    progress: Some(Arc::new(move |phase, _, _| {
+                        phases_cb.lock().push(phase);
+                    })),
+                },
+                &replay_coord,
+            ),
+        )
+        .await
+        .expect("resumed download completes promptly")
+        .expect("prefix replay longer than stall_window must not trip ThroughputWindow");
+        assert_eq!(completed.size, TOTAL_LEN as u64);
+        assert_eq!(completed.sha256, expected_sha);
+
+        let seen = phases.lock().clone();
+        let first_verifying = seen
+            .iter()
+            .position(|p| *p == MediaDownloadPhase::Verifying)
+            .expect("must emit Verifying during prefix replay");
+        let first_downloading = seen
+            .iter()
+            .position(|p| *p == MediaDownloadPhase::Downloading)
+            .expect("must emit Downloading after readiness signal");
+        assert!(
+            first_verifying < first_downloading,
+            "expected Verifying before Downloading during resumed prefix replay, got {seen:?}"
+        );
+
+        // 2. If `open_resumed` fails and drops `ready_tx` before sending, teardown completes with zero deadlock.
+        let key_fail = test_resume_key(0x72);
+        let src_fail = "\"mxc://example.org/replay_fail\"";
+        fs::write(&part_to_corrupt, &payload[..PREFIX_LEN]).expect("write part");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_fail)),
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key_fail.clone(),
+                client_id: "acct-rep".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src_fail.as_bytes())),
+                encrypted: false,
+                bytes_written: PREFIX_LEN as u64,
+                total_bytes: Some(TOTAL_LEN as u64),
+                etag: Some("\"rep-v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_epoch_ms(),
+            },
+        )
+        .expect("write fail meta");
+
+        let fast_coord = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+        let fail_err = timeout(
+            Duration::from_secs(5),
+            download_with_coordinator_detail(
+                &client,
+                CancellationToken::new(),
+                MediaDownloadRequest {
+                    download_id: Uuid::new_v4(),
+                    client_id: "acct-rep".to_owned(),
+                    source_json: Zeroizing::new(src_fail.to_owned()),
+                    staging_dir: staging.path().to_path_buf(),
+                    max_bytes: None,
+                    resume_key: Some(key_fail),
+                    discard_partial: false,
+                    cancel: CancellationToken::new(),
+                    shutdown: CancellationToken::new(),
+                    progress: None,
+                },
+                &fast_coord,
+            ),
+        )
+        .await
+        .expect("open_resumed failure must not deadlock network pump")
+        .expect_err("truncated part must fail");
+        assert_eq!(fail_err.error, DownloadError::Internal);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn periodic_disk_recheck_accounts_for_other_concurrent_reservations() {
+        use std::sync::atomic::AtomicU64;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let client = mock_client_for_url(&base_url, None).await;
+
+        let (known_ready_tx, known_ready_rx) = tokio::sync::oneshot::channel::<()>();
+        let known_ready_tx = Arc::new(Mutex::new(Some(known_ready_tx)));
+        let (release_known_tx, release_known_rx) = tokio::sync::oneshot::channel::<()>();
+        let release_known_rx = Arc::new(tokio::sync::Mutex::new(Some(release_known_rx)));
+
+        let reserve: u64 = 1024 * 1024;
+        // Start with reserve + 128 KiB available so a 100 KiB known-length reservation fits.
+        let simulated_available = Arc::new(AtomicU64::new(reserve + 128 * 1024));
+        let simulated_avail_srv = Arc::clone(&simulated_available);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                let release_rx = Arc::clone(&release_known_rx);
+                let avail_srv = Arc::clone(&simulated_avail_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = peer.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                    } else if req.contains("/known_len") {
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 102400\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        if let Some(rx) = release_rx.lock().await.take() {
+                            let _ = rx.await;
+                        }
+                        let _ = peer.write_all(&vec![0x11u8; 102_400]).await;
+                    } else if req.contains("/chunked_unknown") {
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        // Simulate disk dropping to `reserve + 64 KiB`: still ABOVE `reserve`
+                        // alone, but BELOW `reserve + other_reserved (100 KiB)`!
+                        avail_srv.store(reserve + 64 * 1024, Ordering::Release);
+                        let chunk = vec![0x22u8; 64 * 1024];
+                        for _ in 0..4 {
+                            if peer.write_all(b"10000\r\n").await.is_err()
+                                || peer.write_all(&chunk).await.is_err()
+                                || peer.write_all(b"\r\n").await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        let _ = peer.write_all(b"0\r\n\r\n").await;
+                    }
+                });
+            }
+        });
+
+        let staging = tempfile::tempdir().expect("staging");
+        let avail_fn = Arc::clone(&simulated_available);
+        let coordinator = Arc::new(MediaDownloadCoordinator::new(DownloadConfig {
+            free_disk_reserve_bytes: reserve,
+            disk_recheck_interval_bytes: 64 * 1024,
+            disk_space_fn: Arc::new(move |_| Ok(avail_fn.load(Ordering::Acquire))),
+            ..DownloadConfig::default()
+        }));
+
+        // 1. Known-length download reserves 100 KiB and holds it active.
+        let known_task = tokio::spawn({
+            let client = client.clone();
+            let coord = Arc::clone(&coordinator);
+            let staging_dir = staging.path().to_path_buf();
+            async move {
+                download_with_coordinator(
+                    &client,
+                    CancellationToken::new(),
+                    MediaDownloadRequest {
+                        download_id: Uuid::new_v4(),
+                        source_json: Zeroizing::new(
+                            "\"mxc://origin-a.example/known_len\"".to_owned(),
+                        ),
+                        staging_dir,
+                        client_id: "acct-disk".to_owned(),
+                        max_bytes: None,
+                        resume_key: None,
+                        discard_partial: false,
+                        cancel: CancellationToken::new(),
+                        shutdown: CancellationToken::new(),
+                        progress: Some(Arc::new(move |phase, _, _| {
+                            if phase == MediaDownloadPhase::Downloading
+                                && let Some(tx) = known_ready_tx.lock().take()
+                            {
+                                let _ = tx.send(());
+                            }
+                        })),
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+
+        timeout(Duration::from_secs(5), known_ready_rx)
+            .await
+            .expect("known-length download reserves space")
+            .expect("signal");
+        assert_eq!(
+            *coordinator.disk_reservations.total_reserved.lock(),
+            102_400
+        );
+
+        // 2. Concurrent unknown-length (chunked) download writes 64 KiB -> periodic recheck sees
+        //    `available (reserve + 64 KiB) < reserve + other_reserved (100 KiB)` -> DiskFull!
+        let chunked_err = download_with_coordinator(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                source_json: Zeroizing::new(
+                    "\"mxc://origin-b.example/chunked_unknown\"".to_owned(),
+                ),
+                staging_dir: staging.path().to_path_buf(),
+                client_id: "acct-disk".to_owned(),
+                max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("unknown-length periodic recheck must reject encroachment on other_reserved");
+        assert_eq!(chunked_err, DownloadError::DiskFull);
+
+        // Release known-length download and confirm clean completion.
+        simulated_available.store(reserve + 1024 * 1024, Ordering::Release);
+        let _ = release_known_tx.send(());
+        let known_done = known_task
+            .await
+            .expect("join known")
+            .expect("known download succeeds");
+        assert_eq!(known_done.size, 102_400);
+        assert_eq!(*coordinator.disk_reservations.total_reserved.lock(), 0);
+
+        server.abort();
     }
 }

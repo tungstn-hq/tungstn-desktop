@@ -189,12 +189,23 @@ async fn change_password(
 }
 
 async fn logout(state: &AppState, client_id: String) -> Result<LogoutOutcome> {
-    state
+    let outcome = state
         .app
         .clients()
         .logout(&client_id)
         .await
-        .map_err(sanitize_err("Logout failed"))
+        .map_err(sanitize_err("Logout failed"))?;
+    if state.download_staging_dir.is_some() {
+        if let Err(error) = super::media::purge_client_download_partials(state, &client_id).await {
+            tracing::warn!(
+                error_kind = ?error.kind,
+                "Failed to purge staged media download partials during logout"
+            );
+        }
+    } else {
+        let _ = state.cancel_downloads_for_client(&client_id);
+    }
+    Ok(outcome)
 }
 
 fn is_logged_in(state: &AppState) -> bool {

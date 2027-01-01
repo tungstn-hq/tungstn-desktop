@@ -7,18 +7,25 @@
 //! `range_unsupported: true`), `416 Range Not Satisfiable`, `If-Range`,
 //! `Accept-Encoding: identity`, and single `M_UNKNOWN_TOKEN` refresh retry on v1.
 
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock, Weak},
+    time::Duration,
+};
 
+use parking_lot::Mutex;
 use reqwest::{
     Method, StatusCode,
     header::{ACCEPT_RANGES, ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
 };
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::media_download::{
     BuildMediaRequestError, CHUNK_TIMEOUT, HEADER_TIMEOUT, MAX_ERROR_BODY_BYTES, MatrixErrorBody,
-    ParsedContentRange, build_media_http_request, extract_advisory_content_type,
-    extract_sanitized_header_value, has_valid_identity_content_encoding,
+    ParsedContentRange, ThroughputWindow, build_media_http_request, extract_advisory_content_type,
+    extract_mxc_server, extract_sanitized_header_value, has_valid_identity_content_encoding,
     parse_content_length_header, parse_content_range_header, parse_retry_after_header_ms,
     sanitize_if_range_value,
 };
@@ -28,6 +35,11 @@ use crate::net::ssrf::{self, media_stream_client};
 pub const MAX_RANGE_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
 
 const DEFAULT_MIME_TYPE: &str = "application/octet-stream";
+const DEFAULT_TOTAL_RANGE_TIMEOUT: Duration = Duration::from_secs(60);
+const DEFAULT_RANGE_STALL_WINDOW: Duration = Duration::from_secs(30);
+const DEFAULT_RANGE_MIN_THROUGHPUT_BYTES_PER_SEC: u64 = 1024;
+const MAX_GLOBAL_ACTIVE_RANGES: usize = 8;
+const MAX_ORIGIN_ACTIVE_RANGES: usize = 4;
 
 /// Parameters for fetching a single bounded byte range (or `HEAD` probe) of an `mxc://` resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +86,9 @@ pub enum MediaRangeError {
 struct RangeConfig {
     header_timeout: Duration,
     chunk_timeout: Duration,
+    total_timeout: Duration,
+    stall_window: Duration,
+    min_throughput_bytes_per_sec: u64,
 }
 
 impl Default for RangeConfig {
@@ -81,7 +96,80 @@ impl Default for RangeConfig {
         Self {
             header_timeout: HEADER_TIMEOUT,
             chunk_timeout: CHUNK_TIMEOUT,
+            total_timeout: DEFAULT_TOTAL_RANGE_TIMEOUT,
+            stall_window: DEFAULT_RANGE_STALL_WINDOW,
+            min_throughput_bytes_per_sec: DEFAULT_RANGE_MIN_THROUGHPUT_BYTES_PER_SEC,
         }
+    }
+}
+
+struct RangeCoordinator {
+    global_semaphore: Arc<Semaphore>,
+    max_per_origin: usize,
+    per_origin: Mutex<HashMap<String, Weak<Semaphore>>>,
+    config: RangeConfig,
+}
+
+impl RangeCoordinator {
+    fn new(max_global: usize, max_per_origin: usize, config: RangeConfig) -> Self {
+        Self {
+            global_semaphore: Arc::new(Semaphore::new(max_global)),
+            max_per_origin,
+            per_origin: Mutex::new(HashMap::new()),
+            config,
+        }
+    }
+
+    fn global() -> &'static Arc<Self> {
+        static GLOBAL: OnceLock<Arc<RangeCoordinator>> = OnceLock::new();
+        GLOBAL.get_or_init(|| {
+            Arc::new(Self::new(
+                MAX_GLOBAL_ACTIVE_RANGES,
+                MAX_ORIGIN_ACTIVE_RANGES,
+                RangeConfig::default(),
+            ))
+        })
+    }
+
+    fn origin_semaphore(&self, origin: &str) -> Arc<Semaphore> {
+        let mut map = self.per_origin.lock();
+        map.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(existing) = map.get(origin).and_then(Weak::upgrade) {
+            return existing;
+        }
+        let sem = Arc::new(Semaphore::new(self.max_per_origin));
+        map.insert(origin.to_owned(), Arc::downgrade(&sem));
+        sem
+    }
+
+    async fn acquire_permits(
+        &self,
+        origin_host: &str,
+        cancel: &CancellationToken,
+    ) -> Result<
+        (
+            tokio::sync::OwnedSemaphorePermit,
+            tokio::sync::OwnedSemaphorePermit,
+        ),
+        MediaRangeError,
+    > {
+        // Always acquire per-origin before global to prevent head-of-line blocking
+        // across origins and guarantee a strict lock order.
+        let origin_sem = self.origin_semaphore(origin_host);
+        let origin_permit = acquire_cancellable(origin_sem, cancel).await?;
+        let global_permit = acquire_cancellable(Arc::clone(&self.global_semaphore), cancel).await?;
+        Ok((origin_permit, global_permit))
+    }
+}
+
+async fn acquire_cancellable(
+    semaphore: Arc<Semaphore>,
+    cancel: &CancellationToken,
+) -> Result<tokio::sync::OwnedSemaphorePermit, MediaRangeError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(MediaRangeError::Cancelled),
+        permit = semaphore.acquire_owned() => permit.map_err(|_| MediaRangeError::Network),
     }
 }
 
@@ -103,14 +191,14 @@ pub(crate) async fn fetch_media_range(
     cancel: CancellationToken,
     request: MediaRangeRequest,
 ) -> Result<MediaRangeResult, MediaRangeError> {
-    fetch_media_range_with_config(client, cancel, request, RangeConfig::default()).await
+    fetch_media_range_with_coordinator(client, cancel, request, RangeCoordinator::global()).await
 }
 
-async fn fetch_media_range_with_config(
+async fn fetch_media_range_with_coordinator(
     client: &matrix_sdk::Client,
     cancel: CancellationToken,
     request: MediaRangeRequest,
-    config: RangeConfig,
+    coordinator: &Arc<RangeCoordinator>,
 ) -> Result<MediaRangeResult, MediaRangeError> {
     if cancel.is_cancelled() {
         return Err(MediaRangeError::Cancelled);
@@ -118,6 +206,7 @@ async fn fetch_media_range_with_config(
 
     let validated_url =
         crate::media::validated_mxc(&request.url).ok_or(MediaRangeError::InvalidSource)?;
+    let origin_host = extract_mxc_server(validated_url).ok_or(MediaRangeError::InvalidSource)?;
     let max_len = request
         .max_bytes
         .unwrap_or(MAX_RANGE_CHUNK_BYTES)
@@ -131,37 +220,73 @@ async fn fetch_media_range_with_config(
     let homeserver = client.homeserver();
     let http_client = media_stream_client(&homeserver).map_err(|_| MediaRangeError::Network)?;
 
-    if request.head_only {
-        return execute_head_probe(
-            client,
-            &http_client,
-            validated_url,
-            request.start,
-            &cancel,
-            config,
-        )
-        .await;
+    let config = coordinator.config;
+    let deadline = Instant::now() + config.total_timeout;
+    let work = execute_bounded_range_request(
+        client,
+        &http_client,
+        validated_url,
+        &origin_host,
+        request.start,
+        max_len,
+        sanitized_if_range,
+        request.head_only,
+        &cancel,
+        coordinator,
+    );
+
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(MediaRangeError::Cancelled),
+        res = tokio::time::timeout_at(deadline, work) => match res {
+            Ok(inner) => inner,
+            Err(_) => Err(MediaRangeError::Timeout),
+        },
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal bounded execution helper separating deadline/cancellation wrapper from permit acquisition and HTTP dispatch"
+)]
+async fn execute_bounded_range_request(
+    client: &matrix_sdk::Client,
+    http_client: &reqwest::Client,
+    validated_url: &str,
+    origin_host: &str,
+    start: u64,
+    max_len: u64,
+    sanitized_if_range: Option<reqwest::header::HeaderValue>,
+    head_only: bool,
+    cancel: &CancellationToken,
+    coordinator: &Arc<RangeCoordinator>,
+) -> Result<MediaRangeResult, MediaRangeError> {
+    let (_origin_permit, _global_permit) = coordinator.acquire_permits(origin_host, cancel).await?;
+    let config = coordinator.config;
+
+    if head_only {
+        return execute_head_probe(client, http_client, validated_url, start, cancel, config).await;
     }
 
-    let range_end = request.start.saturating_add(max_len - 1);
+    let range_end = start.saturating_add(max_len - 1);
     let range_header =
-        reqwest::header::HeaderValue::from_str(&format!("bytes={}-{range_end}", request.start))
+        reqwest::header::HeaderValue::from_str(&format!("bytes={start}-{range_end}"))
             .map_err(|_| MediaRangeError::InvalidSource)?;
 
     let response = send_range_http_request(
         client,
-        &http_client,
+        http_client,
         validated_url,
         Method::GET,
         Some(&range_header),
         sanitized_if_range.as_ref(),
         false,
-        &cancel,
+        cancel,
         config,
     )
     .await?;
 
-    handle_range_get_response(response, request.start, max_len, &cancel, config).await
+    handle_range_get_response(response, start, max_len, cancel, config).await
 }
 
 async fn execute_head_probe(
@@ -410,8 +535,7 @@ async fn handle_range_get_response(
                 return Err(MediaRangeError::Network);
             }
 
-            let bytes =
-                read_exact_bounded(response, expected_len, cancel, config.chunk_timeout).await?;
+            let bytes = read_exact_bounded(response, expected_len, cancel, config).await?;
             Ok(MediaRangeResult {
                 status: 206,
                 bytes,
@@ -444,15 +568,7 @@ async fn handle_range_get_response(
                 });
             }
 
-            match read_bounded_up_to(
-                response,
-                max_len,
-                content_length,
-                cancel,
-                config.chunk_timeout,
-            )
-            .await?
-            {
+            match read_bounded_up_to(response, max_len, content_length, cancel, config).await? {
                 BoundedReadOutcome::WithinLimit(bytes) => {
                     let len = bytes.len() as u64;
                     Ok(MediaRangeResult {
@@ -511,20 +627,25 @@ async fn read_exact_bounded(
     mut response: reqwest::Response,
     expected_len: u64,
     cancel: &CancellationToken,
-    chunk_timeout: Duration,
+    config: RangeConfig,
 ) -> Result<Vec<u8>, MediaRangeError> {
     let expected_usize = usize::try_from(expected_len).map_err(|_| MediaRangeError::Network)?;
     let mut out = Vec::with_capacity(expected_usize.min(64 * 1024));
+    let mut throughput =
+        ThroughputWindow::new(config.stall_window, config.min_throughput_bytes_per_sec);
     loop {
         let next = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(MediaRangeError::Cancelled),
-            chunk = tokio::time::timeout(chunk_timeout, response.chunk()) => chunk,
+            chunk = tokio::time::timeout(config.chunk_timeout, response.chunk()) => chunk,
         };
         match next {
             Ok(Ok(Some(chunk))) => {
                 if chunk.is_empty() {
                     continue;
+                }
+                if !throughput.record_within_floor(chunk.len() as u64, Instant::now()) {
+                    return Err(MediaRangeError::Timeout);
                 }
                 let next_len = out
                     .len()
@@ -558,23 +679,28 @@ async fn read_bounded_up_to(
     max_len: u64,
     expected_content_length: Option<u64>,
     cancel: &CancellationToken,
-    chunk_timeout: Duration,
+    config: RangeConfig,
 ) -> Result<BoundedReadOutcome, MediaRangeError> {
     let max_usize = usize::try_from(max_len).map_err(|_| MediaRangeError::Network)?;
     let initial_cap = expected_content_length
         .and_then(|len| usize::try_from(len).ok())
         .map_or(0, |len| len.min(max_usize).min(64 * 1024));
     let mut out = Vec::with_capacity(initial_cap);
+    let mut throughput =
+        ThroughputWindow::new(config.stall_window, config.min_throughput_bytes_per_sec);
     loop {
         let next = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(MediaRangeError::Cancelled),
-            chunk = tokio::time::timeout(chunk_timeout, response.chunk()) => chunk,
+            chunk = tokio::time::timeout(config.chunk_timeout, response.chunk()) => chunk,
         };
         match next {
             Ok(Ok(Some(chunk))) => {
                 if chunk.is_empty() {
                     continue;
+                }
+                if !throughput.record_within_floor(chunk.len() as u64, Instant::now()) {
+                    return Err(MediaRangeError::Timeout);
                 }
                 let next_len = out.len().saturating_add(chunk.len());
                 if next_len > max_usize {
@@ -1479,5 +1605,505 @@ mod tests {
         assert_eq!(err, MediaRangeError::Cancelled);
 
         stall_server.abort();
+    }
+
+    #[tokio::test]
+    async fn enforces_total_deadline_and_low_throughput_floor_against_slowloris() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let client = mock_client_for_url(&base_url, None).await;
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = peer.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                    } else if req.contains("/slowloris_deadline_206") {
+                        // Stream 1 KiB every 35ms (~29 KiB/s) so both chunk_timeout and
+                        // min_throughput pass; ONLY total_timeout must cut this off.
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-999999/1000000\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        let block = vec![0x42u8; 1024];
+                        for _ in 0..200 {
+                            if peer.write_all(&block).await.is_err() {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(35)).await;
+                        }
+                    } else if req.contains("/trickle_206") {
+                        // Drip 1 byte every 35ms (~28 B/s): below chunk_timeout and total_timeout,
+                        // must trip ThroughputWindow floor in read_exact_bounded.
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-99999/100000\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        for _ in 0..200 {
+                            if peer.write_all(b"a").await.is_err() {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(35)).await;
+                        }
+                    } else if req.contains("/trickle_200") {
+                        // Same trickle over 200 OK to cover read_bounded_up_to.
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        for _ in 0..200 {
+                            if peer.write_all(b"b").await.is_err() {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(35)).await;
+                        }
+                    }
+                });
+            }
+        });
+
+        // 1. Total wall-clock deadline cuts off slow stream that beats chunk & throughput checks.
+        let deadline_coord = Arc::new(RangeCoordinator::new(
+            MAX_GLOBAL_ACTIVE_RANGES,
+            MAX_ORIGIN_ACTIVE_RANGES,
+            RangeConfig {
+                header_timeout: Duration::from_secs(5),
+                chunk_timeout: Duration::from_secs(5),
+                total_timeout: Duration::from_millis(220),
+                stall_window: Duration::from_secs(5),
+                min_throughput_bytes_per_sec: 1024,
+            },
+        ));
+        let start = Instant::now();
+        let err = timeout(
+            Duration::from_secs(3),
+            fetch_media_range_with_coordinator(
+                &client,
+                CancellationToken::new(),
+                MediaRangeRequest {
+                    url: "mxc://example.org/slowloris_deadline_206".to_owned(),
+                    start: 0,
+                    max_bytes: Some(1_000_000),
+                    if_range: None,
+                    head_only: false,
+                },
+                &deadline_coord,
+            ),
+        )
+        .await
+        .expect("total deadline must bound request promptly")
+        .expect_err("slowloris stream must time out");
+        assert_eq!(err, MediaRangeError::Timeout);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "expected prompt total deadline timeout, elapsed {:?}",
+            start.elapsed()
+        );
+
+        // 2. Low-throughput floor cuts off 1-byte trickle on both 206 and 200 before total_timeout.
+        let throughput_coord = Arc::new(RangeCoordinator::new(
+            MAX_GLOBAL_ACTIVE_RANGES,
+            MAX_ORIGIN_ACTIVE_RANGES,
+            RangeConfig {
+                header_timeout: Duration::from_secs(5),
+                chunk_timeout: Duration::from_secs(5),
+                total_timeout: Duration::from_secs(10),
+                stall_window: Duration::from_millis(160),
+                min_throughput_bytes_per_sec: 10_000,
+            },
+        ));
+
+        for id in ["trickle_206", "trickle_200"] {
+            let t0 = Instant::now();
+            let err = timeout(
+                Duration::from_secs(3),
+                fetch_media_range_with_coordinator(
+                    &client,
+                    CancellationToken::new(),
+                    MediaRangeRequest {
+                        url: format!("mxc://example.org/{id}"),
+                        start: 0,
+                        max_bytes: Some(100_000),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &throughput_coord,
+                ),
+            )
+            .await
+            .expect("low-throughput stall must fire well before total_timeout")
+            .expect_err("trickle stream must be rejected as Timeout");
+            assert_eq!(err, MediaRangeError::Timeout, "case {id}");
+            assert!(
+                t0.elapsed() < Duration::from_secs(2),
+                "case {id} took too long: {:?}",
+                t0.elapsed()
+            );
+        }
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn enforces_bounded_global_and_per_origin_concurrency_and_cancels_queued_waiters() {
+        use std::sync::atomic::AtomicUsize;
+
+        // 1. Default global (8) and per-origin (4) caps across 10 concurrent requests.
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let active_origin_a = Arc::new(AtomicUsize::new(0));
+        let max_origin_a = Arc::new(AtomicUsize::new(0));
+        let active_global = Arc::new(AtomicUsize::new(0));
+        let max_global = Arc::new(AtomicUsize::new(0));
+
+        for (origin, count) in [
+            ("origin-a.example", 5usize),
+            ("origin-b.example", 3usize),
+            ("origin-c.example", 2usize),
+        ] {
+            for idx in 0..count {
+                let is_a = origin == "origin-a.example";
+                let active_a = Arc::clone(&active_origin_a);
+                let max_a = Arc::clone(&max_origin_a);
+                let active_g = Arc::clone(&active_global);
+                let max_g = Arc::clone(&max_global);
+                Mock::given(method("GET"))
+                    .and(path(format!(
+                        "/_matrix/client/v1/media/download/{origin}/r{idx}"
+                    )))
+                    .respond_with(move |_req: &wiremock::Request| {
+                        let g = active_g.fetch_add(1, Ordering::AcqRel) + 1;
+                        max_g.fetch_max(g, Ordering::AcqRel);
+                        if is_a {
+                            let a = active_a.fetch_add(1, Ordering::AcqRel) + 1;
+                            max_a.fetch_max(a, Ordering::AcqRel);
+                        }
+                        std::thread::sleep(Duration::from_millis(120));
+                        if is_a {
+                            active_a.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        active_g.fetch_sub(1, Ordering::AcqRel);
+                        ResponseTemplate::new(206)
+                            .insert_header("content-range", "bytes 0-1/2")
+                            .set_body_bytes(b"ok".to_vec())
+                    })
+                    .mount(&server)
+                    .await;
+            }
+        }
+
+        let default_coord = Arc::new(RangeCoordinator::new(
+            MAX_GLOBAL_ACTIVE_RANGES,
+            MAX_ORIGIN_ACTIVE_RANGES,
+            RangeConfig::default(),
+        ));
+        let mut tasks = Vec::new();
+        for (origin, count) in [
+            ("origin-a.example", 5usize),
+            ("origin-b.example", 3usize),
+            ("origin-c.example", 2usize),
+        ] {
+            for idx in 0..count {
+                let client = client.clone();
+                let coord = Arc::clone(&default_coord);
+                let url = format!("mxc://{origin}/r{idx}");
+                tasks.push(tokio::spawn(async move {
+                    fetch_media_range_with_coordinator(
+                        &client,
+                        CancellationToken::new(),
+                        MediaRangeRequest {
+                            url,
+                            start: 0,
+                            max_bytes: Some(2),
+                            if_range: None,
+                            head_only: false,
+                        },
+                        &coord,
+                    )
+                    .await
+                }));
+            }
+        }
+        for task in tasks {
+            let res = task
+                .await
+                .expect("join range task")
+                .expect("concurrent range fetch should succeed");
+            assert_eq!(res.bytes, b"ok");
+        }
+        assert!(
+            max_origin_a.load(Ordering::Acquire) <= MAX_ORIGIN_ACTIVE_RANGES,
+            "per-origin peak exceeded {}: {}",
+            MAX_ORIGIN_ACTIVE_RANGES,
+            max_origin_a.load(Ordering::Acquire)
+        );
+        assert!(
+            max_global.load(Ordering::Acquire) <= MAX_GLOBAL_ACTIVE_RANGES,
+            "global peak exceeded {}: {}",
+            MAX_GLOBAL_ACTIVE_RANGES,
+            max_global.load(Ordering::Acquire)
+        );
+
+        // 2. Queued waiter over limit waits cleanly, cancels cleanly, and does not block other origins.
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let gated_client = mock_client_for_url(&base_url, None).await;
+
+        let (hold_a_entered_tx, hold_a_entered_rx) = tokio::sync::oneshot::channel::<()>();
+        let hold_a_entered_tx = Arc::new(Mutex::new(Some(hold_a_entered_tx)));
+        let (hold_a_release_tx, hold_a_release_rx) = tokio::sync::oneshot::channel::<()>();
+        let hold_a_release_rx = Arc::new(tokio::sync::Mutex::new(Some(hold_a_release_rx)));
+        let (hold_b_entered_tx, hold_b_entered_rx) = tokio::sync::oneshot::channel::<()>();
+        let hold_b_entered_tx = Arc::new(Mutex::new(Some(hold_b_entered_tx)));
+        let (hold_b_release_tx, hold_b_release_rx) = tokio::sync::oneshot::channel::<()>();
+        let hold_b_release_rx = Arc::new(tokio::sync::Mutex::new(Some(hold_b_release_rx)));
+        let origin_a_hits = Arc::new(AtomicUsize::new(0));
+        let origin_a_hits_srv = Arc::clone(&origin_a_hits);
+
+        let gated_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                let hold_a_entered = Arc::clone(&hold_a_entered_tx);
+                let hold_a_release = Arc::clone(&hold_a_release_rx);
+                let hold_b_entered = Arc::clone(&hold_b_entered_tx);
+                let hold_b_release = Arc::clone(&hold_b_release_rx);
+                let a_hits = Arc::clone(&origin_a_hits_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = peer.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+                    if req.contains("/origin-a.example/") {
+                        a_hits.fetch_add(1, Ordering::AcqRel);
+                    }
+                    if req.contains("/hold_a") {
+                        if let Some(tx) = hold_a_entered.lock().take() {
+                            let _ = tx.send(());
+                        }
+                        if let Some(rx) = hold_a_release.lock().await.take() {
+                            let _ = rx.await;
+                        }
+                    } else if req.contains("/hold_b") {
+                        if let Some(tx) = hold_b_entered.lock().take() {
+                            let _ = tx.send(());
+                        }
+                        if let Some(rx) = hold_b_release.lock().await.take() {
+                            let _ = rx.await;
+                        }
+                    }
+                    let _ = peer
+                        .write_all(
+                            b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1/2\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let small_coord = Arc::new(RangeCoordinator::new(2, 1, RangeConfig::default()));
+
+        // Occupy origin-a's single permit.
+        let hold_a_task = tokio::spawn({
+            let client = gated_client.clone();
+            let coord = Arc::clone(&small_coord);
+            async move {
+                fetch_media_range_with_coordinator(
+                    &client,
+                    CancellationToken::new(),
+                    MediaRangeRequest {
+                        url: "mxc://origin-a.example/hold_a".to_owned(),
+                        start: 0,
+                        max_bytes: Some(2),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+        timeout(Duration::from_secs(5), hold_a_entered_rx)
+            .await
+            .expect("hold_a enters server")
+            .expect("signal");
+
+        // Second request to origin-a queues on per-origin semaphore and cancels immediately.
+        let cancel_origin = CancellationToken::new();
+        let queued_cancel_task = tokio::spawn({
+            let client = gated_client.clone();
+            let coord = Arc::clone(&small_coord);
+            let cancel = cancel_origin.clone();
+            async move {
+                fetch_media_range_with_coordinator(
+                    &client,
+                    cancel,
+                    MediaRangeRequest {
+                        url: "mxc://origin-a.example/queued_cancel".to_owned(),
+                        start: 0,
+                        max_bytes: Some(2),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(
+            origin_a_hits.load(Ordering::Acquire),
+            1,
+            "queued origin-a waiter must not hit server while permit is held"
+        );
+        cancel_origin.cancel();
+        let cancelled_err = timeout(Duration::from_secs(2), queued_cancel_task)
+            .await
+            .expect("cancelled waiter exits promptly")
+            .expect("join")
+            .expect_err("cancelled waiter returns Cancelled");
+        assert_eq!(cancelled_err, MediaRangeError::Cancelled);
+
+        // Third request to origin-a waits until hold_a releases.
+        let queued_wait_task = tokio::spawn({
+            let client = gated_client.clone();
+            let coord = Arc::clone(&small_coord);
+            async move {
+                fetch_media_range_with_coordinator(
+                    &client,
+                    CancellationToken::new(),
+                    MediaRangeRequest {
+                        url: "mxc://origin-a.example/queued_wait".to_owned(),
+                        start: 0,
+                        max_bytes: Some(2),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+
+        // Request to origin-b enters immediately (global cap = 2, origin-b free), filling global cap.
+        let hold_b_task = tokio::spawn({
+            let client = gated_client.clone();
+            let coord = Arc::clone(&small_coord);
+            async move {
+                fetch_media_range_with_coordinator(
+                    &client,
+                    CancellationToken::new(),
+                    MediaRangeRequest {
+                        url: "mxc://origin-b.example/hold_b".to_owned(),
+                        start: 0,
+                        max_bytes: Some(2),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+        timeout(Duration::from_secs(5), hold_b_entered_rx)
+            .await
+            .expect("origin-b must not be head-of-line blocked by origin-a")
+            .expect("signal");
+
+        // Request to origin-c queues on the saturated global semaphore and cancels cleanly.
+        let cancel_global = CancellationToken::new();
+        let global_wait_task = tokio::spawn({
+            let client = gated_client.clone();
+            let coord = Arc::clone(&small_coord);
+            let cancel = cancel_global.clone();
+            async move {
+                fetch_media_range_with_coordinator(
+                    &client,
+                    cancel,
+                    MediaRangeRequest {
+                        url: "mxc://origin-c.example/global_wait".to_owned(),
+                        start: 0,
+                        max_bytes: Some(2),
+                        if_range: None,
+                        head_only: false,
+                    },
+                    &coord,
+                )
+                .await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        cancel_global.cancel();
+        let global_cancel_err = timeout(Duration::from_secs(2), global_wait_task)
+            .await
+            .expect("cancelled global waiter exits promptly")
+            .expect("join")
+            .expect_err("cancelled global waiter returns Cancelled");
+        assert_eq!(global_cancel_err, MediaRangeError::Cancelled);
+
+        // Release both held requests; queued origin-a waiter completes once permit frees.
+        let _ = hold_a_release_tx.send(());
+        let _ = hold_b_release_tx.send(());
+
+        assert_eq!(
+            timeout(Duration::from_secs(5), hold_a_task)
+                .await
+                .expect("hold_a finishes")
+                .expect("join")
+                .expect("hold_a ok")
+                .bytes,
+            b"ok"
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(5), hold_b_task)
+                .await
+                .expect("hold_b finishes")
+                .expect("join")
+                .expect("hold_b ok")
+                .bytes,
+            b"ok"
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(5), queued_wait_task)
+                .await
+                .expect("queued origin-a finishes once permit released")
+                .expect("join")
+                .expect("queued ok")
+                .bytes,
+            b"ok"
+        );
+        assert_eq!(origin_a_hits.load(Ordering::Acquire), 2);
+
+        gated_server.abort();
     }
 }
