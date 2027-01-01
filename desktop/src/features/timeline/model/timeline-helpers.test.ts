@@ -158,6 +158,85 @@ describe("timeline equality helpers", () => {
     expect(detectPurePrepend(current, next)).toBe(1);
     expect(detectPurePrepend(current, [textEvent("$x", "x"), textEvent("$y", "y")])).toBeNull();
   });
+
+  it("treats omitted optional sticker metadata fields like explicit null", () => {
+    const omitted: TimelineEventData = {
+      ...textEvent("$sticker", "wave"),
+      content: {
+        type: "Sticker",
+        body: "wave",
+        url: "mxc://example/sticker",
+      },
+    };
+    const explicitNulls: TimelineEventData = {
+      ...omitted,
+      content: {
+        type: "Sticker",
+        body: "wave",
+        url: "mxc://example/sticker",
+        source_json: null,
+        mime_type: null,
+        width: null,
+        height: null,
+        size: null,
+        thumbnail_url: null,
+        thumbnail_source_json: null,
+        thumbnail_mime_type: null,
+        is_animated: null,
+      },
+    };
+
+    expect(reuseExistingEvent(new Map([[omitted.timeline_item_id, omitted]]), explicitNulls))
+      .toBe(omitted);
+    expect(reuseExistingEvent(new Map([[explicitNulls.timeline_item_id, explicitNulls]]), omitted))
+      .toBe(explicitNulls);
+  });
+
+  it.each([
+    ["body", { body: "updated wave" }],
+    ["url", { url: "mxc://example/other-sticker" }],
+    ["source_json", { source_json: JSON.stringify({ file: { url: "mxc://example/enc-2" } }) }],
+    ["mime_type", { mime_type: "image/png" }],
+    ["width", { width: 512 }],
+    ["height", { height: 512 }],
+    ["size", { size: 8192 }],
+    ["thumbnail_url", { thumbnail_url: "mxc://example/thumb-2" }],
+    ["thumbnail_source_json", { thumbnail_source_json: JSON.stringify({ file: { url: "mxc://example/thumb-enc-2" } }) }],
+    ["thumbnail_mime_type", { thumbnail_mime_type: "image/jpeg" }],
+    ["is_animated", { is_animated: false }],
+  ] as const)("detects sticker content changes on %s", (_field, patch) => {
+    type StickerContent = Extract<TimelineEventData["content"], { type: "Sticker" }>;
+    const baseContent: StickerContent = {
+      type: "Sticker",
+      body: "wave",
+      url: "mxc://example/sticker",
+      source_json: JSON.stringify({ file: { url: "mxc://example/enc-1" } }),
+      mime_type: "image/webp",
+      width: 256,
+      height: 256,
+      size: 4096,
+      thumbnail_url: "mxc://example/thumb-1",
+      thumbnail_source_json: JSON.stringify({ file: { url: "mxc://example/thumb-enc-1" } }),
+      thumbnail_mime_type: "image/png",
+      is_animated: true,
+    };
+    const previous: TimelineEventData = {
+      ...textEvent("$sticker", "wave"),
+      content: baseContent,
+    };
+    const previousById = new Map([[previous.timeline_item_id, previous]]);
+    const same: TimelineEventData = {
+      ...previous,
+      content: { ...baseContent },
+    };
+    const changed: TimelineEventData = {
+      ...previous,
+      content: { ...baseContent, ...patch },
+    };
+
+    expect(reuseExistingEvent(previousById, same)).toBe(previous);
+    expect(reuseExistingEvent(previousById, changed)).toBe(changed);
+  });
 });
 
 describe("timeline normalization helpers", () => {

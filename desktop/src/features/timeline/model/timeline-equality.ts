@@ -92,8 +92,20 @@ function contentEqual(a: TimelineEventData["content"], b: TimelineEventData["con
     case "Location":
       return a.body === (b as typeof a).body
         && a.geo_uri === (b as typeof a).geo_uri;
-    case "Sticker":
-      return a.body === (b as typeof a).body && a.url === (b as typeof a).url;
+    case "Sticker": {
+      const other = b as typeof a;
+      return a.body === other.body
+        && a.url === other.url
+        && (a.source_json ?? null) === (other.source_json ?? null)
+        && (a.mime_type ?? null) === (other.mime_type ?? null)
+        && (a.width ?? null) === (other.width ?? null)
+        && (a.height ?? null) === (other.height ?? null)
+        && (a.size ?? null) === (other.size ?? null)
+        && (a.thumbnail_url ?? null) === (other.thumbnail_url ?? null)
+        && (a.thumbnail_source_json ?? null) === (other.thumbnail_source_json ?? null)
+        && (a.thumbnail_mime_type ?? null) === (other.thumbnail_mime_type ?? null)
+        && (a.is_animated ?? null) === (other.is_animated ?? null);
+    }
     case "Notice":
     case "Emote":
       return a.body === (b as typeof a).body

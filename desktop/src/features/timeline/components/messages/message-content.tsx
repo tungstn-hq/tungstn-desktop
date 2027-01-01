@@ -297,6 +297,15 @@ export const MessageContent = memo(function MessageContent({
         clientId={clientId}
         body={content.body}
         url={content.url}
+        sourceJson={content.source_json}
+        mimeType={content.mime_type}
+        width={content.width}
+        height={content.height}
+        size={content.size}
+        thumbnailUrl={content.thumbnail_url}
+        thumbnailSourceJson={content.thumbnail_source_json}
+        thumbnailMimeType={content.thumbnail_mime_type}
+        isAnimated={content.is_animated}
         previewMedia={previewMedia}
         autoplayGifs={autoplayGifs}
       />
