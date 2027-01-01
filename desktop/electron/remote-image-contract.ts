@@ -11,6 +11,50 @@ export type RemoteImageJob =
   | { kind: "thumbnail"; width: number; height: number; method: "crop" | "scale" }
   | { kind: "url-preview-thumbnail" };
 
+export const REMOTE_IMAGE_ERROR_MESSAGES = {
+  input_too_large: "Image exceeds byte limit",
+  unsupported_image: "Unsupported image",
+  unsupported_format: "Unsupported image format or dimensions",
+  clipboard_png_too_large: "Clipboard image exceeds byte limit when encoded as PNG",
+  output_too_large: "Processed image exceeds byte limit",
+  invalid_dimensions: "Invalid image dimensions",
+  decode_failed: "Image decode failed",
+  queue_full: "Image processing queue is full",
+  worker_timeout: "Image processing timed out",
+  worker_exited: "Image processor exited",
+  worker_failed: "Image processing failed",
+} as const;
+
+export type RemoteImageErrorCode = keyof typeof REMOTE_IMAGE_ERROR_MESSAGES;
+
+export class RemoteImageError extends Error {
+  readonly code: RemoteImageErrorCode;
+
+  constructor(code: RemoteImageErrorCode, message?: string) {
+    super(message ?? REMOTE_IMAGE_ERROR_MESSAGES[code]);
+    this.name = "RemoteImageError";
+    this.code = code;
+  }
+}
+
+export function isRemoteImageErrorCode(value: unknown): value is RemoteImageErrorCode {
+  return typeof value === "string"
+    && Object.prototype.hasOwnProperty.call(REMOTE_IMAGE_ERROR_MESSAGES, value);
+}
+
+export function isRemoteImageError(value: unknown): value is RemoteImageError {
+  if (value instanceof RemoteImageError) return true;
+  return (
+    value instanceof Error
+    && value.name === "RemoteImageError"
+    && isRemoteImageErrorCode((value as { code?: unknown }).code)
+  );
+}
+
+export type RemoteImageWorkerResponse =
+  | { ok: true; result: Buffer | Uint8Array | boolean }
+  | { ok: false; code: RemoteImageErrorCode; message: string };
+
 export function decodeBoundedBase64(
   data: unknown,
   maxBytes: number,

@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { writeClipboardImage, writeClipboardText } from "./clipboard";
+import {
+  ClipboardImageError,
+  isClipboardImageError,
+  writeClipboardImage,
+  writeClipboardText,
+} from "./clipboard";
 
 describe("clipboard platform service", () => {
   afterEach(() => {
@@ -211,20 +216,200 @@ describe("clipboard platform service", () => {
     }
   });
 
-  it("rejects empty or failed clipboard image writes", async () => {
+  it("rejects empty clipboard image writes without invoking Electron or browser clipboards", async () => {
+    const electronWrite = vi.fn().mockResolvedValue(undefined);
+    const browserWrite = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { writeClipboardImage: electronWrite },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: browserWrite },
+    });
+
     await expect(writeClipboardImage(new Uint8Array(0), "image/png"))
       .rejects.toThrow("Could not copy image to the clipboard.");
+    expect(electronWrite).not.toHaveBeenCalled();
+    expect(browserWrite).not.toHaveBeenCalled();
+  });
+
+  it.each(["image/png", "image/jpeg", "image/webp"] as const)(
+    "never falls back to renderer decoding or navigator.clipboard when Electron writeClipboardImage rejects for %s",
+    async (mimeType) => {
+      const nativeError = new Error("native failed");
+      const electronWrite = vi.fn().mockRejectedValue(nativeError);
+      const browserWrite = vi.fn().mockResolvedValue(undefined);
+      const createImageBitmapMock = vi.fn();
+      class FakeClipboardItem {
+        constructor(public readonly items: Record<string, Blob>) {}
+      }
+      const originalClipboardItem = globalThis.ClipboardItem;
+      const originalCreateImageBitmap = globalThis.createImageBitmap;
+      const createElementSpy = vi.spyOn(document, "createElement");
+
+      Object.defineProperty(window, "electronAPI", {
+        configurable: true,
+        value: { writeClipboardImage: electronWrite },
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { write: browserWrite },
+      });
+      Object.defineProperty(globalThis, "ClipboardItem", {
+        configurable: true,
+        value: FakeClipboardItem,
+      });
+      Object.defineProperty(globalThis, "createImageBitmap", {
+        configurable: true,
+        value: createImageBitmapMock,
+      });
+
+      try {
+        await expect(writeClipboardImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), mimeType))
+          .rejects.toBe(nativeError);
+        expect(electronWrite).toHaveBeenCalledOnce();
+        expect(createImageBitmapMock).not.toHaveBeenCalled();
+        expect(browserWrite).not.toHaveBeenCalled();
+        expect(createElementSpy).not.toHaveBeenCalledWith("canvas");
+      } finally {
+        Object.defineProperty(globalThis, "ClipboardItem", {
+          configurable: true,
+          value: originalClipboardItem,
+        });
+        Object.defineProperty(globalThis, "createImageBitmap", {
+          configurable: true,
+          value: originalCreateImageBitmap,
+        });
+      }
+    },
+  );
+
+  it("normalizes tagged Electron IPC clipboard image errors into ClipboardImageError without browser fallback", async () => {
+    const ipcError = new Error(
+      "Error invoking remote method 'clipboard-write-image': RemoteImageError: [clipboard_png_too_large] Clipboard image exceeds byte limit when encoded as PNG",
+    );
+    const electronWrite = vi.fn().mockRejectedValue(ipcError);
+    const browserWrite = vi.fn().mockResolvedValue(undefined);
+    const createImageBitmapMock = vi.fn();
+    const originalCreateImageBitmap = globalThis.createImageBitmap;
 
     Object.defineProperty(window, "electronAPI", {
       configurable: true,
-      value: {
-        writeClipboardImage: vi.fn().mockRejectedValue(new Error("native failed")),
-      },
+      value: { writeClipboardImage: electronWrite },
     });
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: browserWrite },
+    });
+    Object.defineProperty(globalThis, "createImageBitmap", {
+      configurable: true,
+      value: createImageBitmapMock,
+    });
 
-    await expect(writeClipboardImage(new Uint8Array([1, 2, 3]), "image/png"))
-      .rejects.toThrow("Could not copy image to the clipboard.");
+    try {
+      let caught: unknown;
+      try {
+        await writeClipboardImage(new Uint8Array([0xff, 0xd8, 0xff]), "image/jpeg");
+      } catch (error) {
+        caught = error;
+      }
+      expect(isClipboardImageError(caught)).toBe(true);
+      expect(caught).toBeInstanceOf(ClipboardImageError);
+      expect((caught as ClipboardImageError).code).toBe("clipboard_png_too_large");
+      expect((caught as ClipboardImageError).message).toBe(
+        "Clipboard image exceeds byte limit when encoded as PNG",
+      );
+      expect(createImageBitmapMock).not.toHaveBeenCalled();
+      expect(browserWrite).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, "createImageBitmap", {
+        configurable: true,
+        value: originalCreateImageBitmap,
+      });
+    }
+  });
+
+  it("normalizes preload byte-limit rejections into input_too_large without browser fallback", async () => {
+    const electronWrite = vi.fn().mockRejectedValue(
+      new Error("Clipboard image must be a non-empty bounded byte buffer"),
+    );
+    const browserWrite = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { writeClipboardImage: electronWrite },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: browserWrite },
+    });
+
+    let caught: unknown;
+    try {
+      await writeClipboardImage(new Uint8Array([1, 2, 3]), "image/png");
+    } catch (error) {
+      caught = error;
+    }
+    expect(isClipboardImageError(caught)).toBe(true);
+    expect((caught as ClipboardImageError).code).toBe("input_too_large");
+    expect(browserWrite).not.toHaveBeenCalled();
+  });
+
+  it("converts non-PNG images via createImageBitmap and canvas only in browser mode", async () => {
+    const sample = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const browserWrite = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn();
+    const drawImage = vi.fn();
+    const encodedPng = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+    const createImageBitmapMock = vi.fn().mockResolvedValue({ width: 16, height: 12, close });
+    class FakeClipboardItem {
+      constructor(public readonly items: Record<string, Blob>) {}
+    }
+    const originalClipboardItem = globalThis.ClipboardItem;
+    const originalCreateImageBitmap = globalThis.createImageBitmap;
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+      if (tagName === "canvas") {
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage }),
+          toBlob: (callback: (blob: Blob | null) => void) => callback(encodedPng),
+        } as unknown as HTMLCanvasElement;
+      }
+      return originalCreateElement(tagName);
+    }) as typeof document.createElement);
+    Object.defineProperty(globalThis, "ClipboardItem", {
+      configurable: true,
+      value: FakeClipboardItem,
+    });
+    Object.defineProperty(globalThis, "createImageBitmap", {
+      configurable: true,
+      value: createImageBitmapMock,
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: browserWrite },
+    });
+
+    try {
+      await writeClipboardImage(sample, "image/jpeg");
+      expect(createImageBitmapMock).toHaveBeenCalledOnce();
+      expect(drawImage).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      expect(browserWrite).toHaveBeenCalledOnce();
+      const [items] = browserWrite.mock.calls[0] as [FakeClipboardItem[]];
+      expect(items[0]?.items["image/png"]).toBe(encodedPng);
+    } finally {
+      Object.defineProperty(globalThis, "ClipboardItem", {
+        configurable: true,
+        value: originalClipboardItem,
+      });
+      Object.defineProperty(globalThis, "createImageBitmap", {
+        configurable: true,
+        value: originalCreateImageBitmap,
+      });
+    }
   });
 
 });

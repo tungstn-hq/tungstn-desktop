@@ -1,11 +1,37 @@
 import { processRemoteImage } from "./remote-image-process";
-import type { RemoteImageJob } from "./remote-image-contract";
+import {
+  isRemoteImageError,
+  REMOTE_IMAGE_ERROR_MESSAGES,
+  type RemoteImageJob,
+  type RemoteImageWorkerResponse,
+} from "./remote-image-contract";
 
-process.parentPort.once("message", async ({ data }: { data: { job: RemoteImageJob; bytes: Uint8Array } }) => {
+export async function executeRemoteImageWorkerRequest(
+  data: { job: RemoteImageJob; bytes: Uint8Array },
+): Promise<RemoteImageWorkerResponse> {
   try {
     const result = await processRemoteImage(data.job, Buffer.from(data.bytes));
-    process.parentPort.postMessage({ ok: true, result });
-  } catch {
-    process.parentPort.postMessage({ ok: false });
+    return { ok: true, result };
+  } catch (error) {
+    if (isRemoteImageError(error)) {
+      return {
+        ok: false,
+        code: error.code,
+        message: REMOTE_IMAGE_ERROR_MESSAGES[error.code],
+      };
+    }
+    return {
+      ok: false,
+      code: "worker_failed",
+      message: REMOTE_IMAGE_ERROR_MESSAGES.worker_failed,
+    };
   }
-});
+}
+
+const parentPort = process.parentPort;
+if (parentPort) {
+  parentPort.once("message", async ({ data }: { data: { job: RemoteImageJob; bytes: Uint8Array } }) => {
+    const response = await executeRemoteImageWorkerRequest(data);
+    parentPort.postMessage(response);
+  });
+}

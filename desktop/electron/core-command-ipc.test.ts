@@ -2,6 +2,11 @@ import type { IpcMainInvokeEvent } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreCommandIpc } from "./core-command-ipc";
 import type { QrLoginCommand } from "./qr-login";
+import {
+  isRemoteImageError,
+  REMOTE_IMAGE_ERROR_MESSAGES,
+  RemoteImageError,
+} from "./remote-image-contract";
 
 const electron = vi.hoisted(() => {
   class MockElectronClipboardItem {
@@ -138,6 +143,48 @@ describe("production clipboard image IPC", () => {
     trusted.mockReturnValue(false);
     await expect(writeImage(event, new Uint8Array([1, 2, 3]))).rejects.toThrow("untrusted sender");
     expect(electron.runRemoteImage).not.toHaveBeenCalled();
+    expect(electron.write).not.toHaveBeenCalled();
+  });
+
+  it("propagates typed RemoteImageError codes with sanitized tagged messages", async () => {
+    electron.runRemoteImage.mockRejectedValue(
+      new RemoteImageError("clipboard_png_too_large", "unsafe /tmp/secret.png"),
+    );
+
+    let caught: unknown;
+    try {
+      await writeImage(event, new Uint8Array([1, 2, 3]));
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isRemoteImageError(caught)).toBe(true);
+    expect((caught as RemoteImageError).code).toBe("clipboard_png_too_large");
+    expect((caught as RemoteImageError).message).toBe(
+      `[clipboard_png_too_large] ${REMOTE_IMAGE_ERROR_MESSAGES.clipboard_png_too_large}`,
+    );
+    expect((caught as RemoteImageError).message).not.toContain("/tmp/secret.png");
+    expect(electron.write).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes unexpected non-RemoteImageError failures from runRemoteImage", async () => {
+    electron.runRemoteImage.mockRejectedValue(
+      new Error("sharp crashed reading https://private.example/secret.jpg"),
+    );
+
+    let caught: unknown;
+    try {
+      await writeImage(event, new Uint8Array([1, 2, 3]));
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isRemoteImageError(caught)).toBe(true);
+    expect((caught as RemoteImageError).code).toBe("worker_failed");
+    expect((caught as RemoteImageError).message).toBe(
+      `[worker_failed] ${REMOTE_IMAGE_ERROR_MESSAGES.worker_failed}`,
+    );
+    expect((caught as RemoteImageError).message).not.toContain("private.example");
     expect(electron.write).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as ts from "typescript";
 import type { NativeVideoFrameMetadata } from "./native-video-presentation-metadata";
 import type { ElectronAPI } from "./preload-api";
+import { MAX_CLIPBOARD_IMAGE_BYTES } from "./remote-image-contract";
 
 type SharedTextureReceiver = (
   payload: { importedSharedTexture: { release: () => void } },
@@ -441,5 +442,79 @@ describe("sandboxed preload", () => {
     expect(capturedBuffers[2].byteOffset).toBe(bufferSlice.byteOffset);
     expect(capturedBuffers[2].byteLength).toBe(6);
     expect(Array.from(capturedBuffers[2])).toEqual([61, 62, 63, 64, 140, 141]);
+  });
+
+  it("keeps preload writeClipboardImage byte limit synchronized with MAX_CLIPBOARD_IMAGE_BYTES", async () => {
+    const preloadPath = resolve(process.cwd(), "electron/preload.ts");
+    const source = ts.createSourceFile(
+      preloadPath,
+      readFileSync(preloadPath, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+
+    function evalNumericExpression(node: ts.Expression): number | null {
+      if (ts.isParenthesizedExpression(node)) {
+        return evalNumericExpression(node.expression);
+      }
+      if (ts.isNumericLiteral(node)) {
+        return Number(node.text);
+      }
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AsteriskToken) {
+        const left = evalNumericExpression(node.left);
+        const right = evalNumericExpression(node.right);
+        return left !== null && right !== null ? left * right : null;
+      }
+      return null;
+    }
+
+    let clipboardLimitValue: number | null = null;
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isMethodDeclaration(node)
+        && ts.isIdentifier(node.name)
+        && node.name.text === "writeClipboardImage"
+        && node.body
+      ) {
+        const scanMethod = (child: ts.Node) => {
+          if (
+            ts.isBinaryExpression(child)
+            && child.operatorToken.kind === ts.SyntaxKind.GreaterThanToken
+            && ts.isPropertyAccessExpression(child.left)
+            && child.left.name.text === "byteLength"
+          ) {
+            clipboardLimitValue = evalNumericExpression(child.right);
+          }
+          ts.forEachChild(child, scanMethod);
+        };
+        ts.forEachChild(node.body, scanMethod);
+      }
+      ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(source, visit);
+
+    expect(clipboardLimitValue).toBe(MAX_CLIPBOARD_IMAGE_BYTES);
+
+    await loadPreloadModule();
+    const api = electronMock.exposedApi;
+    expect(api).not.toBeNull();
+    electronMock.ipcRenderer.invoke.mockClear();
+
+    const atLimit = new Uint8Array(1);
+    Object.defineProperty(atLimit, "byteLength", { value: MAX_CLIPBOARD_IMAGE_BYTES });
+    await expect(api!.writeClipboardImage(atLimit)).resolves.toBeUndefined();
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(
+      "clipboard-write-image",
+      atLimit,
+    );
+
+    electronMock.ipcRenderer.invoke.mockClear();
+    const overLimit = new Uint8Array(1);
+    Object.defineProperty(overLimit, "byteLength", { value: MAX_CLIPBOARD_IMAGE_BYTES + 1 });
+    await expect(api!.writeClipboardImage(overLimit)).rejects.toThrow(
+      "Clipboard image must be a non-empty bounded byte buffer",
+    );
+    expect(electronMock.ipcRenderer.invoke).not.toHaveBeenCalled();
   });
 });
