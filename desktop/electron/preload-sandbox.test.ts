@@ -560,4 +560,110 @@ describe("sandboxed preload", () => {
       dragReq,
     );
   });
+
+  it("exposes resumable download IPC methods, optional legacyMediaKey status lookup, and forwards resumable failure metadata", async () => {
+    await loadPreloadModule();
+    const api = electronMock.exposedApi;
+    expect(api).not.toBeNull();
+    electronMock.ipcRenderer.invoke.mockClear();
+
+    const resumableList = [
+      {
+        bytesReceived: 1_048_576,
+        filename: "clip.mp4",
+        mediaKey: `alice~sha256:${"c".repeat(64)}`,
+        totalBytes: 10_485_760,
+        updatedAtMs: 1_700_000_000_000,
+      },
+    ];
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce(resumableList);
+    await expect(api!.listResumableMediaDownloads({ clientId: "alice" })).resolves.toEqual(resumableList);
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledWith(
+      "media-download-resumable-list",
+      { clientId: "alice" },
+    );
+
+    const discardReq = { clientId: "alice", mediaKey: `alice~sha256:${"c".repeat(64)}` };
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce({ ok: true });
+    await expect(api!.discardResumableMediaDownload(discardReq)).resolves.toEqual({ ok: true });
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledWith(
+      "media-download-discard",
+      discardReq,
+    );
+
+    // 1-arg getMediaDownloadStatus remains backwards-compatible; 2-arg forwards legacyMediaKey.
+    electronMock.ipcRenderer.invoke.mockClear();
+    const newKey = `alice~sha256:${"d".repeat(64)}`;
+    const legacyKey = `alice~sha256:${"e".repeat(64)}`;
+    await api!.getMediaDownloadStatus(newKey);
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenLastCalledWith("media-download-status", newKey);
+
+    await api!.getMediaDownloadStatus(newKey, legacyKey);
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenLastCalledWith(
+      "media-download-status",
+      newKey,
+      legacyKey,
+    );
+
+    // startMediaDownload forwards discardPartial.
+    const startReq = {
+      clientId: "alice",
+      discardPartial: true,
+      filename: "clip.mp4",
+      mediaKey: newKey,
+      url: "mxc://example.org/clip",
+    };
+    await api!.startMediaDownload(startReq);
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenLastCalledWith("media-download-start", startReq);
+
+    // onMediaDownloadFinished forwards resumable, bytesReceived, and totalBytes (and ignores malformed values).
+    const events: unknown[] = [];
+    const unsub = api!.onMediaDownloadFinished((event) => events.push(event));
+    const listener = electronMock.ipcListeners.get("media-download-finished");
+    expect(listener).toBeDefined();
+
+    listener!({}, {
+      bytesReceived: 524_288,
+      code: "network",
+      downloadId: "dl-1",
+      filename: "clip.mp4",
+      mediaKey: newKey,
+      message: "Network error during download.",
+      resumable: true,
+      state: "failed",
+      totalBytes: 2_097_152,
+    });
+    listener!({}, {
+      bytesReceived: -1,
+      code: "stalled",
+      filename: "clip2.mp4",
+      mediaKey: newKey,
+      resumable: "yes",
+      state: "failed",
+      totalBytes: null,
+    });
+
+    expect(events).toEqual([
+      {
+        bytesReceived: 524_288,
+        code: "network",
+        downloadId: "dl-1",
+        filename: "clip.mp4",
+        mediaKey: newKey,
+        message: "Network error during download.",
+        resumable: true,
+        state: "failed",
+        totalBytes: 2_097_152,
+      },
+      {
+        code: "stalled",
+        filename: "clip2.mp4",
+        mediaKey: newKey,
+        state: "failed",
+        totalBytes: null,
+      },
+    ]);
+
+    unsub();
+  });
 });

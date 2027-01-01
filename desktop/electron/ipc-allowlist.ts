@@ -64,6 +64,8 @@ export const IPC_INVOKE_CHANNELS = [
   "media-download-start",
   "media-download-cancel",
   "media-download-active-list",
+  "media-download-resumable-list",
+  "media-download-discard",
   "media-download-status",
   "media-download-open",
   "media-download-read",

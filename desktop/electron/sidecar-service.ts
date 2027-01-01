@@ -8,6 +8,7 @@ import { parseStartupErrorReport, type SidecarStartupErrorReport, type SidecarSt
 
 export type SidecarCommandId =
   | CoreCommandId
+  | "fetch_media_range"
   | "fetch_emoticon_media"
   | "fetch_emoticon_thumbnail"
   | "fetch_remote_animated_image"
@@ -15,6 +16,9 @@ export type SidecarCommandId =
   | "read_cached_soundboard_audio"
   | "get_native_screen_audio_candidates"
   | "start_media_download"
+  | "list_resumable_media_downloads"
+  | "discard_resumable_media_download"
+  | "purge_account_download_partials"
   | "upload_attachment_file"
   | "prepare_attachment_file"
   | "upload_power_level_tag_icon_file"

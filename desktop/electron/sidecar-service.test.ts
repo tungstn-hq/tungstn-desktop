@@ -424,4 +424,63 @@ describe("SidecarService", () => {
     expect(parentEnv.TUNGSTN_AUDIO_HOST_PID).toBe("99999");
     expect(parentEnv.TUNGSTN_AUDIO_INSTANCE_ID).toBe("ambient-instance-id");
   });
+
+  it("dispatches media range and resumable download private sidecar commands", async () => {
+    const child = fakeChildProcess();
+    childProcessMocks.spawn.mockReturnValue(child);
+    const service = new SidecarService({
+      getSidecarPath: () => "tungstn-node",
+      getWatchPath: () => "tungstn-node",
+      isDev: false,
+      onCoreEvent: vi.fn(),
+      onRestart: vi.fn(),
+    });
+    service.start();
+
+    const commands = [
+      {
+        command: "fetch_media_range" as const,
+        args: { clientId: "alice", url: "mxc://example.org/video", start: 0, maxBytes: 2048, headOnly: false },
+        ok: {
+          status: 206,
+          data: "AAAA",
+          mimeType: "video/mp4",
+          start: 0,
+          end: 2,
+          totalSize: 1000,
+          etag: '"v1"',
+          lastModified: null,
+          rangeUnsupported: false,
+        },
+      },
+      {
+        command: "list_resumable_media_downloads" as const,
+        args: { clientId: "alice" },
+        ok: [{ resumeKey: "a".repeat(64), bytesReceived: 512, totalBytes: 1024, updatedAtMs: 12345 }],
+      },
+      {
+        command: "discard_resumable_media_download" as const,
+        args: { clientId: "alice", resumeKey: "a".repeat(64) },
+        ok: { removed: true },
+      },
+      {
+        command: "purge_account_download_partials" as const,
+        args: { clientId: "alice" },
+        ok: { removedCount: 2 },
+      },
+    ];
+
+    for (const entry of commands) {
+      const pending = service.invoke(entry.command, entry.args);
+      const sent = JSON.parse(child.stdin.read().toString());
+      expect(sent.command).toBe(entry.command);
+      expect(sent.args).toEqual(entry.args);
+      child.stdout.write(`${JSON.stringify({ type: "response", id: sent.id, ok: entry.ok })}\n`);
+      expect(await pending).toEqual(entry.ok);
+    }
+
+    const stopped = service.dispose();
+    child.emit("close", 0, null);
+    await stopped;
+  });
 });

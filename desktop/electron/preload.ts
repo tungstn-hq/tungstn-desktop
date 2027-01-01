@@ -802,8 +802,18 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-download-active-list", options);
   },
 
-  getMediaDownloadStatus(mediaKey) {
-    return ipcRenderer.invoke("media-download-status", mediaKey);
+  listResumableMediaDownloads(options) {
+    return ipcRenderer.invoke("media-download-resumable-list", options);
+  },
+
+  discardResumableMediaDownload(options) {
+    return ipcRenderer.invoke("media-download-discard", options);
+  },
+
+  getMediaDownloadStatus(mediaKey, legacyMediaKey) {
+    return legacyMediaKey === undefined
+      ? ipcRenderer.invoke("media-download-status", mediaKey)
+      : ipcRenderer.invoke("media-download-status", mediaKey, legacyMediaKey);
   },
 
   openMediaDownload(mediaKey) {
@@ -888,6 +898,15 @@ const api: ElectronAPI = {
       }
       if (record.size === null || isNonNegativeFiniteNumber(record.size)) {
         event.size = record.size;
+      }
+      if (typeof record.resumable === "boolean") {
+        event.resumable = record.resumable;
+      }
+      if (isNonNegativeFiniteNumber(record.bytesReceived)) {
+        event.bytesReceived = record.bytesReceived;
+      }
+      if (record.totalBytes === null || isNonNegativeFiniteNumber(record.totalBytes)) {
+        event.totalBytes = record.totalBytes;
       }
       callback(event);
     };

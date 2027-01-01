@@ -645,4 +645,124 @@ describe("media-download-registry hardening and verification cache", () => {
     warmVerifiedMediaDownloadFingerprint(fatKey, fatRecord!, zeroInoStats);
     expect(getVerifiedCachedMediaDownloadForDrag(fatKey)).toBeNull();
   });
+
+  it("lazily migrates verified legacyMediaKey to newKey (including verifiedFingerprints and disk registry) and rejects cross-account legacy keys", async () => {
+    const filePath = path.join(tempDir, "legacy-migrated.mp4");
+    const content = Buffer.from("legacy-verified-video-bytes");
+    await writeFile(filePath, content);
+    const legacyKey = makeKey("alice", "legacy-identity-v1");
+    const newKey = makeKey("alice", "new-identity-v2");
+    const bobNewKey = makeKey("bob", "bob-identity-v2");
+
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "legacy-migrated.mp4",
+      generation: downloadGeneration("alice"),
+      mediaKey: legacyKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    // Cross-account lookup MUST fail closed and leave alice's legacy entry untouched.
+    const crossAccount = await getMediaDownloadStatus(bobNewKey, legacyKey);
+    expect(crossAccount.downloaded).toBe(false);
+    expect(await getExistingMediaDownloadRecord(legacyKey)).not.toBeNull();
+
+    // Same-account lookup lazily migrates legacyKey -> newKey (with 0 extra hashes after prior verification).
+    const hashSpy = vi.spyOn(crypto, "createHash");
+    const migrated = await getMediaDownloadStatus(newKey, legacyKey);
+    expect(migrated).toMatchObject({
+      downloaded: true,
+      filename: "legacy-migrated.mp4",
+      localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
+      size: content.byteLength,
+    });
+    expect(hashSpy).not.toHaveBeenCalled();
+
+    // Fingerprint cache was migrated so subsequent opens & drag lookups under newKey require 0 hashes.
+    const openedNew = await openVerifiedMediaDownload(newKey);
+    expect(openedNew).not.toBeNull();
+    await openedNew!.handle.close();
+    expect(getVerifiedCachedMediaDownloadForDrag(newKey)).toMatchObject({
+      mediaKey: newKey,
+      path: filePath,
+    });
+    expect(getVerifiedCachedMediaDownloadForDrag(legacyKey)).toBeNull();
+    expect(hashSpy).not.toHaveBeenCalled();
+
+    // Old legacyKey is removed and disk media-downloads.json now records newKey.
+    expect((await getMediaDownloadStatus(legacyKey)).downloaded).toBe(false);
+    const registryJson = JSON.parse(
+      await fs.promises.readFile(path.join(tempDir, "account-storage", "media-downloads.json"), "utf8"),
+    ) as Array<{ mediaKey: string }>;
+    expect(registryJson.some((entry) => entry.mediaKey === newKey)).toBe(true);
+    expect(registryJson.some((entry) => entry.mediaKey === legacyKey)).toBe(false);
+
+    // Also migrates legacy fnv1a: keys cleanly.
+    const fnvPath = path.join(tempDir, "legacy-fnv.bin");
+    const fnvContent = Buffer.from("fnv1a-payload");
+    await writeFile(fnvPath, fnvContent);
+    const fnvLegacyKey = "alice~fnv1a:deadbeef";
+    const fnvNewKey = makeKey("alice", "upgraded-from-fnv1a");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: fnvPath,
+      filename: "legacy-fnv.bin",
+      generation: downloadGeneration("alice"),
+      mediaKey: fnvLegacyKey,
+      sha256: sha256Hex(fnvContent),
+      size: fnvContent.byteLength,
+    });
+    const fnvStatus = await getMediaDownloadStatus(fnvNewKey, fnvLegacyKey);
+    expect(fnvStatus.downloaded).toBe(true);
+    expect(fnvStatus.localUrl).toBe(
+      `tungstn-media-download://local/${encodeURIComponent(fnvNewKey)}`,
+    );
+    expect((await getMediaDownloadStatus(fnvLegacyKey)).downloaded).toBe(false);
+
+    // Tampered legacy file is invalidated and does not migrate to newKey.
+    const tamperedPath = path.join(tempDir, "legacy-tampered.bin");
+    await writeFile(tamperedPath, Buffer.from("good-bytes"));
+    const tamperedLegacyKey = makeKey("alice", "legacy-tampered");
+    const tamperedNewKey = makeKey("alice", "new-tampered");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: tamperedPath,
+      filename: "legacy-tampered.bin",
+      generation: downloadGeneration("alice"),
+      mediaKey: tamperedLegacyKey,
+      sha256: sha256Hex("good-bytes"),
+      size: 10,
+    });
+    await writeFile(tamperedPath, Buffer.from("evil-bytes"));
+    expect((await getMediaDownloadStatus(tamperedNewKey, tamperedLegacyKey)).downloaded).toBe(false);
+    expect((await getMediaDownloadStatus(tamperedNewKey)).downloaded).toBe(false);
+  });
+
+  it("removes retired accounts from resumable-downloads.json while preserving other accounts", async () => {
+    const storageDir = path.join(tempDir, "account-storage");
+    await mkdir(storageDir, { recursive: true });
+    const resumablePath = path.join(storageDir, "resumable-downloads.json");
+    const aliceKey = makeKey("retired-resumable", "file-a");
+    const bobKey = makeKey("active-resumable", "file-b");
+    await writeFile(
+      resumablePath,
+      JSON.stringify({
+        [sha256Hex(aliceKey)]: { clientId: "retired-resumable", filename: "a.bin", mediaKey: aliceKey },
+        [sha256Hex(bobKey)]: { clientId: "active-resumable", filename: "b.bin", mediaKey: bobKey },
+      }),
+    );
+
+    const retiredHash = createHash("sha256").update("retired-resumable").digest("hex");
+    await removeRetiredAccountDownloads(new Set([retiredHash]));
+
+    const remaining = JSON.parse(await fs.promises.readFile(resumablePath, "utf8")) as Record<string, unknown>;
+    expect(remaining[sha256Hex(aliceKey)]).toBeUndefined();
+    expect(remaining[sha256Hex(bobKey)]).toEqual({
+      clientId: "active-resumable",
+      filename: "b.bin",
+      mediaKey: bobKey,
+    });
+  });
 });

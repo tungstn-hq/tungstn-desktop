@@ -25,6 +25,7 @@ import {
   FREE_DISK_RESERVE_BYTES,
   isInternalMediaDownloadEvent,
   MEDIA_DOWNLOAD_SCHEME,
+  mediaDownloadResumeKey,
   MediaDownloadService,
 } from "./media-downloads";
 import {
@@ -1742,5 +1743,373 @@ describe("MediaDownloadService native file drag-out (media-download-start-drag)"
     expect(() => dragListener(symDrag.event, { clientId: "alice", mediaKey: symKey })).not.toThrow();
     expect(symDrag.startDrag).not.toHaveBeenCalled();
     expect((await getMediaDownloadStatus(symKey)).downloaded).toBe(false);
+  });
+});
+
+describe("MediaDownloadService resumable downloads and legacy status IPC", () => {
+  it("passes deterministic resumeKey & discardPartial, stores non-secret 0o600 index, forwards resumable failures, and prunes on cancel/complete", async () => {
+    const resumablePath = path.join(userDataDir, "account-storage", "resumable-downloads.json");
+    await rm(resumablePath, { force: true });
+
+    const { send, win } = makeMockWindow();
+    const invokeSidecar = vi.fn().mockResolvedValue({});
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    const mediaKey = makeMediaKey("alice", "resumable-video-1");
+    const expectedResumeKey = mediaDownloadResumeKey(mediaKey);
+    expect(expectedResumeKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(expectedResumeKey).toBe(sha256Hex(mediaKey));
+
+    const secretSourceJson = JSON.stringify({
+      file: { key: { k: "SECRET_RESUME_KEY" }, url: "mxc://example.org/big-video" },
+    });
+    const customSavePath = path.join(downloadsDir, "custom-folder-name.mp4");
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: customSavePath });
+
+    const started = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "video.mp4",
+      mediaKey,
+      saveAs: true,
+      sourceJson: secretSourceJson,
+    }) as { downloadId: string };
+
+    expect(invokeSidecar).toHaveBeenCalledWith("start_media_download", {
+      clientId: "alice",
+      discardPartial: false,
+      downloadId: started.downloadId,
+      resumeKey: expectedResumeKey,
+      sourceJson: secretSourceJson,
+    });
+
+    // Verify resumable-downloads.json has mode 0o600 and NEVER stores sourceJson, keys, or full saveAs paths!
+    const rawIndex = await readFile(resumablePath, "utf8");
+    expect(rawIndex).not.toContain("SECRET_RESUME_KEY");
+    expect(rawIndex).not.toContain(downloadsDir);
+    expect(JSON.parse(rawIndex)[expectedResumeKey]).toEqual({
+      clientId: "alice",
+      filename: "custom-folder-name.mp4",
+      mediaKey,
+    });
+    if (process.platform !== "win32") {
+      const mode = (await fs.promises.stat(resumablePath)).mode & 0o777;
+      expect(mode).toBe(0o600);
+    }
+
+    // Recoverable failure keeps index entry and forwards resumable/bytesReceived/totalBytes.
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          bytesReceived: 4_194_304,
+          code: "network",
+          message: "Connection reset",
+          resumable: true,
+          status: "failed",
+          totalBytes: 20_971_520,
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({
+        bytesReceived: 4_194_304,
+        code: "network",
+        downloadId: started.downloadId,
+        mediaKey,
+        resumable: true,
+        state: "failed",
+        totalBytes: 20_971_520,
+      }),
+    );
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[expectedResumeKey]).toBeDefined();
+
+    // Restart with discardPartial: true passes discardPartial: true; non-resumable failure removes index entry.
+    const startedDiscard = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      discardPartial: true,
+      filename: "video.mp4",
+      mediaKey,
+      url: "mxc://example.org/big-video",
+    }) as { downloadId: string };
+    expect(invokeSidecar).toHaveBeenLastCalledWith("start_media_download", {
+      clientId: "alice",
+      discardPartial: true,
+      downloadId: startedDiscard.downloadId,
+      resumeKey: expectedResumeKey,
+      sourceJson: JSON.stringify("mxc://example.org/big-video"),
+    });
+
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: startedDiscard.downloadId,
+        outcome: {
+          code: "not_found",
+          resumable: false,
+          status: "failed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[expectedResumeKey]).toBeUndefined();
+
+    // forceRedownload: true implies discardPartial: true; completion removes index entry.
+    const startedForce = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "video.mp4",
+      forceRedownload: true,
+      mediaKey,
+      url: "mxc://example.org/big-video",
+    }) as { downloadId: string };
+    expect(invokeSidecar).toHaveBeenLastCalledWith("start_media_download", {
+      clientId: "alice",
+      discardPartial: true,
+      downloadId: startedForce.downloadId,
+      resumeKey: expectedResumeKey,
+      sourceJson: JSON.stringify("mxc://example.org/big-video"),
+    });
+    const doneBytes = Buffer.from("completed-video-bytes");
+    await writeFile(path.join(stagingDir, `${startedForce.downloadId}.verified`), doneBytes);
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: startedForce.downloadId,
+        outcome: {
+          sha256: sha256Hex(doneBytes),
+          size: doneBytes.byteLength,
+          stagedFilename: `${startedForce.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[expectedResumeKey]).toBeUndefined();
+
+    // Cancellation also removes index entry.
+    const cancelKey = makeMediaKey("alice", "resumable-cancel");
+    const startedCancel = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "cancel.bin",
+      mediaKey: cancelKey,
+      url: "mxc://example.org/cancel",
+    }) as { downloadId: string };
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: startedCancel.downloadId,
+        outcome: { status: "cancelled" },
+      },
+    });
+    await service.waitForPendingPublishes();
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[mediaDownloadResumeKey(cancelKey)]).toBeUndefined();
+
+    // pruneAbandonedWrites cleans abandoned resumable-downloads.json.<uuid> temp files.
+    const abandonedTmp = path.join(
+      userDataDir,
+      "account-storage",
+      "resumable-downloads.json.11111111-1111-4111-8111-111111111111",
+    );
+    await writeFile(abandonedTmp, "partial-tmp");
+    await service.pruneAbandonedWrites();
+    await expect(fs.promises.access(abandonedTmp)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("hydrates media-download-resumable-list across restart, prunes stale entries, discards partials, and purges on forgetAccount", async () => {
+    const resumablePath = path.join(userDataDir, "account-storage", "resumable-downloads.json");
+    await rm(resumablePath, { force: true });
+
+    const { win } = makeMockWindow();
+    const aliceLiveKey = makeMediaKey("alice", "partial-live");
+    const aliceStaleKey = makeMediaKey("alice", "partial-stale");
+    const bobLiveKey = makeMediaKey("bob", "partial-bob");
+    const aliceLiveResume = mediaDownloadResumeKey(aliceLiveKey);
+    const aliceStaleResume = mediaDownloadResumeKey(aliceStaleKey);
+    const bobLiveResume = mediaDownloadResumeKey(bobLiveKey);
+
+    await fs.promises.mkdir(path.dirname(resumablePath), { recursive: true });
+    await writeFile(
+      resumablePath,
+      JSON.stringify({
+        [aliceLiveResume]: { clientId: "alice", filename: "live.mp4", mediaKey: aliceLiveKey },
+        [aliceStaleResume]: { clientId: "alice", filename: "stale.mp4", mediaKey: aliceStaleKey },
+        [bobLiveResume]: { clientId: "bob", filename: "bob.mp4", mediaKey: bobLiveKey },
+      }),
+    );
+
+    let trusted = true;
+    let allowWrite = true;
+    const invokeSidecar = vi.fn(async (command: string, args: unknown) => {
+      if (command === "list_resumable_media_downloads") {
+        const { clientId } = args as { clientId: string };
+        if (clientId === "alice") {
+          return [
+            {
+              bytesReceived: 2_097_152,
+              resumeKey: aliceLiveResume,
+              totalBytes: 10_485_760,
+              updatedAtMs: 1_700_000_000_100,
+            },
+            {
+              bytesReceived: 100,
+              resumeKey: "f".repeat(64), // unknown to index -> ignored cleanly
+              totalBytes: null,
+              updatedAtMs: 1_700_000_000_000,
+            },
+          ];
+        }
+        return [
+          {
+            bytesReceived: 512,
+            resumeKey: bobLiveResume,
+            totalBytes: 4096,
+            updatedAtMs: 1_700_000_000_200,
+          },
+        ];
+      }
+      if (command === "discard_resumable_media_download") {
+        return { removed: true };
+      }
+      if (command === "purge_account_download_partials") {
+        return { removedCount: 1 };
+      }
+      return {};
+    });
+
+    // Fresh service instance simulates app restart loading resumable-downloads.json from disk.
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => trusted,
+    });
+    service.registerIpc();
+    const listHandler = mocks.ipcHandlers.get("media-download-resumable-list")!;
+    const discardHandler = mocks.ipcHandlers.get("media-download-discard")!;
+
+    // Trust and write-guard checks on list and discard.
+    trusted = false;
+    await expect(listHandler(makeIpcEvent(), { clientId: "alice" })).rejects.toThrow("untrusted sender");
+    await expect(discardHandler(makeIpcEvent(), { clientId: "alice", mediaKey: aliceLiveKey })).rejects.toThrow(
+      "untrusted sender",
+    );
+    trusted = true;
+
+    allowWrite = false;
+    await expect(listHandler(makeIpcEvent(), { clientId: "alice" })).rejects.toThrow("Account retirement in progress");
+    await expect(discardHandler(makeIpcEvent(), { clientId: "alice", mediaKey: aliceLiveKey })).rejects.toThrow(
+      "Account retirement in progress",
+    );
+    allowWrite = true;
+
+    // Cross-account and malformed discard validation.
+    await expect(discardHandler(makeIpcEvent(), { clientId: "alice", mediaKey: "bad-key" })).rejects.toThrow(
+      "Invalid media download key",
+    );
+    await expect(discardHandler(makeIpcEvent(), { clientId: "alice", mediaKey: bobLiveKey })).rejects.toThrow(
+      "does not match account",
+    );
+
+    // Listing alice joins with index, discards alice's stale entry, and preserves bob's entry!
+    const listed = await listHandler(makeIpcEvent(), { clientId: "alice" });
+    expect(listed).toEqual([
+      {
+        bytesReceived: 2_097_152,
+        filename: "live.mp4",
+        mediaKey: aliceLiveKey,
+        totalBytes: 10_485_760,
+        updatedAtMs: 1_700_000_000_100,
+      },
+    ]);
+    const afterListDisk = JSON.parse(await readFile(resumablePath, "utf8")) as Record<string, unknown>;
+    expect(afterListDisk[aliceLiveResume]).toBeDefined();
+    expect(afterListDisk[aliceStaleResume]).toBeUndefined();
+    expect(afterListDisk[bobLiveResume]).toBeDefined();
+
+    // Discard removes entry from index and invokes discard_resumable_media_download.
+    const discardRes = await discardHandler(makeIpcEvent(), { clientId: "alice", mediaKey: aliceLiveKey });
+    expect(discardRes).toEqual({ ok: true });
+    expect(invokeSidecar).toHaveBeenCalledWith("discard_resumable_media_download", {
+      clientId: "alice",
+      resumeKey: aliceLiveResume,
+    });
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[aliceLiveResume]).toBeUndefined();
+
+    // forgetAccount removes bob's resumable entries AND invokes purge_account_download_partials (tolerant to rejection).
+    invokeSidecar.mockRejectedValueOnce(new Error("sidecar restarting"));
+    await expect(service.forgetAccount("bob")).resolves.toBeUndefined();
+    expect(invokeSidecar).toHaveBeenCalledWith("purge_account_download_partials", { clientId: "bob" });
+    expect(JSON.parse(await readFile(resumablePath, "utf8"))[bobLiveResume]).toBeUndefined();
+  });
+
+  it("supports optional legacyMediaKey on media-download-status IPC while rejecting invalid or cross-account legacy keys", async () => {
+    const filePath = path.join(downloadsDir, "status-legacy.bin");
+    const content = Buffer.from("legacy-ipc-payload");
+    await writeFile(filePath, content);
+    const legacyKey = makeMediaKey("alice", "ipc-legacy-old");
+    const newKey = makeMediaKey("alice", "ipc-legacy-new");
+    const bobKey = makeMediaKey("bob", "ipc-bob-legacy");
+
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "status-legacy.bin",
+      generation: downloadGeneration("alice"),
+      mediaKey: legacyKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const statusHandler = mocks.ipcHandlers.get("media-download-status")!;
+
+    // Rejects invalid and cross-account legacyMediaKey.
+    await expect(statusHandler(makeIpcEvent(), newKey, "not-a-valid-key")).rejects.toThrow(
+      "Invalid legacy media download key",
+    );
+    await expect(statusHandler(makeIpcEvent(), newKey, bobKey)).rejects.toThrow(
+      "does not match account",
+    );
+
+    // 1-arg call remains backwards-compatible.
+    expect(await statusHandler(makeIpcEvent(), newKey)).toMatchObject({ downloaded: false });
+
+    // 2-arg call lazily migrates legacyKey -> newKey.
+    const migrated = await statusHandler(makeIpcEvent(), newKey, legacyKey);
+    expect(migrated).toMatchObject({
+      downloaded: true,
+      filename: "status-legacy.bin",
+      localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
+      size: content.byteLength,
+    });
+    expect(await statusHandler(makeIpcEvent(), newKey, null)).toMatchObject({ downloaded: true });
+    expect(await statusHandler(makeIpcEvent(), legacyKey)).toMatchObject({ downloaded: false });
   });
 });

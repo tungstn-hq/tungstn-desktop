@@ -44,6 +44,10 @@ describe("IPC allowlists", () => {
     expect(isKnownIpcInvokeChannel("media-download-start")).toBe(true);
     expect(isKnownIpcInvokeChannel("media-download-cancel")).toBe(true);
     expect(isKnownIpcInvokeChannel("media-download-active-list")).toBe(true);
+    expect(isKnownIpcInvokeChannel("media-download-resumable-list")).toBe(true);
+    expect(assertKnownIpcInvokeChannel("media-download-resumable-list")).toBe("media-download-resumable-list");
+    expect(isKnownIpcInvokeChannel("media-download-discard")).toBe(true);
+    expect(assertKnownIpcInvokeChannel("media-download-discard")).toBe("media-download-discard");
     expect(isKnownIpcInvokeChannel("media-download-copy-image")).toBe(true);
     expect(assertKnownIpcInvokeChannel("media-download-copy-image")).toBe("media-download-copy-image");
     expect(isKnownIpcInvokeChannel("media-download-register-intent")).toBe(false);
@@ -74,6 +78,10 @@ describe("IPC allowlists", () => {
     expect(() => assertAllowedCoreCommandId("create_room_emoticon_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("create_account_emoticon_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("start_media_download")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("fetch_media_range")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("list_resumable_media_downloads")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("discard_resumable_media_download")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("purge_account_download_partials")).toThrow("Unknown core command");
   });
 
   it("accepts known IPC listen channels", () => {

@@ -56,11 +56,13 @@ import {
 } from "./remote-image-contract";
 import type {
   ActiveMediaDownloadInfo,
+  MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
   MediaDownloadPhase,
   MediaDownloadProgressEvent,
   MediaDownloadStartResult,
+  ResumableMediaDownloadInfo,
 } from "./preload-api";
 import {
   isTrustedAppFrame,
@@ -86,6 +88,62 @@ interface PublishedDownloadTarget {
 }
 
 const STAGED_FILENAME_RE = /^[a-f0-9-]{36}\.verified$/;
+const RESUME_KEY_RE = /^[a-f0-9]{64}$/;
+const ABANDONED_RESUMABLE_TMP_RE = /^resumable-downloads\.json\.[0-9a-f-]{36}$/;
+
+export function mediaDownloadResumeKey(mediaKey: string): string {
+  return createHash("sha256").update(mediaKey, "utf8").digest("hex");
+}
+
+function getResumableDownloadIndexPath(): string {
+  return path.join(app.getPath("userData"), "account-storage", "resumable-downloads.json");
+}
+
+export async function pruneAbandonedResumableDownloadWrites(): Promise<void> {
+  const directory = path.dirname(getResumableDownloadIndexPath());
+  let names: string[];
+  try {
+    names = await fs.promises.readdir(directory);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  for (const name of names) {
+    if (ABANDONED_RESUMABLE_TMP_RE.test(name)) {
+      await fs.promises.rm(path.join(directory, name), { force: true });
+    }
+  }
+}
+
+interface ResumableDownloadIndexEntry {
+  clientId: string;
+  mediaKey: string;
+  filename: string;
+}
+
+interface SidecarResumableMediaDownload {
+  resumeKey: string;
+  bytesReceived: number;
+  totalBytes: number | null;
+  updatedAtMs: number;
+}
+
+export type MediaDownloadSidecarCommand =
+  | "start_media_download"
+  | "list_resumable_media_downloads"
+  | "discard_resumable_media_download"
+  | "purge_account_download_partials";
+
+export type MediaDownloadSidecarArgs =
+  | {
+      downloadId: string;
+      clientId: string;
+      sourceJson: string;
+      resumeKey?: string;
+      discardPartial?: boolean;
+    }
+  | { clientId: string }
+  | { clientId: string; resumeKey: string };
 
 const HARDLINK_FALLBACK_ERRCODES = new Set([
   "EXDEV",
@@ -166,8 +224,8 @@ export interface MediaDownloadServiceOptions {
   isTrustedIpcSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
   policy?: AppDocumentPolicy;
   invokeSidecar?: (
-    command: "start_media_download",
-    args: { downloadId: string; clientId: string; sourceJson: string },
+    command: MediaDownloadSidecarCommand,
+    args: MediaDownloadSidecarArgs,
   ) => Promise<unknown>;
   cancelSidecarDownload?: (downloadId: string) => void;
   getStagingDir?: () => string;
@@ -376,6 +434,9 @@ export class MediaDownloadService {
   private readonly activeJobs = new Map<string, ActiveDownloadJob>();
   private readonly activeByMediaKey = new Map<string, string>();
   private readonly inflightFinishTasks = new Set<Promise<void>>();
+  private readonly resumableIndex = new Map<string, ResumableDownloadIndexEntry>();
+  private resumableIndexLoaded = false;
+  private resumableIndexQueue: Promise<unknown> = Promise.resolve();
   private cachedDragIcon: NativeImage | null = null;
 
   constructor(options: MediaDownloadServiceOptions) {
@@ -397,8 +458,129 @@ export class MediaDownloadService {
     return this.activeJobs.size;
   }
 
-  pruneAbandonedWrites(): Promise<void> {
-    return pruneAbandonedDownloadWrites();
+  async pruneAbandonedWrites(): Promise<void> {
+    await pruneAbandonedDownloadWrites();
+    await pruneAbandonedResumableDownloadWrites();
+  }
+
+  private async ensureResumableIndexLoaded(): Promise<void> {
+    if (this.resumableIndexLoaded) return;
+    const filePath = getResumableDownloadIndexPath();
+    try {
+      const raw = await fs.promises.readFile(filePath, "utf8");
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        for (const [resumeKey, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!RESUME_KEY_RE.test(resumeKey) || typeof value !== "object" || value === null) {
+            continue;
+          }
+          const entry = value as Partial<ResumableDownloadIndexEntry>;
+          if (
+            typeof entry.clientId !== "string"
+            || !isValidMediaDownloadKey(entry.mediaKey)
+            || !isValidSha256MediaDownloadKey(entry.mediaKey)
+            || downloadKeyClientId(entry.mediaKey) !== entry.clientId
+            || mediaDownloadResumeKey(entry.mediaKey) !== resumeKey
+            || typeof entry.filename !== "string"
+          ) {
+            continue;
+          }
+          this.resumableIndex.set(resumeKey, {
+            clientId: entry.clientId,
+            filename: sanitizeDownloadFilename(entry.filename),
+            mediaKey: entry.mediaKey,
+          });
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        console.warn("[downloads] Resumable index unreadable; starting fresh");
+      }
+    } finally {
+      this.resumableIndexLoaded = true;
+    }
+  }
+
+  private async writeResumableIndexToDisk(): Promise<void> {
+    const filePath = getResumableDownloadIndexPath();
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    await pruneAbandonedResumableDownloadWrites();
+    const serialized: Record<string, ResumableDownloadIndexEntry> = {};
+    for (const [resumeKey, entry] of this.resumableIndex) {
+      serialized[resumeKey] = {
+        clientId: entry.clientId,
+        filename: sanitizeDownloadFilename(entry.filename),
+        mediaKey: entry.mediaKey,
+      };
+    }
+    const temporary = filePath + "." + randomUUID();
+    try {
+      const file = await fs.promises.open(temporary, "wx", 0o600);
+      try {
+        await file.writeFile(JSON.stringify(serialized));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await fs.promises.rename(temporary, filePath);
+      if (process.platform !== "win32") {
+        const dir = await fs.promises.open(path.dirname(filePath), "r");
+        try {
+          await dir.sync();
+        } finally {
+          await dir.close();
+        }
+      }
+    } finally {
+      await fs.promises.rm(temporary, { force: true });
+    }
+  }
+
+  private enqueueResumableOp<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.resumableIndexQueue
+      .catch(() => undefined)
+      .then(async () => {
+        await this.ensureResumableIndexLoaded();
+        return op();
+      });
+    this.resumableIndexQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private recordResumableEntry(
+    resumeKey: string,
+    entry: ResumableDownloadIndexEntry,
+  ): Promise<void> {
+    return this.enqueueResumableOp(async () => {
+      this.resumableIndex.set(resumeKey, {
+        clientId: entry.clientId,
+        filename: sanitizeDownloadFilename(entry.filename),
+        mediaKey: entry.mediaKey,
+      });
+      await this.writeResumableIndexToDisk();
+    });
+  }
+
+  private removeResumableEntry(resumeKey: string): Promise<void> {
+    return this.enqueueResumableOp(async () => {
+      if (!this.resumableIndex.delete(resumeKey)) return;
+      await this.writeResumableIndexToDisk();
+    });
+  }
+
+  private removeAccountResumableEntries(clientId: string): Promise<void> {
+    return this.enqueueResumableOp(async () => {
+      let changed = false;
+      for (const [resumeKey, entry] of this.resumableIndex) {
+        if (entry.clientId === clientId) {
+          this.resumableIndex.delete(resumeKey);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await this.writeResumableIndexToDisk();
+      }
+    });
   }
 
   async waitForPendingPublishes(): Promise<void> {
@@ -441,7 +623,7 @@ export class MediaDownloadService {
     }
   }
 
-  forgetAccount(clientId: string): Promise<void> {
+  async forgetAccount(clientId: string): Promise<void> {
     for (const [downloadId, job] of [...this.activeJobs.entries()]) {
       if (job.clientId !== clientId) continue;
       job.cancelled = true;
@@ -457,7 +639,13 @@ export class MediaDownloadService {
         state: "cancelled",
       });
     }
-    return clearAccountDownloads(clientId);
+    await Promise.all([
+      clearAccountDownloads(clientId),
+      this.removeAccountResumableEntries(clientId),
+      Promise.resolve()
+        .then(() => this.invokeSidecar?.("purge_account_download_partials", { clientId }))
+        .catch(() => {}),
+    ]);
   }
 
   handleSidecarEvent(payload: unknown): boolean {
@@ -535,10 +723,37 @@ export class MediaDownloadService {
     );
 
     handle(
-      "media-download-status",
-      async (event, rawMediaKey: unknown) => {
+      "media-download-resumable-list",
+      async (event, rawRequest: unknown): Promise<ResumableMediaDownloadInfo[]> => {
         assertTrusted(event);
-        return getMediaDownloadStatus(assertMediaKey(rawMediaKey));
+        return this.handleResumableListRequest(rawRequest);
+      },
+    );
+
+    handle(
+      "media-download-discard",
+      async (event, rawRequest: unknown): Promise<MediaDownloadDiscardResult> => {
+        assertTrusted(event);
+        return this.handleDiscardRequest(rawRequest);
+      },
+    );
+
+    handle(
+      "media-download-status",
+      async (event, rawMediaKey: unknown, rawLegacyMediaKey?: unknown) => {
+        assertTrusted(event);
+        const mediaKey = assertMediaKey(rawMediaKey);
+        let legacyMediaKey: string | null | undefined;
+        if (rawLegacyMediaKey !== undefined && rawLegacyMediaKey !== null) {
+          if (!isValidMediaDownloadKey(rawLegacyMediaKey)) {
+            throw new Error("Invalid legacy media download key");
+          }
+          if (downloadKeyClientId(rawLegacyMediaKey) !== downloadKeyClientId(mediaKey)) {
+            throw new Error("Legacy media download key does not match account");
+          }
+          legacyMediaKey = rawLegacyMediaKey;
+        }
+        return getMediaDownloadStatus(mediaKey, legacyMediaKey);
       },
     );
 
@@ -755,7 +970,10 @@ export class MediaDownloadService {
 
     const saveAs = req.saveAs === true;
     const forceRedownload = req.forceRedownload === true;
+    const discardPartial = req.discardPartial === true;
+    const effectiveDiscardPartial = discardPartial || forceRedownload;
     const filename = sanitizeDownloadFilename(req.filename);
+    const resumeKey = mediaDownloadResumeKey(mediaKey);
 
     const existingId = this.activeByMediaKey.get(mediaKey);
     if (existingId) {
@@ -898,11 +1116,22 @@ export class MediaDownloadService {
         return { code: "internal", downloadId, message, state: "failed" };
       }
 
+      const persistResumable = this.recordResumableEntry(resumeKey, {
+        clientId,
+        filename: job.filename,
+        mediaKey,
+      }).catch(() => {
+        console.warn("[downloads] Resumable index save failed");
+      });
+
       await this.invokeSidecar("start_media_download", {
         clientId,
+        discardPartial: effectiveDiscardPartial,
         downloadId,
+        resumeKey,
         sourceJson,
       });
+      await persistResumable;
 
       if (job.cancelled && !job.sidecarFinished && !job.sidecarStopped) {
         this.cancelSidecarDownload?.(downloadId);
@@ -1140,6 +1369,149 @@ export class MediaDownloadService {
     return result;
   }
 
+  private async handleResumableListRequest(
+    rawRequest: unknown,
+  ): Promise<ResumableMediaDownloadInfo[]> {
+    if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
+      throw new Error("Invalid media download resumable list request");
+    }
+    const clientId = (rawRequest as Record<string, unknown>).clientId;
+    if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
+      throw new Error("Invalid client id");
+    }
+    this.assertMayWrite?.(clientId);
+
+    if (!this.invokeSidecar) {
+      return [];
+    }
+
+    const generation = downloadGeneration(clientId);
+    const rawPartials = await this.invokeSidecar("list_resumable_media_downloads", {
+      clientId,
+    });
+
+    const partials: SidecarResumableMediaDownload[] = [];
+    if (Array.isArray(rawPartials)) {
+      for (const item of rawPartials) {
+        if (typeof item !== "object" || item === null) continue;
+        const record = item as Record<string, unknown>;
+        const resumeKey = record.resumeKey;
+        const bytesReceived = record.bytesReceived;
+        const rawTotal = record.totalBytes;
+        const updatedAtMs = record.updatedAtMs;
+        if (
+          typeof resumeKey !== "string"
+          || !RESUME_KEY_RE.test(resumeKey)
+          || typeof bytesReceived !== "number"
+          || !Number.isFinite(bytesReceived)
+          || bytesReceived < 0
+          || typeof updatedAtMs !== "number"
+          || !Number.isFinite(updatedAtMs)
+          || updatedAtMs < 0
+        ) {
+          continue;
+        }
+        const totalBytes =
+          typeof rawTotal === "number" && Number.isFinite(rawTotal) && rawTotal >= 0
+            ? rawTotal
+            : null;
+        partials.push({
+          bytesReceived,
+          resumeKey,
+          totalBytes,
+          updatedAtMs,
+        });
+      }
+    }
+
+    return this.enqueueResumableOp(async () => {
+      if (downloadGeneration(clientId) !== generation) {
+        return [];
+      }
+      if (this.assertMayWrite) {
+        try {
+          this.assertMayWrite(clientId);
+        } catch {
+          return [];
+        }
+      }
+
+      const returnedKeys = new Set(partials.map((partial) => partial.resumeKey));
+      const activeResumeKeys = new Set<string>();
+      for (const job of this.activeJobs.values()) {
+        if (job.clientId === clientId) {
+          activeResumeKeys.add(mediaDownloadResumeKey(job.mediaKey));
+        }
+      }
+
+      let indexChanged = false;
+      for (const [resumeKey, entry] of [...this.resumableIndex.entries()]) {
+        if (
+          entry.clientId === clientId
+          && !returnedKeys.has(resumeKey)
+          && !activeResumeKeys.has(resumeKey)
+        ) {
+          this.resumableIndex.delete(resumeKey);
+          indexChanged = true;
+        }
+      }
+      if (indexChanged) {
+        await this.writeResumableIndexToDisk();
+      }
+
+      const joined: ResumableMediaDownloadInfo[] = [];
+      for (const partial of partials) {
+        const entry = this.resumableIndex.get(partial.resumeKey);
+        if (!entry || entry.clientId !== clientId) continue;
+        joined.push({
+          bytesReceived: partial.bytesReceived,
+          filename: entry.filename,
+          mediaKey: entry.mediaKey,
+          totalBytes: partial.totalBytes,
+          updatedAtMs: partial.updatedAtMs,
+        });
+      }
+      return joined;
+    });
+  }
+
+  private async handleDiscardRequest(
+    rawRequest: unknown,
+  ): Promise<MediaDownloadDiscardResult> {
+    if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
+      throw new Error("Invalid media download discard request");
+    }
+    const req = rawRequest as Record<string, unknown>;
+    const clientId = req.clientId;
+    if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
+      throw new Error("Invalid client id");
+    }
+    const mediaKey = req.mediaKey;
+    if (!isValidMediaDownloadKey(mediaKey)) {
+      throw new Error("Invalid media download key");
+    }
+    if (downloadKeyClientId(mediaKey) !== clientId) {
+      throw new Error("Media download key does not match account");
+    }
+    this.assertMayWrite?.(clientId);
+
+    const resumeKey = mediaDownloadResumeKey(mediaKey);
+    await this.removeResumableEntry(resumeKey);
+
+    if (!this.invokeSidecar) {
+      return { ok: false };
+    }
+    const result = await this.invokeSidecar("discard_resumable_media_download", {
+      clientId,
+      resumeKey,
+    });
+    const removed =
+      typeof result === "object"
+      && result !== null
+      && (result as { removed?: unknown }).removed === true;
+    return { ok: removed };
+  }
+
   private handleSidecarProgress(rawPayload: unknown): void {
     if (typeof rawPayload !== "object" || rawPayload === null) return;
     const payload = rawPayload as Record<string, unknown>;
@@ -1207,9 +1579,11 @@ export class MediaDownloadService {
 
     const outcome = rawOutcome as Record<string, unknown>;
     const status = outcome.status;
+    const resumeKey = mediaDownloadResumeKey(job.mediaKey);
 
     if (status === "cancelled") {
       this.releaseJob(job);
+      await this.removeResumableEntry(resumeKey).catch(() => {});
       this.emitFinished({
         downloadId: job.downloadId,
         filename: job.filename,
@@ -1222,6 +1596,7 @@ export class MediaDownloadService {
     if (status === "failed") {
       this.releaseJob(job);
       if (job.cancelled) {
+        await this.removeResumableEntry(resumeKey).catch(() => {});
         this.emitFinished({
           downloadId: job.downloadId,
           filename: job.filename,
@@ -1242,7 +1617,11 @@ export class MediaDownloadService {
         typeof outcome.retryAfterMs === "number" && Number.isFinite(outcome.retryAfterMs) && outcome.retryAfterMs >= 0
           ? outcome.retryAfterMs
           : null;
-      this.emitFinished({
+      const resumable = outcome.resumable === true;
+      if (!resumable) {
+        await this.removeResumableEntry(resumeKey).catch(() => {});
+      }
+      const eventPayload: MediaDownloadFinishedEvent = {
         code,
         downloadId: job.downloadId,
         filename: job.filename,
@@ -1250,12 +1629,33 @@ export class MediaDownloadService {
         message,
         retryAfterMs,
         state: "failed",
-      });
+      };
+      if (resumable) {
+        eventPayload.resumable = true;
+        if (
+          typeof outcome.bytesReceived === "number"
+          && Number.isFinite(outcome.bytesReceived)
+          && outcome.bytesReceived >= 0
+        ) {
+          eventPayload.bytesReceived = outcome.bytesReceived;
+        }
+        if (
+          typeof outcome.totalBytes === "number"
+          && Number.isFinite(outcome.totalBytes)
+          && outcome.totalBytes >= 0
+        ) {
+          eventPayload.totalBytes = outcome.totalBytes;
+        } else if (outcome.totalBytes === null) {
+          eventPayload.totalBytes = null;
+        }
+      }
+      this.emitFinished(eventPayload);
       return;
     }
 
     if (status !== "completed") {
       this.releaseJob(job);
+      await this.removeResumableEntry(resumeKey).catch(() => {});
       this.emitFinished({
         code: "internal",
         downloadId: job.downloadId,
@@ -1266,6 +1666,8 @@ export class MediaDownloadService {
       });
       return;
     }
+
+    await this.removeResumableEntry(resumeKey).catch(() => {});
 
     const stagedFilename = outcome.stagedFilename;
     const size = outcome.size;

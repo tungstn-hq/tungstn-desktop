@@ -140,6 +140,9 @@ export interface MediaDownloadFinishedEvent {
   retryAfterMs?: number | null;
   localUrl?: string | null;
   size?: number | null;
+  resumable?: boolean;
+  bytesReceived?: number;
+  totalBytes?: number | null;
 }
 
 export interface MediaDownloadStartOptions {
@@ -150,6 +153,7 @@ export interface MediaDownloadStartOptions {
   url?: string | null;
   saveAs?: boolean;
   forceRedownload?: boolean;
+  discardPartial?: boolean;
 }
 
 export interface MediaDownloadStartResult {
@@ -168,6 +172,18 @@ export interface MediaDownloadStartResult {
 
 export interface MediaDownloadCancelResult {
   ok: boolean;
+}
+
+export interface MediaDownloadDiscardResult {
+  ok: boolean;
+}
+
+export interface ResumableMediaDownloadInfo {
+  mediaKey: string;
+  filename: string;
+  bytesReceived: number;
+  totalBytes: number | null;
+  updatedAtMs: number;
 }
 
 export interface ActiveMediaDownloadInfo {
@@ -610,7 +626,17 @@ export interface ElectronAPI {
   listActiveMediaDownloads(options: {
     clientId: string;
   }): Promise<ActiveMediaDownloadInfo[]>;
-  getMediaDownloadStatus(mediaKey: string): Promise<MediaDownloadStatus>;
+  listResumableMediaDownloads(options: {
+    clientId: string;
+  }): Promise<ResumableMediaDownloadInfo[]>;
+  discardResumableMediaDownload(options: {
+    clientId: string;
+    mediaKey: string;
+  }): Promise<MediaDownloadDiscardResult>;
+  getMediaDownloadStatus(
+    mediaKey: string,
+    legacyMediaKey?: string | null,
+  ): Promise<MediaDownloadStatus>;
   openMediaDownload(mediaKey: string): Promise<MediaDownloadOpenResult>;
   readMediaDownload(mediaKey: string): Promise<MediaDownloadReadResult>;
   copyMediaDownloadImage(options: {

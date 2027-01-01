@@ -4,6 +4,7 @@ import { MEDIA_DOWNLOAD_SCHEME, MediaDownloadService } from "./media-downloads";
 import {
   MAX_CONCURRENT_EMOTICON_INFLIGHT,
   MAX_EMOTICON_PLAYBACK_BYTES,
+  MAX_MEDIA_RANGE_CHUNK_BYTES,
   MEDIA_PLAYBACK_SCHEME,
   MediaPlaybackProtocolService,
 } from "./media-playback-protocol";
@@ -660,5 +661,376 @@ describe("MediaPlaybackProtocolService hardening", () => {
     const retryRes = await retryPromise;
     expect(retryRes.status).toBe(200);
     await Promise.all(pending.slice(1));
+  });
+
+  it("streams 206 Range chunks, clamps windows to 2 MiB, supports >64 MiB and suffix seeks, and forwards If-Range/ETag/Last-Modified", async () => {
+    const mp4Header = Buffer.concat([
+      Buffer.from("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00mp41", "latin1"),
+      Buffer.alloc(1004, 0x22),
+    ]);
+    const bigOffset = 100 * 1024 * 1024; // 100 MiB (> 64 MiB)
+    const bigTotal = 200 * 1024 * 1024; // 200 MiB
+    const seekChunk = Buffer.alloc(1024, 0x77);
+    const suffixChunk = Buffer.alloc(512, 0x99);
+    const smallFile = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+
+    const sidecarInvoke = vi.fn(async (command: string, args: unknown) => {
+      expect(command).toBe("fetch_media_range");
+      const req = args as {
+        clientId: string;
+        url: string;
+        start: number;
+        maxBytes?: number;
+        ifRange?: string;
+        headOnly?: boolean;
+      };
+      if (req.headOnly) {
+        return {
+          data: "",
+          end: null,
+          etag: '"etag-200m"',
+          lastModified: "Wed, 21 Oct 2015 07:28:00 GMT",
+          mimeType: "video/mp4",
+          rangeUnsupported: false,
+          start: 0,
+          status: 200,
+          totalSize: bigTotal,
+        };
+      }
+      if (req.url.endsWith("/small")) {
+        return {
+          data: smallFile.toString("base64"),
+          end: null,
+          etag: '"small-v1"',
+          lastModified: null,
+          mimeType: "image/png",
+          rangeUnsupported: false,
+          start: 0,
+          status: 200,
+          totalSize: smallFile.byteLength,
+        };
+      }
+      if (req.start === 0) {
+        return {
+          data: mp4Header.toString("base64"),
+          end: mp4Header.byteLength - 1,
+          etag: '"etag-200m"',
+          lastModified: "Wed, 21 Oct 2015 07:28:00 GMT",
+          mimeType: "video/mp4",
+          rangeUnsupported: false,
+          start: 0,
+          status: 206,
+          totalSize: bigTotal,
+        };
+      }
+      if (req.start === bigOffset) {
+        return {
+          data: seekChunk.toString("base64"),
+          end: bigOffset + seekChunk.byteLength - 1,
+          etag: '"etag-200m"',
+          lastModified: "Wed, 21 Oct 2015 07:28:00 GMT",
+          mimeType: "text/html",
+          rangeUnsupported: false,
+          start: bigOffset,
+          status: 206,
+          totalSize: bigTotal,
+        };
+      }
+      return {
+        data: suffixChunk.toString("base64"),
+        end: bigTotal - 1,
+        etag: '"etag-200m"',
+        lastModified: null,
+        mimeType: "application/octet-stream",
+        rangeUnsupported: false,
+        start: bigTotal - suffixChunk.byteLength,
+        status: 206,
+        totalSize: bigTotal,
+      };
+    });
+
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+    const videoUrl = "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fbig-mp4&mimeType=video%2Fmp4";
+
+    // 1. Open-ended Range: bytes=0- clamps maxBytes to 2 MiB and sniffs byte-0 MIME.
+    const firstRes = await playback.handlePlaybackRequest(
+      new Request(videoUrl, { headers: { ...headers, Range: "bytes=0-", "If-Range": '"etag-200m"' } }),
+    );
+    expect(firstRes.status).toBe(206);
+    expect(firstRes.headers.get("Content-Range")).toBe(`bytes 0-${mp4Header.byteLength - 1}/${bigTotal}`);
+    expect(firstRes.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(firstRes.headers.get("Content-Length")).toBe(String(mp4Header.byteLength));
+    expect(firstRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(firstRes.headers.get("ETag")).toBe('"etag-200m"');
+    expect(firstRes.headers.get("Last-Modified")).toBe("Wed, 21 Oct 2015 07:28:00 GMT");
+    expect(firstRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(firstRes.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(firstRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(Buffer.from(await firstRes.arrayBuffer())).toEqual(mp4Header);
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media_range", {
+      clientId: "alice",
+      headOnly: false,
+      ifRange: '"etag-200m"',
+      maxBytes: MAX_MEDIA_RANGE_CHUNK_BYTES,
+      start: 0,
+      url: "mxc://example.org/big-mp4",
+    });
+
+    // 2. >64 MiB seek with oversized 10 MiB window clamps to 2 MiB and reuses cached byte-0 sniffed MIME!
+    const seekRes = await playback.handlePlaybackRequest(
+      new Request(videoUrl, {
+        headers: { ...headers, Range: `bytes=${bigOffset}-${bigOffset + 10 * 1024 * 1024}` },
+      }),
+    );
+    expect(seekRes.status).toBe(206);
+    expect(seekRes.headers.get("Content-Range")).toBe(
+      `bytes ${bigOffset}-${bigOffset + seekChunk.byteLength - 1}/${bigTotal}`,
+    );
+    expect(seekRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(Buffer.from(await seekRes.arrayBuffer())).toEqual(seekChunk);
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media_range", {
+      clientId: "alice",
+      headOnly: false,
+      maxBytes: MAX_MEDIA_RANGE_CHUNK_BYTES,
+      start: bigOffset,
+      url: "mxc://example.org/big-mp4",
+    });
+
+    // 3. Suffix Range: bytes=-512 resolves totalSize via HEAD then fetches tail bytes.
+    const suffixRes = await playback.handlePlaybackRequest(
+      new Request(videoUrl, { headers: { ...headers, Range: "bytes=-512" } }),
+    );
+    expect(suffixRes.status).toBe(206);
+    expect(suffixRes.headers.get("Content-Range")).toBe(`bytes ${bigTotal - 512}-${bigTotal - 1}/${bigTotal}`);
+    expect(suffixRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(Buffer.from(await suffixRes.arrayBuffer())).toEqual(suffixChunk);
+
+    // 4. Upstream 200 full small file response returns 200 with full bytes.
+    const smallRes = await playback.handlePlaybackRequest(
+      new Request("tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fsmall", {
+        headers: { ...headers, Range: "bytes=0-100" },
+      }),
+    );
+    expect(smallRes.status).toBe(200);
+    expect(smallRes.headers.get("Content-Type")).toBe("image/png");
+    expect(smallRes.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(smallRes.headers.get("Content-Length")).toBe(String(smallFile.byteLength));
+    expect(Buffer.from(await smallRes.arrayBuffer())).toEqual(smallFile);
+  });
+
+  it("handles HEAD, 405, malformed and upstream 416, 501 rangeUnsupported, and oversized base64 rejection", async () => {
+    const fromSpy = vi.spyOn(Buffer, "from");
+    const sidecarInvoke = vi.fn();
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+    const url = "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fmovie-mp4&mimeType=video%2Fmp4";
+
+    try {
+      // Disallowed HTTP method -> 405 without calling sidecar.
+      const postRes = await playback.handlePlaybackRequest(new Request(url, { headers, method: "POST" }));
+      expect(postRes.status).toBe(405);
+      expect(postRes.headers.get("Allow")).toBe("GET, HEAD");
+      expect(sidecarInvoke).not.toHaveBeenCalled();
+
+      // Malformed Range headers -> 416 without calling sidecar.
+      for (const badRange of ["", "bytes=-", "bytes=-0", "bytes=10-5", "bytes=0-10, 20-30", "items=0-10", "bytes=99999999999999999999999-"]) {
+        const res = await playback.handlePlaybackRequest(
+          new Request(url, { headers: { ...headers, Range: badRange } }),
+        );
+        expect(res.status, badRange).toBe(416);
+        expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+        expect(res.headers.get("Content-Range")).toBe("bytes */*");
+      }
+      expect(sidecarInvoke).not.toHaveBeenCalled();
+
+      // HEAD returns 200 with null body, Content-Length, Accept-Ranges, sanitized Content-Type, ETag.
+      sidecarInvoke.mockResolvedValueOnce({
+        data: "",
+        end: null,
+        etag: '"head-tag"',
+        lastModified: "Thu, 01 Jan 2026 00:00:00 GMT",
+        mimeType: "text/html",
+        rangeUnsupported: false,
+        start: 0,
+        status: 200,
+        totalSize: 98_765_432,
+      });
+      const headRes = await playback.handlePlaybackRequest(new Request(url, { headers, method: "HEAD" }));
+      expect(headRes.status).toBe(200);
+      expect(headRes.body).toBeNull();
+      expect(headRes.headers.get("Accept-Ranges")).toBe("bytes");
+      expect(headRes.headers.get("Content-Length")).toBe("98765432");
+      expect(headRes.headers.get("Content-Type")).toBe("application/octet-stream");
+      expect(headRes.headers.get("ETag")).toBe('"head-tag"');
+      expect(headRes.headers.get("Last-Modified")).toBe("Thu, 01 Jan 2026 00:00:00 GMT");
+
+      // Upstream 416 -> 416 with upstream totalSize.
+      sidecarInvoke.mockResolvedValueOnce({
+        data: "",
+        end: null,
+        etag: null,
+        lastModified: null,
+        mimeType: "video/mp4",
+        rangeUnsupported: false,
+        start: 999999,
+        status: 416,
+        totalSize: 4096,
+      });
+      const upstream416 = await playback.handlePlaybackRequest(
+        new Request(url, { headers: { ...headers, Range: "bytes=999999-1000000" } }),
+      );
+      expect(upstream416.status).toBe(416);
+      expect(upstream416.headers.get("Content-Range")).toBe("bytes */4096");
+      expect(upstream416.headers.get("Accept-Ranges")).toBe("bytes");
+
+      // Upstream rangeUnsupported: true -> 501 with Accept-Ranges: none.
+      sidecarInvoke.mockResolvedValueOnce({
+        data: "",
+        end: null,
+        etag: null,
+        lastModified: null,
+        mimeType: "video/mp4",
+        rangeUnsupported: true,
+        start: 0,
+        status: 200,
+        totalSize: 100_000_000,
+      });
+      const unsupportedRes = await playback.handlePlaybackRequest(
+        new Request(url, { headers: { ...headers, Range: "bytes=0-1023" } }),
+      );
+      expect(unsupportedRes.status).toBe(501);
+      expect(unsupportedRes.headers.get("Accept-Ranges")).toBe("none");
+
+      // Oversized base64 chunk (> 2 MiB) is rejected before Buffer.from(..., "base64").
+      const oversizedBase64 = "A".repeat(4 * Math.ceil(MAX_MEDIA_RANGE_CHUNK_BYTES / 3) + 4);
+      sidecarInvoke.mockResolvedValueOnce({
+        data: oversizedBase64,
+        end: MAX_MEDIA_RANGE_CHUNK_BYTES,
+        etag: null,
+        lastModified: null,
+        mimeType: "video/mp4",
+        rangeUnsupported: false,
+        start: 0,
+        status: 206,
+        totalSize: 10_000_000,
+      });
+      fromSpy.mockClear();
+      const oversizedRes = await playback.handlePlaybackRequest(
+        new Request(url, { headers: { ...headers, Range: "bytes=0-" } }),
+      );
+      expect(oversizedRes.status).toBe(502);
+      expect(fromSpy).not.toHaveBeenCalledWith(oversizedBase64, "base64");
+    } finally {
+      fromSpy.mockRestore();
+    }
+  });
+
+  it("caches byte-0 sniffed MIME (including inert HTML/SVG rejection) across chunks, clears on invalidateForClient, and never coalesces distinct byte ranges", async () => {
+    const htmlPolyglot = Buffer.from("<!doctype html><html><script>alert(1)</script></html>");
+    const chunk2 = Buffer.from("plain video-like trailing bytes");
+    const resolvers = new Map<string, () => void>();
+    const sidecarInvoke = vi.fn((command: string, args: unknown) => {
+      expect(command).toBe("fetch_media_range");
+      const req = args as { start: number; maxBytes: number; headOnly?: boolean; ifRange?: string };
+      const key = `${req.start}:${req.maxBytes}:${req.headOnly ? "H" : "G"}:${req.ifRange ?? ""}`;
+      return new Promise((resolve) => {
+        resolvers.set(key, () => {
+          const buf = req.start === 0 ? htmlPolyglot : chunk2;
+          resolve({
+            data: buf.toString("base64"),
+            end: req.start + buf.byteLength - 1,
+            etag: null,
+            lastModified: null,
+            mimeType: "video/mp4",
+            rangeUnsupported: false,
+            start: req.start,
+            status: 206,
+            totalSize: 10_000,
+          });
+        });
+      });
+    });
+
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+    const url = "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fpolyglot-mp4&mimeType=video%2Fmp4";
+
+    // Identical Range requests coalesce into 1 sidecar call; distinct ranges DO NOT coalesce!
+    const r0a = playback.handlePlaybackRequest(new Request(url, { headers: { ...headers, Range: "bytes=0-52" } }));
+    const r0b = playback.handlePlaybackRequest(new Request(url, { headers: { ...headers, Range: "bytes=0-52" } }));
+    const r1 = playback.handlePlaybackRequest(new Request(url, { headers: { ...headers, Range: "bytes=100-130" } }));
+    const r0IfRange = playback.handlePlaybackRequest(
+      new Request(url, { headers: { ...headers, Range: "bytes=0-52", "If-Range": '"v2"' } }),
+    );
+    expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+
+    // Resolve byte-0 first so sniffed inert MIME is cached.
+    resolvers.get("0:53:G:")!();
+    const [res0a, res0b] = await Promise.all([r0a, r0b]);
+    expect(res0a.status).toBe(206);
+    expect(res0b.status).toBe(206);
+    expect(res0a.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(res0b.headers.get("Content-Type")).toBe("application/octet-stream");
+
+    // Chunk 2 reuses the cached inert MIME despite upstream claiming video/mp4.
+    resolvers.get("100:31:G:")!();
+    resolvers.get('0:53:G:"v2"')!();
+    const [res1, res0If] = await Promise.all([r1, r0IfRange]);
+    expect(res1.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(res0If.headers.get("Content-Type")).toBe("application/octet-stream");
+
+    // invalidateForClient clears the cached sniffed MIME so a fresh session re-evaluates.
+    playback.invalidateForClient("alice");
+    const afterInvalidation = playback.handlePlaybackRequest(
+      new Request(url, { headers: { ...headers, Range: "bytes=200-230" } }),
+    );
+    resolvers.get("200:31:G:")!();
+    const resAfter = await afterInvalidation;
+    expect(resAfter.headers.get("Content-Type")).toBe("video/mp4");
+  });
+
+  it("keeps non-Range GET, emoticon, animatedOnly, and read_cached_emoji on their existing buffered paths", async () => {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const sidecarInvoke = vi.fn().mockResolvedValue({
+      data: pngBytes.toString("base64"),
+      mimeType: "image/png",
+    });
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+
+    // Non-Range GET -> fetch_media (not fetch_media_range)
+    const imgRes = await playback.handlePlaybackRequest(
+      new Request("tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fphoto-png", { headers }),
+    );
+    expect(imgRes.status).toBe(200);
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media", {
+      clientId: "alice",
+      url: "mxc://example.org/photo-png",
+    });
+
+    // Emoticon even with Range header -> fetch_emoticon_media
+    const emojiRes = await playback.handlePlaybackRequest(
+      new Request("tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Femo-png&purpose=emoticon", {
+        headers: { ...headers, Range: "bytes=0-3" },
+      }),
+    );
+    expect(emojiRes.status).toBe(206);
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_emoticon_media", {
+      clientId: "alice",
+      url: "mxc://example.org/emo-png",
+    });
+
+    // animatedOnly even with Range header -> fetch_media (returns 204 for static PNG)
+    const animRes = await playback.handlePlaybackRequest(
+      new Request("tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fstatic-png&animatedOnly=true", {
+        headers: { ...headers, Range: "bytes=0-3" },
+      }),
+    );
+    expect(animRes.status).toBe(204);
+    expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media", {
+      clientId: "alice",
+      url: "mxc://example.org/static-png",
+    });
   });
 });

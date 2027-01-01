@@ -98,6 +98,10 @@ function getMediaDownloadRegistryPath(): string {
   return path.join(app.getPath("userData"), "account-storage", "media-downloads.json");
 }
 
+function getResumableDownloadIndexPath(): string {
+  return path.join(app.getPath("userData"), "account-storage", "resumable-downloads.json");
+}
+
 function isMediaDownloadRecord(value: unknown): value is MediaDownloadRecord {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Partial<MediaDownloadRecord>;
@@ -405,6 +409,67 @@ export async function clearAccountDownloads(clientId: string): Promise<void> {
   await saveMediaDownloadRegistry();
 }
 
+async function removeRetiredAccountResumableIndexEntries(
+  hashes: ReadonlySet<string>,
+): Promise<void> {
+  const filePath = getResumableDownloadIndexPath();
+  let raw: string;
+  try {
+    raw = await fs.promises.readFile(filePath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return;
+  }
+  const hashClientId = (clientId: string) =>
+    crypto.createHash("sha256").update(clientId).digest("hex");
+  const kept: Record<string, unknown> = {};
+  let changed = false;
+  for (const [resumeKey, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const clientId =
+      typeof value === "object" && value !== null && "clientId" in value
+        ? (value as { clientId?: unknown }).clientId
+        : null;
+    if (typeof clientId === "string" && hashes.has(hashClientId(clientId))) {
+      changed = true;
+      continue;
+    }
+    kept[resumeKey] = value;
+  }
+  if (!changed) return;
+
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const temporary = filePath + "." + randomUUID();
+  try {
+    const file = await fs.promises.open(temporary, "wx", 0o600);
+    try {
+      await file.writeFile(JSON.stringify(kept));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await fs.promises.rename(temporary, filePath);
+    if (process.platform !== "win32") {
+      const dir = await fs.promises.open(path.dirname(filePath), "r");
+      try {
+        await dir.sync();
+      } finally {
+        await dir.close();
+      }
+    }
+  } finally {
+    await fs.promises.rm(temporary, { force: true });
+  }
+}
+
 export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>): Promise<void> {
   await loadMediaDownloadRegistry();
   const retiredClientIds = new Set<string>();
@@ -436,6 +501,7 @@ export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>)
     generations.set(clientId, downloadGeneration(clientId) + 1);
   }
   await saveMediaDownloadRegistry();
+  await removeRetiredAccountResumableIndexEntries(hashes);
 }
 
 export function invalidateMediaDownloadRecord(mediaKey: string): void {
@@ -578,19 +644,17 @@ export async function getExistingMediaDownloadRecord(
   return verified.record;
 }
 
-export async function getMediaDownloadStatus(
-  mediaKey: string,
-): Promise<MediaDownloadStatus> {
-  const record = await getExistingMediaDownloadRecord(mediaKey);
-  if (!record) {
-    return {
-      downloaded: false,
-      downloadedAt: null,
-      filename: null,
-      localUrl: null,
-      size: null,
-    };
-  }
+function emptyMediaDownloadStatus(): MediaDownloadStatus {
+  return {
+    downloaded: false,
+    downloadedAt: null,
+    filename: null,
+    localUrl: null,
+    size: null,
+  };
+}
+
+function mediaDownloadStatusFromRecord(record: MediaDownloadRecord): MediaDownloadStatus {
   return {
     downloaded: true,
     downloadedAt: record.downloadedAt,
@@ -598,6 +662,81 @@ export async function getMediaDownloadStatus(
     localUrl: mediaDownloadPreviewUrl(record),
     size: record.size,
   };
+}
+
+export async function getMediaDownloadStatus(
+  mediaKey: string,
+  legacyMediaKey?: string | null,
+): Promise<MediaDownloadStatus> {
+  if (!isValidMediaDownloadKey(mediaKey)) {
+    return emptyMediaDownloadStatus();
+  }
+
+  const direct = await openVerifiedMediaDownload(mediaKey);
+  if (direct) {
+    await direct.handle.close().catch(() => {});
+    return mediaDownloadStatusFromRecord(direct.record);
+  }
+
+  if (
+    typeof legacyMediaKey !== "string"
+    || legacyMediaKey.length === 0
+    || legacyMediaKey === mediaKey
+    || !isValidMediaDownloadKey(legacyMediaKey)
+  ) {
+    return emptyMediaDownloadStatus();
+  }
+
+  const clientId = downloadKeyClientId(mediaKey);
+  if (!clientId || downloadKeyClientId(legacyMediaKey) !== clientId) {
+    return emptyMediaDownloadStatus();
+  }
+
+  const generation = downloadGeneration(clientId);
+  const legacyVerified = await openVerifiedMediaDownload(legacyMediaKey);
+  if (!legacyVerified) {
+    return emptyMediaDownloadStatus();
+  }
+  await legacyVerified.handle.close().catch(() => {});
+
+  if (downloadGeneration(clientId) !== generation) {
+    return emptyMediaDownloadStatus();
+  }
+
+  if (mediaDownloadRegistry.has(mediaKey)) {
+    const concurrent = await openVerifiedMediaDownload(mediaKey);
+    if (!concurrent) return emptyMediaDownloadStatus();
+    await concurrent.handle.close().catch(() => {});
+    return mediaDownloadStatusFromRecord(concurrent.record);
+  }
+
+  if (mediaDownloadRegistry.get(legacyMediaKey) !== legacyVerified.record) {
+    return emptyMediaDownloadStatus();
+  }
+
+  const migratedRecord: MediaDownloadRecord = {
+    ...legacyVerified.record,
+    mediaKey,
+  };
+  const cachedFingerprint = verifiedFingerprints.get(legacyMediaKey);
+  mediaDownloadRegistry.delete(legacyMediaKey);
+  verifiedFingerprints.delete(legacyMediaKey);
+  inflightVerifications.delete(legacyMediaKey);
+  mediaDownloadRegistry.set(mediaKey, migratedRecord);
+  if (cachedFingerprint) {
+    setCachedFingerprint(mediaKey, cachedFingerprint);
+  } else if (legacyVerified.stats.ino !== 0n) {
+    warmVerifiedMediaDownloadFingerprint(mediaKey, migratedRecord, legacyVerified.stats);
+  }
+
+  await saveMediaDownloadRegistry();
+  if (
+    downloadGeneration(clientId) !== generation
+    || mediaDownloadRegistry.get(mediaKey) !== migratedRecord
+  ) {
+    return emptyMediaDownloadStatus();
+  }
+  return mediaDownloadStatusFromRecord(migratedRecord);
 }
 
 export function mediaDownloadPreviewUrl(

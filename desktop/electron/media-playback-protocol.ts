@@ -9,6 +9,7 @@ import { parseCachedEmojiUrl } from "./cached-emoji-url";
 import {
   mediaBufferResponse,
   mediaResponse,
+  protocolContentType,
   sniffEmoticonRasterContentType,
   sniffMediaContentType,
 } from "./media-protocol-utils";
@@ -17,15 +18,47 @@ import { isTrustedProtocolRequest, type AppDocumentPolicy } from "./security";
 
 export const MEDIA_PLAYBACK_SCHEME = "tungstn-media-playback";
 export const MAX_EMOTICON_PLAYBACK_BYTES = MAX_EMOTICON_BYTES;
+export const MAX_MEDIA_RANGE_CHUNK_BYTES = 2 * 1024 * 1024;
 export const MAX_CONCURRENT_EMOTICON_INFLIGHT = 16;
 
 const MAX_ANIMATION_STATUS_ENTRIES = 4_096;
+const MAX_SNIFFED_MIME_ENTRIES = 4_096;
 const MAX_NEGATIVE_CACHE_ENTRIES = 1_024;
 const NEGATIVE_CACHE_TTL_MS = 60_000;
 
 export type MediaPlaybackPurpose = "default" | "emoticon";
-type MediaPlaybackSidecarCommand = "fetch_media" | "fetch_emoticon_media" | "read_cached_emoji";
+type MediaPlaybackSidecarCommand =
+  | "fetch_media"
+  | "fetch_media_range"
+  | "fetch_emoticon_media"
+  | "read_cached_emoji";
 type AnimationStatus = "static" | "animated";
+
+interface FetchMediaRangeArgs {
+  clientId: string;
+  url: string;
+  start: number;
+  maxBytes?: number;
+  ifRange?: string | null;
+  headOnly?: boolean;
+}
+
+interface FetchMediaRangeResult {
+  status: number;
+  data: string;
+  mimeType: string;
+  start: number;
+  end: number | null;
+  totalSize: number | null;
+  etag: string | null;
+  lastModified: string | null;
+  rangeUnsupported: boolean;
+}
+
+type ParsedRangeRequest =
+  | { kind: "range"; start: number; maxBytes: number }
+  | { kind: "suffix"; suffixLength: number }
+  | { kind: "invalid" };
 
 interface NegativeCacheEntry {
   expiresAt: number;
@@ -104,6 +137,65 @@ function setBoundedLru<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: numbe
   map.set(key, value);
 }
 
+function parseRangeRequestHeader(rangeHeader: string): ParsedRangeRequest {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match) return { kind: "invalid" };
+
+  const [, rawStart = "", rawEnd = ""] = match;
+  if (!rawStart && !rawEnd) return { kind: "invalid" };
+
+  if (!rawStart) {
+    const suffixLength = Number(rawEnd);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+      return { kind: "invalid" };
+    }
+    return { kind: "suffix", suffixLength };
+  }
+
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start < 0) {
+    return { kind: "invalid" };
+  }
+
+  if (!rawEnd) {
+    return { kind: "range", start, maxBytes: MAX_MEDIA_RANGE_CHUNK_BYTES };
+  }
+
+  const end = Number(rawEnd);
+  if (!Number.isSafeInteger(end) || end < start) {
+    return { kind: "invalid" };
+  }
+
+  const spanMinusOne = end - start;
+  const maxBytes =
+    spanMinusOne >= MAX_MEDIA_RANGE_CHUNK_BYTES
+      ? MAX_MEDIA_RANGE_CHUNK_BYTES
+      : spanMinusOne + 1;
+  return { kind: "range", start, maxBytes };
+}
+
+function isSafeHeaderValue(value: unknown): value is string {
+  return (
+    typeof value === "string"
+    && value.length > 0
+    && value.length <= 512
+    && /^[\t\x20-\x7e]+$/.test(value)
+  );
+}
+
+function rangeBufferBody(bytes: Buffer): BodyInit {
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+}
+
+function formatTotalSize(totalSize: unknown): string {
+  return typeof totalSize === "number" && Number.isSafeInteger(totalSize) && totalSize >= 0
+    ? String(totalSize)
+    : "*";
+}
+
 export class MediaPlaybackProtocolService {
   private readonly maxConcurrentEmoticonInFlight: number;
   private readonly now: () => number;
@@ -113,10 +205,15 @@ export class MediaPlaybackProtocolService {
     args: unknown,
   ) => Promise<unknown>;
   private readonly animationStatusCache = new Map<string, AnimationStatus>();
+  private readonly sniffedMimeCache = new Map<string, string>();
   private readonly negativeCache = new Map<string, NegativeCacheEntry>();
   private readonly inFlight = new Map<
     string,
     { token: symbol; promise: Promise<PlaybackFetchOutcome> }
+  >();
+  private readonly inFlightRange = new Map<
+    string,
+    { token: symbol; promise: Promise<FetchMediaRangeResult> }
   >();
   private readonly clientGenerations = new Map<string, number>();
   private activeEmoticonFetches = 0;
@@ -146,17 +243,47 @@ export class MediaPlaybackProtocolService {
     return `${clientId}\0${purpose}\0${source}\0${animatedOnly ? "1" : "0"}`;
   }
 
+  private rangeFlightKey(
+    clientId: string,
+    source: string,
+    start: number,
+    maxBytes: number,
+    headOnly: boolean,
+    ifRange: string | undefined,
+  ): string {
+    const ifRangePart = ifRange === undefined ? "0" : `1:${ifRange}`;
+    return `${clientId}\0${source}\0${start}\0${maxBytes}\0${headOnly ? "1" : "0"}\0${ifRangePart}`;
+  }
+
+  private mimeCacheKey(clientId: string, source: string): string {
+    return `${clientId}\0${source}`;
+  }
+
+  private readSniffedMime(key: string): string | undefined {
+    const mime = this.sniffedMimeCache.get(key);
+    if (mime === undefined) return undefined;
+    this.sniffedMimeCache.delete(key);
+    this.sniffedMimeCache.set(key, mime);
+    return mime;
+  }
+
   invalidateForClient(clientId: string): void {
     const prefix = `${clientId}\0`;
     this.clientGenerations.set(clientId, this.clientGeneration(clientId) + 1);
     for (const key of [...this.animationStatusCache.keys()]) {
       if (key.startsWith(prefix)) this.animationStatusCache.delete(key);
     }
+    for (const key of [...this.sniffedMimeCache.keys()]) {
+      if (key.startsWith(prefix)) this.sniffedMimeCache.delete(key);
+    }
     for (const key of [...this.negativeCache.keys()]) {
       if (key.startsWith(prefix)) this.negativeCache.delete(key);
     }
     for (const key of [...this.inFlight.keys()]) {
       if (key.startsWith(prefix)) this.inFlight.delete(key);
+    }
+    for (const key of [...this.inFlightRange.keys()]) {
+      if (key.startsWith(prefix)) this.inFlightRange.delete(key);
     }
   }
 
@@ -296,6 +423,300 @@ export class MediaPlaybackProtocolService {
     return promise;
   }
 
+  private invokeMediaRange(
+    clientId: string,
+    source: string,
+    start: number,
+    maxBytes: number,
+    headOnly: boolean,
+    ifRange: string | undefined,
+  ): Promise<FetchMediaRangeResult> {
+    const flightKey = this.rangeFlightKey(
+      clientId,
+      source,
+      start,
+      maxBytes,
+      headOnly,
+      ifRange,
+    );
+    const existing = this.inFlightRange.get(flightKey);
+    if (existing) return existing.promise;
+
+    const token = Symbol("media-playback-range-in-flight");
+    const args: FetchMediaRangeArgs = {
+      clientId,
+      headOnly,
+      maxBytes,
+      start,
+      url: source,
+      ...(ifRange !== undefined ? { ifRange } : {}),
+    };
+    const promise = (async (): Promise<FetchMediaRangeResult> => {
+      try {
+        const raw = await this.sidecarInvoke("fetch_media_range", args);
+        if (!raw || typeof raw !== "object") {
+          throw new Error("Invalid media range response");
+        }
+        return raw as FetchMediaRangeResult;
+      } catch (error) {
+        if (this.policy.isDev) {
+          console.warn("[media-playback] fetch failed:", source, error);
+        } else {
+          console.warn("[media-playback] fetch failed");
+        }
+        throw error;
+      } finally {
+        if (this.inFlightRange.get(flightKey)?.token === token) {
+          this.inFlightRange.delete(flightKey);
+        }
+      }
+    })();
+
+    this.inFlightRange.set(flightKey, { token, promise });
+    return promise;
+  }
+
+  private async handleRangePlaybackRequest(
+    request: Request,
+    playbackRequest: MediaPlaybackRequest,
+    method: "GET" | "HEAD",
+  ): Promise<Response> {
+    const rangeHeader = request.headers.get("range");
+    const ifRange = request.headers.get("if-range") ?? undefined;
+    const isHead = method === "HEAD";
+    const mimeKey = this.mimeCacheKey(playbackRequest.clientId, playbackRequest.source);
+    const startGeneration = this.clientGeneration(playbackRequest.clientId);
+
+    let start = 0;
+    let maxBytes = MAX_MEDIA_RANGE_CHUNK_BYTES;
+    let resolvedSuffixHead: {
+      res: FetchMediaRangeResult;
+      start: number;
+      end: number;
+      totalSize: number;
+    } | null = null;
+
+    if (rangeHeader !== null) {
+      const parsed = parseRangeRequestHeader(rangeHeader);
+      if (parsed.kind === "invalid") {
+        return mediaResponse("Range not satisfiable", {
+          status: 416,
+          headers: {
+            "Accept-Ranges": "bytes",
+            "Content-Range": "bytes */*",
+          },
+        });
+      }
+
+      if (parsed.kind === "suffix") {
+        let headRes: FetchMediaRangeResult;
+        try {
+          headRes = await this.invokeMediaRange(
+            playbackRequest.clientId,
+            playbackRequest.source,
+            0,
+            1,
+            true,
+            undefined,
+          );
+        } catch {
+          return mediaResponse("Media playback fetch failed", { status: 502 });
+        }
+
+        if (headRes.rangeUnsupported === true) {
+          return mediaResponse("Range streaming unsupported for large media", {
+            status: 501,
+            headers: { "Accept-Ranges": "none" },
+          });
+        }
+
+        if (
+          headRes.status === 416
+          || typeof headRes.totalSize !== "number"
+          || !Number.isSafeInteger(headRes.totalSize)
+          || headRes.totalSize <= 0
+        ) {
+          return mediaResponse("Range not satisfiable", {
+            status: 416,
+            headers: {
+              "Accept-Ranges": "bytes",
+              "Content-Range": `bytes */${formatTotalSize(headRes.totalSize)}`,
+            },
+          });
+        }
+
+        start = Math.max(headRes.totalSize - parsed.suffixLength, 0);
+        maxBytes = Math.min(headRes.totalSize - start, MAX_MEDIA_RANGE_CHUNK_BYTES);
+        if (isHead) {
+          resolvedSuffixHead = {
+            end: start + maxBytes - 1,
+            res: headRes,
+            start,
+            totalSize: headRes.totalSize,
+          };
+        }
+      } else {
+        start = parsed.start;
+        maxBytes = parsed.maxBytes;
+      }
+    }
+
+    if (resolvedSuffixHead) {
+      const { res, start: rangeStart, end: rangeEnd, totalSize } = resolvedSuffixHead;
+      const contentType =
+        this.readSniffedMime(mimeKey)
+        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+      const headers: Record<string, string> = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(rangeEnd - rangeStart + 1),
+        "Content-Range": `bytes ${rangeStart}-${rangeEnd}/${totalSize}`,
+        "Content-Type": contentType,
+      };
+      if (isSafeHeaderValue(res.etag)) headers["ETag"] = res.etag;
+      if (isSafeHeaderValue(res.lastModified)) headers["Last-Modified"] = res.lastModified;
+      return mediaResponse(null, { status: 206, headers });
+    }
+
+    let res: FetchMediaRangeResult;
+    try {
+      res = await this.invokeMediaRange(
+        playbackRequest.clientId,
+        playbackRequest.source,
+        start,
+        maxBytes,
+        isHead,
+        ifRange,
+      );
+    } catch {
+      return mediaResponse("Media playback fetch failed", { status: 502 });
+    }
+
+    if (res.rangeUnsupported === true) {
+      return mediaResponse("Range streaming unsupported for large media", {
+        status: 501,
+        headers: { "Accept-Ranges": "none" },
+      });
+    }
+
+    if (res.status === 416) {
+      return mediaResponse("Range not satisfiable", {
+        status: 416,
+        headers: {
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes */${formatTotalSize(res.totalSize)}`,
+        },
+      });
+    }
+
+    if (isHead) {
+      if (res.status !== 200 && res.status !== 206) {
+        return mediaResponse("Media playback fetch failed", { status: 502 });
+      }
+      const contentType =
+        this.readSniffedMime(mimeKey)
+        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+      const headers: Record<string, string> = {
+        "Accept-Ranges": "bytes",
+        "Content-Type": contentType,
+      };
+      if (isSafeHeaderValue(res.etag)) headers["ETag"] = res.etag;
+      if (isSafeHeaderValue(res.lastModified)) headers["Last-Modified"] = res.lastModified;
+
+      if (
+        res.status === 206
+        && typeof res.start === "number"
+        && Number.isSafeInteger(res.start)
+        && res.start >= 0
+        && typeof res.end === "number"
+        && Number.isSafeInteger(res.end)
+        && res.end >= res.start
+      ) {
+        headers["Content-Range"] = `bytes ${res.start}-${res.end}/${formatTotalSize(res.totalSize)}`;
+        headers["Content-Length"] = String(res.end - res.start + 1);
+        return mediaResponse(null, { status: 206, headers });
+      }
+
+      if (
+        typeof res.totalSize === "number"
+        && Number.isSafeInteger(res.totalSize)
+        && res.totalSize >= 0
+      ) {
+        headers["Content-Length"] = String(res.totalSize);
+      }
+      return mediaResponse(null, { status: 200, headers });
+    }
+
+    if (res.status !== 206 && res.status !== 200) {
+      return mediaResponse("Media playback fetch failed", { status: 502 });
+    }
+
+    let bytes: Buffer;
+    try {
+      bytes = decodeBoundedBase64(
+        res.data,
+        MAX_MEDIA_RANGE_CHUNK_BYTES,
+        "Media range chunk exceeds byte limit",
+      );
+    } catch {
+      return mediaResponse("Media playback fetch failed", { status: 502 });
+    }
+
+    let contentType: string;
+    if (start === 0 || res.status === 200 || res.start === 0) {
+      contentType = sniffMediaContentType(
+        bytes,
+        res.mimeType || playbackRequest.expectedMimeType,
+      );
+      if (this.clientGeneration(playbackRequest.clientId) === startGeneration) {
+        setBoundedLru(
+          this.sniffedMimeCache,
+          mimeKey,
+          contentType,
+          MAX_SNIFFED_MIME_ENTRIES,
+        );
+      }
+    } else {
+      contentType =
+        this.readSniffedMime(mimeKey)
+        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+    }
+
+    const headers: Record<string, string> = {
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(bytes.byteLength),
+      "Content-Type": contentType,
+    };
+    if (isSafeHeaderValue(res.etag)) headers["ETag"] = res.etag;
+    if (isSafeHeaderValue(res.lastModified)) headers["Last-Modified"] = res.lastModified;
+
+    if (res.status === 206) {
+      const responseStart = res.start;
+      let responseEnd = -1;
+      if (res.end !== null && res.end !== undefined) {
+        responseEnd = res.end;
+      } else if (bytes.byteLength > 0) {
+        responseEnd = responseStart + bytes.byteLength - 1;
+      }
+      if (
+        bytes.byteLength <= 0
+        || typeof responseStart !== "number"
+        || !Number.isSafeInteger(responseStart)
+        || responseStart < 0
+        || typeof responseEnd !== "number"
+        || !Number.isSafeInteger(responseEnd)
+        || responseEnd < responseStart
+        || responseEnd - responseStart + 1 !== bytes.byteLength
+      ) {
+        return mediaResponse("Media playback fetch failed", { status: 502 });
+      }
+      headers["Content-Range"] =
+        `bytes ${responseStart}-${responseEnd}/${formatTotalSize(res.totalSize)}`;
+      return mediaResponse(rangeBufferBody(bytes), { status: 206, headers });
+    }
+
+    return mediaResponse(rangeBufferBody(bytes), { status: 200, headers });
+  }
+
   async handlePlaybackRequest(request: Request): Promise<Response> {
     if (!isTrustedProtocolRequest(request, this.policy, { sameOriginOnly: false })) {
       return mediaResponse("Forbidden", { status: 403 });
@@ -331,6 +752,19 @@ export class MediaPlaybackProtocolService {
     const playbackRequest = parseMediaPlaybackRequest(request.url);
     if (!playbackRequest) {
       return mediaResponse("Invalid media playback request", { status: 400 });
+    }
+
+    if (playbackRequest.purpose === "default" && !playbackRequest.animatedOnly) {
+      const method = request.method.toUpperCase();
+      if (method !== "GET" && method !== "HEAD") {
+        return mediaResponse("Method not allowed", {
+          status: 405,
+          headers: { Allow: "GET, HEAD" },
+        });
+      }
+      if (request.headers.get("range") !== null || method === "HEAD") {
+        return this.handleRangePlaybackRequest(request, playbackRequest, method);
+      }
     }
 
     const sourceKey = this.sourceKey(
