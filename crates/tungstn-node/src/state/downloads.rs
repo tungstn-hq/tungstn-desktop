@@ -20,7 +20,8 @@ use tungstn_core::{
     media_download::{DownloadProgressCallback, MAX_TOTAL_DOWNLOADS, MediaDownloadRequest},
 };
 use tungstn_ipc_types::{
-    MediaDownloadErrorCode, MediaDownloadFinished, MediaDownloadOutcome, MediaDownloadProgress,
+    CommandErrorCode, MediaDownloadErrorCode, MediaDownloadFinished, MediaDownloadOutcome,
+    MediaDownloadProgress,
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -85,10 +86,10 @@ impl MediaDownloadRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if inner.closed {
-            return Err(CommandError::new(
-                ErrorKind::Other,
-                "Media downloads are shutting down",
-            ));
+            return Err(
+                CommandError::new(ErrorKind::Other, "Media downloads are shutting down")
+                    .with_code(CommandErrorCode::MediaDownloadShuttingDown),
+            );
         }
         let Some(stdout_tx) = inner.stdout_tx.clone() else {
             return Err(CommandError::new(
@@ -102,10 +103,10 @@ impl MediaDownloadRegistry {
             ));
         }
         if inner.entries.len() >= MAX_TOTAL_DOWNLOADS {
-            return Err(CommandError::new(
-                ErrorKind::Other,
-                "Too many downloads in progress.",
-            ));
+            return Err(
+                CommandError::new(ErrorKind::Other, "Too many downloads in progress.")
+                    .with_code(CommandErrorCode::TooManyConcurrentDownloads),
+            );
         }
 
         let download_id_str = download_id.hyphenated().to_string();
@@ -700,6 +701,10 @@ mod tests {
         .await
         .expect_err("17th download must be rejected synchronously");
         assert!(err.message.contains("Too many downloads"));
+        assert_eq!(
+            err.code,
+            Some(tungstn_ipc_types::CommandErrorCode::TooManyConcurrentDownloads)
+        );
 
         state.shutdown_downloads().await;
         server_task.abort();

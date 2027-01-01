@@ -959,4 +959,150 @@ describe("MediaDownloadService streaming orchestration and safe publish", () => 
     expect(await fs.promises.readdir(downloadsDir)).toEqual([]);
     expect(await fs.promises.readdir(stagingDir)).toEqual([]);
   });
+
+  it("classifies synchronous Rust CommandError payloads accurately on start_media_download", async () => {
+    const { send, win } = makeMockWindow();
+    const invokeSidecar = vi.fn();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    const cases = [
+      {
+        wireErr: { code: "TooManyConcurrentDownloads", kind: "Other", message: "Too many downloads in progress." },
+        expectedCode: "too_many_concurrent_downloads",
+      },
+      {
+        wireErr: { code: "MediaDownloadShuttingDown", kind: "Other", message: "Media downloads are shutting down" },
+        expectedCode: "sidecar_restarted",
+      },
+      {
+        wireErr: { code: null, kind: "ClientNotFound", message: "No authenticated client session" },
+        expectedCode: "session_invalidated",
+      },
+      {
+        wireErr: { code: null, kind: "InvalidArguments", message: "Invalid media source" },
+        expectedCode: "invalid_source",
+      },
+    ] as const;
+
+    for (const [idx, testCase] of cases.entries()) {
+      send.mockClear();
+      invokeSidecar.mockRejectedValueOnce(testCase.wireErr);
+      const key = makeMediaKey("alice", `start-err-${idx}`);
+      const res = await startHandler(makeIpcEvent(), {
+        clientId: "alice",
+        filename: "file.bin",
+        mediaKey: key,
+        url: `mxc://example.org/err-${idx}`,
+      }) as { code?: string; state: string };
+
+      expect(res.state).toBe("failed");
+      expect(res.code).toBe(testCase.expectedCode);
+      expect(send).toHaveBeenCalledWith(
+        "media-download-finished",
+        expect.objectContaining({ code: testCase.expectedCode, mediaKey: key, state: "failed" }),
+      );
+    }
+  });
+
+  it("returns failed sidecar_restarted when sidecar stops while start_media_download is pending", async () => {
+    const { send, win } = makeMockWindow();
+    let rejectStart!: (reason: unknown) => void;
+    const invokeSidecar = vi.fn().mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { rejectStart = reject; }),
+    );
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    const key = makeMediaKey("alice", "crash-during-start");
+    const pending = startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "crash.bin",
+      mediaKey: key,
+      url: "mxc://example.org/crash",
+    });
+
+    // Wait a tick for invokeSidecar to be called, then mimic SidecarService.stop():
+    // rejectPending("Sidecar stopping") followed synchronously by onStopping -> handleSidecarStopped().
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    rejectStart("Sidecar stopping");
+    service.handleSidecarStopped();
+
+    const result = await pending as { code?: string; state: string };
+    expect(result.state).toBe("failed");
+    expect(result.code).toBe("sidecar_restarted");
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({ code: "sidecar_restarted", mediaKey: key, state: "failed" }),
+    );
+  });
+
+  it("unlinks staged file before emitting completed media-download-finished", async () => {
+    const stagedSnapshotAtEmit: string[][] = [];
+    const nlinkAtEmit: number[] = [];
+    const { send, win } = makeMockWindow();
+    send.mockImplementation((channel: string) => {
+      if (channel === "media-download-finished") {
+        stagedSnapshotAtEmit.push(fs.readdirSync(stagingDir));
+        const published = path.join(downloadsDir, "clean-timing.bin");
+        if (fs.existsSync(published)) {
+          nlinkAtEmit.push(fs.statSync(published).nlink);
+        }
+      }
+    });
+
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    const bytes = Buffer.from("timing-verification-payload");
+    const key = makeMediaKey("alice", "clean-timing");
+    const started = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "clean-timing.bin",
+      mediaKey: key,
+      url: "mxc://example.org/clean-timing",
+    }) as { downloadId: string };
+
+    const stagedName = `${started.downloadId}.verified`;
+    await writeFile(path.join(stagingDir, stagedName), bytes);
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          sha256: sha256Hex(bytes),
+          size: bytes.byteLength,
+          stagedFilename: stagedName,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+
+    expect(stagedSnapshotAtEmit).toEqual([[]]);
+    expect(nlinkAtEmit).toEqual([1]);
+  });
 });

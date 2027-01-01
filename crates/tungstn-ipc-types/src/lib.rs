@@ -184,6 +184,8 @@ pub enum CommandErrorCode {
     RemoteAnimatedImageTotalPixelLimit,
     RemoteAnimatedImageTimeout,
     RemoteAnimatedImageNetworkError,
+    TooManyConcurrentDownloads,
+    MediaDownloadShuttingDown,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -217,6 +219,11 @@ impl CommandError {
 
     pub fn invalid_arguments(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::InvalidArguments, message)
+    }
+
+    pub fn with_code(mut self, code: CommandErrorCode) -> Self {
+        self.code = Some(code);
+        self
     }
 }
 

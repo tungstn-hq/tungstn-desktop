@@ -253,11 +253,36 @@ function classifyStartSidecarError(error: unknown): {
   }
   if (typeof error === "object" && error !== null) {
     const record = error as Record<string, unknown>;
-    const normalized = normalizeStartErrorCode(record.code) ?? normalizeStartErrorCode(record.kind);
-    if (normalized) {
+    if (record.code === "MediaDownloadShuttingDown") {
       return {
-        code: normalized,
-        message: staticErrorMessageForCode(normalized),
+        code: "sidecar_restarted",
+        message: staticErrorMessageForCode("sidecar_restarted"),
+      };
+    }
+    const normalizedCode = normalizeStartErrorCode(record.code);
+    if (normalizedCode) {
+      return {
+        code: normalizedCode,
+        message: staticErrorMessageForCode(normalizedCode),
+      };
+    }
+    if (record.kind === "ClientNotFound") {
+      return {
+        code: "session_invalidated",
+        message: staticErrorMessageForCode("session_invalidated"),
+      };
+    }
+    if (record.kind === "InvalidArguments") {
+      return {
+        code: "invalid_source",
+        message: staticErrorMessageForCode("invalid_source"),
+      };
+    }
+    const normalizedKind = normalizeStartErrorCode(record.kind);
+    if (normalizedKind) {
+      return {
+        code: normalizedKind,
+        message: staticErrorMessageForCode(normalizedKind),
       };
     }
   }
@@ -865,6 +890,14 @@ export class MediaDownloadService {
           state: "failed",
         };
       }
+      if (job.sidecarStopped) {
+        return {
+          code: "sidecar_restarted",
+          downloadId,
+          message: staticErrorMessageForCode("sidecar_restarted"),
+          state: "failed",
+        };
+      }
       return {
         downloadId,
         state: job.cancelled ? "cancelled" : "failed",
@@ -1171,6 +1204,19 @@ export class MediaDownloadService {
 
       if (!record || !this.isJobAuthorized(job)) {
         throw new PublishCancelledError();
+      }
+
+      // Close and unlink the staged file before signalling completion so the
+      // staging directory is empty and published hardlinks have nlink === 1
+      // when listeners observe the finished event.
+      if (stagedHandle) {
+        await stagedHandle.close().catch(() => {});
+        stagedHandle = null;
+      }
+      if (verifiedStagedPath) {
+        const pathToUnlink = verifiedStagedPath;
+        verifiedStagedPath = null;
+        await this.fsOps.unlink(pathToUnlink).catch(() => {});
       }
 
       this.releaseJob(job);
