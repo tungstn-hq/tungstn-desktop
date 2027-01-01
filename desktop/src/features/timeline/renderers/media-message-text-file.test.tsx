@@ -6,6 +6,7 @@ import {
     cleanupMediaRendererElectronApi,
     cleanupMediaRendererTestRoot,
     createMediaRendererTestRoot,
+    emitMediaDownloadFinished,
     flushPromises,
     installMediaRendererElectronApi,
     installResizeObserverMock,
@@ -22,6 +23,8 @@ import {
 } from "./media-message-test-harness";
 import { FileMessage } from "./media/file-message";
 import { TEXT_FILE_DOWNLOAD_LIMIT } from "./media/text-file-preview";
+import { TextFileMessage } from "./media/text-file-message";
+import type { MediaDownloadController } from "./media/use-media-download";
 
 vi.mock("@/core/platform/clipboard", () => ({ writeClipboardText: vi.fn().mockResolvedValue(undefined) }));
 
@@ -163,5 +166,203 @@ describe("text file attachment previews", () => {
         await act(async () => { finishOld({ data: window.btoa("old text"), mimeType: "text/plain" }); });
         expect(container.querySelector("code")?.textContent).toBe("new text");
         expect(container.textContent).not.toContain("old text");
+    });
+
+    it("does not auto-fetch text previews when size is null without a local download", async () => {
+        await renderFile({
+            body: "unknown-size.txt",
+            size: null,
+            url: "mxc://example/unknown-size-plain",
+        });
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+        expect(testRoot.container.textContent).toContain("unknown-size.txt");
+        expect(mockFetchMedia).not.toHaveBeenCalled();
+        expect(mockFetchMediaSource).not.toHaveBeenCalled();
+
+        const sourceJson = JSON.stringify({ file: { url: "mxc://example/unknown-size-encrypted" } });
+        await renderFile({
+            body: "secret.txt",
+            size: null,
+            sourceJson,
+            url: "",
+        });
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+        expect(mockFetchMedia).not.toHaveBeenCalled();
+        expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    });
+
+    it("negative-caches binary, oversized, and failed previews so remounts do not re-fetch", async () => {
+        // 1. Binary content
+        mockFetchMedia.mockResolvedValue({ data: window.btoa("bad\u0000binary"), mimeType: "text/plain" });
+        await renderFile({ body: "fake.txt", url: "mxc://example/neg-cache-binary" });
+        await vi.waitFor(() => expect(mockFetchMedia).toHaveBeenCalledTimes(1));
+        await flushPromises();
+        await act(async () => { testRoot.root.render(null); });
+        await renderFile({ body: "fake.txt", url: "mxc://example/neg-cache-binary" });
+        expect(mockFetchMedia).toHaveBeenCalledTimes(1);
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+
+        // 2. Oversized response despite small metadata size
+        mockFetchMedia.mockClear();
+        mockFetchMedia.mockResolvedValue({
+            data: window.btoa("a".repeat(TEXT_FILE_DOWNLOAD_LIMIT + 1)),
+            mimeType: "text/plain",
+        });
+        await renderFile({ body: "huge.txt", size: 1024, url: "mxc://example/neg-cache-oversized" });
+        await vi.waitFor(() => expect(mockFetchMedia).toHaveBeenCalledTimes(1));
+        await flushPromises();
+        await act(async () => { testRoot.root.render(null); });
+        await renderFile({ body: "huge.txt", size: 1024, url: "mxc://example/neg-cache-oversized" });
+        expect(mockFetchMedia).toHaveBeenCalledTimes(1);
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+
+        // 3. Rejected fetch
+        mockFetchMedia.mockClear();
+        mockFetchMedia.mockRejectedValue(new Error("network failed"));
+        await renderFile({ body: "broken.txt", size: 512, url: "mxc://example/neg-cache-failed" });
+        await vi.waitFor(() => expect(mockFetchMedia).toHaveBeenCalledTimes(1));
+        await flushPromises();
+        await act(async () => { testRoot.root.render(null); });
+        await renderFile({ body: "broken.txt", size: 512, url: "mxc://example/neg-cache-failed" });
+        expect(mockFetchMedia).toHaveBeenCalledTimes(1);
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+    });
+
+    it("enables local preview when a size-null text file is downloaded without calling fetch_media", async () => {
+        await renderFile({
+            body: "notes.txt",
+            size: null,
+            url: "mxc://example/size-null-downloaded-later",
+        });
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+        expect(mockFetchMedia).not.toHaveBeenCalled();
+
+        const downloadBtn = testRoot.container.querySelector<HTMLButtonElement>("button");
+        await vi.waitFor(() => expect(downloadBtn?.disabled).toBe(false));
+        await act(async () => { downloadBtn?.click(); });
+        await flushPromises();
+
+        expect(mockStartMediaDownload).toHaveBeenCalledTimes(1);
+        const startReq = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+        mockReadMediaDownload.mockResolvedValue({
+            bytes: new TextEncoder().encode("loaded from local disk"),
+            mimeType: "text/plain",
+            ok: true,
+        });
+
+        await act(async () => {
+            emitMediaDownloadFinished({
+                downloadId: "11111111-1111-4111-8111-111111111111",
+                filename: "notes.txt",
+                localUrl: "tungstn-media-download://local/notes",
+                mediaKey: startReq.mediaKey,
+                size: 22,
+                state: "completed",
+            });
+            await Promise.resolve();
+        });
+
+        const container = await waitForPreview();
+        expect(container.querySelector("code")?.textContent).toBe("loaded from local disk");
+        expect(mockReadMediaDownload).toHaveBeenCalledWith(startReq.mediaKey);
+        expect(mockFetchMedia).not.toHaveBeenCalled();
+        expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    });
+
+    it("clears a network negative cache entry when the file later becomes available locally", async () => {
+        mockFetchMedia.mockRejectedValueOnce(new Error("temporary fetch failure"));
+        await renderFile({
+            body: "recovered.txt",
+            size: 64,
+            url: "mxc://example/neg-cache-recover-local",
+        });
+        await vi.waitFor(() => expect(mockFetchMedia).toHaveBeenCalledTimes(1));
+        await flushPromises();
+        expect(testRoot.container.querySelector("[data-text-file-preview]")).toBeNull();
+
+        const downloadBtn = testRoot.container.querySelector<HTMLButtonElement>("button");
+        await vi.waitFor(() => expect(downloadBtn?.disabled).toBe(false));
+        await act(async () => { downloadBtn?.click(); });
+        await flushPromises();
+
+        const startReq = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+        mockReadMediaDownload.mockResolvedValue({
+            bytes: new TextEncoder().encode("recovered from local download"),
+            mimeType: "text/plain",
+            ok: true,
+        });
+
+        await act(async () => {
+            emitMediaDownloadFinished({
+                downloadId: "11111111-1111-4111-8111-111111111111",
+                filename: "recovered.txt",
+                localUrl: "tungstn-media-download://local/recovered",
+                mediaKey: startReq.mediaKey,
+                size: 29,
+                state: "completed",
+            });
+            await Promise.resolve();
+        });
+
+        const container = await waitForPreview();
+        expect(container.querySelector("code")?.textContent).toBe("recovered from local download");
+        expect(mockFetchMedia).toHaveBeenCalledTimes(1);
+        expect(mockReadMediaDownload).toHaveBeenCalledWith(startReq.mediaKey);
+    });
+
+    it("disables primary download action and hides Save as on TextFileMessage when download is unavailable", async () => {
+        const unavailableDownload: MediaDownloadController = {
+            bytesPerSecond: null,
+            bytesReceived: 0,
+            downloadFailed: false,
+            downloadId: null,
+            downloadProgress: 0,
+            downloadState: "idle",
+            downloadStatus: {
+                downloaded: false,
+                downloadedAt: null,
+                filename: null,
+                localUrl: null,
+                size: null,
+            },
+            errorCode: null,
+            errorMessage: null,
+            etaSeconds: null,
+            handleCancel: vi.fn(),
+            handleDownload: vi.fn(),
+            handleOpenDownloaded: vi.fn(),
+            handlePrimaryAction: vi.fn(),
+            handleRetry: vi.fn(),
+            handleSaveAs: vi.fn(),
+            handleShowDownloaded: vi.fn(),
+            isBusy: false,
+            isCancelling: false,
+            isDownloading: false,
+            isIndeterminate: false,
+            isOpening: false,
+            mediaKey: null,
+            progressPercent: 0,
+            retryAfterMs: null,
+            retryCountdownSeconds: null,
+            showProgress: false,
+            statusReady: true,
+            totalBytes: null,
+            unavailable: true,
+        };
+
+        await act(async () => {
+            testRoot.root.render(createElement(TextFileMessage, {
+                download: unavailableDownload,
+                filename: "readme.txt",
+                language: "plaintext",
+                preview: { text: "hello", truncated: false },
+                size: 5,
+            }));
+        });
+
+        const primary = testRoot.container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+        expect(primary).not.toBeNull();
+        expect(primary?.disabled).toBe(true);
+        expect(testRoot.container.querySelector("[data-media-save-as='true']")).toBeNull();
     });
 });

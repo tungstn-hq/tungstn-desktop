@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SimpleTooltip } from "@/components/ui/tooltip";
-import { MediaActionButton } from "./media-action-button";
+import { cn } from "@/lib/utils";
+import { MediaActionButton, type MediaActionButtonSize } from "./media-action-button";
 import {
   describeMediaDownloadAction,
   describeMediaDownloadError,
@@ -53,8 +54,10 @@ export function MediaDownloadProgressBar({
 }
 
 export function MediaDownloadErrorNotice({
+  className,
   download,
 }: {
+  className?: string;
   download: MediaDownloadController;
 }) {
   const { t } = useTranslation();
@@ -72,7 +75,7 @@ export function MediaDownloadErrorNotice({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 pt-1 text-xs text-destructive"
+      className={cn("flex flex-wrap items-center gap-2 pt-1 text-xs text-destructive", className)}
       data-media-download-error="true"
     >
       <span>{message}</span>
@@ -96,18 +99,31 @@ export function MediaDownloadErrorNotice({
 export function MediaDownloadActions({
   actionDataAttributes,
   buttonClassName,
+  cancelDataAttributes,
+  className,
   download,
+  filename,
   folderDataAttributes,
+  saveAsDataAttributes,
+  showSaveAs = true,
+  size = "icon-md",
 }: {
   actionDataAttributes?: Record<string, string>;
   buttonClassName?: string;
+  cancelDataAttributes?: Record<string, string>;
+  className?: string;
   download: MediaDownloadController;
+  filename?: string;
   folderDataAttributes?: Record<string, string>;
+  saveAsDataAttributes?: Record<string, string>;
+  showSaveAs?: boolean;
+  size?: MediaActionButtonSize;
 }) {
   const { t } = useTranslation();
-  const filename = download.downloadStatus.filename ?? "";
-  const action = describeMediaDownloadAction(download, filename, t);
+  const resolvedFilename = download.downloadStatus.filename || filename || "";
+  const action = describeMediaDownloadAction(download, resolvedFilename, t);
   const retryBlocked = (download.retryCountdownSeconds ?? 0) > 0;
+  const iconSizeClassName = size === "icon-sm" ? "h-3.5 w-3.5" : "h-4 w-4";
 
   let ActionIcon = Download;
   if (download.isDownloading) {
@@ -130,13 +146,14 @@ export function MediaDownloadActions({
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
 
   return (
-    <span className="inline-flex shrink-0 items-center gap-1">
+    <span className={cn("inline-flex shrink-0 items-center gap-1", className)}>
       <SimpleTooltip content={primaryTooltip}>
         <MediaActionButton
           aria-label={action.actionLabel}
           className={buttonClassName}
           data-media-download-action="true"
           disabled={primaryDisabled}
+          size={size}
           onClick={(event) => {
             event.stopPropagation();
             if (action.isFailed) {
@@ -148,7 +165,7 @@ export function MediaDownloadActions({
           {...actionDataAttributes}
         >
           <ActionIcon
-            className={download.isDownloading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
+            className={download.isDownloading ? `${iconSizeClassName} animate-spin` : iconSizeClassName}
             aria-hidden="true"
           />
         </MediaActionButton>
@@ -160,28 +177,32 @@ export function MediaDownloadActions({
             className={buttonClassName}
             data-media-download-cancel="true"
             disabled={!action.canCancel}
+            size={size}
             onClick={(event) => {
               event.stopPropagation();
               download.handleCancel();
             }}
+            {...cancelDataAttributes}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className={iconSizeClassName} aria-hidden="true" />
           </MediaActionButton>
         </SimpleTooltip>
       )}
-      {!download.isDownloading && !download.unavailable && (
+      {showSaveAs && !download.isDownloading && !download.unavailable && (
         <SimpleTooltip content={saveAsLabel}>
           <MediaActionButton
             aria-label={saveAsLabel}
             className={buttonClassName}
             data-media-save-as="true"
             disabled={download.isBusy || retryBlocked}
+            size={size}
             onClick={(event) => {
               event.stopPropagation();
               download.handleSaveAs();
             }}
+            {...saveAsDataAttributes}
           >
-            <FolderDown className="h-4 w-4" aria-hidden="true" />
+            <FolderDown className={iconSizeClassName} aria-hidden="true" />
           </MediaActionButton>
         </SimpleTooltip>
       )}
@@ -191,10 +212,14 @@ export function MediaDownloadActions({
             aria-label={showInFolderLabel}
             className={buttonClassName}
             data-media-show-in-folder="true"
-            onClick={download.handleShowDownloaded}
+            size={size}
+            onClick={(event) => {
+              event.stopPropagation();
+              download.handleShowDownloaded(event);
+            }}
             {...folderDataAttributes}
           >
-            <FolderOpen className="h-4 w-4" aria-hidden="true" />
+            <FolderOpen className={iconSizeClassName} aria-hidden="true" />
           </MediaActionButton>
         </SimpleTooltip>
       )}

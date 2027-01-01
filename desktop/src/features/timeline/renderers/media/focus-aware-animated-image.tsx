@@ -17,22 +17,33 @@ import {
 } from "@/components/ui/context-menu";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { openExternalUrl } from "@/core/platform/external";
-import { revealDownloadOnly } from "@/core/platform/media-downloads";
 import {
   Check,
   Copy,
   Download,
   ExternalLink,
+  FolderDown,
   FolderOpen,
   ImageIcon,
   Loader2,
   Minimize2,
+  RotateCcw,
+  X,
 } from "lucide-react";
 import {
   getImageTypeLabel,
   mayThumbnailAnimate,
   shouldTreatImageAsAnimated,
 } from "./media-classification";
+import {
+  MediaDownloadActions,
+  MediaDownloadErrorNotice,
+  MediaDownloadProgressBar,
+} from "./media-download-actions";
+import {
+  describeMediaDownloadAction,
+  describeMediaDownloadStatus,
+} from "./media-download-ui";
 import {
   getInitialMediaBox,
   getIntrinsicMediaFrameStyle,
@@ -54,8 +65,14 @@ const IMAGE_GUTTER_HIDDEN_CLASS_NAME = `${IMAGE_GUTTER_CLASS_NAME} pointer-event
 const PAUSED_GIF_BADGE_CLASS_NAME = "pointer-events-none absolute top-2 left-2 select-none rounded-md border border-border/50 bg-background/70 px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wider text-foreground/80 shadow-xs backdrop-blur-sm transition-opacity";
 const PAUSED_GIF_BADGE_VISIBLE_CLASS_NAME = `${PAUSED_GIF_BADGE_CLASS_NAME} opacity-100`;
 const PAUSED_GIF_BADGE_HIDDEN_CLASS_NAME = `${PAUSED_GIF_BADGE_CLASS_NAME} opacity-0`;
+const IMAGE_INLINE_ACTIONS_CLASS_NAME = "absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-background/85 p-0.5 shadow-sm backdrop-blur-sm transition-opacity";
+const IMAGE_INLINE_ACTIONS_VISIBLE_CLASS_NAME = `${IMAGE_INLINE_ACTIONS_CLASS_NAME} pointer-events-auto opacity-100`;
+const IMAGE_INLINE_ACTIONS_HIDDEN_CLASS_NAME = `${IMAGE_INLINE_ACTIONS_CLASS_NAME} pointer-events-none opacity-0`;
 const IMAGE_PREVIEW_DIALOG_CLASS_NAME = "group/preview flex h-[96vh] max-h-[96vh] w-[96vw] max-w-[96vw] select-none items-center justify-center overflow-hidden border-0 bg-transparent p-6 shadow-none duration-300 ease-out data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2";
-const IMAGE_PREVIEW_ACTIONS_CLASS_NAME = "pointer-events-none absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 opacity-0 group-hover/preview:pointer-events-auto group-hover/preview:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
+const IMAGE_PREVIEW_FOOTER_CLASS_NAME = "absolute bottom-5 left-1/2 flex max-w-[90vw] -translate-x-1/2 flex-col items-center gap-2";
+const IMAGE_PREVIEW_ACTIONS_HIDDEN_CLASS_NAME = "pointer-events-none flex flex-wrap items-center justify-center gap-2 opacity-0 group-hover/preview:pointer-events-auto group-hover/preview:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
+const IMAGE_PREVIEW_ACTIONS_VISIBLE_CLASS_NAME = "pointer-events-auto flex flex-wrap items-center justify-center gap-2 opacity-100";
+const IMAGE_PREVIEW_STATUS_CARD_CLASS_NAME = "pointer-events-auto w-72 max-w-[90vw] rounded-lg border border-border/60 bg-card/95 px-3 py-2 text-card-foreground shadow-lg backdrop-blur-sm";
 const IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME = "bg-card text-card-foreground shadow-lg h-auto rounded-full px-3 py-1.5 text-xs font-medium";
 
 export function FocusAwareAnimatedImage({
@@ -153,19 +170,41 @@ export function FocusAwareAnimatedImage({
     width: "auto",
   };
 
-  const revealOnly = download.downloadStatus.downloaded
-    && revealDownloadOnly(download.downloadStatus.filename ?? "");
-  let downloadActionLabel: string = t("common.actions.download", { defaultValue: "Download" });
+  const downloadFilename = download.downloadStatus.filename ?? "";
+  const downloadAction = describeMediaDownloadAction(download, downloadFilename, t);
+  const downloadStatusLabel = describeMediaDownloadStatus(download, t);
+  const retryBlocked = (download.retryCountdownSeconds ?? 0) > 0;
+  const primaryDownloadDisabled =
+    download.isBusy
+    || download.unavailable
+    || (downloadAction.isFailed && retryBlocked);
+  const cancelLabel = t("downloads.actions.cancel", { defaultValue: "Cancel download" });
+  const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
+  const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
+  const openInBrowserLabel = t("timeline.media.actions.openInBrowser", { defaultValue: "Open in browser" });
   let DownloadActionIcon = Download;
-  if (download.downloadStatus.downloaded) {
-    downloadActionLabel = revealOnly
-      ? t("downloads.actions.showInFolder", { defaultValue: "Show in folder" })
-      : t("common.actions.open", { defaultValue: "Open" });
-    DownloadActionIcon = revealOnly ? FolderOpen : ExternalLink;
-  } else if (download.isDownloading) {
-    downloadActionLabel = t("downloads.actions.downloading", { defaultValue: "Downloading" });
+  if (download.isDownloading) {
     DownloadActionIcon = Loader2;
+  } else if (download.downloadStatus.downloaded) {
+    DownloadActionIcon = downloadAction.reveal ? FolderOpen : ExternalLink;
+  } else if (downloadAction.isFailed) {
+    DownloadActionIcon = RotateCcw;
   }
+  const handlePrimaryDownloadClick = () => {
+    if (downloadAction.isFailed) {
+      download.handleRetry();
+    } else {
+      download.handlePrimaryAction();
+    }
+  };
+  const showInlineDownloadActions = Boolean(download && !download.unavailable);
+  const inlineActionsVisible = hoverOrFocus || download.isDownloading;
+  const imageInlineActionsClassName = inlineActionsVisible
+    ? IMAGE_INLINE_ACTIONS_VISIBLE_CLASS_NAME
+    : IMAGE_INLINE_ACTIONS_HIDDEN_CLASS_NAME;
+  const previewActionsClassName = download.showProgress || download.downloadFailed
+    ? IMAGE_PREVIEW_ACTIONS_VISIBLE_CLASS_NAME
+    : IMAGE_PREVIEW_ACTIONS_HIDDEN_CLASS_NAME;
   let copyActionLabel: string = t("timeline.media.image.actions.copy", { defaultValue: "Copy image" });
   let CopyActionIcon = Copy;
   if (copy?.isCopying) {
@@ -301,6 +340,25 @@ export function FocusAwareAnimatedImage({
               {pausedGifBadgeLabel}
             </span>
           )}
+          {showInlineDownloadActions && (
+            <div
+              className={imageInlineActionsClassName}
+              data-image-inline-actions="true"
+              data-state={inlineActionsVisible ? "visible" : "hidden"}
+            >
+              <MediaDownloadActions
+                className="gap-0.5"
+                download={download}
+                filename={downloadFilename}
+                size="icon-sm"
+                showSaveAs={false}
+                buttonClassName="text-foreground/85 hover:text-foreground"
+                actionDataAttributes={{ "data-image-inline-download-action": "true" }}
+                cancelDataAttributes={{ "data-image-inline-cancel-action": "true" }}
+                folderDataAttributes={{ "data-image-inline-show-in-folder": "true" }}
+              />
+            </div>
+          )}
           <div className={imageGutterClassName} data-image-gutter="true">
             <ContentGutter separator className="flex-nowrap">
               <ImageIcon className="ml-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -389,23 +447,43 @@ export function FocusAwareAnimatedImage({
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            disabled={download.isBusy || download.unavailable}
-            onSelect={() => download.handlePrimaryAction()}
+            disabled={primaryDownloadDisabled}
+            onSelect={handlePrimaryDownloadClick}
             data-image-download-action="true"
           >
             <DownloadActionIcon
               className={download.isDownloading ? "animate-spin" : undefined}
               aria-hidden="true"
             />
-            <span>{downloadActionLabel}</span>
+            <span>{downloadAction.actionLabel}</span>
           </ContextMenuItem>
-          {download.downloadStatus.downloaded && !revealOnly && (
+          {download.isDownloading && (
+            <ContextMenuItem
+              disabled={!downloadAction.canCancel}
+              onSelect={() => download.handleCancel()}
+              data-image-context-cancel-action="true"
+            >
+              <X aria-hidden="true" />
+              <span>{cancelLabel}</span>
+            </ContextMenuItem>
+          )}
+          {!download.isDownloading && !download.unavailable && (
+            <ContextMenuItem
+              disabled={download.isBusy || retryBlocked}
+              onSelect={() => download.handleSaveAs()}
+              data-image-context-save-as-action="true"
+            >
+              <FolderDown aria-hidden="true" />
+              <span>{saveAsLabel}</span>
+            </ContextMenuItem>
+          )}
+          {downloadAction.showInFolder && (
             <ContextMenuItem
               onSelect={() => download.handleShowDownloaded()}
               data-image-show-in-folder="true"
             >
               <FolderOpen aria-hidden="true" />
-              <span>{t("downloads.actions.showInFolder", { defaultValue: "Show in folder" })}</span>
+              <span>{showInFolderLabel}</span>
             </ContextMenuItem>
           )}
           {openUrl && (
@@ -414,7 +492,7 @@ export function FocusAwareAnimatedImage({
               data-image-open-external-action="true"
             >
               <ExternalLink aria-hidden="true" />
-              <span>{t("timeline.media.actions.openInBrowser", { defaultValue: "Open in browser" })}</span>
+              <span>{openInBrowserLabel}</span>
             </ContextMenuItem>
           )}
         </ContextMenuContent>
@@ -440,38 +518,111 @@ export function FocusAwareAnimatedImage({
           className="pointer-events-auto max-h-[88vh] max-w-[90vw] select-none rounded-md object-contain shadow-2xl"
           draggable={false}
         />
-        <div className={IMAGE_PREVIEW_ACTIONS_CLASS_NAME}>
-          {copy && (
+        <div className={IMAGE_PREVIEW_FOOTER_CLASS_NAME}>
+          {download.showProgress && (
+            <div className={IMAGE_PREVIEW_STATUS_CARD_CLASS_NAME} data-image-preview-progress="true">
+              <MediaDownloadProgressBar download={download} />
+              <p className="truncate pt-1 text-center text-xs text-muted-foreground">
+                {downloadStatusLabel}
+              </p>
+            </div>
+          )}
+          {download.downloadFailed && (
+            <div className={IMAGE_PREVIEW_STATUS_CARD_CLASS_NAME} data-image-preview-error="true">
+              <MediaDownloadErrorNotice
+                className="justify-center pt-0"
+                download={download}
+              />
+            </div>
+          )}
+          <div className={previewActionsClassName}>
+            {copy && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                disabled={copy.isCopying}
+                data-image-preview-copy-action="true"
+                onClick={copy.handleCopy}
+              >
+                <CopyActionIcon
+                  className={`h-4 w-4 ${copyIconSpinClassName} ${copyIconColorClassName}`.trim()}
+                  aria-hidden="true"
+                />
+                {copyActionLabel}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
               size="sm"
               className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
-              disabled={copy.isCopying}
-              data-image-preview-copy-action="true"
-              onClick={copy.handleCopy}
+              disabled={primaryDownloadDisabled}
+              data-image-preview-download-action="true"
+              onClick={handlePrimaryDownloadClick}
             >
-              <CopyActionIcon
-                className={`h-4 w-4 ${copyIconSpinClassName} ${copyIconColorClassName}`.trim()}
+              <DownloadActionIcon
+                className={download.isDownloading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
                 aria-hidden="true"
               />
-              {copyActionLabel}
+              {downloadAction.actionLabel}
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
-            disabled={download.isBusy || download.unavailable}
-            onClick={download.handlePrimaryAction}
-          >
-            <DownloadActionIcon
-              className={download.isDownloading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
-              aria-hidden="true"
-            />
-            {downloadActionLabel}
-          </Button>
+            {download.isDownloading && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                disabled={!downloadAction.canCancel}
+                data-image-preview-cancel-action="true"
+                onClick={download.handleCancel}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                {cancelLabel}
+              </Button>
+            )}
+            {!download.isDownloading && !download.unavailable && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                disabled={download.isBusy || retryBlocked}
+                data-image-preview-save-as-action="true"
+                onClick={download.handleSaveAs}
+              >
+                <FolderDown className="h-4 w-4" aria-hidden="true" />
+                {saveAsLabel}
+              </Button>
+            )}
+            {downloadAction.showInFolder && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                data-image-preview-show-in-folder="true"
+                onClick={download.handleShowDownloaded}
+              >
+                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                {showInFolderLabel}
+              </Button>
+            )}
+            {openUrl && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                data-image-preview-open-external-action="true"
+                onClick={() => openExternalUrl(openUrl)}
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                {openInBrowserLabel}
+              </Button>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -2,10 +2,14 @@ import { forwardRef } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+export type MediaActionButtonSize = "icon-sm" | "icon-md";
+
 export type MediaActionButtonProps = Omit<
   ButtonProps,
   "asChild" | "size" | "variant"
->;
+> & {
+  size?: MediaActionButtonSize;
+};
 
 /**
  * Compact action used on timeline media surfaces.
@@ -15,12 +19,12 @@ export type MediaActionButtonProps = Omit<
 export const MediaActionButton = forwardRef<
   HTMLButtonElement,
   MediaActionButtonProps
->(({ className, type = "button", ...props }, ref) => (
+>(({ className, size = "icon-md", type = "button", ...props }, ref) => (
   <Button
     ref={ref}
     type={type}
     variant="ghost"
-    size="icon-md"
+    size={size}
     className={cn(
       "shrink-0 text-muted-foreground disabled:cursor-wait",
       className,

@@ -190,15 +190,8 @@ export function describeMediaDownloadAction(
   }
 
   if (download.downloadState === "failed") {
-    const retryLabel =
-      download.retryCountdownSeconds !== null && download.retryCountdownSeconds > 0
-        ? t("downloads.actions.retryWait", {
-            defaultValue: "Retry ({{seconds}}s)",
-            seconds: download.retryCountdownSeconds,
-          })
-        : t("common.actions.retry", { defaultValue: "Retry" });
     return {
-      actionLabel: retryLabel,
+      actionLabel: describeRetryButtonLabel(download.retryCountdownSeconds, t),
       canCancel: false,
       isFailed: true,
       reveal: false,

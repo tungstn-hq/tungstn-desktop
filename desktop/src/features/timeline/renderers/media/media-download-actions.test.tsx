@@ -184,4 +184,92 @@ describe("MediaDownloadActions", () => {
     });
     expect(readyRetryController.handleRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("supports icon-sm sizing, showSaveAs toggle, unavailable state, and failed retry countdown on primary action", async () => {
+    const smController = makeDownloadController({
+      downloadStatus: {
+        downloaded: true,
+        downloadedAt: 1,
+        filename: null,
+        localUrl: "tungstn-media-download://local/key",
+        size: 128,
+      },
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        download: smController,
+        filename: "script.py",
+        showSaveAs: false,
+        size: "icon-sm",
+      }));
+    });
+
+    const primary = container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+    expect(primary?.className).toContain("h-7");
+    expect(primary?.getAttribute("aria-label")).toBe("Show in folder");
+    expect(primary?.querySelector("svg")?.getAttribute("class")).toContain("h-3.5");
+    expect(container.querySelector("[data-media-save-as='true']")).toBeNull();
+    expect(container.querySelector("[data-media-show-in-folder='true']")).toBeNull();
+
+    const unavailableController = makeDownloadController({
+      downloadStatus: {
+        downloaded: false,
+        downloadedAt: null,
+        filename: null,
+        localUrl: null,
+        size: null,
+      },
+      unavailable: true,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, { download: unavailableController }));
+    });
+    expect(container.querySelector<HTMLButtonElement>("[data-media-download-action='true']")?.disabled).toBe(true);
+    expect(container.querySelector("[data-media-save-as='true']")).toBeNull();
+
+    const waitingRetryController = makeDownloadController({
+      downloadFailed: true,
+      downloadState: "failed",
+      downloadStatus: {
+        downloaded: false,
+        downloadedAt: null,
+        filename: null,
+        localUrl: null,
+        size: null,
+      },
+      errorCode: "rate_limited",
+      retryAfterMs: 5000,
+      retryCountdownSeconds: 5,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, { download: waitingRetryController }));
+    });
+    const waitingPrimary = container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+    expect(waitingPrimary?.getAttribute("aria-label")).toBe("Retry (5s)");
+    expect(waitingPrimary?.disabled).toBe(true);
+
+    const readyRetryController = makeDownloadController({
+      downloadFailed: true,
+      downloadState: "failed",
+      downloadStatus: {
+        downloaded: false,
+        downloadedAt: null,
+        filename: null,
+        localUrl: null,
+        size: null,
+      },
+      errorCode: "network",
+      retryCountdownSeconds: null,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, { download: readyRetryController }));
+    });
+    const readyPrimary = container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+    expect(readyPrimary?.getAttribute("aria-label")).toBe("Retry");
+    expect(readyPrimary?.disabled).toBe(false);
+    await act(async () => {
+      readyPrimary?.click();
+    });
+    expect(readyRetryController.handleRetry).toHaveBeenCalledTimes(1);
+  });
 });

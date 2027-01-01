@@ -3,10 +3,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } fr
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ContentFrame, ContentGutter, ContentGutterActions, ContentGutterBadge, ContentGutterText } from "@/components/ui/content-gutter";
-import { ImageIcon, Maximize2, X } from "lucide-react";
+import { ImageIcon, Maximize2 } from "lucide-react";
 import { FileMessage } from "./file-message";
 import { FocusAwareAnimatedImage } from "./focus-aware-animated-image";
 import {
+  MediaDownloadActions,
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
@@ -29,7 +30,7 @@ import {
   useImageClipboardCopy,
   type OriginalImagePayload,
 } from "./use-image-clipboard-copy";
-import { useMediaDownload } from "./use-media-download";
+import { useMediaDownload, type MediaDownloadController } from "./use-media-download";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 
 const IMAGE_LINK_CLASS_NAME = "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-primary hover:bg-muted";
@@ -76,10 +77,23 @@ export function isAllowedExternalPreviewUrl(value: string | undefined): boolean 
   return isAllowedSameOriginBlobUrl(value);
 }
 
+export function resolveExternalHttpUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function CollapsedImageMessage({
   filename,
   contentId,
   disclosureButtonRef,
+  download,
   imageType,
   onExpand,
   sizeLabel,
@@ -87,6 +101,7 @@ export function CollapsedImageMessage({
   filename: string;
   contentId: string;
   disclosureButtonRef?: Ref<HTMLButtonElement>;
+  download?: MediaDownloadController;
   imageType: "GIF" | "WEBP" | null;
   onExpand: () => void;
   sizeLabel?: string;
@@ -94,39 +109,60 @@ export function CollapsedImageMessage({
   const { t } = useTranslation();
 
   return (
-    <ContentFrame
-      className="inline-block align-top"
-      data-image-collapsed="true"
-    >
-      <div id={contentId} hidden />
-      <ContentGutter>
-        <ImageIcon className="ml-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <ContentGutterText className="min-w-0 flex-1 truncate" title={filename}>
-          {filename}
-        </ContentGutterText>
-        {sizeLabel && <ContentGutterText className="shrink-0">{sizeLabel}</ContentGutterText>}
-        <ContentGutterActions>
-          {imageType && <ContentGutterBadge>{imageType}</ContentGutterBadge>}
-          <SimpleTooltip content={t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="shrink-0"
-              aria-label={t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}
-              ref={disclosureButtonRef}
-              aria-expanded={false}
-              aria-controls={contentId}
-              data-image-expand-action="true"
-              onClick={onExpand}
-            >
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="sr-only">{t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}</span>
-            </Button>
-          </SimpleTooltip>
-        </ContentGutterActions>
-      </ContentGutter>
-    </ContentFrame>
+    <>
+      <ContentFrame
+        className="inline-block align-top"
+        data-image-collapsed="true"
+      >
+        <div id={contentId} hidden />
+        <ContentGutter>
+          <ImageIcon className="ml-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <ContentGutterText className="min-w-0 flex-1 truncate" title={filename}>
+            {filename}
+          </ContentGutterText>
+          {sizeLabel && <ContentGutterText className="shrink-0">{sizeLabel}</ContentGutterText>}
+          <ContentGutterActions>
+            {imageType && <ContentGutterBadge>{imageType}</ContentGutterBadge>}
+            {download && !download.unavailable && (
+              <MediaDownloadActions
+                download={download}
+                filename={filename}
+                size="icon-sm"
+                actionDataAttributes={{ "data-image-collapsed-download-action": "true" }}
+                cancelDataAttributes={{ "data-image-collapsed-cancel-action": "true" }}
+                folderDataAttributes={{ "data-image-collapsed-show-in-folder": "true" }}
+              />
+            )}
+            <SimpleTooltip content={t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="shrink-0"
+                aria-label={t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}
+                ref={disclosureButtonRef}
+                aria-expanded={false}
+                aria-controls={contentId}
+                data-image-expand-action="true"
+                onClick={onExpand}
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="sr-only">{t("timeline.media.image.actions.expand", { defaultValue: "Expand image" })}</span>
+              </Button>
+            </SimpleTooltip>
+          </ContentGutterActions>
+        </ContentGutter>
+        {download?.showProgress && (
+          <div className="border-t border-border/60 px-3 py-1.5">
+            <MediaDownloadProgressBar download={download} />
+            <p className="truncate pt-0.5 text-xs text-muted-foreground">
+              {describeMediaDownloadStatus(download, t)}
+            </p>
+          </div>
+        )}
+      </ContentFrame>
+      {download && <MediaDownloadErrorNotice download={download} />}
+    </>
   );
 }
 
@@ -304,6 +340,7 @@ export function ImageMessage({
         filename={filename}
         contentId={contentId}
         disclosureButtonRef={disclosureButtonRef}
+        download={download}
         imageType={getImageTypeLabel(displayImageUrl ?? url, mimeType)}
         sizeLabel={sizeLabel}
         onExpand={() => toggleCollapsed(false)}
@@ -401,7 +438,7 @@ export function ImageMessage({
         download={download}
         intrinsicWidth={width}
         intrinsicHeight={height}
-        openUrl={!sourceJson && !localImageUrl ? url : null}
+        openUrl={!sourceJson && !localImageUrl ? resolveExternalHttpUrl(url) : null}
         onViewerOpenChange={setViewerOpen}
         onCollapse={() => toggleCollapsed(true)}
         onDecodeError={(failedUrl) => {
@@ -411,24 +448,11 @@ export function ImageMessage({
         }}
       />
       {download.showProgress && (
-        <div className="flex max-w-sm items-center gap-2 pt-1">
-          <div className="min-w-0 flex-1">
-            <MediaDownloadProgressBar download={download} />
-            <p className="truncate pt-0.5 text-xs text-muted-foreground">
-              {describeMediaDownloadStatus(download, t)}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("downloads.actions.cancel", { defaultValue: "Cancel download" })}
-            data-media-download-cancel="true"
-            disabled={!download.downloadId || download.isCancelling}
-            onClick={download.handleCancel}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
+        <div className="max-w-sm pt-1">
+          <MediaDownloadProgressBar download={download} />
+          <p className="truncate pt-0.5 text-xs text-muted-foreground">
+            {describeMediaDownloadStatus(download, t)}
+          </p>
         </div>
       )}
       <MediaDownloadErrorNotice download={download} />

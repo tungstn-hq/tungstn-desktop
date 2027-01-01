@@ -9,10 +9,13 @@ import {
   isClipboardImageError,
   MAX_CLIPBOARD_IMAGE_BYTES,
 } from "@/core/platform/clipboard-image-error";
+import { getElectronApi } from "@/core/platform/electron-api";
 import {
   cleanupImageMessageTestEnvironment,
   emitMediaDownloadFinished,
+  emitMediaDownloadProgress,
   flushPromises,
+  mockCancelMediaDownload,
   mockCopyMediaDownloadImage,
   mockFetchMedia,
   mockFetchMediaSource,
@@ -29,7 +32,7 @@ import {
   setupImageMessageTestEnvironment,
   type ImageMessageTestEnvironment,
 } from "./media-message-test-harness";
-import { ImageMessage } from "./media/image-message";
+import { ImageMessage, resolveExternalHttpUrl } from "./media/image-message";
 import {
   fetchPlayableMediaBytes,
   maxBase64LengthForBytes,
@@ -117,7 +120,7 @@ describe("ImageMessage downloads and previews", () => {
     await openRenderedImageContextMenu(container);
     const download = document.querySelector<HTMLElement>("[data-image-download-action='true']");
     expect(download).not.toBeNull();
-    expect(document.querySelector("[data-image-open-external-action='true']")).not.toBeNull();
+    expect(document.querySelector("[data-image-open-external-action='true']")).toBeNull();
     await vi.waitFor(() => expect(download?.hasAttribute("data-disabled")).toBe(false));
 
     await selectContextMenuItem("[data-image-download-action='true']");
@@ -923,5 +926,343 @@ describe("ImageMessage downloads and previews", () => {
     expect(mockReadMediaDownload).toHaveBeenCalledOnce();
     expect(mockFetchMedia).not.toHaveBeenCalled();
     expect(mockFetchMediaSource).not.toHaveBeenCalled();
+  });
+
+  it("shows Open in browser only for strict http/https URLs and omits it for mxc, relative, and non-http schemes", async () => {
+    expect(resolveExternalHttpUrl("https://example.org/pic.gif")).toBe("https://example.org/pic.gif");
+    expect(resolveExternalHttpUrl("http://example.org/pic.gif")).toBe("http://example.org/pic.gif");
+    expect(resolveExternalHttpUrl("mxc://example/plain-image")).toBeNull();
+    expect(resolveExternalHttpUrl("/relative/image.png")).toBeNull();
+    expect(resolveExternalHttpUrl("image.png")).toBeNull();
+    expect(resolveExternalHttpUrl("mailto:user@example.org")).toBeNull();
+    expect(resolveExternalHttpUrl("matrix:u/alice:example.org")).toBeNull();
+    expect(resolveExternalHttpUrl("tel:+15551234")).toBeNull();
+    expect(resolveExternalHttpUrl("javascript:alert(1)")).toBeNull();
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          body: "remote.gif",
+          autoplayGifs: true,
+          url: "https://example.org/remote.gif",
+          externalPreviewData: "data:image/webp;base64,V0VCUA==",
+          mimeType: "image/webp",
+          isAnimated: true,
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => requireRenderedImage(container));
+    expect(container.querySelector("[data-image-inline-actions='true']")).toBeNull();
+
+    await openRenderedImageContextMenu(container);
+    expect(document.querySelector("[data-image-open-external-action='true']")).not.toBeNull();
+    expect(document.querySelector("[data-image-context-save-as-action='true']")).toBeNull();
+    await selectContextMenuItem("[data-image-open-external-action='true']");
+    expect(getElectronApi()?.openExternal).toHaveBeenCalledWith("https://example.org/remote.gif");
+
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View image"]');
+    await act(async () => {
+      viewButton!.click();
+    });
+    await flushPromises();
+
+    const previewOpenExternal = document.querySelector<HTMLButtonElement>("[data-image-preview-open-external-action='true']");
+    expect(previewOpenExternal).not.toBeNull();
+    await act(async () => {
+      previewOpenExternal!.click();
+    });
+    expect(getElectronApi()?.openExternal).toHaveBeenCalledTimes(2);
+    expect(getElectronApi()?.openExternal).toHaveBeenLastCalledWith("https://example.org/remote.gif");
+  });
+
+  it("exposes inline hover/focus download, cancel, retry, and show-in-folder actions on image frames", async () => {
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url: "mxc://example/inline-overlay",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const { image } = await vi.waitFor(() => requireRenderedImage(container));
+    const pill = container.querySelector<HTMLElement>("[data-image-inline-actions='true']");
+    expect(pill).not.toBeNull();
+    expect(pill?.dataset.state).toBe("hidden");
+
+    await act(async () => {
+      image.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(pill?.dataset.state).toBe("visible");
+
+    const inlineDownload = container.querySelector<HTMLButtonElement>("[data-image-inline-download-action='true']");
+    expect(inlineDownload).not.toBeNull();
+    await vi.waitFor(() => expect(inlineDownload?.disabled).toBe(false));
+    expect(inlineDownload?.getAttribute("aria-label")).toBe("Download");
+
+    await act(async () => {
+      inlineDownload!.click();
+    });
+    await flushPromises();
+
+    // Clicking the inline pill must start the download without opening the lightbox.
+    expect(document.querySelector("[role='dialog']")).toBeNull();
+    expect(mockStartMediaDownload).toHaveBeenCalledTimes(1);
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 512,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: req.mediaKey,
+        phase: "downloading",
+        totalBytes: 1024,
+      });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      image.parentElement?.parentElement?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+    });
+    expect(pill?.dataset.state).toBe("visible");
+
+    const inlineCancel = container.querySelector<HTMLButtonElement>("[data-image-inline-cancel-action='true']");
+    expect(inlineCancel).not.toBeNull();
+    expect(inlineCancel?.disabled).toBe(false);
+    await act(async () => {
+      inlineCancel!.click();
+    });
+    expect(mockCancelMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      downloadId: "11111111-1111-4111-8111-111111111111",
+    });
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "rate_limited",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: req.mediaKey,
+        retryAfterMs: 5000,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+    expect(inlineDownload?.getAttribute("aria-label")).toMatch(/^Retry \(\d+s\)$/);
+    expect(inlineDownload?.disabled).toBe(true);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "network",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: req.mediaKey,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+    expect(inlineDownload?.getAttribute("aria-label")).toBe("Retry");
+    expect(inlineDownload?.disabled).toBe(false);
+
+    await act(async () => {
+      inlineDownload!.click();
+    });
+    await flushPromises();
+    expect(mockStartMediaDownload).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        localUrl: "tungstn-media-download://local/inline-photo",
+        mediaKey: req.mediaKey,
+        size: 1024,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+
+    expect(inlineDownload?.getAttribute("aria-label")).toBe("Open");
+    const inlineShowInFolder = container.querySelector<HTMLButtonElement>("[data-image-inline-show-in-folder='true']");
+    expect(inlineShowInFolder).not.toBeNull();
+
+    await act(async () => {
+      inlineDownload!.click();
+    });
+    expect(mockOpenMediaDownload).toHaveBeenCalledWith(req.mediaKey);
+
+    await act(async () => {
+      inlineShowInFolder!.click();
+    });
+    expect(mockShowMediaDownload).toHaveBeenCalledWith(req.mediaKey);
+  });
+
+  it("supports save-as, cancel, retry countdown, show-in-folder, and progress/error display in context menu and lightbox", async () => {
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url: "mxc://example/lightbox-full-flow",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    // Context menu Save as starts a saveAs download and hides Open in browser for mxc://.
+    await openRenderedImageContextMenu(container);
+    expect(document.querySelector("[data-image-open-external-action='true']")).toBeNull();
+    const ctxSaveAs = document.querySelector<HTMLElement>("[data-image-context-save-as-action='true']");
+    expect(ctxSaveAs).not.toBeNull();
+    await vi.waitFor(() => expect(ctxSaveAs?.hasAttribute("data-disabled")).toBe(false));
+    await selectContextMenuItem("[data-image-context-save-as-action='true']");
+    await flushPromises();
+
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      filename: "photo.png",
+      saveAs: true,
+      url: "mxc://example/lightbox-full-flow",
+    }));
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+
+    // Context menu exposes Cancel while downloading and hides Save as.
+    await openRenderedImageContextMenu(container);
+    expect(document.querySelector("[data-image-context-save-as-action='true']")).toBeNull();
+    expect(document.querySelector("[data-image-context-cancel-action='true']")).not.toBeNull();
+    await selectContextMenuItem("[data-image-context-cancel-action='true']");
+    expect(mockCancelMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      downloadId: "11111111-1111-4111-8111-111111111111",
+    });
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: req.mediaKey,
+        state: "cancelled",
+      });
+      await Promise.resolve();
+    });
+
+    // Open lightbox and exercise Save as, live progress + Cancel, rate-limited error + Retry, and Open + Show in folder.
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View image"]');
+    await act(async () => {
+      viewButton!.click();
+    });
+    await flushPromises();
+
+    expect(document.querySelector("[data-image-preview-open-external-action='true']")).toBeNull();
+    const previewSaveAs = document.querySelector<HTMLButtonElement>("[data-image-preview-save-as-action='true']");
+    expect(previewSaveAs).not.toBeNull();
+    await act(async () => {
+      previewSaveAs!.click();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 512,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: req.mediaKey,
+        phase: "downloading",
+        totalBytes: 1024,
+      });
+      await Promise.resolve();
+    });
+
+    const previewProgress = document.querySelector<HTMLElement>("[data-image-preview-progress='true']");
+    expect(previewProgress).not.toBeNull();
+    expect(previewProgress?.textContent).toContain("50%");
+
+    const previewCancel = document.querySelector<HTMLButtonElement>("[data-image-preview-cancel-action='true']");
+    expect(previewCancel).not.toBeNull();
+    await act(async () => {
+      previewCancel!.click();
+    });
+    expect(mockCancelMediaDownload).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "rate_limited",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: req.mediaKey,
+        retryAfterMs: 5000,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+
+    const previewError = document.querySelector<HTMLElement>("[data-image-preview-error='true']");
+    expect(previewError).not.toBeNull();
+    expect(previewError?.textContent).toContain("Too many requests.");
+    const previewPrimary = document.querySelector<HTMLButtonElement>("[data-image-preview-download-action='true']");
+    expect(previewPrimary?.disabled).toBe(true);
+    expect(previewPrimary?.textContent).toMatch(/Retry \(\d+s\)/);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "disk_full",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: req.mediaKey,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+
+    expect(previewError?.textContent).toContain("Not enough free disk space");
+    expect(previewPrimary?.disabled).toBe(false);
+    expect(previewPrimary?.textContent).toContain("Retry");
+    await act(async () => {
+      previewPrimary!.click();
+    });
+    await flushPromises();
+    expect(mockStartMediaDownload).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        localUrl: "tungstn-media-download://local/lightbox-photo",
+        mediaKey: req.mediaKey,
+        size: 1024,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+
+    expect(document.querySelector("[data-image-preview-progress='true']")).toBeNull();
+    expect(document.querySelector("[data-image-preview-error='true']")).toBeNull();
+    expect(previewPrimary?.textContent).toContain("Open");
+    const previewShowInFolder = document.querySelector<HTMLButtonElement>("[data-image-preview-show-in-folder='true']");
+    expect(previewShowInFolder).not.toBeNull();
+
+    await act(async () => {
+      previewPrimary!.click();
+    });
+    expect(mockOpenMediaDownload).toHaveBeenCalledWith(req.mediaKey);
+
+    await act(async () => {
+      previewShowInFolder!.click();
+    });
+    expect(mockShowMediaDownload).toHaveBeenCalledWith(req.mediaKey);
   });
 });
