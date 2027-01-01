@@ -26,13 +26,11 @@ describe("app-protocol", () => {
     distDir = path.join(rootDir, "dist");
     mkdirSync(path.join(distDir, "assets"), { recursive: true });
     mkdirSync(path.join(distDir, "chiptune3"), { recursive: true });
-    mkdirSync(path.join(distDir, "usercontent"), { recursive: true });
     writeFileSync(path.join(distDir, "index.html"), "<!doctype html><title>App</title>");
     writeFileSync(path.join(distDir, "login-shader.html"), "<!doctype html><canvas></canvas>");
     writeFileSync(path.join(distDir, "secret.txt"), "not-a-bundled-root-document");
     writeFileSync(path.join(distDir, "assets", "bundle.js"), "console.log('ok');");
     writeFileSync(path.join(distDir, "chiptune3", "worklet.js"), "// worklet");
-    writeFileSync(path.join(distDir, "usercontent", "index.html"), "<!doctype html>");
     writeFileSync(path.join(rootDir, "outside.txt"), "outside-dist");
   });
 
@@ -84,21 +82,18 @@ describe("app-protocol", () => {
     const workletResponse = await handler(new Request("tungstn-app://renderer/chiptune3/worklet.js", { headers: sameOriginHeaders }));
     expect(workletResponse.status).toBe(200);
     expect(workletResponse.headers.get("Referrer-Policy")).toBeNull();
-
-    const usercontentResponse = await handler(new Request("tungstn-app://renderer/usercontent/index.html", { headers: sameOriginHeaders }));
-    expect(usercontentResponse.status).toBe(200);
-    expect(usercontentResponse.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
-    expect(usercontentResponse.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'self'");
-    expect(usercontentResponse.headers.get("Referrer-Policy")).toBe("no-referrer");
   });
 
   it("rejects traversal, unlisted files, unexpected hosts/schemes/credentials, and non-GET/HEAD methods", async () => {
     const fetchFile = vi.fn();
+    mkdirSync(path.join(distDir, "usercontent"), { recursive: true });
+    writeFileSync(path.join(distDir, "usercontent", "index.html"), "<!doctype html>");
     const handler = rendererAssetHandler(distDir, fetchFile as unknown as typeof fetch);
     const sameOriginHeaders = { "Sec-Fetch-Site": "same-origin" };
 
     for (const request of [
       new Request("tungstn-app://renderer/secret.txt", { headers: sameOriginHeaders }),
+      new Request("tungstn-app://renderer/usercontent/index.html", { headers: sameOriginHeaders }),
       new Request("tungstn-app://renderer/../outside.txt", { headers: sameOriginHeaders }),
       new Request("tungstn-app://renderer/%2e%2e/outside.txt", { headers: sameOriginHeaders }),
       new Request("tungstn-app://renderer/assets/../secret.txt", { headers: sameOriginHeaders }),

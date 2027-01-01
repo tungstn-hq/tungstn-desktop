@@ -405,17 +405,20 @@ async function checkSoundboardAudioIpcAndCorsLockdown() {
   await sender.executeJavaScript(`new Promise((resolve, reject) => {
     const iframe = document.createElement("iframe");
     iframe.id = "smoke-soundboard-subframe";
+    iframe.name = "smoke-soundboard-subframe";
     iframe.setAttribute("sandbox", "allow-scripts");
-    iframe.src = new URL("usercontent/index.html", window.location.href).href;
+    iframe.src = new URL("login-shader.html", window.location.href).href;
     iframe.onload = () => resolve(true);
     iframe.onerror = () => reject(new Error("Failed to load sandboxed subframe"));
     document.body.appendChild(iframe);
   })`);
   try {
     const childFrame = sender.mainFrame.frames.find((frame) =>
-      frame.url.endsWith("/usercontent/index.html"),
+      frame.name === "smoke-soundboard-subframe" && frame.url.endsWith("/login-shader.html"),
+    ) ?? sender.mainFrame.frames.find((frame) =>
+      frame.url.endsWith("/login-shader.html"),
     );
-    assert.ok(childFrame, "Expected sandboxed usercontent subframe");
+    assert.ok(childFrame, "Expected sandboxed login-shader subframe");
     assert.equal(
       isTrustedIpcSender({
         sender,

@@ -16,7 +16,7 @@ const openExternal = vi.hoisted(() => vi.fn());
 vi.mock("electron", () => ({ shell: { openExternal } }));
 
 describe("application frame policy", () => {
-  it("permits the bundled login and download frames and restricts network frames and popups", () => {
+  it("permits the bundled login frame and restricts network frames and popups", () => {
     openExternal.mockReset();
     const mainFrame = { url: "http://localhost:5173/#/login" };
     const contents = Object.assign(new EventEmitter(), { mainFrame, setWindowOpenHandler: vi.fn() });
@@ -30,7 +30,6 @@ describe("application frame policy", () => {
     for (const url of [
       "http://localhost:5173/login-shader.html",
       "http://localhost:5173/login-shader.html#theme=dark&preset=tungstn",
-      "http://localhost:5173/usercontent/index.html#token",
       "https://www.youtube-nocookie.com/embed/marQriyYulo",
       "https://www.youtube-nocookie.com/embed/marQriyYulo?autoplay=1&rel=0&modestbranding=1&start=740",
       "https://player.vimeo.com/video/76979871?autoplay=1&dnt=1",
@@ -50,7 +49,6 @@ describe("application frame policy", () => {
     for (const bundledUrl of [
       "http://localhost:5173/login-shader.html",
       "http://localhost:5173/login-shader.html#theme=dark&preset=tungstn",
-      "http://localhost:5173/usercontent/index.html#token",
     ]) {
       expect(navigate(bundledUrl, "will-frame-navigate", thirdPartyEmbedSubframe, thirdPartyEmbedSubframe), bundledUrl).toBe(1);
       expect(navigate(bundledUrl, "will-frame-navigate", thirdPartyEmbedSubframe, mainFrame), bundledUrl).toBe(1);
@@ -73,6 +71,8 @@ describe("application frame policy", () => {
       expect(navigate("https://example.org/video", name)).toBe(1);
       expect(navigate("http://localhost:5173/other.html", name)).toBe(1);
       expect(navigate("http://localhost:5173/login-shader.html?theme=dark", name)).toBe(1);
+      expect(navigate("http://localhost:5173/usercontent/index.html", name)).toBe(1);
+      expect(navigate("http://localhost:5173/usercontent/index.html#token", name)).toBe(1);
       expect(navigate("https://www.youtube.com/embed/marQriyYulo", name)).toBe(1);
       expect(navigate("https://www.youtube-nocookie.com/watch?v=marQriyYulo", name)).toBe(1);
       expect(navigate("https://player.vimeo.com/video/76979871?autoplay=1", name)).toBe(1);
@@ -251,16 +251,18 @@ describe("application frame policy", () => {
     const nestedSubframe = { parent: directSubframe };
     expect(checkSessionRequest("devtools://devtools/bundled/inspector.html", "subFrame", directSubframe)).toEqual({ cancel: true });
     expect(checkSessionRequest("devtools://devtools/bundled/core/root.js", "xhr", directSubframe)).toEqual({ cancel: true });
-    // Fresh or bundled local subframes may load bundled documents, but a third-party embed
-    // subframe cannot navigate itself to login-shader.html or usercontent/index.html or mint a grant.
+    // Fresh or bundled local subframes may load login-shader.html, while removed
+    // usercontent/index.html and third-party embed self-navigations are blocked.
     expect(checkSessionRequest("http://localhost:5173/login-shader.html", "subFrame", blankSubframe)).toEqual({ cancel: false });
-    expect(checkSessionRequest("http://localhost:5173/usercontent/index.html", "subFrame", bundledSubframe)).toEqual({ cancel: false });
+    expect(checkSessionRequest("http://localhost:5173/login-shader.html#theme=light&preset=glacier", "subFrame", bundledSubframe)).toEqual({ cancel: false });
+    expect(checkSessionRequest("http://localhost:5173/usercontent/index.html", "subFrame", blankSubframe)).toEqual({ cancel: true });
+    expect(checkSessionRequest("http://localhost:5173/usercontent/index.html", "subFrame", bundledSubframe)).toEqual({ cancel: true });
     expect(checkSessionRequest("http://localhost:5173/login-shader.html", "subFrame", directSubframe)).toEqual({ cancel: true });
     expect(checkSessionRequest("http://localhost:5173/usercontent/index.html", "subFrame", directSubframe)).toEqual({ cancel: true });
     expect(
       isAllowedSessionFrameRequest(
         {
-          url: "tungstn-app://renderer/usercontent/index.html",
+          url: "tungstn-app://renderer/login-shader.html",
           resourceType: "subFrame",
           webContents: {
             id: 10,
@@ -313,7 +315,7 @@ describe("application frame policy", () => {
     expect(
       isAllowedSessionFrameRequest(
         {
-          url: "tungstn-app://renderer/usercontent/index.html",
+          url: "tungstn-app://renderer/login-shader.html",
           resourceType: "subFrame",
           webContents: prodContents,
           webContentsId: 11,
@@ -322,6 +324,25 @@ describe("application frame policy", () => {
         { isDev: false },
       ),
     ).toBe(true);
+    expect(
+      isAllowedSessionFrameRequest(
+        {
+          url: "tungstn-app://renderer/usercontent/index.html",
+          resourceType: "subFrame",
+          webContents: prodContents,
+          webContentsId: 11,
+          frame: prodBlankSubframe,
+        },
+        { isDev: false },
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedProtocolRequest(
+        new Request("tungstn-app://renderer/login-shader.html"),
+        { isDev: false },
+        { sameOriginOnly: true },
+      ),
+    ).toBe(false);
     expect(
       isTrustedProtocolRequest(
         new Request("tungstn-app://renderer/usercontent/index.html"),

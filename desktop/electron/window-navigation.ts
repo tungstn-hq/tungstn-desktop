@@ -316,9 +316,7 @@ function isBundledLocalSubframeUrl(raw: string, appDocument: string): boolean {
     const url = new URL(raw);
     if (url.username || url.password) return false;
     url.hash = "";
-    return ["login-shader.html", "usercontent/index.html"].some(
-      (file) => url.href === new URL(file, appDocument).href,
-    );
+    return url.href === new URL("login-shader.html", appDocument).href;
   } catch {
     return false;
   }

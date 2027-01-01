@@ -5,12 +5,11 @@ import { pathToFileURL } from "node:url";
 import { APP_HOST, APP_SCHEME, isTrustedProtocolRequest, type AppDocumentPolicy } from "./security";
 import { rendererCsp } from "./renderer-csp";
 
-const assetDirectories = new Set(["assets", "chiptune3", "usercontent"]);
+const assetDirectories = new Set(["assets", "chiptune3"]);
 const rootDocuments = new Set(["index.html", "login-shader.html"]);
 const documentCsps = new Map<string, string>([
   ["/index.html", rendererCsp],
   ["/login-shader.html", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"],
-  ["/usercontent/index.html", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"],
 ]);
 
 // Only URL paths present in the packaged renderer build can resolve to files.
