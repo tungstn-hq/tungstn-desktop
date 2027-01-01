@@ -5,7 +5,9 @@ import {
   FolderDown,
   FolderOpen,
   Loader2,
+  Play,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +18,7 @@ import {
   describeMediaDownloadAction,
   describeMediaDownloadError,
   describeMediaDownloadStatus,
+  describeResumeButtonLabel,
   describeRetryButtonLabel,
 } from "./media-download-ui";
 import type { MediaDownloadController } from "./use-media-download";
@@ -68,10 +71,12 @@ export function MediaDownloadErrorNotice({
     download.retryCountdownSeconds,
     t,
   );
-  const retryDisabled =
+  const actionDisabled =
     (download.retryCountdownSeconds ?? 0) > 0
     || download.isBusy
+    || download.isDiscardingPartial
     || download.unavailable;
+  const discardDisabled = download.isBusy || download.isDiscardingPartial;
 
   return (
     <div
@@ -79,18 +84,44 @@ export function MediaDownloadErrorNotice({
       data-media-download-error="true"
     >
       <span>{message}</span>
-      {download.downloadState === "failed" && (
+      {download.downloadState === "failed" && !download.isResumable && (
         <Button
           type="button"
           variant="ghost"
           size="inline"
           className="h-auto px-1 py-0 text-xs font-medium underline"
           data-media-download-retry="true"
-          disabled={retryDisabled}
+          disabled={actionDisabled}
           onClick={download.handleRetry}
         >
           {describeRetryButtonLabel(download.retryCountdownSeconds, t)}
         </Button>
+      )}
+      {download.downloadState === "failed" && download.isResumable && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="inline"
+            className="h-auto px-1 py-0 text-xs font-medium underline"
+            data-media-download-resume="true"
+            disabled={actionDisabled}
+            onClick={download.handleResume}
+          >
+            {describeResumeButtonLabel(download.retryCountdownSeconds, t)}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="inline"
+            className="h-auto px-1 py-0 text-xs font-medium text-muted-foreground underline hover:text-foreground"
+            data-media-download-discard="true"
+            disabled={discardDisabled}
+            onClick={download.handleDiscardPartial}
+          >
+            {t("downloads.actions.discardPartialShort", { defaultValue: "Discard partial" })}
+          </Button>
+        </>
       )}
     </div>
   );
@@ -101,6 +132,7 @@ export function MediaDownloadActions({
   buttonClassName,
   cancelDataAttributes,
   className,
+  discardDataAttributes,
   download,
   filename,
   folderDataAttributes,
@@ -112,6 +144,7 @@ export function MediaDownloadActions({
   buttonClassName?: string;
   cancelDataAttributes?: Record<string, string>;
   className?: string;
+  discardDataAttributes?: Record<string, string>;
   download: MediaDownloadController;
   filename?: string;
   folderDataAttributes?: Record<string, string>;
@@ -130,6 +163,8 @@ export function MediaDownloadActions({
     ActionIcon = Loader2;
   } else if (download.downloadStatus.downloaded) {
     ActionIcon = action.reveal ? FolderOpen : ExternalLink;
+  } else if (action.isResumable) {
+    ActionIcon = Play;
   } else if (action.isFailed) {
     ActionIcon = RotateCcw;
   }
@@ -139,11 +174,14 @@ export function MediaDownloadActions({
     : action.actionLabel;
   const primaryDisabled =
     download.isBusy
+    || download.isDiscardingPartial
     || download.unavailable
-    || (action.isFailed && retryBlocked);
+    || ((action.isFailed || action.isResumable) && retryBlocked);
   const cancelLabel = t("downloads.actions.cancel", { defaultValue: "Cancel download" });
+  const discardLabel = t("downloads.actions.discardPartial", { defaultValue: "Discard partial download" });
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
+  const showDiscard = action.isResumable && !download.unavailable;
 
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1", className)}>
@@ -156,7 +194,9 @@ export function MediaDownloadActions({
           size={size}
           onClick={(event) => {
             event.stopPropagation();
-            if (action.isFailed) {
+            if (action.isResumable) {
+              download.handleResume();
+            } else if (action.isFailed) {
               download.handleRetry();
             } else {
               download.handlePrimaryAction();
@@ -188,13 +228,31 @@ export function MediaDownloadActions({
           </MediaActionButton>
         </SimpleTooltip>
       )}
+      {showDiscard && (
+        <SimpleTooltip content={discardLabel}>
+          <MediaActionButton
+            aria-label={discardLabel}
+            className={buttonClassName}
+            data-media-download-discard="true"
+            disabled={download.isBusy || download.isDiscardingPartial}
+            size={size}
+            onClick={(event) => {
+              event.stopPropagation();
+              download.handleDiscardPartial();
+            }}
+            {...discardDataAttributes}
+          >
+            <Trash2 className={iconSizeClassName} aria-hidden="true" />
+          </MediaActionButton>
+        </SimpleTooltip>
+      )}
       {showSaveAs && !download.isDownloading && !download.unavailable && (
         <SimpleTooltip content={saveAsLabel}>
           <MediaActionButton
             aria-label={saveAsLabel}
             className={buttonClassName}
             data-media-save-as="true"
-            disabled={download.isBusy || retryBlocked}
+            disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
             size={size}
             onClick={(event) => {
               event.stopPropagation();

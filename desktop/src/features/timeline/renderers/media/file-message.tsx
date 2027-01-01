@@ -6,7 +6,9 @@ import {
   FolderOpen,
   Loader2,
   Paperclip,
+  Play,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -144,14 +146,25 @@ export function FileMessage({
     ActionIcon = Loader2;
   } else if (download.downloadStatus.downloaded) {
     ActionIcon = action.reveal ? FolderOpen : CheckCircle2;
+  } else if (action.isResumable) {
+    ActionIcon = Play;
   } else if (action.isFailed) {
     ActionIcon = RotateCcw;
   }
 
   const cancelLabel = t("downloads.actions.cancel", { defaultValue: "Cancel download" });
+  const discardLabel = t("downloads.actions.discardPartial", { defaultValue: "Discard partial download" });
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
-  const primaryDisabled = download.isBusy || (action.isFailed && retryBlocked);
+  const primaryDisabled =
+    download.isBusy
+    || download.isDiscardingPartial
+    || ((action.isFailed || action.isResumable) && retryBlocked);
+  const showPartialProgress =
+    !download.showProgress
+    && download.isResumable
+    && download.totalBytes !== null
+    && download.totalBytes > 0;
   const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   return (
@@ -164,7 +177,9 @@ export function FileMessage({
           className={FILE_PRIMARY_BUTTON_CLASS_NAME}
           disabled={primaryDisabled}
           onClick={() => {
-            if (action.isFailed) {
+            if (action.isResumable) {
+              download.handleResume();
+            } else if (action.isFailed) {
               download.handleRetry();
             } else {
               download.handlePrimaryAction();
@@ -191,6 +206,22 @@ export function FileMessage({
             className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/10"
             download={download}
           />
+          {showPartialProgress && (
+            <span
+              aria-label={t("downloads.progressLabel", { defaultValue: "Download progress" })}
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={download.progressPercent}
+              className="absolute inset-x-0 bottom-0 block h-0.5 overflow-hidden bg-primary/10"
+              data-file-download-partial-progress="true"
+              role="progressbar"
+            >
+              <span
+                className="block h-full origin-left bg-muted-foreground/45"
+                style={{ transform: `scaleX(${download.downloadProgress})` }}
+              />
+            </span>
+          )}
         </Button>
         {download.isDownloading && (
           <SimpleTooltip content={cancelLabel}>
@@ -208,6 +239,22 @@ export function FileMessage({
             </Button>
           </SimpleTooltip>
         )}
+        {download.isResumable && !download.isDownloading && (
+          <SimpleTooltip content={discardLabel}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="inline"
+              className={FILE_SECONDARY_BUTTON_CLASS_NAME}
+              aria-label={discardLabel}
+              data-media-download-discard="true"
+              disabled={download.isBusy || download.isDiscardingPartial}
+              onClick={download.handleDiscardPartial}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </SimpleTooltip>
+        )}
         {!download.isDownloading && (
           <SimpleTooltip content={saveAsLabel}>
             <Button
@@ -217,7 +264,7 @@ export function FileMessage({
               className={FILE_SECONDARY_BUTTON_CLASS_NAME}
               aria-label={saveAsLabel}
               data-media-save-as="true"
-              disabled={download.isBusy || retryBlocked}
+              disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
               onClick={download.handleSaveAs}
             >
               <FolderDown className="h-4 w-4" aria-hidden="true" />

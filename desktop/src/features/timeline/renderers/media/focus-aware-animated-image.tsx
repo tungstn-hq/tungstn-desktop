@@ -27,7 +27,9 @@ import {
   ImageIcon,
   Loader2,
   Minimize2,
+  Play,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -179,33 +181,40 @@ export function FocusAwareAnimatedImage({
   const retryBlocked = (download.retryCountdownSeconds ?? 0) > 0;
   const primaryDownloadDisabled =
     download.isBusy
+    || download.isDiscardingPartial
     || download.unavailable
-    || (downloadAction.isFailed && retryBlocked);
+    || ((downloadAction.isFailed || downloadAction.isResumable) && retryBlocked);
   const cancelLabel = t("downloads.actions.cancel", { defaultValue: "Cancel download" });
+  const discardLabel = t("downloads.actions.discardPartial", { defaultValue: "Discard partial download" });
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
   const openInBrowserLabel = t("timeline.media.actions.openInBrowser", { defaultValue: "Open in browser" });
+  const canDiscardPartial = download.isResumable && !download.isDownloading && !download.unavailable;
   let DownloadActionIcon = Download;
   if (download.isDownloading) {
     DownloadActionIcon = Loader2;
   } else if (download.downloadStatus.downloaded) {
     DownloadActionIcon = downloadAction.reveal ? FolderOpen : ExternalLink;
+  } else if (downloadAction.isResumable) {
+    DownloadActionIcon = Play;
   } else if (downloadAction.isFailed) {
     DownloadActionIcon = RotateCcw;
   }
   const handlePrimaryDownloadClick = () => {
-    if (downloadAction.isFailed) {
+    if (downloadAction.isResumable) {
+      download.handleResume();
+    } else if (downloadAction.isFailed) {
       download.handleRetry();
     } else {
       download.handlePrimaryAction();
     }
   };
   const showInlineDownloadActions = Boolean(download && !download.unavailable);
-  const inlineActionsVisible = hoverOrFocus || download.isDownloading;
+  const inlineActionsVisible = hoverOrFocus || download.isDownloading || download.isResumable;
   const imageInlineActionsClassName = inlineActionsVisible
     ? IMAGE_INLINE_ACTIONS_VISIBLE_CLASS_NAME
     : IMAGE_INLINE_ACTIONS_HIDDEN_CLASS_NAME;
-  const previewActionsClassName = download.showProgress || download.downloadFailed
+  const previewActionsClassName = download.showProgress || download.downloadFailed || download.isResumable
     ? IMAGE_PREVIEW_ACTIONS_VISIBLE_CLASS_NAME
     : IMAGE_PREVIEW_ACTIONS_HIDDEN_CLASS_NAME;
   let copyActionLabel: string = t("timeline.media.image.actions.copy", { defaultValue: "Copy image" });
@@ -360,6 +369,7 @@ export function FocusAwareAnimatedImage({
                 buttonClassName="text-foreground/85 hover:text-foreground"
                 actionDataAttributes={{ "data-image-inline-download-action": "true" }}
                 cancelDataAttributes={{ "data-image-inline-cancel-action": "true" }}
+                discardDataAttributes={{ "data-image-inline-discard-action": "true" }}
                 folderDataAttributes={{ "data-image-inline-show-in-folder": "true" }}
               />
             </div>
@@ -472,9 +482,19 @@ export function FocusAwareAnimatedImage({
               <span>{cancelLabel}</span>
             </ContextMenuItem>
           )}
+          {canDiscardPartial && (
+            <ContextMenuItem
+              disabled={download.isBusy || download.isDiscardingPartial}
+              onSelect={() => download.handleDiscardPartial()}
+              data-image-context-discard-action="true"
+            >
+              <Trash2 aria-hidden="true" />
+              <span>{discardLabel}</span>
+            </ContextMenuItem>
+          )}
           {!download.isDownloading && !download.unavailable && (
             <ContextMenuItem
-              disabled={download.isBusy || retryBlocked}
+              disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
               onSelect={() => download.handleSaveAs()}
               data-image-context-save-as-action="true"
             >
@@ -587,13 +607,27 @@ export function FocusAwareAnimatedImage({
                 {cancelLabel}
               </Button>
             )}
+            {canDiscardPartial && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
+                disabled={download.isBusy || download.isDiscardingPartial}
+                data-image-preview-discard-action="true"
+                onClick={download.handleDiscardPartial}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {discardLabel}
+              </Button>
+            )}
             {!download.isDownloading && !download.unavailable && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className={IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME}
-                disabled={download.isBusy || retryBlocked}
+                disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
                 data-image-preview-save-as-action="true"
                 onClick={download.handleSaveAs}
               >

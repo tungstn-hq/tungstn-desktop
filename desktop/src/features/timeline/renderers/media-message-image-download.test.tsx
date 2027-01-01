@@ -17,9 +17,11 @@ import {
   flushPromises,
   mockCancelMediaDownload,
   mockCopyMediaDownloadImage,
+  mockDiscardResumableMediaDownload,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
+  mockListResumableMediaDownloads,
   mockOpenMediaDownload,
   mockReadMediaDownload,
   mockRegisterEncryptedThumbnailSource,
@@ -35,9 +37,11 @@ import {
 } from "./media-message-test-harness";
 import { ImageMessage, resolveExternalHttpUrl } from "./media/image-message";
 import {
+  createMediaDownloadKey,
   fetchPlayableMediaBytes,
   maxBase64LengthForBytes,
   MediaDownloadReadError,
+  mediaDownloadIdentity,
 } from "./media/media-download-service";
 import { decodeDataImageUrl } from "./media/use-image-clipboard-copy";
 
@@ -1508,6 +1512,102 @@ describe("ImageMessage downloads and previews", () => {
     expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
       clientId: "client-1",
       mediaKey,
+    });
+  });
+
+  it("exposes Resume and Discard partial download across inline overlay, context menu, and lightbox", async () => {
+    const url = "mxc://example/resumable-image";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+    mockListResumableMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 512,
+        filename: "photo.png",
+        mediaKey: resolvedKey,
+        totalBytes: 2048,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url,
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    // Inline overlay stays visible without hover when resumable and exposes Resume + Discard.
+    const pill = container.querySelector<HTMLElement>("[data-image-inline-actions='true']");
+    expect(pill?.dataset.state).toBe("visible");
+    const inlineResume = container.querySelector<HTMLButtonElement>("[data-image-inline-download-action='true']");
+    const inlineDiscard = container.querySelector<HTMLButtonElement>("[data-image-inline-discard-action='true']");
+    expect(inlineResume?.getAttribute("aria-label")).toBe("Resume");
+    expect(inlineDiscard).not.toBeNull();
+
+    // Context menu exposes Resume and Discard partial download.
+    await openRenderedImageContextMenu(container);
+    const ctxResume = document.querySelector<HTMLElement>("[data-image-download-action='true']");
+    const ctxDiscard = document.querySelector<HTMLElement>("[data-image-context-discard-action='true']");
+    expect(ctxResume?.textContent).toContain("Resume");
+    expect(ctxDiscard?.textContent).toContain("Discard partial download");
+
+    await selectContextMenuItem("[data-image-download-action='true']");
+    await flushPromises();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      discardPartial: false,
+      forceRedownload: false,
+      mediaKey: resolvedKey,
+    }));
+
+    // Live recoverable failure keeps resumable controls available in lightbox too.
+    await act(async () => {
+      emitMediaDownloadFinished({
+        bytesReceived: 1024,
+        code: "network",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "photo.png",
+        mediaKey: resolvedKey,
+        resumable: true,
+        state: "failed",
+        totalBytes: 2048,
+      });
+      await Promise.resolve();
+    });
+
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View image"]');
+    await act(async () => {
+      viewButton!.click();
+    });
+    await flushPromises();
+
+    const previewResume = document.querySelector<HTMLButtonElement>("[data-image-preview-download-action='true']");
+    const previewDiscard = document.querySelector<HTMLButtonElement>("[data-image-preview-discard-action='true']");
+    expect(previewResume?.textContent).toContain("Resume");
+    expect(previewDiscard?.textContent).toContain("Discard partial download");
+
+    await act(async () => {
+      previewDiscard!.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockDiscardResumableMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-image-preview-discard-action='true']")).toBeNull();
+      expect(document.querySelector("[data-image-preview-download-action='true']")?.textContent).toContain("Download");
     });
   });
 });

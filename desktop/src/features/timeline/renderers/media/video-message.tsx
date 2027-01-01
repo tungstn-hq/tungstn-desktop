@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { useTranslation } from "react-i18next";
 import { usePreferredAudioOutput } from "./audio-output";
@@ -43,6 +44,7 @@ export function VideoMessage({
   previewMedia: boolean;
 }) {
   const { t } = useTranslation();
+  const [failedPlaybackUrl, setFailedPlaybackUrl] = useState<string | null>(null);
   const videoRef = usePreferredAudioOutput<HTMLVideoElement>();
   const filename = body.trim() || t("timeline.media.video.fallbackName", { defaultValue: "Video" });
   const download = useMediaDownload({ clientId, filename, size: size ?? null, sourceJson, url });
@@ -120,13 +122,14 @@ export function VideoMessage({
     );
   }
 
-  if (!effectiveUrl) {
+  if (!effectiveUrl || failedPlaybackUrl === effectiveUrl) {
     return (
       <FileMessage
         clientId={clientId}
         body={filename}
         url={url}
         sourceJson={sourceJson}
+        mimeType={mimeType}
         size={size ?? null}
         previewMedia={false}
       />
@@ -134,7 +137,7 @@ export function VideoMessage({
   }
 
   const box = getInitialMediaBox(width, height);
-  const overlayClassName = download.isDownloading
+  const overlayClassName = download.isDownloading || download.isResumable
     ? "pointer-events-auto absolute right-2 top-3 flex gap-1 opacity-100"
     : "pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
   const dragProps = getMediaDownloadDragProps({ clientId, download });
@@ -150,10 +153,14 @@ export function VideoMessage({
         height={box.h}
         className="block h-full w-full rounded-lg object-contain"
         preload="none"
+        onError={() => {
+          if (effectiveUrl) setFailedPlaybackUrl(effectiveUrl);
+        }}
       />
       <div className={overlayClassName}>
         <MediaDownloadActions
           download={download}
+          filename={filename}
           buttonClassName="bg-card text-card-foreground shadow-lg"
           actionDataAttributes={{ "data-video-download-action": "true" }}
           folderDataAttributes={{ "data-video-show-in-folder": "true" }}

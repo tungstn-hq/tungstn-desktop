@@ -135,6 +135,7 @@ export function CollapsedImageMessage({
                 size="icon-sm"
                 actionDataAttributes={{ "data-image-collapsed-download-action": "true" }}
                 cancelDataAttributes={{ "data-image-collapsed-cancel-action": "true" }}
+                discardDataAttributes={{ "data-image-collapsed-discard-action": "true" }}
                 folderDataAttributes={{ "data-image-collapsed-show-in-folder": "true" }}
               />
             )}

@@ -9,9 +9,11 @@ import {
   flushPromises,
   mockCancelMediaDownload,
   mockCopyMediaDownloadImage,
+  mockDiscardResumableMediaDownload,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
+  mockListResumableMediaDownloads,
   mockOpenMediaDownload,
   mockReadMediaDownload,
   mockRegisterEncryptedThumbnailSource,
@@ -28,6 +30,7 @@ import {
   buildStickerDownloadFilename,
   StickerMessage,
 } from "./media/sticker-message";
+import { createMediaDownloadKey, mediaDownloadIdentity } from "./media/media-download-service";
 
 async function openRenderedStickerContextMenu(container: HTMLElement): Promise<HTMLElement> {
   const trigger = container.querySelector<HTMLElement>("[data-timeline-sticker='true']");
@@ -822,5 +825,85 @@ describe("StickerMessage E2EE, downloads, clipboard copy, and context menu", () 
       clientId: "client-1",
       mediaKey,
     });
+  });
+
+  it("supports Resume and Discard partial download in the sticker context menu", async () => {
+    const url = "mxc://example/resumable-sticker";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+    mockListResumableMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 512,
+        filename: "wave sticker.webp",
+        mediaKey: resolvedKey,
+        totalBytes: 2048,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      root.render(
+        createElement(StickerMessage, {
+          clientId: "client-1",
+          body: "wave sticker",
+          url,
+          mimeType: "image/webp",
+          size: 2048,
+          previewMedia: true,
+          autoplayGifs: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    // Context menu shows Resume + Discard partial download for hydrated partial.
+    await openRenderedStickerContextMenu(container);
+    const resumeItem = document.querySelector<HTMLElement>("[data-sticker-download-action='true']");
+    const discardItem = document.querySelector<HTMLElement>("[data-sticker-context-discard-action='true']");
+    expect(resumeItem?.textContent).toContain("Resume");
+    expect(discardItem?.textContent).toContain("Discard partial download");
+
+    await selectContextMenuItem("[data-sticker-download-action='true']");
+    await flushPromises();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      discardPartial: false,
+      forceRedownload: false,
+      mediaKey: resolvedKey,
+    }));
+
+    // Live recoverable failure keeps Resume + Discard available in context menu and error notice.
+    await act(async () => {
+      emitMediaDownloadFinished({
+        bytesReceived: 1024,
+        code: "network",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "wave sticker.webp",
+        mediaKey: resolvedKey,
+        resumable: true,
+        state: "failed",
+        totalBytes: 2048,
+      });
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector("[data-media-download-resume='true']")).not.toBeNull();
+    expect(container.querySelector("[data-media-download-discard='true']")).not.toBeNull();
+
+    await openRenderedStickerContextMenu(container);
+    await selectContextMenuItem("[data-sticker-context-discard-action='true']");
+    await flushPromises();
+
+    expect(mockDiscardResumableMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-media-download-error='true']")).toBeNull();
+    });
+
+    await openRenderedStickerContextMenu(container);
+    expect(document.querySelector("[data-sticker-context-discard-action='true']")).toBeNull();
+    expect(document.querySelector("[data-sticker-download-action='true']")?.textContent).toContain("Download");
   });
 });

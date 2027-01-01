@@ -284,7 +284,11 @@
   "downloads": {
     "actions": {
       "cancel": "Cancelar download",
+      "discardPartial": "Descartar download parcial",
+      "discardPartialShort": "Descartar parcial",
       "downloading": "Baixando",
+      "resume": "Retomar",
+      "resumeWait": "Retomar ({{seconds}}s)",
       "retryWait": "Tentar novamente ({{seconds}}s)",
       "saveAs": "Salvar como…",
       "showInFolder": "Mostrar na pasta"
@@ -318,6 +322,9 @@
       "downloadingBytes": "Baixando ({{received}})…",
       "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
       "failed": "Falha no download",
+      "paused": "Pausado",
+      "pausedBytes": "Pausado · {{received}}",
+      "pausedProgress": "Pausado · {{received}} / {{total}} ({{percent}}%)",
       "queued": "Na fila…",
       "ready": "Pronto para baixar",
       "saving": "Salvando…",

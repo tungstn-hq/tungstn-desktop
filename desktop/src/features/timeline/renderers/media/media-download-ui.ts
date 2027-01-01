@@ -104,6 +104,24 @@ export function describeMediaDownloadStatus(
   download: MediaDownloadController,
   t: TFunction,
 ): string {
+  if (!download.isDownloading && !download.downloadStatus.downloaded && download.isResumable) {
+    if (download.totalBytes !== null && download.totalBytes > 0) {
+      return t("downloads.status.pausedProgress", {
+        defaultValue: "Paused · {{received}} / {{total}} ({{percent}}%)",
+        percent: download.progressPercent,
+        received: formatTransferSize(download.bytesReceived),
+        total: formatTransferSize(download.totalBytes),
+      });
+    }
+    if (download.bytesReceived > 0) {
+      return t("downloads.status.pausedBytes", {
+        defaultValue: "Paused · {{received}}",
+        received: formatTransferSize(download.bytesReceived),
+      });
+    }
+    return t("downloads.status.paused", { defaultValue: "Paused" });
+  }
+
   switch (download.downloadState) {
     case "starting":
     case "queued":
@@ -161,6 +179,7 @@ export function describeMediaDownloadAction(
   actionLabel: string;
   canCancel: boolean;
   isFailed: boolean;
+  isResumable: boolean;
   reveal: boolean;
   showInFolder: boolean;
 } {
@@ -172,6 +191,7 @@ export function describeMediaDownloadAction(
       actionLabel: t("downloads.actions.downloading", { defaultValue: "Downloading" }),
       canCancel: Boolean(download.downloadId) && !download.isCancelling,
       isFailed: false,
+      isResumable: false,
       reveal: false,
       showInFolder: false,
     };
@@ -184,8 +204,20 @@ export function describeMediaDownloadAction(
         : t("common.actions.open", { defaultValue: "Open" }),
       canCancel: false,
       isFailed: false,
+      isResumable: false,
       reveal,
       showInFolder: !reveal,
+    };
+  }
+
+  if (download.isResumable) {
+    return {
+      actionLabel: describeResumeButtonLabel(download.retryCountdownSeconds, t),
+      canCancel: false,
+      isFailed: download.downloadState === "failed",
+      isResumable: true,
+      reveal: false,
+      showInFolder: false,
     };
   }
 
@@ -194,6 +226,7 @@ export function describeMediaDownloadAction(
       actionLabel: describeRetryButtonLabel(download.retryCountdownSeconds, t),
       canCancel: false,
       isFailed: true,
+      isResumable: false,
       reveal: false,
       showInFolder: false,
     };
@@ -203,9 +236,23 @@ export function describeMediaDownloadAction(
     actionLabel: t("common.actions.download", { defaultValue: "Download" }),
     canCancel: false,
     isFailed: false,
+    isResumable: false,
     reveal: false,
     showInFolder: false,
   };
+}
+
+export function describeResumeButtonLabel(
+  retryCountdownSeconds: number | null,
+  t: TFunction,
+): string {
+  if (retryCountdownSeconds !== null && retryCountdownSeconds > 0) {
+    return t("downloads.actions.resumeWait", {
+      defaultValue: "Resume ({{seconds}}s)",
+      seconds: retryCountdownSeconds,
+    });
+  }
+  return t("downloads.actions.resume", { defaultValue: "Resume" });
 }
 
 export function describeRetryButtonLabel(

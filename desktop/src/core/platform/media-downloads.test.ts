@@ -6,10 +6,12 @@ import {
   canStartMediaDownloadDrag,
   cancelMediaDownload,
   copyMediaDownloadImage,
+  discardResumableMediaDownload,
   emptyMediaDownloadStatus,
   getMediaDownloadStatus,
   isMediaDownloadMissingError,
   listActiveMediaDownloads,
+  listResumableMediaDownloads,
   MediaDownloadMissingError,
   onMediaDownloadFinished,
   onMediaDownloadProgress,
@@ -59,6 +61,15 @@ describe("media download platform service", () => {
     await expect(
       listActiveMediaDownloads({ clientId: "client-1" }),
     ).resolves.toEqual([]);
+    await expect(
+      listResumableMediaDownloads({ clientId: "client-1" }),
+    ).resolves.toEqual([]);
+    await expect(
+      discardResumableMediaDownload({
+        clientId: "client-1",
+        mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+      }),
+    ).resolves.toEqual({ ok: false });
     expect(canCopyMediaDownloadImage()).toBe(false);
     expect(canStartMediaDownloadDrag()).toBe(false);
     expect(
@@ -99,6 +110,17 @@ describe("media download platform service", () => {
         totalBytes: 1024,
       },
     ]);
+    const resumableItems = [
+      {
+        bytesReceived: 256,
+        filename: "video.mp4",
+        mediaKey: "client-1~sha256:" + "b".repeat(64),
+        totalBytes: 1024,
+        updatedAtMs: 123456,
+      },
+    ];
+    const listResumable = vi.fn().mockResolvedValue(resumableItems);
+    const discardResumable = vi.fn().mockResolvedValue({ ok: true });
     const getStatus = vi.fn().mockResolvedValue(status);
     const open = vi.fn().mockResolvedValue({ ok: true });
     const show = vi.fn().mockResolvedValue({ ok: true });
@@ -112,8 +134,10 @@ describe("media download platform service", () => {
     const electronApi = {
       cancelMediaDownload: cancel,
       copyMediaDownloadImage: copyImage,
+      discardResumableMediaDownload: discardResumable,
       getMediaDownloadStatus: getStatus,
       listActiveMediaDownloads: listActive,
+      listResumableMediaDownloads: listResumable,
       openMediaDownload: open,
       readMediaDownload: read,
       showMediaDownload: show,
@@ -130,6 +154,7 @@ describe("media download platform service", () => {
     await expect(
       startMediaDownload({
         clientId: "client-1",
+        discardPartial: true,
         filename: "video.mp4",
         mediaKey: "client-1~sha256:" + "a".repeat(64),
         url: "mxc://example.org/video",
@@ -138,11 +163,35 @@ describe("media download platform service", () => {
       downloadId: "11111111-1111-4111-8111-111111111111",
       state: "queued",
     });
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({
+      discardPartial: true,
+    }));
     await expect(
       cancelMediaDownload({ clientId: "client-1", downloadId: "11111111-1111-4111-8111-111111111111" }),
     ).resolves.toEqual({ ok: true });
     await expect(listActiveMediaDownloads({ clientId: "client-1" })).resolves.toHaveLength(1);
+    await expect(listResumableMediaDownloads({ clientId: "client-1" })).resolves.toEqual(resumableItems);
+    expect(listResumable).toHaveBeenCalledWith({ clientId: "client-1" });
+    await expect(
+      discardResumableMediaDownload({
+        clientId: "client-1",
+        mediaKey: "client-1~sha256:" + "b".repeat(64),
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(discardResumable).toHaveBeenCalledWith({
+      clientId: "client-1",
+      mediaKey: "client-1~sha256:" + "b".repeat(64),
+    });
     await expect(getMediaDownloadStatus("media-1")).resolves.toEqual(status);
+    expect(getStatus).toHaveBeenLastCalledWith("media-1");
+    await expect(getMediaDownloadStatus("media-1", null)).resolves.toEqual(status);
+    expect(getStatus).toHaveBeenLastCalledWith("media-1");
+    await expect(getMediaDownloadStatus("media-1", "")).resolves.toEqual(status);
+    expect(getStatus).toHaveBeenLastCalledWith("media-1");
+    await expect(getMediaDownloadStatus("media-1", "media-1")).resolves.toEqual(status);
+    expect(getStatus).toHaveBeenLastCalledWith("media-1");
+    await expect(getMediaDownloadStatus("media-1", "legacy-media-1")).resolves.toEqual(status);
+    expect(getStatus).toHaveBeenLastCalledWith("media-1", "legacy-media-1");
     await expect(openMediaDownload("media-1")).resolves.toEqual({ ok: true });
     await expect(showMediaDownload("media-1")).resolves.toEqual({ ok: true });
     await expect(readMediaDownload("media-1")).resolves.toMatchObject({

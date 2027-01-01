@@ -284,7 +284,11 @@
   "downloads": {
     "actions": {
       "cancel": "取消下载",
+      "discardPartial": "丢弃部分下载",
+      "discardPartialShort": "丢弃部分数据",
       "downloading": "下载中",
+      "resume": "继续",
+      "resumeWait": "继续（{{seconds}}秒）",
       "retryWait": "重试（{{seconds}}秒）",
       "saveAs": "另存为…",
       "showInFolder": "在文件夹中显示"
@@ -318,6 +322,9 @@
       "downloadingBytes": "正在下载（{{received}}）…",
       "downloadingProgress": "{{received}} / {{total}}（{{percent}}%）",
       "failed": "下载失败",
+      "paused": "已暂停",
+      "pausedBytes": "已暂停 · {{received}}",
+      "pausedProgress": "已暂停 · {{received}} / {{total}}（{{percent}}%）",
       "queued": "排队中…",
       "ready": "可下载",
       "saving": "正在保存…",

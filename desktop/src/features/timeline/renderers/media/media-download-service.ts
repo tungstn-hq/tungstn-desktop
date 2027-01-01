@@ -162,6 +162,20 @@ export async function createMediaDownloadKey(clientId: string, input: string): P
 }
 
 export function mediaDownloadIdentity({
+  sourceJson,
+  url,
+}: {
+  filename?: string;
+  size?: number | null;
+  sourceJson?: string | null;
+  url: string;
+}): string {
+  return JSON.stringify({
+    source: sourceJson ? { encrypted: sourceJson } : { url },
+  });
+}
+
+export function legacyMediaDownloadIdentity({
   filename,
   size,
   sourceJson,

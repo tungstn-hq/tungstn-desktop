@@ -284,7 +284,11 @@
   "downloads": {
     "actions": {
       "cancel": "Download annuleren",
+      "discardPartial": "Gedeeltelijke download verwijderen",
+      "discardPartialShort": "Deel verwijderen",
       "downloading": "Downloaden",
+      "resume": "Hervatten",
+      "resumeWait": "Hervatten ({{seconds}}s)",
       "retryWait": "Opnieuw proberen ({{seconds}}s)",
       "saveAs": "Opslaan als…",
       "showInFolder": "Tonen in map"
@@ -318,6 +322,9 @@
       "downloadingBytes": "Downloaden ({{received}})...",
       "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
       "failed": "Download mislukt",
+      "paused": "Gepauzeerd",
+      "pausedBytes": "Gepauzeerd · {{received}}",
+      "pausedProgress": "Gepauzeerd · {{received}} / {{total}} ({{percent}}%)",
       "queued": "In wachtrij...",
       "ready": "Klaar om te downloaden",
       "saving": "Opslaan...",

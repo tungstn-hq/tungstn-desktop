@@ -12,8 +12,10 @@ import {
   flushPromises,
   installMediaRendererElectronApi,
   installObjectUrlMock,
+  mockDiscardResumableMediaDownload,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
+  mockListResumableMediaDownloads,
   mockOpenMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
@@ -24,6 +26,7 @@ import {
   type ObjectUrlMockState,
 } from "./media-message-test-harness";
 import { VideoMessage } from "./media/video-message";
+import { createMediaDownloadKey, mediaDownloadIdentity } from "./media/media-download-service";
 
 describe("VideoMessage", () => {
   let testRoot: MediaRendererTestRoot;
@@ -328,6 +331,132 @@ describe("VideoMessage", () => {
     expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
       clientId: "client-1",
       mediaKey,
+    });
+  });
+
+  it("falls back to FileMessage when <video> errors (e.g. 501 without Range) and recovers automatically once downloaded", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "oversized.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/oversized-video",
+          mimeType: "video/mp4",
+          size: 52_428_800,
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const video = await vi.waitFor(() => {
+      const element = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(video.getAttribute("src")).toContain("tungstn-media-playback:");
+
+    // Simulate 501 playback failure on <video>.
+    await act(async () => {
+      video.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(testRoot.container.querySelector("video")).toBeNull();
+      expect(testRoot.container.textContent).toContain("oversized.mp4");
+      expect(testRoot.container.textContent).toContain("50.0 MB");
+      expect(testRoot.container.textContent).toContain("Download");
+    });
+
+    // Download via the fallback FileMessage card.
+    const downloadButton = testRoot.container.querySelector<HTMLButtonElement>("button");
+    await vi.waitFor(() => expect(downloadButton?.disabled).toBe(false));
+    await act(async () => {
+      downloadButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+    expect(req).toBeDefined();
+
+    // Once download completes with localUrl, VideoMessage automatically recovers the <video> player.
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "oversized.mp4",
+        localUrl: "tungstn-media-download://local/oversized",
+        mediaKey: req.mediaKey,
+        size: 52_428_800,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      const recoveredVideo = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(recoveredVideo).not.toBeNull();
+      expect(recoveredVideo?.getAttribute("src")).toBe("tungstn-media-download://local/oversized");
+    });
+  });
+
+  it("keeps video overlay visible and exposes Resume and Discard for hydrated resumable partials", async () => {
+    const url = "mxc://example.org/resumable-video";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+    mockListResumableMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 1024,
+        filename: "clip.mp4",
+        mediaKey: resolvedKey,
+        totalBytes: 4096,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url,
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const resumeBtn = await vi.waitFor(() => {
+      const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']");
+      expect(btn?.getAttribute("aria-label")).toBe("Resume");
+      return btn!;
+    });
+    const discardBtn = testRoot.container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']");
+    expect(discardBtn).not.toBeNull();
+    expect(resumeBtn.closest("div")?.className).toContain("opacity-100");
+
+    await act(async () => {
+      discardBtn?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockDiscardResumableMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
+    await vi.waitFor(() => {
+      expect(testRoot.container.querySelector("[data-media-download-discard='true']")).toBeNull();
+      expect(
+        testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']")?.getAttribute("aria-label"),
+      ).toBe("Download");
     });
   });
 });

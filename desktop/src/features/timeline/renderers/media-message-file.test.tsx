@@ -11,10 +11,12 @@ import {
   flushPromises,
   installMediaRendererElectronApi,
   mockCancelMediaDownload,
+  mockDiscardResumableMediaDownload,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockListActiveMediaDownloads,
+  mockListResumableMediaDownloads,
   mockOpenMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
@@ -26,6 +28,7 @@ import { FileMessage } from "./media/file-message";
 import { getMediaDownloadDragProps } from "./media/media-download-drag";
 import {
   createMediaDownloadKey,
+  legacyMediaDownloadIdentity,
   mediaDownloadIdentity,
 } from "./media/media-download-service";
 import type { MediaDownloadController } from "./media/use-media-download";
@@ -522,5 +525,238 @@ describe("FileMessage", () => {
       clientId: "client-2",
       download: baseDownload,
     })).toEqual({});
+  });
+
+  it("normalizes media identity across differing filenames/sizes and passes legacyMediaKey to getMediaDownloadStatus", async () => {
+    const url = "mxc://example/shared-archive";
+    const expectedCanonical = await createMediaDownloadKey(
+      "client-1",
+      mediaDownloadIdentity({ url }),
+    );
+    const expectedLegacyA = await createMediaDownloadKey(
+      "client-1",
+      legacyMediaDownloadIdentity({ filename: "first-name.bin", size: 1024, url }),
+    );
+    const expectedLegacyB = await createMediaDownloadKey(
+      "client-1",
+      legacyMediaDownloadIdentity({ filename: "second-name.bin", size: 2048, url }),
+    );
+    expect(expectedCanonical).not.toBe(expectedLegacyA);
+    expect(expectedLegacyA).not.toBe(expectedLegacyB);
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "first-name.bin",
+          url,
+          size: 1024,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(mockGetMediaDownloadStatus).toHaveBeenCalledWith(expectedCanonical, expectedLegacyA);
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "second-name.bin",
+          url,
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(mockGetMediaDownloadStatus).toHaveBeenLastCalledWith(expectedCanonical, expectedLegacyB);
+    });
+  });
+
+  it("hydrates resumable partials on mount without an error banner and supports Resume and Discard", async () => {
+    const url = "mxc://example/resumable-hydrated";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+    mockListResumableMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 2048,
+        filename: "backup.tar.gz",
+        mediaKey: resolvedKey,
+        totalBytes: 4096,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "backup.tar.gz",
+          url,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Paused · 2.0 KB / 4.0 KB (50%)");
+      expect(container.querySelector("button")?.textContent).toContain("Resume");
+    });
+
+    expect(container.querySelector("[data-media-download-error='true']")).toBeNull();
+    const partialProgress = container.querySelector<HTMLElement>("[data-file-download-partial-progress='true']");
+    expect(partialProgress?.getAttribute("aria-valuenow")).toBe("50");
+    expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+
+    // Clicking primary Resume calls startMediaDownload with discardPartial: false, forceRedownload: false.
+    const primary = container.querySelector<HTMLButtonElement>("button");
+    mockStartMediaDownload.mockResolvedValueOnce({
+      code: "too_many_concurrent_downloads",
+      message: "Too many downloads.",
+      state: "failed",
+    });
+    await act(async () => {
+      primary?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      discardPartial: false,
+      forceRedownload: false,
+      mediaKey: resolvedKey,
+    }));
+
+    // Synchronous failure preserves resumable partial bytes and exposes error + Resume + Discard.
+    expect(container.textContent).toContain("Paused · 2.0 KB / 4.0 KB (50%)");
+    expect(container.textContent).toContain("Too many downloads are already running.");
+    expect(container.querySelector("[data-media-download-resume='true']")).not.toBeNull();
+    const discardBtn = container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']");
+    expect(discardBtn).not.toBeNull();
+
+    await act(async () => {
+      discardBtn?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockDiscardResumableMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Ready to download");
+      expect(container.querySelector("button")?.textContent).toContain("Download");
+      expect(container.querySelector("[data-file-download-partial-progress='true']")).toBeNull();
+      expect(container.querySelector("[data-media-download-error='true']")).toBeNull();
+    });
+  });
+
+  it("preserves partial progress on live recoverable failure and resets EMA speed/ETA cleanly on 200 OK restart", async () => {
+    let now = 1_000_000;
+    const dateNowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(FileMessage, {
+            clientId: "client-1",
+            body: "iso.img",
+            url: "mxc://example/restartable-iso",
+            size: 10_000,
+            previewMedia: true,
+          }),
+        );
+      });
+
+      const button = container.querySelector<HTMLButtonElement>("button");
+      await vi.waitFor(() => expect(button?.disabled).toBe(false));
+      await act(async () => {
+        button?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+
+      // Live recoverable failure keeps bytesReceived/totalBytes and shows Resume + Discard.
+      await act(async () => {
+        emitMediaDownloadFinished({
+          bytesReceived: 5_000,
+          code: "network",
+          downloadId: "11111111-1111-4111-8111-111111111111",
+          filename: "iso.img",
+          mediaKey: req.mediaKey,
+          resumable: true,
+          state: "failed",
+          totalBytes: 10_000,
+        });
+        await Promise.resolve();
+      });
+
+      expect(container.textContent).toContain("Paused · 4.9 KB / 9.8 KB (50%)");
+      expect(container.querySelector("[data-file-download-partial-progress='true']")?.getAttribute("aria-valuenow")).toBe("50");
+      const noticeResume = container.querySelector<HTMLButtonElement>("[data-media-download-resume='true']");
+      expect(noticeResume?.textContent).toBe("Resume");
+
+      // Resume -> server ignores Range and sends 200 OK, dropping bytes from 5000 -> 1000 -> 3000.
+      await act(async () => {
+        noticeResume?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      await act(async () => {
+        emitMediaDownloadProgress({
+          bytesReceived: 5_000,
+          downloadId: "11111111-1111-4111-8111-111111111111",
+          mediaKey: req.mediaKey,
+          phase: "downloading",
+          totalBytes: 10_000,
+        });
+        await Promise.resolve();
+      });
+
+      // 200 OK byte reset drops bytesReceived below lastProgressBytes (5000 -> 1000).
+      now += 500;
+      await act(async () => {
+        emitMediaDownloadProgress({
+          bytesReceived: 1_000,
+          downloadId: "11111111-1111-4111-8111-111111111111",
+          mediaKey: req.mediaKey,
+          phase: "downloading",
+          totalBytes: 10_000,
+        });
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("10%");
+      expect(container.textContent).not.toContain("/s");
+
+      // Subsequent progress after reset (1000 -> 3000 over 1s = 2000 B/s) immediately computes speed & ETA.
+      now += 1_000;
+      await act(async () => {
+        emitMediaDownloadProgress({
+          bytesReceived: 3_000,
+          downloadId: "11111111-1111-4111-8111-111111111111",
+          mediaKey: req.mediaKey,
+          phase: "downloading",
+          totalBytes: 10_000,
+        });
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("30%");
+      expect(container.textContent).toContain("2.0 KB/s");
+      expect(container.textContent).toContain("4s");
+    } finally {
+      dateNowSpy.mockRestore();
+    }
   });
 });

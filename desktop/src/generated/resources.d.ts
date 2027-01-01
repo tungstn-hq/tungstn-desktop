@@ -286,7 +286,11 @@ export default interface Resources {
     "downloads": {
       "actions": {
         "cancel": "Cancel download",
+        "discardPartial": "Discard partial download",
+        "discardPartialShort": "Discard partial",
         "downloading": "Downloading",
+        "resume": "Resume",
+        "resumeWait": "Resume ({{seconds}}s)",
         "retryWait": "Retry ({{seconds}}s)",
         "saveAs": "Save as…",
         "showInFolder": "Show in folder"
@@ -320,6 +324,9 @@ export default interface Resources {
         "downloadingBytes": "Downloading ({{received}})...",
         "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
         "failed": "Download failed",
+        "paused": "Paused",
+        "pausedBytes": "Paused · {{received}}",
+        "pausedProgress": "Paused · {{received}} / {{total}} ({{percent}}%)",
         "queued": "Queued...",
         "ready": "Ready to download",
         "saving": "Saving...",

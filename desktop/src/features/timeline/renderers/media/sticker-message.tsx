@@ -8,7 +8,9 @@ import {
   FolderDown,
   FolderOpen,
   Loader2,
+  Play,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -399,23 +401,30 @@ export function StickerMessage({
   const retryBlocked = (download.retryCountdownSeconds ?? 0) > 0;
   const primaryDownloadDisabled =
     download.isBusy
+    || download.isDiscardingPartial
     || download.unavailable
-    || (downloadAction.isFailed && retryBlocked);
+    || ((downloadAction.isFailed || downloadAction.isResumable) && retryBlocked);
   const cancelLabel = t("downloads.actions.cancel", { defaultValue: "Cancel download" });
+  const discardLabel = t("downloads.actions.discardPartial", { defaultValue: "Discard partial download" });
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
+  const canDiscardPartial = download.isResumable && !download.isDownloading && !download.unavailable;
 
   let DownloadActionIcon = Download;
   if (download.isDownloading) {
     DownloadActionIcon = Loader2;
   } else if (download.downloadStatus.downloaded) {
     DownloadActionIcon = downloadAction.reveal ? FolderOpen : ExternalLink;
+  } else if (downloadAction.isResumable) {
+    DownloadActionIcon = Play;
   } else if (downloadAction.isFailed) {
     DownloadActionIcon = RotateCcw;
   }
 
   const handlePrimaryDownloadClick = () => {
-    if (downloadAction.isFailed) {
+    if (downloadAction.isResumable) {
+      download.handleResume();
+    } else if (downloadAction.isFailed) {
       download.handleRetry();
     } else {
       download.handlePrimaryAction();
@@ -569,9 +578,19 @@ export function StickerMessage({
               <span>{cancelLabel}</span>
             </ContextMenuItem>
           )}
+          {canDiscardPartial && (
+            <ContextMenuItem
+              disabled={download.isBusy || download.isDiscardingPartial}
+              onSelect={() => download.handleDiscardPartial()}
+              data-sticker-context-discard-action="true"
+            >
+              <Trash2 aria-hidden="true" />
+              <span>{discardLabel}</span>
+            </ContextMenuItem>
+          )}
           {!download.isDownloading && !download.unavailable && (
             <ContextMenuItem
-              disabled={download.isBusy || retryBlocked}
+              disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
               onSelect={() => download.handleSaveAs()}
               data-sticker-context-save-as-action="true"
             >

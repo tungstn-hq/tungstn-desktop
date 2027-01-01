@@ -2,6 +2,7 @@ import type {
   ActiveMediaDownloadInfo,
   ClipboardImageResult,
   MediaDownloadCancelResult,
+  MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
   MediaDownloadOpenResult,
@@ -11,6 +12,7 @@ import type {
   MediaDownloadStartOptions,
   MediaDownloadStartResult,
   MediaDownloadStatus,
+  ResumableMediaDownloadInfo,
 } from "../../../electron/preload-api";
 import { normalizeElectronClipboardImageError } from "./clipboard-image-error";
 import { getElectronApi, missingPlatformApiResult } from "./electron-api";
@@ -24,6 +26,7 @@ export type {
   ActiveMediaDownloadInfo,
   ClipboardImageResult,
   MediaDownloadCancelResult,
+  MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
   MediaDownloadOpenResult,
@@ -33,6 +36,7 @@ export type {
   MediaDownloadStartOptions,
   MediaDownloadStartResult,
   MediaDownloadStatus,
+  ResumableMediaDownloadInfo,
 };
 
 const noopUnlisten = () => {};
@@ -101,11 +105,31 @@ export async function listActiveMediaDownloads(options: {
   return getElectronApi()?.listActiveMediaDownloads?.(options) ?? [];
 }
 
+export async function listResumableMediaDownloads(options: {
+  clientId: string;
+}): Promise<ResumableMediaDownloadInfo[]> {
+  return getElectronApi()?.listResumableMediaDownloads?.(options) ?? [];
+}
+
+export async function discardResumableMediaDownload(options: {
+  clientId: string;
+  mediaKey: string;
+}): Promise<MediaDownloadDiscardResult> {
+  return getElectronApi()?.discardResumableMediaDownload?.(options) ?? { ok: false };
+}
+
 export async function getMediaDownloadStatus(
   mediaKey: string,
+  legacyMediaKey?: string | null,
 ): Promise<MediaDownloadStatus> {
-  return getElectronApi()?.getMediaDownloadStatus?.(mediaKey)
-    ?? emptyMediaDownloadStatus();
+  const api = getElectronApi();
+  if (!api?.getMediaDownloadStatus) {
+    return emptyMediaDownloadStatus();
+  }
+  if (typeof legacyMediaKey === "string" && legacyMediaKey.length > 0 && legacyMediaKey !== mediaKey) {
+    return api.getMediaDownloadStatus(mediaKey, legacyMediaKey);
+  }
+  return api.getMediaDownloadStatus(mediaKey);
 }
 
 export async function openMediaDownload(

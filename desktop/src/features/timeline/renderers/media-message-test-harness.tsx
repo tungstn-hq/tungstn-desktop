@@ -14,6 +14,8 @@ export const mockRegisterEncryptedThumbnailSource = vi.fn();
 export const mockStartMediaDownload = vi.fn();
 export const mockCancelMediaDownload = vi.fn();
 export const mockListActiveMediaDownloads = vi.fn();
+export const mockListResumableMediaDownloads = vi.fn();
+export const mockDiscardResumableMediaDownload = vi.fn();
 export const mockGetMediaDownloadStatus = vi.fn();
 export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
@@ -87,6 +89,10 @@ export function resetMediaRendererMocks(): void {
   mockCancelMediaDownload.mockResolvedValue({ ok: true });
   mockListActiveMediaDownloads.mockReset();
   mockListActiveMediaDownloads.mockResolvedValue([]);
+  mockListResumableMediaDownloads.mockReset();
+  mockListResumableMediaDownloads.mockResolvedValue([]);
+  mockDiscardResumableMediaDownload.mockReset();
+  mockDiscardResumableMediaDownload.mockResolvedValue({ ok: true });
   mockGetMediaDownloadStatus.mockReset();
   mockGetMediaDownloadStatus.mockResolvedValue({
     downloaded: false,
@@ -116,8 +122,10 @@ export function installMediaRendererElectronApi(): void {
     value: {
       cancelMediaDownload: mockCancelMediaDownload,
       copyMediaDownloadImage: mockCopyMediaDownloadImage,
+      discardResumableMediaDownload: mockDiscardResumableMediaDownload,
       getMediaDownloadStatus: mockGetMediaDownloadStatus,
       listActiveMediaDownloads: mockListActiveMediaDownloads,
+      listResumableMediaDownloads: mockListResumableMediaDownloads,
       onMediaDownloadFinished: vi.fn((callback) => {
         mediaDownloadFinishedListeners.add(callback);
         return () => mediaDownloadFinishedListeners.delete(callback);

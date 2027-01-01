@@ -2,7 +2,9 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TFunction } from "i18next";
 import { MediaDownloadActions, MediaDownloadErrorNotice } from "./media-download-actions";
+import { describeMediaDownloadStatus } from "./media-download-ui";
 import type { MediaDownloadController } from "./use-media-download";
 
 function makeDownloadController(
@@ -27,17 +29,21 @@ function makeDownloadController(
     errorMessage: null,
     etaSeconds: null,
     handleCancel: vi.fn(),
+    handleDiscardPartial: vi.fn(),
     handleDownload: vi.fn(),
     handleOpenDownloaded: vi.fn(),
     handlePrimaryAction: vi.fn(),
+    handleResume: vi.fn(),
     handleRetry: vi.fn(),
     handleSaveAs: vi.fn(),
     handleShowDownloaded: vi.fn(),
     isBusy: false,
     isCancelling: false,
+    isDiscardingPartial: false,
     isDownloading: false,
     isIndeterminate: false,
     isOpening: false,
+    isResumable: false,
     mediaKey: "client-1~sha256:" + "a".repeat(64),
     progressPercent: 0,
     retryAfterMs: null,
@@ -271,5 +277,158 @@ describe("MediaDownloadActions", () => {
       readyPrimary?.click();
     });
     expect(readyRetryController.handleRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Resume and Discard partial actions and paused status formatting for resumable partials", async () => {
+    const t = ((_key: string, options?: { defaultValue?: string; percent?: number; received?: string; seconds?: number; total?: string }) => {
+      let result = options?.defaultValue ?? _key;
+      if (options?.received !== undefined) result = result.replace("{{received}}", options.received);
+      if (options?.total !== undefined) result = result.replace("{{total}}", options.total);
+      if (options?.percent !== undefined) result = result.replace("{{percent}}", String(options.percent));
+      if (options?.seconds !== undefined) result = result.replace("{{seconds}}", String(options.seconds));
+      return result;
+    }) as unknown as TFunction;
+
+    const notDownloadedStatus = {
+      downloaded: false,
+      downloadedAt: null,
+      filename: null,
+      localUrl: null,
+      size: null,
+    };
+
+    expect(
+      describeMediaDownloadStatus(
+        makeDownloadController({
+          bytesReceived: 512,
+          downloadProgress: 0.5,
+          downloadStatus: notDownloadedStatus,
+          isResumable: true,
+          progressPercent: 50,
+          totalBytes: 1024,
+        }),
+        t,
+      ),
+    ).toBe("Paused · 512 B / 1.0 KB (50%)");
+
+    expect(
+      describeMediaDownloadStatus(
+        makeDownloadController({
+          bytesReceived: 512,
+          downloadStatus: notDownloadedStatus,
+          isResumable: true,
+          totalBytes: null,
+        }),
+        t,
+      ),
+    ).toBe("Paused · 512 B");
+
+    expect(
+      describeMediaDownloadStatus(
+        makeDownloadController({
+          bytesReceived: 0,
+          downloadStatus: notDownloadedStatus,
+          isResumable: true,
+          totalBytes: null,
+        }),
+        t,
+      ),
+    ).toBe("Paused");
+
+    // MediaDownloadActions in resumable idle state: Resume + Discard partial.
+    const resumableController = makeDownloadController({
+      bytesReceived: 512,
+      downloadProgress: 0.5,
+      downloadState: "idle",
+      downloadStatus: notDownloadedStatus,
+      isResumable: true,
+      progressPercent: 50,
+      totalBytes: 1024,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, { download: resumableController }));
+    });
+    const resumeBtn = container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+    const discardBtn = container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']");
+    expect(resumeBtn?.getAttribute("aria-label")).toBe("Resume");
+    expect(resumeBtn?.disabled).toBe(false);
+    expect(discardBtn?.getAttribute("aria-label")).toBe("Discard partial download");
+    expect(discardBtn?.disabled).toBe(false);
+    await act(async () => {
+      resumeBtn?.click();
+      discardBtn?.click();
+    });
+    expect(resumableController.handleResume).toHaveBeenCalledTimes(1);
+    expect(resumableController.handleDiscardPartial).toHaveBeenCalledTimes(1);
+
+    // Rate-limited resumable failure in MediaDownloadActions + MediaDownloadErrorNotice.
+    const rateLimitedResumable = makeDownloadController({
+      bytesReceived: 512,
+      downloadFailed: true,
+      downloadState: "failed",
+      downloadStatus: notDownloadedStatus,
+      errorCode: "rate_limited",
+      isResumable: true,
+      retryAfterMs: 5000,
+      retryCountdownSeconds: 5,
+      totalBytes: 1024,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, { download: rateLimitedResumable }));
+    });
+    const rateLimitedPrimary = container.querySelector<HTMLButtonElement>("[data-media-download-action='true']");
+    expect(rateLimitedPrimary?.getAttribute("aria-label")).toBe("Resume (5s)");
+    expect(rateLimitedPrimary?.disabled).toBe(true);
+
+    await act(async () => {
+      root.render(createElement(MediaDownloadErrorNotice, { download: rateLimitedResumable }));
+    });
+    const noticeResume = container.querySelector<HTMLButtonElement>("[data-media-download-resume='true']");
+    const noticeDiscard = container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']");
+    expect(container.querySelector("[data-media-download-retry='true']")).toBeNull();
+    expect(noticeResume?.textContent).toBe("Resume (5s)");
+    expect(noticeResume?.disabled).toBe(true);
+    expect(noticeDiscard?.textContent).toBe("Discard partial");
+    expect(noticeDiscard?.disabled).toBe(false);
+
+    // Ready resumable failure notice enables Resume + Discard, and isDiscardingPartial disables both.
+    const readyResumableNotice = makeDownloadController({
+      bytesReceived: 512,
+      downloadFailed: true,
+      downloadState: "failed",
+      downloadStatus: notDownloadedStatus,
+      errorCode: "network",
+      isResumable: true,
+      totalBytes: 1024,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadErrorNotice, { download: readyResumableNotice }));
+    });
+    const readyNoticeResume = container.querySelector<HTMLButtonElement>("[data-media-download-resume='true']");
+    const readyNoticeDiscard = container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']");
+    expect(readyNoticeResume?.textContent).toBe("Resume");
+    expect(readyNoticeResume?.disabled).toBe(false);
+    await act(async () => {
+      readyNoticeResume?.click();
+      readyNoticeDiscard?.click();
+    });
+    expect(readyResumableNotice.handleResume).toHaveBeenCalledTimes(1);
+    expect(readyResumableNotice.handleDiscardPartial).toHaveBeenCalledTimes(1);
+
+    const discardingNotice = makeDownloadController({
+      bytesReceived: 512,
+      downloadFailed: true,
+      downloadState: "failed",
+      downloadStatus: notDownloadedStatus,
+      errorCode: "network",
+      isDiscardingPartial: true,
+      isResumable: true,
+      totalBytes: 1024,
+    });
+    await act(async () => {
+      root.render(createElement(MediaDownloadErrorNotice, { download: discardingNotice }));
+    });
+    expect(container.querySelector<HTMLButtonElement>("[data-media-download-resume='true']")?.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']")?.disabled).toBe(true);
   });
 });

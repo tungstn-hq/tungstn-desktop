@@ -8,8 +8,10 @@ import {
 } from "react";
 import {
   cancelMediaDownload,
+  discardResumableMediaDownload,
   getMediaDownloadStatus,
   listActiveMediaDownloads,
+  listResumableMediaDownloads,
   onMediaDownloadFinished,
   onMediaDownloadProgress,
   openMediaDownload,
@@ -24,6 +26,7 @@ import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import {
   createMediaDownloadKey,
   emptyDownloadedMediaStatus,
+  legacyMediaDownloadIdentity,
   mediaDownloadIdentity,
   type DownloadedMediaStatus,
 } from "./media-download-service";
@@ -44,6 +47,7 @@ export type MediaDownloadState =
 interface MediaDownloadStoreEntry {
   downloadId: string | null;
   state: MediaDownloadState;
+  resumable: boolean;
   bytesReceived: number;
   totalBytes: number | null;
   bytesPerSecond: number | null;
@@ -67,6 +71,7 @@ const IDLE_ENTRY: MediaDownloadStoreEntry = Object.freeze({
   etaSeconds: null,
   lastProgressAt: null,
   lastProgressBytes: 0,
+  resumable: false,
   retryAfterMs: null,
   retryReadyAt: null,
   state: "idle",
@@ -134,6 +139,12 @@ function handleProgressEvent(event: MediaDownloadProgressEvent): void {
       etaSeconds = null;
       lastProgressAt = now;
       lastProgressBytes = event.bytesReceived;
+    } else if (event.bytesReceived < lastProgressBytes) {
+      // Handle 200 OK restart after a rejected/unsupported Range resume.
+      bytesPerSecond = null;
+      etaSeconds = null;
+      lastProgressAt = now;
+      lastProgressBytes = event.bytesReceived;
     } else if (lastProgressAt !== null) {
       const dtSeconds = (now - lastProgressAt) / 1000;
       const deltaBytes = event.bytesReceived - lastProgressBytes;
@@ -178,6 +189,7 @@ function handleProgressEvent(event: MediaDownloadProgressEvent): void {
     etaSeconds,
     lastProgressAt,
     lastProgressBytes,
+    resumable: false,
     retryAfterMs: null,
     retryReadyAt: null,
     state: nextState,
@@ -216,6 +228,7 @@ function handleFinishedEvent(event: MediaDownloadFinishedEvent): void {
       etaSeconds: null,
       lastProgressAt: null,
       lastProgressBytes: 0,
+      resumable: false,
       retryAfterMs: null,
       retryReadyAt: null,
       state: "completed",
@@ -229,6 +242,7 @@ function handleFinishedEvent(event: MediaDownloadFinishedEvent): void {
       ...IDLE_ENTRY,
       completedStatus: existing?.completedStatus ?? null,
       downloadId: event.downloadId ?? null,
+      resumable: false,
       state: "cancelled",
     });
     return;
@@ -242,16 +256,26 @@ function handleFinishedEvent(event: MediaDownloadFinishedEvent): void {
     event.code === "rate_limited" && retryAfterMs !== null
       ? Date.now() + retryAfterMs
       : null;
+  const resumable = event.resumable === true;
+  const bytesReceived = resumable
+    ? (event.bytesReceived ?? existing?.bytesReceived ?? 0)
+    : 0;
+  const totalBytes = resumable
+    ? (event.totalBytes ?? existing?.totalBytes ?? null)
+    : null;
 
   setStoreEntry(event.mediaKey, {
     ...IDLE_ENTRY,
+    bytesReceived,
     completedStatus: existing?.completedStatus ?? null,
     downloadId: event.downloadId ?? null,
     errorCode: event.code ?? "internal",
     errorMessage: event.message ?? null,
+    resumable,
     retryAfterMs,
     retryReadyAt,
     state: "failed",
+    totalBytes,
   });
 }
 
@@ -282,11 +306,15 @@ function subscribeMediaDownloadStore(listener: () => void): () => void {
 function hydrateActiveDownloadsForClient(clientId: string): void {
   if (hydratedClients.has(clientId)) return;
   hydratedClients.add(clientId);
-  void listActiveMediaDownloads({ clientId })
-    .then((items) => {
-      if (!hydratedClients.has(clientId)) return;
-      let changed = false;
-      for (const item of items) {
+  void Promise.allSettled([
+    listActiveMediaDownloads({ clientId }),
+    listResumableMediaDownloads({ clientId }),
+  ]).then(([activeResult, resumableResult]) => {
+    if (!hydratedClients.has(clientId)) return;
+    let changed = false;
+
+    if (activeResult.status === "fulfilled") {
+      for (const item of activeResult.value) {
         const existing = storeEntries.get(item.mediaKey);
         if (
           existing
@@ -305,6 +333,7 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
           etaSeconds: existing?.etaSeconds ?? null,
           lastProgressAt: existing?.lastProgressAt ?? Date.now(),
           lastProgressBytes: item.bytesReceived,
+          resumable: false,
           retryAfterMs: null,
           retryReadyAt: null,
           state: item.cancelling ? "cancelling" : item.phase,
@@ -312,11 +341,41 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
         });
         changed = true;
       }
-      if (changed) notifyStoreListeners();
-    })
-    .catch(() => {
+    }
+
+    if (resumableResult.status === "fulfilled") {
+      for (const item of resumableResult.value) {
+        const existing = storeEntries.get(item.mediaKey);
+        if (
+          existing
+          && (
+            isActiveDownloadState(existing.state)
+            || existing.state === "completed"
+            || existing.state === "failed"
+            || existing.state === "cancelled"
+            || existing.completedStatus?.downloaded === true
+          )
+        ) {
+          continue;
+        }
+        storeEntries.set(item.mediaKey, {
+          ...IDLE_ENTRY,
+          bytesReceived: item.bytesReceived,
+          completedStatus: existing?.completedStatus ?? null,
+          resumable: true,
+          state: "idle",
+          totalBytes: item.totalBytes,
+        });
+        changed = true;
+      }
+    }
+
+    if (activeResult.status === "rejected" || resumableResult.status === "rejected") {
       hydratedClients.delete(clientId);
-    });
+    }
+
+    if (changed) notifyStoreListeners();
+  });
 }
 
 export function resetMediaDownloadStore(): void {
@@ -341,17 +400,21 @@ export interface MediaDownloadController {
   errorMessage: string | null;
   etaSeconds: number | null;
   handleCancel: () => void;
-  handleDownload: (options?: { forceRedownload?: boolean; saveAs?: boolean }) => void;
+  handleDiscardPartial: () => void;
+  handleDownload: (options?: { discardPartial?: boolean; forceRedownload?: boolean; saveAs?: boolean }) => void;
   handleOpenDownloaded: () => void;
   handlePrimaryAction: () => void;
+  handleResume: () => void;
   handleRetry: () => void;
   handleSaveAs: () => void;
   handleShowDownloaded: (event?: MouseEvent<HTMLButtonElement>) => void;
   isBusy: boolean;
   isCancelling: boolean;
+  isDiscardingPartial: boolean;
   isDownloading: boolean;
   isIndeterminate: boolean;
   isOpening: boolean;
+  isResumable: boolean;
   mediaKey: string | null;
   progressPercent: number;
   retryAfterMs: number | null;
@@ -376,12 +439,20 @@ export function useMediaDownload({
   url: string;
 }): MediaDownloadController {
   const [isOpening, setIsOpening] = useState(false);
+  const [isDiscardingPartial, setIsDiscardingPartial] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
   const [keyGenerationFailed, setKeyGenerationFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const discardingPartialRef = useRef(false);
 
   const identity = mediaDownloadIdentity({ filename, size, sourceJson, url });
-  const [resolved, setResolved] = useState<{ clientId: string; identity: string; key: string } | null>(null);
+  const legacyIdentity = legacyMediaDownloadIdentity({ filename, size, sourceJson, url });
+  const [resolved, setResolved] = useState<{
+    clientId: string;
+    identity: string;
+    key: string;
+    legacyKey: string;
+  } | null>(null);
   const mediaKey = resolved?.clientId === clientId && resolved?.identity === identity ? resolved.key : null;
   const [storedStatus, setStoredStatus] = useState<{ key: string; status: DownloadedMediaStatus } | null>(null);
   const requestedKey = useRef<string | null>(null);
@@ -393,10 +464,10 @@ export function useMediaDownload({
     () => IDLE_ENTRY,
   );
 
-  const refreshDownloadStatus = useCallback(async (key: string) => {
+  const refreshDownloadStatus = useCallback(async (key: string, legacyKey?: string | null) => {
     let status: DownloadedMediaStatus;
     try {
-      status = await getMediaDownloadStatus(key);
+      status = await getMediaDownloadStatus(key, legacyKey);
     } catch {
       status = emptyDownloadedMediaStatus();
     }
@@ -418,12 +489,15 @@ export function useMediaDownload({
     setOpenFailed(false);
     setKeyGenerationFailed(false);
     if (clientId && (sourceJson || isMxcUrl(url))) {
-      void createMediaDownloadKey(clientId, identity)
-        .then((key) => {
+      void Promise.all([
+        createMediaDownloadKey(clientId, identity),
+        createMediaDownloadKey(clientId, legacyIdentity),
+      ])
+        .then(([key, legacyKey]) => {
           if (cancelled) return;
           requestedKey.current = key;
-          setResolved({ clientId, identity, key });
-          void refreshDownloadStatus(key);
+          setResolved({ clientId, identity, key, legacyKey });
+          void refreshDownloadStatus(key, legacyKey);
         })
         .catch(() => {
           if (cancelled) return;
@@ -434,7 +508,7 @@ export function useMediaDownload({
       cancelled = true;
       requestedKey.current = null;
     };
-  }, [clientId, identity, refreshDownloadStatus, sourceJson, url]);
+  }, [clientId, identity, legacyIdentity, refreshDownloadStatus, sourceJson, url]);
 
   useEffect(() => {
     if (!mediaKey || entry.state !== "completed") return;
@@ -475,6 +549,7 @@ export function useMediaDownload({
 
   const isDownloading = isActiveDownloadState(entry.state);
   const isCancelling = entry.state === "cancelling";
+  const isResumable = entry.resumable && !effectiveStoredStatus.downloaded && !isDownloading;
 
   const handleOpenDownloaded = useCallback(() => {
     if (!mediaKey || isOpening) return;
@@ -514,7 +589,11 @@ export function useMediaDownload({
     });
   }, [mediaKey]);
 
-  const handleDownload = useCallback((options?: { forceRedownload?: boolean; saveAs?: boolean }) => {
+  const handleDownload = useCallback((options?: {
+    discardPartial?: boolean;
+    forceRedownload?: boolean;
+    saveAs?: boolean;
+  }) => {
     if (unavailable || !mediaKey || !clientId) return;
     const currentEntry = getStoreEntry(mediaKey);
     if (isActiveDownloadState(currentEntry.state)) return;
@@ -522,14 +601,22 @@ export function useMediaDownload({
 
     setOpenFailed(false);
     const safeName = sanitizeDownloadFilename(filename);
+    const preservePartial = options?.discardPartial !== true && currentEntry.resumable;
+    const preservedBytesReceived = preservePartial ? currentEntry.bytesReceived : 0;
+    const preservedTotalBytes = preservePartial ? currentEntry.totalBytes : null;
+
     setStoreEntry(mediaKey, {
       ...IDLE_ENTRY,
+      bytesReceived: preservedBytesReceived,
       completedStatus: currentEntry.completedStatus,
+      resumable: false,
       state: "starting",
+      totalBytes: preservedTotalBytes,
     });
 
     void startMediaDownload({
       clientId,
+      discardPartial: options?.discardPartial,
       filename: safeName,
       forceRedownload: options?.forceRedownload,
       mediaKey,
@@ -549,17 +636,30 @@ export function useMediaDownload({
           setStoreEntry(mediaKey, {
             ...IDLE_ENTRY,
             completedStatus: { ...result.status, localUrl: result.status.localUrl ?? null },
+            resumable: false,
             state: "completed",
           });
           return;
         }
         if (result.state === "cancelled") {
           if (latest.state === "starting") {
-            setStoreEntry(mediaKey, {
-              ...IDLE_ENTRY,
-              completedStatus: latest.completedStatus,
-              state: options?.saveAs ? "idle" : "cancelled",
-            });
+            if (options?.saveAs && preservePartial) {
+              setStoreEntry(mediaKey, {
+                ...IDLE_ENTRY,
+                bytesReceived: preservedBytesReceived,
+                completedStatus: latest.completedStatus,
+                resumable: true,
+                state: "idle",
+                totalBytes: preservedTotalBytes,
+              });
+            } else {
+              setStoreEntry(mediaKey, {
+                ...IDLE_ENTRY,
+                completedStatus: latest.completedStatus,
+                resumable: false,
+                state: options?.saveAs ? "idle" : "cancelled",
+              });
+            }
           }
           return;
         }
@@ -567,11 +667,14 @@ export function useMediaDownload({
           if (latest.state === "starting") {
             setStoreEntry(mediaKey, {
               ...IDLE_ENTRY,
+              bytesReceived: preservePartial ? currentEntry.bytesReceived : 0,
               completedStatus: latest.completedStatus,
               downloadId: result.downloadId ?? null,
               errorCode: result.code ?? "internal",
               errorMessage: result.message ?? null,
+              resumable: preservePartial,
               state: "failed",
+              totalBytes: preservePartial ? currentEntry.totalBytes : null,
             });
           }
           return;
@@ -581,10 +684,14 @@ export function useMediaDownload({
           && latest.state === "starting"
         ) {
           const nextState: MediaDownloadState = result.progress?.phase ?? result.state;
+          const nextBytesReceived = result.progress && result.progress.bytesReceived > 0
+            ? result.progress.bytesReceived
+            : latest.bytesReceived;
           setStoreEntry(mediaKey, {
             ...latest,
-            bytesReceived: result.progress?.bytesReceived ?? latest.bytesReceived,
+            bytesReceived: nextBytesReceived,
             downloadId: result.downloadId,
+            resumable: false,
             state: nextState,
             totalBytes: result.progress?.totalBytes ?? latest.totalBytes,
           });
@@ -595,22 +702,58 @@ export function useMediaDownload({
         if (latest.state === "starting") {
           setStoreEntry(mediaKey, {
             ...IDLE_ENTRY,
+            bytesReceived: preservePartial ? currentEntry.bytesReceived : 0,
             completedStatus: latest.completedStatus,
             errorCode: "internal",
             errorMessage: null,
+            resumable: preservePartial,
             state: "failed",
+            totalBytes: preservePartial ? currentEntry.totalBytes : null,
           });
         }
       });
   }, [clientId, filename, mediaKey, sourceJson, unavailable, url]);
+
+  const handleResume = useCallback(() => {
+    handleDownload({ discardPartial: false, forceRedownload: false });
+  }, [handleDownload]);
+
+  const handleDiscardPartial = useCallback(() => {
+    if (!clientId || !mediaKey || isDiscardingPartial || discardingPartialRef.current) return;
+    const currentEntry = getStoreEntry(mediaKey);
+    if (isActiveDownloadState(currentEntry.state)) return;
+
+    discardingPartialRef.current = true;
+    setIsDiscardingPartial(true);
+    void discardResumableMediaDownload({ clientId, mediaKey })
+      .then(() => {
+        const latest = getStoreEntry(mediaKey);
+        if (isActiveDownloadState(latest.state)) return;
+        setStoreEntry(mediaKey, {
+          ...IDLE_ENTRY,
+          completedStatus: latest.completedStatus,
+          resumable: false,
+          state: "idle",
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        discardingPartialRef.current = false;
+        setIsDiscardingPartial(false);
+      });
+  }, [clientId, isDiscardingPartial, mediaKey]);
 
   const handleSaveAs = useCallback(() => {
     handleDownload({ saveAs: true });
   }, [handleDownload]);
 
   const handleRetry = useCallback(() => {
+    if (isResumable) {
+      handleResume();
+      return;
+    }
     handleDownload({ forceRedownload: false });
-  }, [handleDownload]);
+  }, [handleDownload, handleResume, isResumable]);
 
   const handleCancel = useCallback(() => {
     if (!clientId || !mediaKey) return;
@@ -631,6 +774,7 @@ export function useMediaDownload({
             setStoreEntry(mediaKey, {
               ...IDLE_ENTRY,
               completedStatus: latest.completedStatus,
+              resumable: false,
               state: "cancelled",
             });
           }
@@ -642,6 +786,7 @@ export function useMediaDownload({
           setStoreEntry(mediaKey, {
             ...IDLE_ENTRY,
             completedStatus: latest.completedStatus,
+            resumable: false,
             state: "cancelled",
           });
         }
@@ -653,8 +798,12 @@ export function useMediaDownload({
       handleOpenDownloaded();
       return;
     }
+    if (isResumable) {
+      handleResume();
+      return;
+    }
     handleDownload();
-  }, [effectiveStoredStatus.downloaded, handleDownload, handleOpenDownloaded]);
+  }, [effectiveStoredStatus.downloaded, handleDownload, handleOpenDownloaded, handleResume, isResumable]);
 
   const hasDeterminateTotal =
     entry.totalBytes !== null
@@ -667,11 +816,13 @@ export function useMediaDownload({
     downloadProgress = Math.min(1, Math.max(0, entry.bytesReceived / entry.totalBytes));
   } else if (entry.state === "verifying") {
     downloadProgress = 1;
+  } else if (isResumable && entry.totalBytes !== null && entry.totalBytes > 0) {
+    downloadProgress = Math.min(1, Math.max(0, entry.bytesReceived / entry.totalBytes));
   }
 
   const showProgress = isDownloading;
   const progressPercent = Math.round(downloadProgress * 100);
-  const isBusy = isDownloading || isOpening || (!unavailable && !mediaKey);
+  const isBusy = isDownloading || isOpening || isDiscardingPartial || (!unavailable && !mediaKey);
   const downloadFailed = entry.state === "failed" || openFailed;
 
   return {
@@ -686,17 +837,21 @@ export function useMediaDownload({
     errorMessage: entry.state === "failed" ? entry.errorMessage : null,
     etaSeconds: entry.etaSeconds,
     handleCancel,
+    handleDiscardPartial,
     handleDownload,
     handleOpenDownloaded,
     handlePrimaryAction,
+    handleResume,
     handleRetry,
     handleSaveAs,
     handleShowDownloaded,
     isBusy,
     isCancelling,
+    isDiscardingPartial,
     isDownloading,
     isIndeterminate,
     isOpening,
+    isResumable,
     mediaKey,
     progressPercent,
     retryAfterMs: entry.retryAfterMs,

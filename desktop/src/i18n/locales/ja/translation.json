@@ -284,7 +284,11 @@
   "downloads": {
     "actions": {
       "cancel": "ダウンロードをキャンセル",
+      "discardPartial": "途中までのダウンロードを破棄",
+      "discardPartialShort": "途中データを破棄",
       "downloading": "ダウンロード中",
+      "resume": "再開",
+      "resumeWait": "再開 ({{seconds}}秒)",
       "retryWait": "再試行 ({{seconds}}秒)",
       "saveAs": "名前を付けて保存…",
       "showInFolder": "フォルダーで表示"
@@ -318,6 +322,9 @@
       "downloadingBytes": "ダウンロード中 ({{received}})…",
       "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
       "failed": "ダウンロードに失敗しました",
+      "paused": "一時停止中",
+      "pausedBytes": "一時停止中 · {{received}}",
+      "pausedProgress": "一時停止中 · {{received}} / {{total}} ({{percent}}%)",
       "queued": "待機中…",
       "ready": "ダウンロード可能",
       "saving": "保存中…",
