@@ -128,19 +128,13 @@ pub(super) fn convert_sdk_content(
                             room_mention,
                         )
                     }
-                    MsgLikeKind::Sticker(sticker) => {
-                        let content = sticker.content();
-                        (
-                            EventContent::Sticker {
-                                body: content.body.clone(),
-                                url: crate::timeline::sticker_source_url(&content.source),
-                            },
-                            false,
-                            false,
-                            Vec::new(),
-                            false,
-                        )
-                    }
+                    MsgLikeKind::Sticker(sticker) => (
+                        crate::timeline::convert_sticker_content(sticker.content()),
+                        false,
+                        false,
+                        Vec::new(),
+                        false,
+                    ),
                     MsgLikeKind::Redacted => {
                         (EventContent::Redacted, true, false, Vec::new(), false)
                     }

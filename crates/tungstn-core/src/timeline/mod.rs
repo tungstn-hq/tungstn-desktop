@@ -9,7 +9,7 @@ pub(crate) mod decryption;
 use matrix_sdk::deserialized_responses::{TimelineEvent, TimelineEventKind};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::MessageType;
-use matrix_sdk::ruma::events::sticker::StickerMediaSource;
+use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerMediaSource};
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncStateEvent, AnySyncTimelineEvent, MessageLikeEventType,
 };
@@ -62,6 +62,39 @@ pub(crate) fn sticker_source_url(source: &StickerMediaSource) -> String {
             .to_owned(),
         StickerMediaSource::Encrypted(_) => String::new(),
         _ => String::new(),
+    }
+}
+
+pub(crate) fn encrypted_sticker_source_json(source: &StickerMediaSource) -> Option<String> {
+    match source {
+        StickerMediaSource::Plain(_) => None,
+        StickerMediaSource::Encrypted(file) => {
+            encrypted_media_source_json(&MediaSource::Encrypted(file.clone()))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn convert_sticker_content(sticker: &StickerEventContent) -> EventContent {
+    let info = &sticker.info;
+    EventContent::Sticker {
+        body: sticker.body.clone(),
+        url: sticker_source_url(&sticker.source),
+        source_json: encrypted_sticker_source_json(&sticker.source),
+        mime_type: info.mimetype.clone(),
+        width: info.width.and_then(|v| u32::try_from(u64::from(v)).ok()),
+        height: info.height.and_then(|v| u32::try_from(u64::from(v)).ok()),
+        size: info.size.map(u64::from),
+        thumbnail_url: info.thumbnail_source.as_ref().and_then(media_source_url),
+        thumbnail_source_json: info
+            .thumbnail_source
+            .as_ref()
+            .and_then(encrypted_media_source_json),
+        thumbnail_mime_type: info
+            .thumbnail_info
+            .as_ref()
+            .and_then(|thumb| thumb.mimetype.clone()),
+        is_animated: info.is_animated,
     }
 }
 
@@ -236,14 +269,27 @@ fn convert_message_like_event(
         )),
 
         Sticker(sticker) => match sticker.as_original() {
-            Some(original) => Some((
-                EventContent::Sticker {
-                    body: original.content.body.clone(),
-                    url: sticker_source_url(&original.content.source),
-                },
-                false,
-                None,
-            )),
+            Some(original) => {
+                use matrix_sdk::ruma::events::room::message::Relation;
+
+                if let Some(Relation::Replacement(_)) = &original.content.relates_to {
+                    return None;
+                }
+
+                let reply_to_event_id = original.content.relates_to.as_ref().and_then(|rel| {
+                    if let Relation::Reply(reply) = rel {
+                        Some(reply.in_reply_to.event_id.to_string())
+                    } else {
+                        None
+                    }
+                });
+
+                Some((
+                    convert_sticker_content(&original.content),
+                    false,
+                    reply_to_event_id,
+                ))
+            }
             None => Some((EventContent::Redacted, true, None)),
         },
 

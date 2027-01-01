@@ -389,3 +389,74 @@ fn timeline_read_receipt_wire_types_use_stable_camel_case_contract() {
         })
     );
 }
+
+#[test]
+fn sticker_event_content_wire_contract_omits_unset_fields_and_round_trips_e2ee_metadata() {
+    let legacy: EventContent = serde_json::from_value(json!({
+        "type": "Sticker",
+        "body": "wave",
+        "url": "mxc://example.org/wave"
+    }))
+    .expect("legacy sticker deserializes");
+    assert_eq!(
+        legacy,
+        EventContent::Sticker {
+            body: "wave".to_owned(),
+            url: "mxc://example.org/wave".to_owned(),
+            source_json: None,
+            mime_type: None,
+            width: None,
+            height: None,
+            size: None,
+            thumbnail_url: None,
+            thumbnail_source_json: None,
+            thumbnail_mime_type: None,
+            is_animated: None,
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&legacy).expect("legacy sticker serializes"),
+        json!({
+            "type": "Sticker",
+            "body": "wave",
+            "url": "mxc://example.org/wave"
+        })
+    );
+
+    let encrypted = EventContent::Sticker {
+        body: "secret sticker".to_owned(),
+        url: String::new(),
+        source_json: Some(r#"{"file":{"url":"mxc://example.org/enc"}}"#.to_owned()),
+        mime_type: Some("image/webp".to_owned()),
+        width: Some(512),
+        height: Some(512),
+        size: Some(40_960),
+        thumbnail_url: None,
+        thumbnail_source_json: Some(
+            r#"{"file":{"url":"mxc://example.org/enc-thumb"}}"#.to_owned(),
+        ),
+        thumbnail_mime_type: Some("image/png".to_owned()),
+        is_animated: Some(true),
+    };
+    let wire = serde_json::to_value(&encrypted).expect("encrypted sticker serializes");
+    assert_eq!(
+        wire,
+        json!({
+            "type": "Sticker",
+            "body": "secret sticker",
+            "url": "",
+            "source_json": r#"{"file":{"url":"mxc://example.org/enc"}}"#,
+            "mime_type": "image/webp",
+            "width": 512,
+            "height": 512,
+            "size": 40_960,
+            "thumbnail_source_json": r#"{"file":{"url":"mxc://example.org/enc-thumb"}}"#,
+            "thumbnail_mime_type": "image/png",
+            "is_animated": true
+        })
+    );
+    assert_eq!(
+        serde_json::from_value::<EventContent>(wire).expect("encrypted sticker deserializes"),
+        encrypted
+    );
+}

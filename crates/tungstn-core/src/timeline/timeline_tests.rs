@@ -585,3 +585,260 @@ fn non_matrix_urls_are_excluded_from_timeline_media() {
         );
     }
 }
+
+#[test]
+fn converts_plain_and_encrypted_sticker_events_with_metadata_and_mxc_validation() {
+    let plain_event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "body": "happy cat",
+            "url": "mxc://example.org/plain-sticker",
+            "info": {
+                "mimetype": "image/webp",
+                "w": 512,
+                "h": 480,
+                "size": 32_768,
+                "is_animated": true,
+                "thumbnail_url": "mxc://example.org/plain-sticker-thumb",
+                "thumbnail_info": {
+                    "mimetype": "image/png",
+                    "w": 256,
+                    "h": 240,
+                    "size": 8_192
+                }
+            },
+            "m.relates_to": {
+                "m.in_reply_to": {
+                    "event_id": "$target:example.org"
+                }
+            }
+        },
+        "event_id": "$plain-sticker:example.org",
+        "origin_server_ts": 1_700_000_000_000u64,
+        "sender": "@alice:example.org",
+        "type": "m.sticker"
+    }))
+    .expect("plain sticker event");
+
+    let (plain_content, is_redacted, reply_to) =
+        convert_message_like_event(&plain_event).expect("converted plain sticker");
+    assert!(!is_redacted);
+    assert_eq!(reply_to.as_deref(), Some("$target:example.org"));
+    assert_eq!(
+        plain_content,
+        EventContent::Sticker {
+            body: "happy cat".to_owned(),
+            url: "mxc://example.org/plain-sticker".to_owned(),
+            source_json: None,
+            mime_type: Some("image/webp".to_owned()),
+            width: Some(512),
+            height: Some(480),
+            size: Some(32_768),
+            thumbnail_url: Some("mxc://example.org/plain-sticker-thumb".to_owned()),
+            thumbnail_source_json: None,
+            thumbnail_mime_type: Some("image/png".to_owned()),
+            is_animated: Some(true),
+        }
+    );
+
+    let encrypted_event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "body": "encrypted cat",
+            "file": {
+                "url": "mxc://example.org/encrypted-sticker",
+                "key": {
+                    "kty": "oct",
+                    "key_ops": ["encrypt", "decrypt"],
+                    "alg": "A256CTR",
+                    "k": "TLlG_OpX807zzQuuwv4QZGJ21_u7weemFGYJFszMn9A",
+                    "ext": true
+                },
+                "iv": "S22dq3NAX8wAAAAAAAAAAA",
+                "hashes": {
+                    "sha256": "aWOHudBnDkJ9IwaR1Nd8XKoI7DOrqDTwt6xDPfVGN6Q"
+                },
+                "v": "v2"
+            },
+            "info": {
+                "mimetype": "image/webp",
+                "w": 256,
+                "h": 256,
+                "size": 12_345,
+                "is_animated": false,
+                "thumbnail_file": {
+                    "url": "mxc://example.org/encrypted-sticker-thumb",
+                    "key": {
+                        "kty": "oct",
+                        "key_ops": ["encrypt", "decrypt"],
+                        "alg": "A256CTR",
+                        "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        "ext": true
+                    },
+                    "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+                    "hashes": {
+                        "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                    },
+                    "v": "v2"
+                },
+                "thumbnail_info": {
+                    "mimetype": "image/png"
+                }
+            }
+        },
+        "event_id": "$encrypted-sticker:example.org",
+        "origin_server_ts": 1_700_000_000_001u64,
+        "sender": "@alice:example.org",
+        "type": "m.sticker"
+    }))
+    .expect("encrypted sticker event");
+
+    let (encrypted_content, is_redacted, reply_to) =
+        convert_message_like_event(&encrypted_event).expect("converted encrypted sticker");
+    assert!(!is_redacted);
+    assert_eq!(reply_to, None);
+    match encrypted_content {
+        EventContent::Sticker {
+            body,
+            url,
+            source_json,
+            mime_type,
+            width,
+            height,
+            size,
+            thumbnail_url,
+            thumbnail_source_json,
+            thumbnail_mime_type,
+            is_animated,
+        } => {
+            assert_eq!(body, "encrypted cat");
+            assert_eq!(url, "");
+            assert_eq!(mime_type.as_deref(), Some("image/webp"));
+            assert_eq!(width, Some(256));
+            assert_eq!(height, Some(256));
+            assert_eq!(size, Some(12_345));
+            assert_eq!(thumbnail_url, None);
+            assert_eq!(thumbnail_mime_type.as_deref(), Some("image/png"));
+            assert_eq!(is_animated, Some(false));
+
+            let decoded_source: MediaSource =
+                serde_json::from_str(&source_json.expect("encrypted sticker source_json"))
+                    .expect("source_json deserializes as MediaSource");
+            match decoded_source {
+                MediaSource::Encrypted(file) => {
+                    assert_eq!(file.url.as_str(), "mxc://example.org/encrypted-sticker");
+                }
+                MediaSource::Plain(_) => panic!("expected encrypted sticker MediaSource"),
+            }
+
+            let decoded_thumb: MediaSource = serde_json::from_str(
+                &thumbnail_source_json.expect("encrypted sticker thumbnail_source_json"),
+            )
+            .expect("thumbnail_source_json deserializes as MediaSource");
+            match decoded_thumb {
+                MediaSource::Encrypted(file) => {
+                    assert_eq!(
+                        file.url.as_str(),
+                        "mxc://example.org/encrypted-sticker-thumb"
+                    );
+                }
+                MediaSource::Plain(_) => panic!("expected encrypted thumbnail MediaSource"),
+            }
+        }
+        other => panic!("expected sticker content, got {other:?}"),
+    }
+
+    // Invalid/non-MXC URLs in plain and encrypted sticker + thumbnail sources must be rejected.
+    let invalid_plain_event: AnySyncMessageLikeEvent = serde_json::from_value(serde_json::json!({
+        "content": {
+            "body": "bad plain",
+            "url": "https://evil.example/sticker.webp",
+            "info": {
+                "thumbnail_url": "mxc://example.org/thumb?query=1"
+            }
+        },
+        "event_id": "$invalid-plain-sticker:example.org",
+        "origin_server_ts": 1_700_000_000_002u64,
+        "sender": "@alice:example.org",
+        "type": "m.sticker"
+    }))
+    .expect("invalid plain sticker event");
+    let (invalid_plain, _, _) =
+        convert_message_like_event(&invalid_plain_event).expect("converted invalid plain sticker");
+    assert_eq!(
+        invalid_plain,
+        EventContent::Sticker {
+            body: "bad plain".to_owned(),
+            url: String::new(),
+            source_json: None,
+            mime_type: None,
+            width: None,
+            height: None,
+            size: None,
+            thumbnail_url: None,
+            thumbnail_source_json: None,
+            thumbnail_mime_type: None,
+            is_animated: None,
+        }
+    );
+
+    let invalid_encrypted_event: AnySyncMessageLikeEvent =
+        serde_json::from_value(serde_json::json!({
+            "content": {
+                "body": "bad encrypted",
+                "file": {
+                    "url": "https://evil.example/encrypted-sticker",
+                    "key": {
+                        "kty": "oct",
+                        "key_ops": ["encrypt", "decrypt"],
+                        "alg": "A256CTR",
+                        "k": "TLlG_OpX807zzQuuwv4QZGJ21_u7weemFGYJFszMn9A",
+                        "ext": true
+                    },
+                    "iv": "S22dq3NAX8wAAAAAAAAAAA",
+                    "hashes": {
+                        "sha256": "aWOHudBnDkJ9IwaR1Nd8XKoI7DOrqDTwt6xDPfVGN6Q"
+                    },
+                    "v": "v2"
+                },
+                "info": {
+                    "thumbnail_file": {
+                        "url": "tungstn-media-playback://evil-thumb",
+                        "key": {
+                            "kty": "oct",
+                            "key_ops": ["encrypt", "decrypt"],
+                            "alg": "A256CTR",
+                            "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                            "ext": true
+                        },
+                        "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+                        "hashes": {
+                            "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        },
+                        "v": "v2"
+                    }
+                }
+            },
+            "event_id": "$invalid-encrypted-sticker:example.org",
+            "origin_server_ts": 1_700_000_000_003u64,
+            "sender": "@alice:example.org",
+            "type": "m.sticker"
+        }))
+        .expect("invalid encrypted sticker event");
+    let (invalid_encrypted, _, _) = convert_message_like_event(&invalid_encrypted_event)
+        .expect("converted invalid encrypted sticker");
+    assert_eq!(
+        invalid_encrypted,
+        EventContent::Sticker {
+            body: "bad encrypted".to_owned(),
+            url: String::new(),
+            source_json: None,
+            mime_type: None,
+            width: None,
+            height: None,
+            size: None,
+            thumbnail_url: None,
+            thumbnail_source_json: None,
+            thumbnail_mime_type: None,
+            is_animated: None,
+        }
+    );
+}

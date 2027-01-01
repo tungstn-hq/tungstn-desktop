@@ -2641,7 +2641,7 @@ export type EventContent =
 { body: string; caption: string | null; duration_ms: number | null; filename: string | null; formatted_caption: string | null; height: number | null; mime_type: string | null; size: number | null; source_json: string | null; thumbnail_mime_type: string | null; thumbnail_url: string | null; type: "Video"; url: string; width: number | null } |
 { body: string; caption: string | null; filename: string | null; formatted_caption: string | null; mime_type: string | null; size: number | null; source_json: string | null; type: "File"; url: string } |
 { body: string; caption: string | null; duration_ms: number | null; filename: string | null; formatted_caption: string | null; mime_type: string | null; size: number | null; source_json: string | null; type: "Audio"; url: string } |
-{ body: string; type: "Sticker"; url: string } |
+{ body: string; height?: number | null; is_animated?: boolean | null; mime_type?: string | null; size?: number | null; source_json?: string | null; thumbnail_mime_type?: string | null; thumbnail_source_json?: string | null; thumbnail_url?: string | null; type: "Sticker"; url: string; width?: number | null } |
 { body: string; geo_uri: string; type: "Location" } |
 { body: string; formatted_body: string | null; type: "Notice" } |
 { body: string; formatted_body: string | null; type: "Emote" } |

@@ -7,19 +7,22 @@ use matrix_sdk::ruma::{
     events::{
         AnySyncTimelineEvent, Mentions,
         room::{
-            ImageInfo,
+            ImageInfo, MediaSource, ThumbnailInfo,
             message::{MessageType, RedactedRoomMessageEventContent},
         },
-        sticker::StickerEventContent,
+        sticker::{StickerEventContent, StickerMediaSource},
     },
     owned_user_id,
     serde::Raw,
+    uint,
     user_id,
 };
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};
 
-use crate::timeline::{EventContent, EventStatus, TimelineEventData, TimelineReplyDetails};
+use crate::timeline::{
+    EventContent, EventStatus, TimelineEventData, TimelineReplyDetails, TimelineReplyEventData,
+};
 
 use super::{
     super::ConvertedTimelineEvent,
@@ -204,10 +207,22 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
     let fixture = SdkTimelineFixture::new().await;
     let sender = user_id!("@alice:example.org");
     let plain_event_id = event_id!("$plain-sticker:example.org");
+    let mut plain_info = ImageInfo::new();
+    plain_info.mimetype = Some("image/webp".to_owned());
+    plain_info.width = Some(uint!(512));
+    plain_info.height = Some(uint!(384));
+    plain_info.size = Some(uint!(24_576));
+    plain_info.is_animated = Some(true);
+    plain_info.thumbnail_source = Some(MediaSource::Plain(OwnedMxcUri::from(
+        "mxc://example.org/plain-sticker-thumb",
+    )));
+    let mut plain_thumb_info = ThumbnailInfo::new();
+    plain_thumb_info.mimetype = Some("image/png".to_owned());
+    plain_info.thumbnail_info = Some(Box::new(plain_thumb_info));
     let plain_event = EventFactory::new()
         .sticker(
             "plain sticker",
-            ImageInfo::default(),
+            plain_info,
             OwnedMxcUri::from("mxc://example.org/plain-sticker"),
         )
         .sender(sender)
@@ -226,6 +241,15 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             content: EventContent::Sticker {
                 body: "plain sticker".to_owned(),
                 url: "mxc://example.org/plain-sticker".to_owned(),
+                source_json: None,
+                mime_type: Some("image/webp".to_owned()),
+                width: Some(512),
+                height: Some(384),
+                size: Some(24_576),
+                thumbnail_url: Some("mxc://example.org/plain-sticker-thumb".to_owned()),
+                thumbnail_source_json: None,
+                thumbnail_mime_type: Some("image/png".to_owned()),
+                is_animated: Some(true),
             },
             reply_to_event_id: None,
             is_edited: false,
@@ -254,9 +278,48 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             },
             "v": "v2"
         },
-        "info": {}
+        "info": {
+            "mimetype": "image/webp",
+            "w": 256,
+            "h": 256,
+            "size": 16_384,
+            "is_animated": false,
+            "thumbnail_file": {
+                "url": "mxc://example.org/encrypted-sticker-thumb",
+                "key": {
+                    "kty": "oct",
+                    "key_ops": ["encrypt", "decrypt"],
+                    "alg": "A256CTR",
+                    "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    "ext": true
+                },
+                "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+                "hashes": {
+                    "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                },
+                "v": "v2"
+            },
+            "thumbnail_info": {
+                "mimetype": "image/png"
+            }
+        }
     }))
     .expect("encrypted sticker content deserializes");
+    let expected_source_json = match &encrypted_content.source {
+        StickerMediaSource::Encrypted(file) => {
+            serde_json::to_string(&MediaSource::Encrypted(file.clone()))
+                .expect("encrypted sticker source serializes")
+        }
+        other => panic!("expected encrypted sticker source, got {other:?}"),
+    };
+    let expected_thumb_source_json = serde_json::to_string(
+        encrypted_content
+            .info
+            .thumbnail_source
+            .as_ref()
+            .expect("encrypted thumbnail source"),
+    )
+    .expect("encrypted sticker thumbnail serializes");
     let encrypted_event = EventFactory::new()
         .event(encrypted_content)
         .sender(sender)
@@ -268,9 +331,38 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
         .sync_event(encrypted_event, encrypted_event_id)
         .await;
 
+    let converted_encrypted = fixture.convert_event(&encrypted_item);
+    match &converted_encrypted.data.content {
+        EventContent::Sticker {
+            source_json,
+            thumbnail_source_json,
+            ..
+        } => {
+            let decoded: MediaSource = serde_json::from_str(
+                source_json
+                    .as_deref()
+                    .expect("encrypted sticker emits source_json"),
+            )
+            .expect("source_json round-trips as MediaSource");
+            assert!(
+                matches!(decoded, MediaSource::Encrypted(file) if file.url.as_str() == "mxc://example.org/encrypted-sticker")
+            );
+            let decoded_thumb: MediaSource = serde_json::from_str(
+                thumbnail_source_json
+                    .as_deref()
+                    .expect("encrypted sticker emits thumbnail_source_json"),
+            )
+            .expect("thumbnail_source_json round-trips as MediaSource");
+            assert!(
+                matches!(decoded_thumb, MediaSource::Encrypted(file) if file.url.as_str() == "mxc://example.org/encrypted-sticker-thumb")
+            );
+        }
+        other => panic!("expected sticker content, got {other:?}"),
+    }
+
     assert_remote_event(
         &encrypted_item,
-        fixture.convert_event(&encrypted_item),
+        converted_encrypted,
         ExpectedRemoteEvent {
             event_id: encrypted_event_id.to_string(),
             timestamp: BASE_TIMESTAMP + 1,
@@ -278,6 +370,15 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
                 body: "encrypted sticker".to_owned(),
                 // The bridge cannot expose encrypted media as a directly usable URL.
                 url: String::new(),
+                source_json: Some(expected_source_json.clone()),
+                mime_type: Some("image/webp".to_owned()),
+                width: Some(256),
+                height: Some(256),
+                size: Some(16_384),
+                thumbnail_url: None,
+                thumbnail_source_json: Some(expected_thumb_source_json.clone()),
+                thumbnail_mime_type: Some("image/png".to_owned()),
+                is_animated: Some(false),
             },
             reply_to_event_id: None,
             is_edited: false,
@@ -286,6 +387,186 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             room_mention: false,
             raw_json: encrypted_raw_json,
         },
+    );
+
+    // Invalid/non-MXC URLs in plain and encrypted sticker + thumbnail sources must be rejected.
+    let invalid_plain_event_id = event_id!("$invalid-plain-sticker:example.org");
+    let mut invalid_plain_info = ImageInfo::new();
+    invalid_plain_info.thumbnail_source = Some(MediaSource::Plain(OwnedMxcUri::from(
+        "https://evil.example/thumb.png",
+    )));
+    let invalid_plain_event = EventFactory::new()
+        .sticker(
+            "invalid plain sticker",
+            invalid_plain_info,
+            OwnedMxcUri::from("https://evil.example/sticker.png"),
+        )
+        .sender(sender)
+        .event_id(invalid_plain_event_id)
+        .server_ts(BASE_TIMESTAMP + 2)
+        .into_raw_sync();
+    let invalid_plain_raw_json = raw_json(&invalid_plain_event);
+    let invalid_plain_item = fixture
+        .sync_event(invalid_plain_event, invalid_plain_event_id)
+        .await;
+
+    assert_remote_event(
+        &invalid_plain_item,
+        fixture.convert_event(&invalid_plain_item),
+        ExpectedRemoteEvent {
+            event_id: invalid_plain_event_id.to_string(),
+            timestamp: BASE_TIMESTAMP + 2,
+            content: EventContent::Sticker {
+                body: "invalid plain sticker".to_owned(),
+                url: String::new(),
+                source_json: None,
+                mime_type: None,
+                width: None,
+                height: None,
+                size: None,
+                thumbnail_url: None,
+                thumbnail_source_json: None,
+                thumbnail_mime_type: None,
+                is_animated: None,
+            },
+            reply_to_event_id: None,
+            is_edited: false,
+            is_redacted: false,
+            mentioned_user_ids: Vec::new(),
+            room_mention: false,
+            raw_json: invalid_plain_raw_json,
+        },
+    );
+
+    let invalid_encrypted_event_id = event_id!("$invalid-encrypted-sticker:example.org");
+    let invalid_encrypted_content: StickerEventContent = serde_json::from_value(json!({
+        "body": "invalid encrypted sticker",
+        "file": {
+            "url": "mxc://example.org/sticker?query=bad",
+            "key": {
+                "kty": "oct",
+                "key_ops": ["encrypt", "decrypt"],
+                "alg": "A256CTR",
+                "k": "TLlG_OpX807zzQuuwv4QZGJ21_u7weemFGYJFszMn9A",
+                "ext": true
+            },
+            "iv": "S22dq3NAX8wAAAAAAAAAAA",
+            "hashes": {
+                "sha256": "aWOHudBnDkJ9IwaR1Nd8XKoI7DOrqDTwt6xDPfVGN6Q"
+            },
+            "v": "v2"
+        },
+        "info": {
+            "thumbnail_file": {
+                "url": "https://evil.example/encrypted-thumb",
+                "key": {
+                    "kty": "oct",
+                    "key_ops": ["encrypt", "decrypt"],
+                    "alg": "A256CTR",
+                    "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    "ext": true
+                },
+                "iv": "AAAAAAAAAAAAAAAAAAAAAA",
+                "hashes": {
+                    "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                },
+                "v": "v2"
+            }
+        }
+    }))
+    .expect("invalid encrypted sticker content deserializes");
+    let invalid_encrypted_event = EventFactory::new()
+        .event(invalid_encrypted_content)
+        .sender(sender)
+        .event_id(invalid_encrypted_event_id)
+        .server_ts(BASE_TIMESTAMP + 3)
+        .into_raw_sync();
+    let invalid_encrypted_raw_json = raw_json(&invalid_encrypted_event);
+    let invalid_encrypted_item = fixture
+        .sync_event(invalid_encrypted_event, invalid_encrypted_event_id)
+        .await;
+
+    assert_remote_event(
+        &invalid_encrypted_item,
+        fixture.convert_event(&invalid_encrypted_item),
+        ExpectedRemoteEvent {
+            event_id: invalid_encrypted_event_id.to_string(),
+            timestamp: BASE_TIMESTAMP + 3,
+            content: EventContent::Sticker {
+                body: "invalid encrypted sticker".to_owned(),
+                url: String::new(),
+                source_json: None,
+                mime_type: None,
+                width: None,
+                height: None,
+                size: None,
+                thumbnail_url: None,
+                thumbnail_source_json: None,
+                thumbnail_mime_type: None,
+                is_animated: None,
+            },
+            reply_to_event_id: None,
+            is_edited: false,
+            is_redacted: false,
+            mentioned_user_ids: Vec::new(),
+            room_mention: false,
+            raw_json: invalid_encrypted_raw_json,
+        },
+    );
+
+    // Replying to the encrypted sticker resolves the embedded reply target with full E2EE metadata.
+    let reply_event_id = event_id!("$reply-to-encrypted-sticker:example.org");
+    let reply_event = EventFactory::new()
+        .text_msg("nice sticker")
+        .reply_to(encrypted_event_id)
+        .sender(sender)
+        .event_id(reply_event_id)
+        .server_ts(BASE_TIMESTAMP + 4)
+        .into_raw_sync();
+    fixture.sync_event(reply_event, reply_event_id).await;
+    fixture
+        .timeline
+        .fetch_details_for_event(reply_event_id)
+        .await
+        .expect("SDK resolves reply details for in-timeline encrypted sticker");
+    let reply_item = fixture
+        .wait_for_event(
+            |event| {
+                event.event_id() == Some(reply_event_id)
+                    && matches!(
+                        event.content().as_msglike().and_then(|msg| msg.in_reply_to.as_ref()),
+                        Some(reply) if matches!(reply.event, matrix_sdk_ui::timeline::TimelineDetails::Ready(_))
+                    )
+            },
+            "ready reply details for encrypted sticker",
+        )
+        .await;
+    let converted_reply = fixture.convert_event(&reply_item);
+    assert_eq!(
+        converted_reply.data.reply_details,
+        Some(TimelineReplyDetails::Ready {
+            event: Box::new(TimelineReplyEventData {
+                sender_id: SENDER_ID.to_owned(),
+                sender_name: SENDER_ID.to_owned(),
+                sender_avatar_url: None,
+                timestamp: BASE_TIMESTAMP + 1,
+                content: EventContent::Sticker {
+                    body: "encrypted sticker".to_owned(),
+                    url: String::new(),
+                    source_json: Some(expected_source_json),
+                    mime_type: Some("image/webp".to_owned()),
+                    width: Some(256),
+                    height: Some(256),
+                    size: Some(16_384),
+                    thumbnail_url: None,
+                    thumbnail_source_json: Some(expected_thumb_source_json),
+                    thumbnail_mime_type: Some("image/png".to_owned()),
+                    is_animated: Some(false),
+                },
+                is_edited: false,
+                is_redacted: false,
+            }),
+        })
     );
 }
 
