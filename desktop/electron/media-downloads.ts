@@ -549,17 +549,23 @@ export class MediaDownloadService {
     return run;
   }
 
+  private hasResumableEntry(resumeKey: string): Promise<boolean> {
+    return this.enqueueResumableOp(async () => this.resumableIndex.has(resumeKey));
+  }
+
   private recordResumableEntry(
     resumeKey: string,
     entry: ResumableDownloadIndexEntry,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.enqueueResumableOp(async () => {
+      const existed = this.resumableIndex.has(resumeKey);
       this.resumableIndex.set(resumeKey, {
         clientId: entry.clientId,
         filename: sanitizeDownloadFilename(entry.filename),
         mediaKey: entry.mediaKey,
       });
       await this.writeResumableIndexToDisk();
+      return existed;
     });
   }
 
@@ -615,6 +621,13 @@ export class MediaDownloadService {
       job.abortController.abort();
       this.releaseJob(job);
       this.emitFinished({
+        ...(job.bytesReceived > 0
+          ? {
+              bytesReceived: job.bytesReceived,
+              resumable: true,
+              totalBytes: job.totalBytes,
+            }
+          : {}),
         code: "sidecar_restarted",
         downloadId: job.downloadId,
         filename: job.filename,
@@ -1114,8 +1127,11 @@ export class MediaDownloadService {
 
       if (!this.invokeSidecar) {
         this.releaseJob(job);
+        const hadPriorResumable = !effectiveDiscardPartial
+          && (await this.hasResumableEntry(resumeKey).catch(() => false));
         const message = staticErrorMessageForCode("internal");
         this.emitFinished({
+          ...(hadPriorResumable ? { resumable: true } : {}),
           code: "internal",
           downloadId,
           filename: job.filename,
@@ -1132,15 +1148,44 @@ export class MediaDownloadService {
         mediaKey,
       }).catch(() => {
         console.warn("[downloads] Resumable index save failed");
+        return false;
       });
 
-      await this.invokeSidecar("start_media_download", {
-        clientId,
-        discardPartial: effectiveDiscardPartial,
-        downloadId,
-        resumeKey,
-        sourceJson,
-      });
+      try {
+        await this.invokeSidecar("start_media_download", {
+          clientId,
+          discardPartial: effectiveDiscardPartial,
+          downloadId,
+          resumeKey,
+          sourceJson,
+        });
+      } catch (startError) {
+        if (!job.sidecarFinished && !job.sidecarStopped) {
+          this.releaseJob(job);
+          const hadPriorResumable = !effectiveDiscardPartial && (await persistResumable);
+          if (!hadPriorResumable) {
+            await this.removeResumableEntry(resumeKey).catch(() => {});
+          }
+          const classified = classifyStartSidecarError(startError);
+          console.warn(`[downloads] Failed to start media download (code=${classified.code})`);
+          this.emitFinished({
+            ...(hadPriorResumable ? { resumable: true } : {}),
+            code: classified.code,
+            downloadId,
+            filename: job.filename,
+            mediaKey,
+            message: classified.message,
+            state: "failed",
+          });
+          return {
+            code: classified.code,
+            downloadId,
+            message: classified.message,
+            state: "failed",
+          };
+        }
+        throw startError;
+      }
       await persistResumable;
 
       if (job.cancelled && !job.sidecarFinished && !job.sidecarStopped) {

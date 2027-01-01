@@ -196,6 +196,17 @@ function formatTotalSize(totalSize: unknown): string {
     : "*";
 }
 
+function resolveRangeDeclaredMimeType(
+  expectedMimeType: string | null,
+  upstreamMimeType: string | undefined,
+): string | undefined {
+  const normalizedUpstream = upstreamMimeType?.split(";")[0]?.trim().toLowerCase();
+  if (normalizedUpstream && normalizedUpstream !== "application/octet-stream") {
+    return upstreamMimeType;
+  }
+  return expectedMimeType || upstreamMimeType;
+}
+
 export class MediaPlaybackProtocolService {
   private readonly maxConcurrentEmoticonInFlight: number;
   private readonly now: () => number;
@@ -565,7 +576,9 @@ export class MediaPlaybackProtocolService {
       const { res, start: rangeStart, end: rangeEnd, totalSize } = resolvedSuffixHead;
       const contentType =
         this.readSniffedMime(mimeKey)
-        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+        ?? protocolContentType(
+          resolveRangeDeclaredMimeType(playbackRequest.expectedMimeType, res.mimeType),
+        );
       const headers: Record<string, string> = {
         "Accept-Ranges": "bytes",
         "Content-Length": String(rangeEnd - rangeStart + 1),
@@ -614,7 +627,9 @@ export class MediaPlaybackProtocolService {
       }
       const contentType =
         this.readSniffedMime(mimeKey)
-        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+        ?? protocolContentType(
+          resolveRangeDeclaredMimeType(playbackRequest.expectedMimeType, res.mimeType),
+        );
       const headers: Record<string, string> = {
         "Accept-Ranges": "bytes",
         "Content-Type": contentType,
@@ -665,7 +680,7 @@ export class MediaPlaybackProtocolService {
     if (start === 0 || res.status === 200 || res.start === 0) {
       contentType = sniffMediaContentType(
         bytes,
-        res.mimeType || playbackRequest.expectedMimeType,
+        resolveRangeDeclaredMimeType(playbackRequest.expectedMimeType, res.mimeType),
       );
       if (this.clientGeneration(playbackRequest.clientId) === startGeneration) {
         setBoundedLru(
@@ -678,7 +693,9 @@ export class MediaPlaybackProtocolService {
     } else {
       contentType =
         this.readSniffedMime(mimeKey)
-        ?? protocolContentType(res.mimeType || playbackRequest.expectedMimeType);
+        ?? protocolContentType(
+          resolveRangeDeclaredMimeType(playbackRequest.expectedMimeType, res.mimeType),
+        );
     }
 
     const headers: Record<string, string> = {

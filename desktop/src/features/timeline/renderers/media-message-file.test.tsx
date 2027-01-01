@@ -831,4 +831,63 @@ describe("FileMessage", () => {
       expect(container.querySelector("button")?.textContent).toContain("Download");
     });
   });
+
+  it("preserves resumable UI and progress when a synchronous start-failure finished event arrives before startMediaDownload resolves", async () => {
+    const mediaKey = await createMediaDownloadKey(
+      "client-1",
+      mediaDownloadIdentity({ url: "mxc://example/sync-resume-race" }),
+    );
+    mockListResumableMediaDownloads.mockResolvedValueOnce([
+      {
+        bytesReceived: 5_000,
+        filename: "archive.tar",
+        mediaKey,
+        totalBytes: 10_000,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "archive.tar",
+          url: "mxc://example/sync-resume-race",
+          size: 10_000,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Paused · 4.9 KB / 9.8 KB (50%)");
+    });
+
+    // Simulate Electron emitting media-download-finished (even without resumable set) BEFORE invoke resolves.
+    mockStartMediaDownload.mockImplementationOnce(async () => {
+      emitMediaDownloadFinished({
+        code: "too_many_concurrent_downloads",
+        downloadId: "22222222-2222-4222-8222-222222222222",
+        filename: "archive.tar",
+        mediaKey,
+        state: "failed",
+      });
+      return {
+        code: "too_many_concurrent_downloads",
+        downloadId: "22222222-2222-4222-8222-222222222222",
+        state: "failed",
+      };
+    });
+
+    const primaryButton = container.querySelector<HTMLButtonElement>("button");
+    await act(async () => {
+      primaryButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(container.textContent).toContain("Paused · 4.9 KB / 9.8 KB (50%)");
+    expect(container.querySelector("[data-media-download-resume='true']")?.textContent).toBe("Resume");
+    expect(container.querySelector("[data-media-download-discard='true']")).not.toBeNull();
+  });
 });

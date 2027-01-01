@@ -24,10 +24,8 @@ import {
   writeClipboardFileReference,
 } from "./clipboard-file";
 
-const FORMAT_URI_LIST = 'electron application/osclipboard;format="text/uri-list"';
+const FORMAT_URI_LIST = "text/uri-list";
 const FORMAT_GNOME = 'electron application/osclipboard;format="x-special/gnome-copied-files"';
-const FORMAT_MACOS = 'electron application/osclipboard;format="public.file-url"';
-const FORMAT_WIN32 = 'electron application/osclipboard;format="FileNameW"';
 
 describe("clipboard-file", () => {
   beforeEach(() => {
@@ -62,38 +60,37 @@ describe("clipboard-file", () => {
     expect(gnomeText.startsWith("copy\n")).toBe(true);
   });
 
-  it("builds darwin public.file-url entry with file:// URI and no text/plain", async () => {
+  it("builds darwin standard text/uri-list entry with file:// URI and no text/plain", async () => {
     const filePath = "/Users/alice/Downloads/holiday photo #2.png";
     const expectedUri = pathToFileURL(filePath, { windows: false }).toString();
     expect(expectedUri).toBe("file:///Users/alice/Downloads/holiday%20photo%20%232.png");
 
     const entries = buildClipboardFileEntries(filePath, "darwin");
-    expect(Object.keys(entries)).toEqual([FORMAT_MACOS]);
+    expect(Object.keys(entries)).toEqual([FORMAT_URI_LIST]);
     expect(entries["text/plain"]).toBeUndefined();
 
-    const blob = entries[FORMAT_MACOS];
+    const blob = entries[FORMAT_URI_LIST];
     expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe("text/plain");
-    expect(await blob.text()).toBe(expectedUri);
+    expect(blob.type).toBe("text/uri-list");
+    expect(await blob.text()).toBe(`${expectedUri}\r\n`);
   });
 
-  it("builds win32 FileNameW entry encoded as double-NUL-terminated UTF-16LE with exact byte length", async () => {
+  it("builds win32 standard text/uri-list entry for drive and UNC paths with no text/plain", async () => {
     const paths = [
       "C:\\Users\\alice\\Downloads\\my report (final) 日本語.pdf",
       "\\\\fileserver\\share\\archive.zip",
     ];
 
     for (const filePath of paths) {
+      const expectedUri = pathToFileURL(filePath, { windows: true }).toString();
       const entries = buildClipboardFileEntries(filePath, "win32");
-      expect(Object.keys(entries)).toEqual([FORMAT_WIN32]);
+      expect(Object.keys(entries)).toEqual([FORMAT_URI_LIST]);
       expect(entries["text/plain"]).toBeUndefined();
 
-      const blob = entries[FORMAT_WIN32];
+      const blob = entries[FORMAT_URI_LIST];
       expect(blob).toBeInstanceOf(Blob);
-      const rawBytes = new Uint8Array(await blob.arrayBuffer());
-      expect(rawBytes.byteLength).toBe((filePath.length + 2) * 2);
-      expect(Array.from(rawBytes.slice(-4))).toEqual([0, 0, 0, 0]);
-      expect(Buffer.from(rawBytes).toString("utf16le")).toBe(`${filePath}\0\0`);
+      expect(blob.type).toBe("text/uri-list");
+      expect(await blob.text()).toBe(`${expectedUri}\r\n`);
     }
   });
 
@@ -183,21 +180,19 @@ describe("clipboard-file", () => {
       typeof mocks.ClipboardItem
     >[];
     expect(darwinItems).toHaveLength(1);
-    expect(Object.keys(darwinItems[0].items)).toEqual([FORMAT_MACOS]);
-    expect(await (darwinItems[0].items[FORMAT_MACOS] as Blob).text()).toBe(
-      "file:///Users/alice/example%20file.txt",
+    expect(Object.keys(darwinItems[0].items)).toEqual([FORMAT_URI_LIST]);
+    expect(await (darwinItems[0].items[FORMAT_URI_LIST] as Blob).text()).toBe(
+      "file:///Users/alice/example%20file.txt\r\n",
     );
 
     const win32Items = mocks.clipboardWrite.mock.calls[2]?.[0] as InstanceType<
       typeof mocks.ClipboardItem
     >[];
     expect(win32Items).toHaveLength(1);
-    expect(Object.keys(win32Items[0].items)).toEqual([FORMAT_WIN32]);
-    expect(
-      Buffer.from(await (win32Items[0].items[FORMAT_WIN32] as Blob).arrayBuffer()).toString(
-        "utf16le",
-      ),
-    ).toBe("C:\\Users\\alice\\example file.txt\0\0");
+    expect(Object.keys(win32Items[0].items)).toEqual([FORMAT_URI_LIST]);
+    expect(await (win32Items[0].items[FORMAT_URI_LIST] as Blob).text()).toBe(
+      "file:///C:/Users/alice/example%20file.txt\r\n",
+    );
 
     mocks.clipboardWrite.mockClear();
     await expect(

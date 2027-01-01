@@ -2193,9 +2193,7 @@ describe("MediaDownloadService direct clipboard file copy (media-download-copy-f
     >[];
     expect(linuxItems).toHaveLength(1);
     expect(linuxItems[0]?.items["text/plain"]).toBeUndefined();
-    const uriListBlob = linuxItems[0]?.items[
-      'electron application/osclipboard;format="text/uri-list"'
-    ] as Blob;
+    const uriListBlob = linuxItems[0]?.items["text/uri-list"] as Blob;
     const gnomeBlob = linuxItems[0]?.items[
       'electron application/osclipboard;format="x-special/gnome-copied-files"'
     ] as Blob;
@@ -2209,23 +2207,19 @@ describe("MediaDownloadService direct clipboard file copy (media-download-copy-f
     >[];
     expect(darwinItems).toHaveLength(1);
     expect(darwinItems[0]?.items["text/plain"]).toBeUndefined();
-    const macBlob = darwinItems[0]?.items[
-      'electron application/osclipboard;format="public.file-url"'
-    ] as Blob;
+    const macBlob = darwinItems[0]?.items["text/uri-list"] as Blob;
     expect(macBlob).toBeInstanceOf(Blob);
-    expect(await macBlob.text()).toBe(expectedUri);
+    expect(await macBlob.text()).toBe(`${expectedUri}\r\n`);
 
     const win32Items = mocks.clipboardWrite.mock.calls[2]?.[0] as InstanceType<
       typeof mocks.ClipboardItem
     >[];
     expect(win32Items).toHaveLength(1);
     expect(win32Items[0]?.items["text/plain"]).toBeUndefined();
-    const winBlob = win32Items[0]?.items[
-      'electron application/osclipboard;format="FileNameW"'
-    ] as Blob;
+    const winBlob = win32Items[0]?.items["text/uri-list"] as Blob;
     expect(winBlob).toBeInstanceOf(Blob);
-    expect(Buffer.from(await winBlob.arrayBuffer()).toString("utf16le")).toBe(
-      `${filePath}\0\0`,
+    expect(await winBlob.text()).toBe(
+      `${pathToFileURL(filePath, { windows: true }).toString()}\r\n`,
     );
   });
 
@@ -2572,5 +2566,131 @@ describe("MediaDownloadService direct clipboard file copy (media-download-copy-f
     expect((writeErr as Error).message).toBe("[clipboard_failed] Could not copy file to clipboard");
     expect((writeErr as Error).message).not.toContain(filePath);
     expect((writeErr as Error).message).not.toContain("private-contract.pdf");
+  });
+
+  it("preserves resumable metadata on synchronous start_media_download failure for an existing partial, and scrubs speculative entries for fresh failures", async () => {
+    const { send, win } = makeMockWindow();
+    const existingKey = makeMediaKey("alice", "sync-fail-existing-partial");
+    const freshKey = makeMediaKey("alice", "sync-fail-fresh");
+    let startCall = 0;
+
+    const invokeSidecar = vi.fn(async (command: string) => {
+      if (command === "start_media_download") {
+        startCall += 1;
+        if (startCall === 1) {
+          return { started: true };
+        }
+        return Promise.reject({
+          code: "TooManyConcurrentDownloads",
+          kind: "Other",
+          message: "Too many downloads in progress.",
+        });
+      }
+      if (command === "list_resumable_media_downloads") {
+        return [
+          {
+            bytesReceived: 5_000,
+            resumeKey: mediaDownloadResumeKey(existingKey),
+            totalBytes: 10_000,
+            updatedAtMs: 1_700_000_000_000,
+          },
+          {
+            bytesReceived: 0,
+            resumeKey: mediaDownloadResumeKey(freshKey),
+            totalBytes: 10_000,
+            updatedAtMs: 1_700_000_000_001,
+          },
+        ];
+      }
+      return undefined;
+    });
+
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+    const resumableListHandler = mocks.ipcHandlers.get("media-download-resumable-list")!;
+
+    // First attempt starts and fails with a resumable partial on disk.
+    const started = (await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "movie.mkv",
+      mediaKey: existingKey,
+      url: "mxc://example.org/movie-mkv",
+    })) as { downloadId: string };
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          bytesReceived: 5_000,
+          code: "network",
+          message: "reset",
+          resumable: true,
+          status: "failed",
+          totalBytes: 10_000,
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+    send.mockClear();
+
+    // Resuming hits TooManyConcurrentDownloads synchronously -> emitted finished event preserves resumable: true.
+    const resumeFail = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      discardPartial: false,
+      filename: "movie.mkv",
+      mediaKey: existingKey,
+      url: "mxc://example.org/movie-mkv",
+    });
+    expect(resumeFail).toMatchObject({
+      code: "too_many_concurrent_downloads",
+      state: "failed",
+    });
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({
+        code: "too_many_concurrent_downloads",
+        mediaKey: existingKey,
+        resumable: true,
+        state: "failed",
+      }),
+    );
+
+    // Fresh download hitting TooManyConcurrentDownloads synchronously does NOT emit resumable: true
+    // and removes its speculative resumable-downloads.json entry.
+    send.mockClear();
+    const freshFail = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "fresh.bin",
+      mediaKey: freshKey,
+      url: "mxc://example.org/fresh-bin",
+    });
+    expect(freshFail).toMatchObject({
+      code: "too_many_concurrent_downloads",
+      state: "failed",
+    });
+    const freshFinishedCall = send.mock.calls.find(
+      (call) => call[0] === "media-download-finished",
+    );
+    const freshFinished = freshFinishedCall?.[1] as Record<string, unknown> | undefined;
+    expect(freshFinished?.mediaKey).toBe(freshKey);
+    expect(freshFinished?.resumable).toBeUndefined();
+
+    const listed = await resumableListHandler(makeIpcEvent(), { clientId: "alice" });
+    expect(listed).toEqual([
+      expect.objectContaining({
+        bytesReceived: 5_000,
+        filename: "movie.mkv",
+        mediaKey: existingKey,
+        totalBytes: 10_000,
+      }),
+    ]);
   });
 });

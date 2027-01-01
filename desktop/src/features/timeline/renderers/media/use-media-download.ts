@@ -256,7 +256,10 @@ function handleFinishedEvent(event: MediaDownloadFinishedEvent): void {
     event.code === "rate_limited" && retryAfterMs !== null
       ? Date.now() + retryAfterMs
       : null;
-  const resumable = event.resumable === true;
+  const resumable =
+    typeof event.resumable === "boolean"
+      ? event.resumable
+      : Boolean(existing?.state === "starting" && existing.resumable);
   const bytesReceived = resumable
     ? (event.bytesReceived ?? existing?.bytesReceived ?? 0)
     : 0;
@@ -615,7 +618,7 @@ export function useMediaDownload({
       ...IDLE_ENTRY,
       bytesReceived: preservedBytesReceived,
       completedStatus: currentEntry.completedStatus,
-      resumable: false,
+      resumable: preservePartial,
       state: "starting",
       totalBytes: preservedTotalBytes,
     });

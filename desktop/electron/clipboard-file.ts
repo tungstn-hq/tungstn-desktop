@@ -2,14 +2,9 @@ import * as electron from "electron";
 import path from "path";
 import { pathToFileURL } from "url";
 
-const CLIPBOARD_FORMAT_TEXT_URI_LIST =
-  'electron application/osclipboard;format="text/uri-list"';
+const CLIPBOARD_FORMAT_TEXT_URI_LIST = "text/uri-list";
 const CLIPBOARD_FORMAT_GNOME_COPIED_FILES =
   'electron application/osclipboard;format="x-special/gnome-copied-files"';
-const CLIPBOARD_FORMAT_MACOS_FILE_URL =
-  'electron application/osclipboard;format="public.file-url"';
-const CLIPBOARD_FORMAT_WIN32_FILENAME_W =
-  'electron application/osclipboard;format="FileNameW"';
 
 const textEncoder = new TextEncoder();
 
@@ -49,13 +44,13 @@ export function buildClipboardFileEntries(
     case "darwin": {
       const fileUri = pathToFileURL(filePath, { windows: false }).toString();
       return {
-        [CLIPBOARD_FORMAT_MACOS_FILE_URL]: toBlob(utf8(fileUri), "text/plain"),
+        [CLIPBOARD_FORMAT_TEXT_URI_LIST]: toBlob(utf8(`${fileUri}\r\n`), "text/uri-list"),
       };
     }
     case "win32": {
-      const utf16leBuffer = Buffer.from(`${filePath}\0\0`, "utf16le");
+      const fileUri = pathToFileURL(filePath, { windows: true }).toString();
       return {
-        [CLIPBOARD_FORMAT_WIN32_FILENAME_W]: toBlob(utf16leBuffer),
+        [CLIPBOARD_FORMAT_TEXT_URI_LIST]: toBlob(utf8(`${fileUri}\r\n`), "text/uri-list"),
       };
     }
     default:

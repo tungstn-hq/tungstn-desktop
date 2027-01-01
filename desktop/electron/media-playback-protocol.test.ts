@@ -1033,4 +1033,71 @@ describe("MediaPlaybackProtocolService hardening", () => {
       url: "mxc://example.org/static-png",
     });
   });
+
+  it("falls back to expectedMimeType on Range GET and HEAD when upstream returns application/octet-stream", async () => {
+    const mpegPsBytes = Buffer.concat([Buffer.from([0x00, 0x00, 0x01, 0xba]), Buffer.alloc(60, 0x42)]);
+    const sidecarInvoke = vi.fn(async (command: string, rawArgs: unknown) => {
+      expect(command).toBe("fetch_media_range");
+      const args = rawArgs as { headOnly: boolean; maxBytes: number; start: number };
+      if (args.headOnly) {
+        return {
+          data: "",
+          end: null,
+          mimeType: "application/octet-stream",
+          rangeUnsupported: false,
+          start: args.start,
+          status: 200,
+          totalSize: mpegPsBytes.byteLength,
+        };
+      }
+      const slice = mpegPsBytes.subarray(args.start, args.start + args.maxBytes);
+      return {
+        data: slice.toString("base64"),
+        end: args.start + slice.byteLength - 1,
+        mimeType: "application/octet-stream",
+        rangeUnsupported: false,
+        start: args.start,
+        status: 206,
+        totalSize: mpegPsBytes.byteLength,
+      };
+    });
+
+    const playback = new MediaPlaybackProtocolService({ sidecarInvoke, policy: { isDev: false } });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+    const mpegUrl =
+      "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fclip-mpeg&mimeType=video%2Fmpeg";
+
+    const headRes = await playback.handlePlaybackRequest(
+      new Request(mpegUrl, { method: "HEAD", headers }),
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("Content-Type")).toBe("video/mpeg");
+
+    const suffixHeadRes = await playback.handlePlaybackRequest(
+      new Request(mpegUrl, { method: "HEAD", headers: { ...headers, Range: "bytes=-16" } }),
+    );
+    expect(suffixHeadRes.status).toBe(206);
+    expect(suffixHeadRes.headers.get("Content-Type")).toBe("video/mpeg");
+
+    const range0Res = await playback.handlePlaybackRequest(
+      new Request(mpegUrl, { headers: { ...headers, Range: "bytes=0-15" } }),
+    );
+    expect(range0Res.status).toBe(206);
+    expect(range0Res.headers.get("Content-Type")).toBe("video/mpeg");
+
+    const rangeMidRes = await playback.handlePlaybackRequest(
+      new Request(mpegUrl, { headers: { ...headers, Range: "bytes=16-31" } }),
+    );
+    expect(rangeMidRes.status).toBe(206);
+    expect(rangeMidRes.headers.get("Content-Type")).toBe("video/mpeg");
+
+    // Unsafe expectedMimeType (e.g. text/html) still stays downgraded to application/octet-stream.
+    const unsafeUrl =
+      "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Funsafe&mimeType=text%2Fhtml";
+    const unsafeRes = await playback.handlePlaybackRequest(
+      new Request(unsafeUrl, { headers: { ...headers, Range: "bytes=0-15" } }),
+    );
+    expect(unsafeRes.status).toBe(206);
+    expect(unsafeRes.headers.get("Content-Type")).toBe("application/octet-stream");
+  });
 });
