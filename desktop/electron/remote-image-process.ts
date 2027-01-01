@@ -6,6 +6,7 @@ import {
   MAX_REMOTE_IMAGE_PIXELS,
   MAX_URL_PREVIEW_THUMBNAIL_OUTPUT_BYTES,
   RemoteImageError,
+  type ProcessedClipboardImage,
   type RemoteImageJob,
 } from "./remote-image-contract";
 import { sniffMediaContentType } from "./media-protocol-utils";
@@ -23,11 +24,31 @@ function isTiffHeader(bytes: Buffer): boolean {
 }
 
 // This module runs in the utility process. Never import it into Electron main.
+export function processRemoteImage(
+  job: { kind: "animated" },
+  bytes: Buffer,
+  options?: ProcessRemoteImageOptions,
+): Promise<boolean>;
+export function processRemoteImage(
+  job: { kind: "clipboard" },
+  bytes: Buffer,
+  options?: ProcessRemoteImageOptions,
+): Promise<ProcessedClipboardImage>;
+export function processRemoteImage(
+  job: Exclude<RemoteImageJob, { kind: "animated" | "clipboard" }>,
+  bytes: Buffer,
+  options?: ProcessRemoteImageOptions,
+): Promise<Buffer>;
+export function processRemoteImage(
+  job: RemoteImageJob,
+  bytes: Buffer,
+  options?: ProcessRemoteImageOptions,
+): Promise<Buffer | boolean | ProcessedClipboardImage>;
 export async function processRemoteImage(
   job: RemoteImageJob,
   bytes: Buffer,
   options?: ProcessRemoteImageOptions,
-): Promise<Buffer | boolean> {
+): Promise<Buffer | boolean | ProcessedClipboardImage> {
   const isClipboard = job.kind === "clipboard";
   const maxBytes = isClipboard ? MAX_CLIPBOARD_IMAGE_BYTES : MAX_REMOTE_IMAGE_BYTES;
   if (!bytes.length || bytes.length > maxBytes) {
@@ -60,6 +81,7 @@ export async function processRemoteImage(
         options?.maxClipboardOutputBytes ?? MAX_CLIPBOARD_IMAGE_BYTES,
         MAX_CLIPBOARD_IMAGE_BYTES,
       );
+      const animatedFrameOnly = meta.format !== "tiff" && (meta.pages ?? 1) > 1;
       const png = await image.autoOrient().toColourspace("srgb").png().toBuffer();
       if (!png.length) {
         throw new RemoteImageError("decode_failed");
@@ -67,7 +89,7 @@ export async function processRemoteImage(
       if (png.length > maxClipboardOutputBytes) {
         throw new RemoteImageError("clipboard_png_too_large");
       }
-      return png;
+      return { png, animatedFrameOnly };
     }
     if (job.kind === "url-preview-thumbnail") {
       if (!["png", "jpeg", "gif", "webp"].includes(meta.format)) {

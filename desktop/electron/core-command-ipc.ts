@@ -98,7 +98,7 @@ export function registerCoreCommandIpc(options: CoreCommandIpcOptions): void {
           "Clipboard image must be a non-empty bounded byte buffer",
         );
       }
-      await writeSanitizedClipboardImage(Buffer.from(bytes));
+      return writeSanitizedClipboardImage(Buffer.from(bytes));
     },
   );
 

@@ -818,6 +818,10 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-download-copy-image", options);
   },
 
+  startMediaDownloadDrag(options) {
+    ipcRenderer.send("media-download-start-drag", options);
+  },
+
   readSoundboardAudio(request) {
     return ipcRenderer.invoke("read-soundboard-audio", request);
   },
@@ -898,7 +902,7 @@ const api: ElectronAPI = {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > 64 * 1024 * 1024) {
       throw new Error("Clipboard image must be a non-empty bounded byte buffer");
     }
-    await ipcRenderer.invoke("clipboard-write-image", bytes);
+    return ipcRenderer.invoke("clipboard-write-image", bytes);
   },
   exportEmergencyKit(request) {
     return ipcRenderer.invoke("emergency-kit-export", request);

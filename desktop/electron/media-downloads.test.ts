@@ -11,13 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, NativeImage } from "electron";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearAccountDownloads,
   clearVerifiedMediaDownloadCache,
   downloadGeneration,
   getMediaDownloadStatus,
+  openVerifiedMediaDownload,
   recordCompletedMediaDownload,
 } from "./media-download-registry";
 import {
@@ -37,6 +38,7 @@ import { SidecarService } from "./sidecar-service";
 
 const mocks = vi.hoisted(() => {
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
+  const ipcListeners = new Map<string, (...args: unknown[]) => unknown>();
   const protocolHandlers = new Map<string, (req: Request) => Promise<Response>>();
   class MockElectronClipboardItem {
     readonly items: Record<string, Blob | string>;
@@ -44,11 +46,17 @@ const mocks = vi.hoisted(() => {
       this.items = items;
     }
   }
+  const createFromDataURL = vi.fn((dataUrl: string) => ({
+    dataUrl,
+    isEmpty: () => !dataUrl.startsWith("data:image/png;base64,"),
+  }));
   return {
     ClipboardItem: MockElectronClipboardItem,
     clipboardWrite: vi.fn(),
+    createFromDataURL,
     getPath: vi.fn(),
     ipcHandlers,
+    ipcListeners,
     protocolHandlers,
     runRemoteImage: vi.fn(),
     showSaveDialog: vi.fn(),
@@ -73,6 +81,12 @@ vi.mock("electron", () => ({
     handle: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
       mocks.ipcHandlers.set(channel, listener);
     }),
+    on: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
+      mocks.ipcListeners.set(channel, listener);
+    }),
+  },
+  nativeImage: {
+    createFromDataURL: mocks.createFromDataURL,
   },
   protocol: {
     handle: vi.fn((scheme: string, handler: (req: Request) => Promise<Response>) => {
@@ -124,6 +138,23 @@ function makeIpcEvent(): IpcMainInvokeEvent {
   } as unknown as IpcMainInvokeEvent;
 }
 
+function makeDragEvent(options?: {
+  destroyed?: boolean;
+  startDrag?: ReturnType<typeof vi.fn>;
+}): {
+  event: IpcMainEvent;
+  startDrag: ReturnType<typeof vi.fn>;
+} {
+  const startDrag = options?.startDrag ?? vi.fn();
+  const event = {
+    sender: {
+      isDestroyed: vi.fn(() => options?.destroyed === true),
+      startDrag,
+    },
+  } as unknown as IpcMainEvent;
+  return { event, startDrag };
+}
+
 beforeAll(async () => {
   rootDir = await mkdtemp(path.join(tmpdir(), "tungstn-media-downloads-"));
   userDataDir = path.join(rootDir, "user-data");
@@ -145,7 +176,12 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   mocks.ipcHandlers.clear();
+  mocks.ipcListeners.clear();
   mocks.protocolHandlers.clear();
+  mocks.createFromDataURL.mockImplementation((dataUrl: string) => ({
+    dataUrl,
+    isEmpty: () => !dataUrl.startsWith("data:image/png;base64,"),
+  }));
   clearVerifiedMediaDownloadCache();
   mocks.getPath.mockImplementation((name: string) => {
     if (name === "downloads") return downloadsDir;
@@ -1145,7 +1181,7 @@ describe("MediaDownloadService direct clipboard image copy (media-download-copy-
       size: sourceBytes.byteLength,
     });
 
-    mocks.runRemoteImage.mockResolvedValue(cleanPng);
+    mocks.runRemoteImage.mockResolvedValue({ png: cleanPng, animatedFrameOnly: false });
     mocks.clipboardWrite.mockResolvedValue(undefined);
 
     const origOpen = fs.promises.open.bind(fs.promises);
@@ -1171,15 +1207,20 @@ describe("MediaDownloadService direct clipboard image copy (media-download-copy-
     service.registerIpc();
     const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
 
-    await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    const staticResult = await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    expect(staticResult).toEqual({ animatedFrameOnly: false });
+
+    mocks.runRemoteImage.mockResolvedValueOnce({ png: cleanPng, animatedFrameOnly: true });
+    const animatedResult = await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    expect(animatedResult).toEqual({ animatedFrameOnly: true });
     openSpy.mockRestore();
 
     expect(closeSpy).toHaveBeenCalled();
-    expect(mocks.runRemoteImage).toHaveBeenCalledExactlyOnceWith(
+    expect(mocks.runRemoteImage).toHaveBeenCalledWith(
       { kind: "clipboard" },
       sourceBytes,
     );
-    expect(mocks.clipboardWrite).toHaveBeenCalledTimes(1);
+    expect(mocks.clipboardWrite).toHaveBeenCalledTimes(2);
     const items = mocks.clipboardWrite.mock.calls[0]?.[0] as InstanceType<typeof mocks.ClipboardItem>[];
     expect(items).toHaveLength(1);
     const pngBlob = items[0]?.items["image/png"];
@@ -1435,5 +1476,271 @@ describe("MediaDownloadService direct clipboard image copy (media-download-copy-
     );
     expect((workerErr as RemoteImageError).message).not.toContain("/tmp/private");
     expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe("MediaDownloadService native file drag-out (media-download-start-drag)", () => {
+  it("starts native drag for a verified cached file and caches the non-empty drag icon", async () => {
+    const filePath = path.join(downloadsDir, "drag-verified.png");
+    const content = Buffer.from("verified-drag-content");
+    await writeFile(filePath, content);
+    const mediaKey = makeMediaKey("alice", "drag-verified");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "drag-verified.png",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const verified = await openVerifiedMediaDownload(mediaKey);
+    expect(verified).not.toBeNull();
+    await verified!.handle.close();
+
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const dragListener = mocks.ipcListeners.get("media-download-start-drag")!;
+    expect(dragListener).toBeTypeOf("function");
+
+    const drag1 = makeDragEvent();
+    dragListener(drag1.event, { clientId: "alice", mediaKey });
+    expect(drag1.startDrag).toHaveBeenCalledTimes(1);
+    const dragArgs = drag1.startDrag.mock.calls[0]?.[0] as { file: string; icon: NativeImage };
+    expect(dragArgs.file).toBe(filePath);
+    expect(dragArgs.icon.isEmpty()).toBe(false);
+
+    // Second drag reuses cached drag icon without recreating it.
+    const drag2 = makeDragEvent();
+    dragListener(drag2.event, { clientId: "alice", mediaKey });
+    expect(drag2.startDrag).toHaveBeenCalledTimes(1);
+    expect(mocks.createFromDataURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows immediate native drag for freshly published downloads on both hardlink and EXDEV copy paths", async () => {
+    const { win } = makeMockWindow();
+
+    // 1. POSIX hardlink fast path
+    const serviceHardlink = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    serviceHardlink.registerIpc();
+    const startHardlink = mocks.ipcHandlers.get("media-download-start")!;
+    const dragHardlink = mocks.ipcListeners.get("media-download-start-drag")!;
+
+    const hardlinkBytes = Buffer.from("fresh-hardlink-drag-bytes");
+    const hardlinkKey = makeMediaKey("alice", "fresh-hardlink-drag");
+    const startedHardlink = await startHardlink(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "fresh-hardlink.png",
+      mediaKey: hardlinkKey,
+      url: "mxc://example.org/fresh-hardlink",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${startedHardlink.downloadId}.verified`), hardlinkBytes);
+    serviceHardlink.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: startedHardlink.downloadId,
+        outcome: {
+          sha256: sha256Hex(hardlinkBytes),
+          size: hardlinkBytes.byteLength,
+          stagedFilename: `${startedHardlink.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await serviceHardlink.waitForPendingPublishes();
+
+    const dragEvent1 = makeDragEvent();
+    dragHardlink(dragEvent1.event, { clientId: "alice", mediaKey: hardlinkKey });
+    expect(dragEvent1.startDrag).toHaveBeenCalledTimes(1);
+    expect(dragEvent1.startDrag.mock.calls[0]?.[0]).toMatchObject({
+      file: path.join(downloadsDir, "fresh-hardlink.png"),
+    });
+
+    // 2. EXDEV copy fallback path
+    const serviceCopy = new MediaDownloadService({
+      fsOps: {
+        link: async (src, dst) => {
+          if (src.startsWith(stagingDir)) {
+            throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+          }
+          return fs.promises.link(src, dst);
+        },
+        statfs: async () => ({ bavail: 10n * 1024n * 1024n, bsize: 4096n }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    serviceCopy.registerIpc();
+    const startCopy = mocks.ipcHandlers.get("media-download-start")!;
+    const dragCopy = mocks.ipcListeners.get("media-download-start-drag")!;
+
+    const copyBytes = Buffer.from("fresh-copy-drag-bytes");
+    const copyKey = makeMediaKey("alice", "fresh-copy-drag");
+    const startedCopy = await startCopy(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "fresh-copy.png",
+      mediaKey: copyKey,
+      url: "mxc://example.org/fresh-copy",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${startedCopy.downloadId}.verified`), copyBytes);
+    serviceCopy.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: startedCopy.downloadId,
+        outcome: {
+          sha256: sha256Hex(copyBytes),
+          size: copyBytes.byteLength,
+          stagedFilename: `${startedCopy.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await serviceCopy.waitForPendingPublishes();
+
+    const dragEvent2 = makeDragEvent();
+    dragCopy(dragEvent2.event, { clientId: "alice", mediaKey: copyKey });
+    expect(dragEvent2.startDrag).toHaveBeenCalledTimes(1);
+    expect(dragEvent2.startDrag.mock.calls[0]?.[0]).toMatchObject({
+      file: path.join(downloadsDir, "fresh-copy.png"),
+    });
+  });
+
+  it("silently rejects untrusted sender, invalid payloads, cross-account mismatch, assertMayWrite denial, unverified/uncached record, external modification, symlink swap, destroyed sender, and startDrag exceptions", async () => {
+    const filePath = path.join(downloadsDir, "guarded-drag.png");
+    const content = Buffer.from("guarded-drag-payload");
+    await writeFile(filePath, content);
+    const mediaKey = makeMediaKey("alice", "guarded-drag");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "guarded-drag.png",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    let trusted = true;
+    let allowWrite = true;
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => trusted,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const dragListener = mocks.ipcListeners.get("media-download-start-drag")!;
+
+    // Unverified/uncached record (not yet verified into verifiedFingerprints) is ignored.
+    const uncachedDrag = makeDragEvent();
+    expect(() => dragListener(uncachedDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(uncachedDrag.startDrag).not.toHaveBeenCalled();
+
+    // Verify into cache now.
+    const opened = await openVerifiedMediaDownload(mediaKey);
+    expect(opened).not.toBeNull();
+    await opened!.handle.close();
+
+    // Untrusted sender -> ignored silently.
+    trusted = false;
+    const untrustedDrag = makeDragEvent();
+    expect(() => dragListener(untrustedDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(untrustedDrag.startDrag).not.toHaveBeenCalled();
+    trusted = true;
+
+    // Invalid payloads & cross-account mismatch -> ignored silently.
+    for (const invalidReq of [
+      null,
+      undefined,
+      "string",
+      [],
+      { clientId: "", mediaKey },
+      { clientId: "x".repeat(513), mediaKey },
+      { clientId: "alice", mediaKey: "bad-key" },
+      { clientId: "bob", mediaKey },
+    ]) {
+      const invalidDrag = makeDragEvent();
+      expect(() => dragListener(invalidDrag.event, invalidReq)).not.toThrow();
+      expect(invalidDrag.startDrag).not.toHaveBeenCalled();
+    }
+
+    // assertMayWrite denial -> ignored silently.
+    allowWrite = false;
+    const deniedDrag = makeDragEvent();
+    expect(() => dragListener(deniedDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(deniedDrag.startDrag).not.toHaveBeenCalled();
+    allowWrite = true;
+
+    // Destroyed sender -> ignored silently.
+    const destroyedDrag = makeDragEvent({ destroyed: true });
+    expect(() => dragListener(destroyedDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(destroyedDrag.startDrag).not.toHaveBeenCalled();
+
+    // startDrag throwing synchronously -> swallowed cleanly.
+    const throwingDrag = makeDragEvent({
+      startDrag: vi.fn(() => {
+        throw new Error("OS drag failed");
+      }),
+    });
+    expect(() => dragListener(throwingDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(throwingDrag.startDrag).toHaveBeenCalledTimes(1);
+
+    // Externally modified file -> rejected and invalidated.
+    await writeFile(filePath, Buffer.from("evil-modified-length!"));
+    const modifiedDrag = makeDragEvent();
+    expect(() => dragListener(modifiedDrag.event, { clientId: "alice", mediaKey })).not.toThrow();
+    expect(modifiedDrag.startDrag).not.toHaveBeenCalled();
+    expect((await getMediaDownloadStatus(mediaKey)).downloaded).toBe(false);
+
+    // Symlink replacement -> rejected and invalidated.
+    const realFile = path.join(downloadsDir, "drag-real-source.png");
+    const targetFile = path.join(downloadsDir, "drag-symlink-swap.png");
+    await writeFile(realFile, content);
+    await writeFile(targetFile, content);
+    const symKey = makeMediaKey("alice", "drag-symlink-swap");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: targetFile,
+      filename: "drag-symlink-swap.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: symKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const symVerified = await openVerifiedMediaDownload(symKey);
+    expect(symVerified).not.toBeNull();
+    await symVerified!.handle.close();
+
+    await rm(targetFile, { force: true });
+    await symlink(realFile, targetFile);
+    const symDrag = makeDragEvent();
+    expect(() => dragListener(symDrag.event, { clientId: "alice", mediaKey: symKey })).not.toThrow();
+    expect(symDrag.startDrag).not.toHaveBeenCalled();
+    expect((await getMediaDownloadStatus(symKey)).downloaded).toBe(false);
   });
 });

@@ -90,7 +90,10 @@ describe("production clipboard IPC", () => {
 describe("production clipboard image IPC", () => {
   const trusted = vi.fn();
   const event = {} as IpcMainInvokeEvent;
-  let writeImage: (event: IpcMainInvokeEvent, bytes: unknown) => Promise<void>;
+  let writeImage: (
+    event: IpcMainInvokeEvent,
+    bytes: unknown,
+  ) => Promise<{ animatedFrameOnly: boolean }>;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -105,13 +108,14 @@ describe("production clipboard image IPC", () => {
     writeImage = electron.handle.mock.calls.find(([channel]) => channel === "clipboard-write-image")![1];
   });
 
-  it("isolates decoding through remote-image-service and writes a PNG ClipboardItem", async () => {
+  it("isolates decoding through remote-image-service, writes a PNG ClipboardItem, and returns animatedFrameOnly metadata", async () => {
     const input = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
     const cleanPng = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-    electron.runRemoteImage.mockResolvedValue(cleanPng);
+    electron.runRemoteImage.mockResolvedValue({ png: cleanPng, animatedFrameOnly: false });
     electron.write.mockResolvedValue(undefined);
 
-    await writeImage(event, input);
+    const staticResult = await writeImage(event, input);
+    expect(staticResult).toEqual({ animatedFrameOnly: false });
 
     expect(electron.runRemoteImage).toHaveBeenCalledExactlyOnceWith(
       { kind: "clipboard" },
@@ -124,10 +128,14 @@ describe("production clipboard image IPC", () => {
     expect(pngBlob).toBeInstanceOf(Blob);
     expect((pngBlob as Blob).type).toBe("image/png");
     expect(Array.from(new Uint8Array(await (pngBlob as Blob).arrayBuffer()))).toEqual(Array.from(cleanPng));
+
+    electron.runRemoteImage.mockResolvedValueOnce({ png: cleanPng, animatedFrameOnly: true });
+    const animatedResult = await writeImage(event, input);
+    expect(animatedResult).toEqual({ animatedFrameOnly: true });
   });
 
   it("rejects empty decoded images before writing to clipboard", async () => {
-    electron.runRemoteImage.mockResolvedValue(Buffer.alloc(0));
+    electron.runRemoteImage.mockResolvedValue({ png: Buffer.alloc(0), animatedFrameOnly: false });
 
     await expect(writeImage(event, new Uint8Array([1, 2, 3]))).rejects.toThrow("decode image");
     expect(electron.write).not.toHaveBeenCalled();

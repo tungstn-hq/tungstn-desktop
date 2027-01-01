@@ -168,6 +168,67 @@ export function getVerifiedFingerprintCacheSize(): number {
   return verifiedFingerprints.size;
 }
 
+export function warmVerifiedMediaDownloadFingerprint(
+  mediaKey: string,
+  record: MediaDownloadRecord,
+  stats: fs.BigIntStats,
+): void {
+  if (
+    stats.ino === 0n
+    || !stats.isFile()
+    || stats.isSymbolicLink()
+    || mediaDownloadRegistry.get(mediaKey) !== record
+    || !isValidMediaDownloadSha256(record.sha256)
+    || stats.size > BigInt(Number.MAX_SAFE_INTEGER)
+    || (record.size !== null && BigInt(record.size) !== stats.size)
+  ) {
+    return;
+  }
+  setCachedFingerprint(mediaKey, {
+    path: record.path,
+    sha256: record.sha256.toLowerCase(),
+    size: stats.size,
+    dev: stats.dev,
+    ino: stats.ino,
+    mtimeNs: stats.mtimeNs,
+    ctimeNs: stats.ctimeNs,
+  });
+}
+
+export function getVerifiedCachedMediaDownloadForDrag(
+  mediaKey: string,
+): MediaDownloadRecord | null {
+  if (!isValidMediaDownloadKey(mediaKey)) return null;
+  const record = mediaDownloadRegistry.get(mediaKey);
+  if (!record) return null;
+  if (!isValidMediaDownloadSha256(record.sha256)) {
+    invalidateMediaDownloadRecord(mediaKey);
+    return null;
+  }
+  const cached = getCachedFingerprint(mediaKey);
+  if (!cached || cached.ino === 0n) {
+    return null;
+  }
+  let lstats: fs.BigIntStats;
+  try {
+    lstats = fs.lstatSync(record.path, { bigint: true });
+  } catch {
+    invalidateMediaDownloadRecord(mediaKey);
+    return null;
+  }
+  if (
+    lstats.isSymbolicLink()
+    || !lstats.isFile()
+    || lstats.size > BigInt(Number.MAX_SAFE_INTEGER)
+    || (record.size !== null && BigInt(record.size) !== lstats.size)
+    || !matchesFingerprint(cached, record, lstats)
+  ) {
+    invalidateMediaDownloadRecord(mediaKey);
+    return null;
+  }
+  return record;
+}
+
 export async function openRegularFileReadOnly(
   filePath: string,
   platform: NodeJS.Platform = process.platform,

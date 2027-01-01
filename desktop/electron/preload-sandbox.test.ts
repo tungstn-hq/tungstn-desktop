@@ -529,7 +529,8 @@ describe("sandboxed preload", () => {
 
     const atLimit = new Uint8Array(1);
     Object.defineProperty(atLimit, "byteLength", { value: MAX_CLIPBOARD_IMAGE_BYTES });
-    await expect(api!.writeClipboardImage(atLimit)).resolves.toBeUndefined();
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce({ animatedFrameOnly: true });
+    await expect(api!.writeClipboardImage(atLimit)).resolves.toEqual({ animatedFrameOnly: true });
     expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(
       "clipboard-write-image",
       atLimit,
@@ -544,10 +545,19 @@ describe("sandboxed preload", () => {
     expect(electronMock.ipcRenderer.invoke).not.toHaveBeenCalled();
 
     const copyReq = { clientId: "alice", mediaKey: `alice~sha256:${"a".repeat(64)}` };
-    await expect(api!.copyMediaDownloadImage(copyReq)).resolves.toBeUndefined();
+    electronMock.ipcRenderer.invoke.mockResolvedValueOnce({ animatedFrameOnly: false });
+    await expect(api!.copyMediaDownloadImage(copyReq)).resolves.toEqual({ animatedFrameOnly: false });
     expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(
       "media-download-copy-image",
       copyReq,
+    );
+
+    electronMock.ipcRenderer.send.mockClear();
+    const dragReq = { clientId: "alice", mediaKey: `alice~sha256:${"b".repeat(64)}` };
+    expect(api!.startMediaDownloadDrag(dragReq)).toBeUndefined();
+    expect(electronMock.ipcRenderer.send).toHaveBeenCalledExactlyOnceWith(
+      "media-download-start-drag",
+      dragReq,
     );
   });
 });

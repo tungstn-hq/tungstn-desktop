@@ -21,13 +21,85 @@ describe("processRemoteImage clipboard job", () => {
       .toBuffer();
 
     const output = await processRemoteImage({ kind: "clipboard" }, webpBytes);
-    expect(Buffer.isBuffer(output)).toBe(true);
-    const meta = await sharp(output as Buffer).metadata();
+    expect(Buffer.isBuffer(output.png)).toBe(true);
+    expect(output.animatedFrameOnly).toBe(false);
+    const meta = await sharp(output.png).metadata();
     expect(meta.format).toBe("png");
     expect(meta.space).toBe("srgb");
     expect(meta.hasAlpha).toBe(true);
     expect(meta.width).toBe(120);
     expect(meta.height).toBe(75);
+  });
+
+  it("returns animatedFrameOnly: true for animated GIF and false for static PNG, static JPEG, and multi-page TIFF", async () => {
+    const redFrame = await sharp({
+      create: {
+        width: 12,
+        height: 10,
+        channels: 4,
+        background: { r: 255, g: 0, b: 0, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const blueFrame = await sharp({
+      create: {
+        width: 12,
+        height: 10,
+        channels: 4,
+        background: { r: 0, g: 0, b: 255, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const animatedGif = await sharp([redFrame, blueFrame], {
+      join: { animated: true },
+    })
+      .gif({ delay: [100, 100], keepDuplicateFrames: true })
+      .toBuffer();
+    const gifResult = await processRemoteImage({ kind: "clipboard" }, animatedGif);
+    expect(Buffer.isBuffer(gifResult.png)).toBe(true);
+    expect(gifResult.animatedFrameOnly).toBe(true);
+    const gifPngMeta = await sharp(gifResult.png).metadata();
+    expect(gifPngMeta.format).toBe("png");
+    expect(gifPngMeta.width).toBe(12);
+    expect(gifPngMeta.height).toBe(10);
+
+    const staticPngResult = await processRemoteImage({ kind: "clipboard" }, redFrame);
+    expect(Buffer.isBuffer(staticPngResult.png)).toBe(true);
+    expect(staticPngResult.animatedFrameOnly).toBe(false);
+
+    const staticJpeg = await sharp({
+      create: {
+        width: 16,
+        height: 16,
+        channels: 3,
+        background: { r: 40, g: 120, b: 200 },
+      },
+    })
+      .jpeg()
+      .toBuffer();
+    const staticJpegResult = await processRemoteImage({ kind: "clipboard" }, staticJpeg);
+    expect(Buffer.isBuffer(staticJpegResult.png)).toBe(true);
+    expect(staticJpegResult.animatedFrameOnly).toBe(false);
+
+    const multiPageTiff = await sharp([redFrame, blueFrame], {
+      join: { animated: true },
+    })
+      .tiff()
+      .toBuffer();
+    const multiPageTiffMeta = await sharp(multiPageTiff).metadata();
+    expect(multiPageTiffMeta.format).toBe("tiff");
+    expect(multiPageTiffMeta.pages).toBeGreaterThan(1);
+
+    const tiffResult = await processRemoteImage({ kind: "clipboard" }, multiPageTiff);
+    expect(Buffer.isBuffer(tiffResult.png)).toBe(true);
+    expect(tiffResult.animatedFrameOnly).toBe(false);
+    const tiffPngMeta = await sharp(tiffResult.png).metadata();
+    expect(tiffPngMeta.format).toBe("png");
+    expect(tiffPngMeta.width).toBe(12);
+    expect(tiffPngMeta.height).toBe(10);
   });
 
   it("normalizes non-sRGB CMYK clipboard images to sRGB PNG", async () => {
@@ -46,8 +118,9 @@ describe("processRemoteImage clipboard job", () => {
     expect(inputMeta.space).toBe("cmyk");
 
     const output = await processRemoteImage({ kind: "clipboard" }, cmykJpeg);
-    expect(Buffer.isBuffer(output)).toBe(true);
-    const outputMeta = await sharp(output as Buffer).metadata();
+    expect(Buffer.isBuffer(output.png)).toBe(true);
+    expect(output.animatedFrameOnly).toBe(false);
+    const outputMeta = await sharp(output.png).metadata();
     expect(outputMeta.format).toBe("png");
     expect(outputMeta.space).toBe("srgb");
     expect(outputMeta.width).toBe(48);
@@ -68,7 +141,8 @@ describe("processRemoteImage clipboard job", () => {
       .toBuffer();
 
     const output = await processRemoteImage({ kind: "clipboard" }, jpegBytes);
-    const meta = await sharp(output as Buffer).metadata();
+    expect(output.animatedFrameOnly).toBe(false);
+    const meta = await sharp(output.png).metadata();
     expect(meta.format).toBe("png");
     expect(meta.space).toBe("srgb");
     expect(meta.width).toBe(40);
@@ -168,9 +242,10 @@ describe("processRemoteImage clipboard job", () => {
       .tiff()
       .toBuffer();
 
-    const clipboardPng = await processRemoteImage({ kind: "clipboard" }, tiffBytes);
-    expect(Buffer.isBuffer(clipboardPng)).toBe(true);
-    const meta = await sharp(clipboardPng as Buffer).metadata();
+    const clipboardResult = await processRemoteImage({ kind: "clipboard" }, tiffBytes);
+    expect(Buffer.isBuffer(clipboardResult.png)).toBe(true);
+    expect(clipboardResult.animatedFrameOnly).toBe(false);
+    const meta = await sharp(clipboardResult.png).metadata();
     expect(meta.format).toBe("png");
     expect(meta.space).toBe("srgb");
     expect(meta.width).toBe(24);

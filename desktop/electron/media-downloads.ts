@@ -1,12 +1,14 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import {
   app,
   dialog,
   ipcMain,
+  nativeImage,
   protocol,
   type BrowserWindow,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
+  type NativeImage,
 } from "electron";
 import fs from "fs";
 import path from "path";
@@ -16,12 +18,16 @@ import {
   downloadFilenameExtension,
   sanitizeDownloadFilename,
 } from "./download-filename";
-import { registerAllowedIpcHandler } from "./ipc-allowlist";
+import {
+  registerAllowedIpcHandler,
+  registerAllowedIpcListener,
+} from "./ipc-allowlist";
 import { MEDIA_DOWNLOAD_SCHEME } from "./media-download-constants";
 import {
   clearAccountDownloads,
   downloadGeneration,
   getMediaDownloadStatus,
+  getVerifiedCachedMediaDownloadForDrag,
   invalidateMediaDownloadRecord,
   isValidMediaDownloadKey,
   isValidMediaDownloadSha256,
@@ -34,6 +40,7 @@ import {
   pruneAbandonedDownloadWrites,
   readMediaDownload,
   recordCompletedMediaDownload,
+  warmVerifiedMediaDownloadFingerprint,
 } from "./media-download-registry";
 import {
   fileHandleStreamBody,
@@ -45,6 +52,7 @@ import {
   MAX_CLIPBOARD_IMAGE_BYTES,
   REMOTE_IMAGE_ERROR_MESSAGES,
   RemoteImageError,
+  type ClipboardImageResult,
 } from "./remote-image-contract";
 import type {
   ActiveMediaDownloadInfo,
@@ -67,6 +75,15 @@ const MAX_COLLISION_RETRIES = 1000;
 const COPY_CHUNK_BYTES = 64 * 1024;
 const SAVING_PROGRESS_THROTTLE_MS = 100;
 export const FREE_DISK_RESERVE_BYTES = 1024n * 1024n * 1024n;
+
+// Guaranteed non-empty 16x16 PNG document icon required by Electron webContents.startDrag.
+const DRAG_ICON_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAANUlEQVQ4y2NgoBYICop+RggTNODLl684MUyeYgNwGkKMAXi9Q8gAdMNGDRg1AKcBpGCq5WIAMK4H5ZhEA5YAAAAASUVORK5CYII=";
+
+interface PublishedDownloadTarget {
+  publishedPath: string;
+  expectedStats: fs.BigIntStats | null;
+}
 
 const STAGED_FILENAME_RE = /^[a-f0-9-]{36}\.verified$/;
 
@@ -359,6 +376,7 @@ export class MediaDownloadService {
   private readonly activeJobs = new Map<string, ActiveDownloadJob>();
   private readonly activeByMediaKey = new Map<string, string>();
   private readonly inflightFinishTasks = new Set<Promise<void>>();
+  private cachedDragIcon: NativeImage | null = null;
 
   constructor(options: MediaDownloadServiceOptions) {
     this.getMainWindow = options.getMainWindow;
@@ -471,6 +489,14 @@ export class MediaDownloadService {
         ipcMain.handle(allowedChannel, allowedListener);
       }, channel, listener);
     };
+    const listen = (
+      channel: string,
+      listener: Parameters<typeof ipcMain.on>[1],
+    ) => {
+      registerAllowedIpcListener((allowedChannel, allowedListener) => {
+        ipcMain.on(allowedChannel, allowedListener);
+      }, channel, listener);
+    };
     const assertTrusted = (event: IpcMainEvent | IpcMainInvokeEvent) => {
       if (!this.isTrustedIpcSender(event)) {
         throw new Error("Blocked IPC call from untrusted sender");
@@ -554,9 +580,16 @@ export class MediaDownloadService {
 
     handle(
       "media-download-copy-image",
-      async (event, rawRequest: unknown): Promise<void> => {
+      async (event, rawRequest: unknown): Promise<ClipboardImageResult> => {
         assertTrusted(event);
         return this.handleCopyImageRequest(rawRequest);
+      },
+    );
+
+    listen(
+      "media-download-start-drag",
+      (event, rawRequest: unknown): void => {
+        this.handleStartDragRequest(event, rawRequest);
       },
     );
   }
@@ -947,7 +980,9 @@ export class MediaDownloadService {
     return { ok: true };
   }
 
-  private async handleCopyImageRequest(rawRequest: unknown): Promise<void> {
+  private async handleCopyImageRequest(
+    rawRequest: unknown,
+  ): Promise<ClipboardImageResult> {
     if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
       throw new Error("Invalid media download copy request");
     }
@@ -1016,7 +1051,67 @@ export class MediaDownloadService {
     }
     this.assertMayWrite?.(clientId);
 
-    await writeSanitizedClipboardImage(bytes);
+    return writeSanitizedClipboardImage(bytes);
+  }
+
+  private getDragIcon(): NativeImage | null {
+    if (this.cachedDragIcon && !this.cachedDragIcon.isEmpty()) {
+      return this.cachedDragIcon;
+    }
+    const icon = nativeImage.createFromDataURL(DRAG_ICON_DATA_URL);
+    if (!icon || icon.isEmpty()) {
+      return null;
+    }
+    this.cachedDragIcon = icon;
+    return icon;
+  }
+
+  private handleStartDragRequest(event: IpcMainEvent, rawRequest: unknown): void {
+    try {
+      if (!this.isTrustedIpcSender(event)) {
+        return;
+      }
+      if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
+        return;
+      }
+      const req = rawRequest as Record<string, unknown>;
+      const clientId = req.clientId;
+      if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
+        return;
+      }
+      const mediaKey = req.mediaKey;
+      if (!isValidMediaDownloadKey(mediaKey)) {
+        return;
+      }
+      if (downloadKeyClientId(mediaKey) !== clientId) {
+        return;
+      }
+      if (this.assertMayWrite) {
+        try {
+          this.assertMayWrite(clientId);
+        } catch {
+          return;
+        }
+      }
+
+      const record = getVerifiedCachedMediaDownloadForDrag(mediaKey);
+      if (!record || record.clientId !== clientId) {
+        return;
+      }
+      if (event.sender.isDestroyed()) {
+        return;
+      }
+      const icon = this.getDragIcon();
+      if (!icon) {
+        return;
+      }
+      event.sender.startDrag({
+        file: record.path,
+        icon,
+      });
+    } catch {
+      // ipcMain.on handlers must never throw uncaught exceptions.
+    }
   }
 
   private handleActiveListRequest(rawRequest: unknown): ActiveMediaDownloadInfo[] {
@@ -1255,23 +1350,27 @@ export class MediaDownloadService {
         }
       }
 
-      let publishedPath: string;
+      let published: PublishedDownloadTarget;
       if (job.saveAs && job.savePath) {
-        publishedPath = await this.publishSaveAs(
+        published = await this.publishSaveAs(
           job,
           stagedHandle,
           verifiedStagedPath,
+          stagedStats,
           job.savePath,
           completed.size,
+          completed.sha256,
         );
       } else {
-        publishedPath = await this.publishAutoSave(
+        published = await this.publishAutoSave(
           job,
           stagedHandle,
           verifiedStagedPath,
+          stagedStats,
           this.getDownloadsDir(),
           job.filename,
           completed.size,
+          completed.sha256,
         );
       }
 
@@ -1281,8 +1380,8 @@ export class MediaDownloadService {
 
       const record = await recordCompletedMediaDownload({
         clientId: job.clientId,
-        filePath: publishedPath,
-        filename: path.basename(publishedPath) || job.filename,
+        filePath: published.publishedPath,
+        filename: path.basename(published.publishedPath) || job.filename,
         generation: job.generation,
         mediaKey: job.mediaKey,
         sha256: completed.sha256,
@@ -1295,7 +1394,8 @@ export class MediaDownloadService {
 
       // Close and unlink the staged file before signalling completion so the
       // staging directory is empty and published hardlinks have nlink === 1
-      // when listeners observe the finished event.
+      // when listeners observe the finished event (and final ctimeNs is settled
+      // before warming the verified fingerprint cache).
       if (stagedHandle) {
         await stagedHandle.close().catch(() => {});
         stagedHandle = null;
@@ -1304,6 +1404,26 @@ export class MediaDownloadService {
         const pathToUnlink = verifiedStagedPath;
         verifiedStagedPath = null;
         await this.fsOps.unlink(pathToUnlink).catch(() => {});
+      }
+
+      if (published.expectedStats && published.expectedStats.ino !== 0n && this.isJobAuthorized(job)) {
+        try {
+          const publishedStats = await this.fsOps.lstat(published.publishedPath);
+          if (
+            !publishedStats.isSymbolicLink()
+            && publishedStats.isFile()
+            && publishedStats.ino !== 0n
+            && publishedStats.dev === published.expectedStats.dev
+            && publishedStats.ino === published.expectedStats.ino
+            && publishedStats.size === BigInt(completed.size)
+            && publishedStats.mtimeNs === published.expectedStats.mtimeNs
+            && this.isJobAuthorized(job)
+          ) {
+            warmVerifiedMediaDownloadFingerprint(job.mediaKey, record, publishedStats);
+          }
+        } catch {
+          // Best-effort fingerprint warm; cold-start verification remains the fallback.
+        }
       }
 
       this.releaseJob(job);
@@ -1360,29 +1480,40 @@ export class MediaDownloadService {
     job: ActiveDownloadJob,
     stagedHandle: fs.promises.FileHandle,
     stagedPath: string,
+    stagedStats: fs.BigIntStats,
     destDir: string,
     filename: string,
     size: number,
-  ): Promise<string> {
+    expectedSha256: string,
+  ): Promise<PublishedDownloadTarget> {
     await this.fsOps.mkdir(destDir);
 
     if (this.platform !== "win32") {
       const fastPath = await this.tryHardlinkWithCollisions(stagedPath, destDir, filename);
       if (fastPath !== null) {
-        return fastPath;
+        return { expectedStats: stagedStats, publishedPath: fastPath };
       }
     }
 
-    return this.copyPublishNonOverwriting(job, stagedHandle, destDir, filename, size);
+    return this.copyPublishNonOverwriting(
+      job,
+      stagedHandle,
+      destDir,
+      filename,
+      size,
+      expectedSha256,
+    );
   }
 
   private async publishSaveAs(
     job: ActiveDownloadJob,
     stagedHandle: fs.promises.FileHandle,
     stagedPath: string,
+    stagedStats: fs.BigIntStats,
     chosenPath: string,
     size: number,
-  ): Promise<string> {
+    expectedSha256: string,
+  ): Promise<PublishedDownloadTarget> {
     let targetExists = false;
     try {
       const existing = await this.fsOps.lstat(chosenPath);
@@ -1401,7 +1532,16 @@ export class MediaDownloadService {
     const desiredName = path.basename(chosenPath);
 
     if (!targetExists) {
-      return this.publishAutoSave(job, stagedHandle, stagedPath, destDir, desiredName, size);
+      return this.publishAutoSave(
+        job,
+        stagedHandle,
+        stagedPath,
+        stagedStats,
+        destDir,
+        desiredName,
+        size,
+        expectedSha256,
+      );
     }
 
     this.emitSavingProgress(job, 0, size);
@@ -1411,8 +1551,11 @@ export class MediaDownloadService {
     let partHandle: fs.promises.FileHandle | null = null;
     try {
       partHandle = await this.fsOps.openExclusiveWrite(tempPart);
-      await this.copyHandleContents(job, stagedHandle, partHandle, size);
+      const copiedSha256 = await this.copyHandleContents(job, stagedHandle, partHandle, size);
       await partHandle.sync();
+      const partStats = copiedSha256 === expectedSha256
+        ? await partHandle.stat({ bigint: true })
+        : null;
       await partHandle.close();
       partHandle = null;
 
@@ -1432,7 +1575,7 @@ export class MediaDownloadService {
       }
 
       await this.fsOps.rename(tempPart, chosenPath);
-      return chosenPath;
+      return { expectedStats: partStats, publishedPath: chosenPath };
     } finally {
       if (partHandle) {
         await partHandle.close().catch(() => {});
@@ -1517,7 +1660,8 @@ export class MediaDownloadService {
     destDir: string,
     filename: string,
     size: number,
-  ): Promise<string> {
+    expectedSha256: string,
+  ): Promise<PublishedDownloadTarget> {
     this.emitSavingProgress(job, 0, size);
     await this.ensureDestinationDiskReserve(destDir, size);
 
@@ -1528,8 +1672,11 @@ export class MediaDownloadService {
       let partHandle: fs.promises.FileHandle | null = null;
       try {
         partHandle = await this.fsOps.openExclusiveWrite(tempPart);
-        await this.copyHandleContents(job, stagedHandle, partHandle, size);
+        const copiedSha256 = await this.copyHandleContents(job, stagedHandle, partHandle, size);
         await partHandle.sync();
+        const partStats = copiedSha256 === expectedSha256
+          ? await partHandle.stat({ bigint: true })
+          : null;
         await partHandle.close();
         partHandle = null;
 
@@ -1540,7 +1687,7 @@ export class MediaDownloadService {
         if (linkedPath === null) {
           throw new PublishError("publish_failed", staticErrorMessageForCode("publish_failed"));
         }
-        return linkedPath;
+        return { expectedStats: partStats, publishedPath: linkedPath };
       } finally {
         if (partHandle) {
           await partHandle.close().catch(() => {});
@@ -1569,8 +1716,11 @@ export class MediaDownloadService {
 
     let committed = false;
     try {
-      await this.copyHandleContents(job, stagedHandle, targetHandle, size);
+      const copiedSha256 = await this.copyHandleContents(job, stagedHandle, targetHandle, size);
       await targetHandle.sync();
+      const targetStats = copiedSha256 === expectedSha256
+        ? await targetHandle.stat({ bigint: true })
+        : null;
       await targetHandle.close();
       targetHandle = null;
 
@@ -1578,7 +1728,7 @@ export class MediaDownloadService {
         throw new PublishCancelledError();
       }
       committed = true;
-      return targetPath;
+      return { expectedStats: targetStats, publishedPath: targetPath };
     } finally {
       if (targetHandle) {
         await targetHandle.close().catch(() => {});
@@ -1594,7 +1744,8 @@ export class MediaDownloadService {
     sourceHandle: fs.promises.FileHandle,
     destHandle: fs.promises.FileHandle,
     totalSize: number,
-  ): Promise<void> {
+  ): Promise<string> {
+    const hash = createHash("sha256");
     const buffer = Buffer.allocUnsafe(COPY_CHUNK_BYTES);
     let position = 0;
     let lastEmitAt = Date.now();
@@ -1605,6 +1756,7 @@ export class MediaDownloadService {
       }
       const { bytesRead } = await sourceHandle.read(buffer, 0, buffer.length, position);
       if (bytesRead <= 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
 
       let written = 0;
       while (written < bytesRead) {
@@ -1626,6 +1778,7 @@ export class MediaDownloadService {
     if (position !== totalSize) {
       throw new PublishError("publish_failed", staticErrorMessageForCode("publish_failed"));
     }
+    return hash.digest("hex");
   }
 
   private emitSavingProgress(

@@ -84,6 +84,9 @@ describe("IPC allowlists", () => {
     expect(isKnownIpcListenChannel("core-command-ids")).toBe(true);
     expect(assertKnownIpcListenChannel("core-command-ids")).toBe("core-command-ids");
     expect(assertKnownIpcListenChannel("window-minimize")).toBe("window-minimize");
+    expect(isKnownIpcListenChannel("media-download-start-drag")).toBe(true);
+    expect(assertKnownIpcListenChannel("media-download-start-drag")).toBe("media-download-start-drag");
+    expect(isKnownIpcInvokeChannel("media-download-start-drag")).toBe(false);
   });
 
   it("rejects unknown IPC invoke channels before registration", () => {

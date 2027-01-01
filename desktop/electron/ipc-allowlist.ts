@@ -94,6 +94,7 @@ export const IPC_LISTEN_CHANNELS = [
   "window-maximize",
   "window-close",
   "system-theme-colors-changed",
+  "media-download-start-drag",
 ] as const;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE_CHANNELS)[number];

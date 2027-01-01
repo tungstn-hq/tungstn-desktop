@@ -10,7 +10,7 @@ describe("remote-image-worker", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns ok response with processed PNG buffer for valid clipboard image", async () => {
+  it("returns ok response with processed PNG buffer and animatedFrameOnly metadata for valid clipboard images", async () => {
     const { executeRemoteImageWorkerRequest } = await import("./remote-image-worker");
     const webpBytes = await sharp({
       create: {
@@ -29,7 +29,36 @@ describe("remote-image-worker", () => {
     });
     expect(response.ok).toBe(true);
     if (response.ok) {
-      expect(Buffer.isBuffer(response.result)).toBe(true);
+      expect(typeof response.result).toBe("object");
+      expect(response.result).not.toBeNull();
+      const clipboardResult = response.result as { png: unknown; animatedFrameOnly: unknown };
+      expect(Buffer.isBuffer(clipboardResult.png)).toBe(true);
+      expect(clipboardResult.animatedFrameOnly).toBe(false);
+    }
+
+    const frame1 = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const frame2 = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const animatedGif = await sharp([frame1, frame2], { join: { animated: true } })
+      .gif({ delay: [100, 100], keepDuplicateFrames: true })
+      .toBuffer();
+
+    const animatedResponse = await executeRemoteImageWorkerRequest({
+      job: { kind: "clipboard" },
+      bytes: animatedGif,
+    });
+    expect(animatedResponse.ok).toBe(true);
+    if (animatedResponse.ok) {
+      const clipboardResult = animatedResponse.result as { png: unknown; animatedFrameOnly: unknown };
+      expect(Buffer.isBuffer(clipboardResult.png)).toBe(true);
+      expect(clipboardResult.animatedFrameOnly).toBe(true);
     }
   });
 

@@ -7,6 +7,7 @@ import {
   MAX_REMOTE_IMAGE_BYTES,
   MAX_URL_PREVIEW_THUMBNAIL_OUTPUT_BYTES,
   RemoteImageError,
+  type ProcessedClipboardImage,
   type RemoteImageJob,
 } from "./remote-image-contract";
 
@@ -107,8 +108,15 @@ function release(lane: ImageLaneState, bytes: number): void {
 }
 
 export function runRemoteImage(job: { kind: "animated" }, bytes: Buffer): Promise<boolean>;
-export function runRemoteImage(job: Exclude<RemoteImageJob, { kind: "animated" }>, bytes: Buffer): Promise<Buffer>;
-export async function runRemoteImage(job: RemoteImageJob, bytes: Buffer): Promise<Buffer | boolean> {
+export function runRemoteImage(job: { kind: "clipboard" }, bytes: Buffer): Promise<ProcessedClipboardImage>;
+export function runRemoteImage(
+  job: Exclude<RemoteImageJob, { kind: "animated" | "clipboard" }>,
+  bytes: Buffer,
+): Promise<Buffer>;
+export async function runRemoteImage(
+  job: RemoteImageJob,
+  bytes: Buffer,
+): Promise<Buffer | boolean | ProcessedClipboardImage> {
   const maxBytes = job.kind === "clipboard" ? MAX_CLIPBOARD_IMAGE_BYTES : MAX_REMOTE_IMAGE_BYTES;
   const maxOutputBytes = job.kind === "url-preview-thumbnail"
     ? MAX_URL_PREVIEW_THUMBNAIL_OUTPUT_BYTES
@@ -120,7 +128,7 @@ export async function runRemoteImage(job: RemoteImageJob, bytes: Buffer): Promis
   const lane = selectLane(job, inputBytes);
   await reserve(lane, inputBytes);
   try {
-    return await new Promise<Buffer | boolean>((resolve, reject) => {
+    return await new Promise<Buffer | boolean | ProcessedClipboardImage>((resolve, reject) => {
       const isPackaged = "app" in electron && electron.app?.isPackaged === true;
       const worker = electron.utilityProcess.fork(path.join(__dirname, "remote-image-worker.js"), [], {
         serviceName: "Tungstn Remote Image Processor",
@@ -134,7 +142,7 @@ export async function runRemoteImage(job: RemoteImageJob, bytes: Buffer): Promis
       let settled = false;
       const finish = (
         outcome:
-          | { ok: true; value: Buffer | boolean }
+          | { ok: true; value: Buffer | boolean | ProcessedClipboardImage }
           | { ok: false; error: RemoteImageError },
         killWorker = true,
       ) => {
@@ -163,18 +171,54 @@ export async function runRemoteImage(job: RemoteImageJob, bytes: Buffer): Promis
         const record = message as { ok?: unknown; result?: unknown; code?: unknown };
         if (record.ok === true) {
           const value = record.result;
-          if (job.kind === "animated" && typeof value === "boolean") {
-            finish({ ok: true, value });
+          if (job.kind === "animated") {
+            if (typeof value === "boolean") {
+              finish({ ok: true, value });
+              return;
+            }
+            finish({ ok: false, error: new RemoteImageError("worker_failed") });
             return;
           }
-          if (job.kind !== "animated" && value instanceof Uint8Array) {
-            if (value.length === 0) {
+          if (job.kind === "clipboard") {
+            if (typeof value !== "object" || value === null) {
+              finish({ ok: false, error: new RemoteImageError("worker_failed") });
+              return;
+            }
+            const clipboardResult = value as { png?: unknown; animatedFrameOnly?: unknown };
+            if (
+              !(clipboardResult.png instanceof Uint8Array)
+              || typeof clipboardResult.animatedFrameOnly !== "boolean"
+            ) {
+              finish({ ok: false, error: new RemoteImageError("worker_failed") });
+              return;
+            }
+            if (clipboardResult.png.length === 0 || clipboardResult.png.byteLength === 0) {
               finish({ ok: false, error: new RemoteImageError("decode_failed") });
               return;
             }
-            if (value.length > maxOutputBytes) {
-              const code = job.kind === "clipboard" ? "clipboard_png_too_large" : "output_too_large";
-              finish({ ok: false, error: new RemoteImageError(code) });
+            if (
+              clipboardResult.png.length > maxOutputBytes
+              || clipboardResult.png.byteLength > maxOutputBytes
+            ) {
+              finish({ ok: false, error: new RemoteImageError("clipboard_png_too_large") });
+              return;
+            }
+            finish({
+              ok: true,
+              value: {
+                png: Buffer.from(clipboardResult.png),
+                animatedFrameOnly: clipboardResult.animatedFrameOnly,
+              },
+            });
+            return;
+          }
+          if (value instanceof Uint8Array) {
+            if (value.length === 0 || value.byteLength === 0) {
+              finish({ ok: false, error: new RemoteImageError("decode_failed") });
+              return;
+            }
+            if (value.length > maxOutputBytes || value.byteLength > maxOutputBytes) {
+              finish({ ok: false, error: new RemoteImageError("output_too_large") });
               return;
             }
             if (job.kind === "avatar" && value.length !== job.size * job.size * 4) {

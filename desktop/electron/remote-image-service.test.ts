@@ -188,10 +188,52 @@ describe("runRemoteImage", () => {
     await vi.waitFor(() => expect(mocks.fork).toHaveBeenCalledTimes(3));
     const oversizedOutput = new Uint8Array(1);
     Object.defineProperty(oversizedOutput, "length", { value: MAX_CLIPBOARD_IMAGE_BYTES + 1 });
-    oversizedWorker.emit("message", { ok: true, result: oversizedOutput });
+    oversizedWorker.emit("message", {
+      ok: true,
+      result: { png: oversizedOutput, animatedFrameOnly: false },
+    });
     const oversizedErr = await oversizedSettled;
     expect(isRemoteImageError(oversizedErr)).toBe(true);
     expect((oversizedErr as RemoteImageError).code).toBe("clipboard_png_too_large");
+  });
+
+  it("validates clipboard { png, animatedFrameOnly } worker responses and rejects malformed payloads", async () => {
+    const validWorker = createMockWorker();
+    mocks.fork.mockReturnValueOnce(validWorker as unknown as UtilityProcess);
+
+    const validPending = runRemoteImage({ kind: "clipboard" }, Buffer.from([1, 2, 3]));
+    await vi.waitFor(() => expect(mocks.fork).toHaveBeenCalledTimes(1));
+    validWorker.emit("message", {
+      ok: true,
+      result: { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), animatedFrameOnly: true },
+    });
+    const validResult = await validPending;
+    expect(Buffer.isBuffer(validResult.png)).toBe(true);
+    expect(validResult).toEqual({
+      png: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      animatedFrameOnly: true,
+    });
+
+    const malformedCases: Array<{ result: unknown; expectedCode: "worker_failed" | "decode_failed" }> = [
+      { result: Buffer.from([0x89, 0x50]), expectedCode: "worker_failed" },
+      { result: null, expectedCode: "worker_failed" },
+      { result: { png: "not-bytes", animatedFrameOnly: false }, expectedCode: "worker_failed" },
+      { result: { png: new Uint8Array([1, 2]), animatedFrameOnly: "yes" }, expectedCode: "worker_failed" },
+      { result: { png: new Uint8Array([1, 2]) }, expectedCode: "worker_failed" },
+      { result: { png: new Uint8Array(0), animatedFrameOnly: false }, expectedCode: "decode_failed" },
+    ];
+
+    for (const [index, testCase] of malformedCases.entries()) {
+      const worker = createMockWorker();
+      mocks.fork.mockReturnValueOnce(worker as unknown as UtilityProcess);
+      const pending = runRemoteImage({ kind: "clipboard" }, Buffer.from([1, 2, 3]));
+      const settled = pending.catch((error: unknown) => error);
+      await vi.waitFor(() => expect(mocks.fork).toHaveBeenCalledTimes(index + 2));
+      worker.emit("message", { ok: true, result: testCase.result });
+      const err = await settled;
+      expect(isRemoteImageError(err)).toBe(true);
+      expect((err as RemoteImageError).code).toBe(testCase.expectedCode);
+    }
   });
 
   it("isolates small avatar/thumbnail jobs from a full 64 MiB clipboard lane", async () => {
@@ -242,12 +284,24 @@ describe("runRemoteImage", () => {
 
     // Finishing the first 64 MiB clipboard job starts the queued second 64 MiB clipboard job.
     expect(workers).toHaveLength(5);
-    workers[0]!.emit("message", { ok: true, result: Buffer.from([9]) });
-    await expect(clip1).resolves.toEqual(Buffer.from([9]));
+    workers[0]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([9]), animatedFrameOnly: false },
+    });
+    await expect(clip1).resolves.toEqual({
+      png: Buffer.from([9]),
+      animatedFrameOnly: false,
+    });
 
     await vi.waitFor(() => expect(workers).toHaveLength(6));
-    workers[5]!.emit("message", { ok: true, result: Buffer.from([10]) });
-    await expect(clip2).resolves.toEqual(Buffer.from([10]));
+    workers[5]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([10]), animatedFrameOnly: true },
+    });
+    await expect(clip2).resolves.toEqual({
+      png: Buffer.from([10]),
+      animatedFrameOnly: true,
+    });
   });
 
   it("enforces active-bytes and worker caps on the large lane and wakes all fitting waiters", async () => {
@@ -267,11 +321,23 @@ describe("runRemoteImage", () => {
     await Promise.resolve();
     expect(workers).toHaveLength(1);
 
-    workers[0]!.emit("message", { ok: true, result: Buffer.from([1]) });
-    await expect(first40).resolves.toEqual(Buffer.from([1]));
+    workers[0]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([1]), animatedFrameOnly: false },
+    });
+    await expect(first40).resolves.toEqual({
+      png: Buffer.from([1]),
+      animatedFrameOnly: false,
+    });
     await vi.waitFor(() => expect(workers).toHaveLength(2));
-    workers[1]!.emit("message", { ok: true, result: Buffer.from([2]) });
-    await expect(second40).resolves.toEqual(Buffer.from([2]));
+    workers[1]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([2]), animatedFrameOnly: false },
+    });
+    await expect(second40).resolves.toEqual({
+      png: Buffer.from([2]),
+      animatedFrameOnly: false,
+    });
 
     // One 64 MiB clipboard job blocks two queued 20 MiB clipboard jobs; when it finishes,
     // both 20 MiB jobs wake concurrently (40 MiB <= 64 MiB, 2 <= maxActiveWorkers 2), while
@@ -286,21 +352,45 @@ describe("runRemoteImage", () => {
     const queued1C = runRemoteImage({ kind: "clipboard" }, oneMiB);
 
     await vi.waitFor(() => expect(workers).toHaveLength(3));
-    workers[2]!.emit("message", { ok: true, result: Buffer.from([3]) });
-    await expect(active64).resolves.toEqual(Buffer.from([3]));
+    workers[2]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([3]), animatedFrameOnly: false },
+    });
+    await expect(active64).resolves.toEqual({
+      png: Buffer.from([3]),
+      animatedFrameOnly: false,
+    });
 
     await vi.waitFor(() => expect(workers).toHaveLength(5));
     await Promise.resolve();
     expect(workers).toHaveLength(5);
 
-    workers[3]!.emit("message", { ok: true, result: Buffer.from([4]) });
-    await expect(queued20A).resolves.toEqual(Buffer.from([4]));
+    workers[3]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([4]), animatedFrameOnly: false },
+    });
+    await expect(queued20A).resolves.toEqual({
+      png: Buffer.from([4]),
+      animatedFrameOnly: false,
+    });
 
     await vi.waitFor(() => expect(workers).toHaveLength(6));
-    workers[4]!.emit("message", { ok: true, result: Buffer.from([5]) });
-    workers[5]!.emit("message", { ok: true, result: Buffer.from([6]) });
-    await expect(queued20B).resolves.toEqual(Buffer.from([5]));
-    await expect(queued1C).resolves.toEqual(Buffer.from([6]));
+    workers[4]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([5]), animatedFrameOnly: false },
+    });
+    workers[5]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([6]), animatedFrameOnly: false },
+    });
+    await expect(queued20B).resolves.toEqual({
+      png: Buffer.from([5]),
+      animatedFrameOnly: false,
+    });
+    await expect(queued1C).resolves.toEqual({
+      png: Buffer.from([6]),
+      animatedFrameOnly: false,
+    });
   });
 
   it("enforces active-bytes accounting on the small lane and releases capacity if fork throws", async () => {
@@ -347,7 +437,13 @@ describe("runRemoteImage", () => {
 
     const retry = runRemoteImage({ kind: "clipboard" }, sixtyFourMiB);
     await vi.waitFor(() => expect(workers).toHaveLength(4));
-    workers[3]!.emit("message", { ok: true, result: Buffer.from([4]) });
-    await expect(retry).resolves.toEqual(Buffer.from([4]));
+    workers[3]!.emit("message", {
+      ok: true,
+      result: { png: Buffer.from([4]), animatedFrameOnly: false },
+    });
+    await expect(retry).resolves.toEqual({
+      png: Buffer.from([4]),
+      animatedFrameOnly: false,
+    });
   });
 });

@@ -2,6 +2,10 @@ import type { BundledLicenseDocument, BundledLicenseEntry } from "./bundled-lice
 import type { LocalDraftApi } from "./local-draft-types";
 import type { CoreCommandId } from "./core-command-ids";
 
+export interface ClipboardImageResult {
+  animatedFrameOnly: boolean;
+}
+
 export interface DesktopShortcut {
   label: string;
   keys: string;
@@ -612,7 +616,11 @@ export interface ElectronAPI {
   copyMediaDownloadImage(options: {
     clientId: string;
     mediaKey: string;
-  }): Promise<void>;
+  }): Promise<ClipboardImageResult>;
+  startMediaDownloadDrag(options: {
+    clientId: string;
+    mediaKey: string;
+  }): void;
   readSoundboardAudio(
     request: SoundboardAudioRequest,
   ): Promise<SoundboardAudioReadResult>;
@@ -622,7 +630,7 @@ export interface ElectronAPI {
   /** Write plain text to the native system clipboard. */
   writeClipboardText(text: string): Promise<void>;
   /** Write an image (encoded bytes) to the native system clipboard. */
-  writeClipboardImage(bytes: Uint8Array): Promise<void>;
+  writeClipboardImage(bytes: Uint8Array): Promise<ClipboardImageResult>;
 
   /** Window controls (frameless window). */
   getWindowShortcuts(): Promise<DesktopShortcut[]>;

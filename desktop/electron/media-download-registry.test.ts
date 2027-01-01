@@ -18,6 +18,7 @@ import {
   downloadGeneration,
   getExistingMediaDownloadRecord,
   getMediaDownloadStatus,
+  getVerifiedCachedMediaDownloadForDrag,
   getVerifiedFingerprintCacheSize,
   MAX_READ_MEDIA_DOWNLOAD_BYTES,
   MAX_VERIFIED_FINGERPRINTS,
@@ -27,6 +28,7 @@ import {
   readMediaDownload,
   recordCompletedMediaDownload,
   removeRetiredAccountDownloads,
+  warmVerifiedMediaDownloadFingerprint,
 } from "./media-download-registry";
 import { fileHandleStreamBody } from "./media-protocol-utils";
 
@@ -536,5 +538,111 @@ describe("media-download-registry hardening and verification cache", () => {
     expect(downloadGeneration(clientId)).toBe(beforeGen + 1);
     expect(getVerifiedFingerprintCacheSize()).toBe(0);
     expect((await getMediaDownloadStatus(mediaKey)).downloaded).toBe(false);
+  });
+
+  it("synchronously returns verified cached downloads for drag and rejects uncached, tampered, symlinked, or missing files", async () => {
+    const filePath = path.join(tempDir, "draggable.png");
+    const content = Buffer.from("verified-drag-image-bytes");
+    await writeFile(filePath, content);
+    const mediaKey = makeKey("alice", "draggable-file");
+
+    expect(getVerifiedCachedMediaDownloadForDrag("not-a-valid-key")).toBeNull();
+    expect(getVerifiedCachedMediaDownloadForDrag(mediaKey)).toBeNull();
+
+    const record = await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "draggable.png",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    expect(record).not.toBeNull();
+
+    // Unverified/uncached record returns null without hashing or invalidating the registry entry.
+    const hashSpy = vi.spyOn(crypto, "createHash");
+    expect(getVerifiedCachedMediaDownloadForDrag(mediaKey)).toBeNull();
+    expect(hashSpy).not.toHaveBeenCalled();
+
+    // Once verified via openVerifiedMediaDownload, synchronous drag lookup succeeds with 0 hashes.
+    const opened = await openVerifiedMediaDownload(mediaKey);
+    expect(opened).not.toBeNull();
+    await opened!.handle.close();
+    hashSpy.mockClear();
+
+    const hit = getVerifiedCachedMediaDownloadForDrag(mediaKey);
+    expect(hit).toEqual(record);
+    expect(hashSpy).not.toHaveBeenCalled();
+
+    // External modification invalidates the entry and returns null.
+    await writeFile(filePath, Buffer.from("tampered-drag-image-bytes"));
+    expect(getVerifiedCachedMediaDownloadForDrag(mediaKey)).toBeNull();
+    expect((await getMediaDownloadStatus(mediaKey)).downloaded).toBe(false);
+
+    // Symlink replacement after warming fingerprint is rejected and invalidated.
+    const realTarget = path.join(tempDir, "drag-real-target.png");
+    const swapPath = path.join(tempDir, "drag-swap-target.png");
+    await writeFile(realTarget, content);
+    await writeFile(swapPath, content);
+    const symKey = makeKey("alice", "draggable-symlink-swap");
+    const symRecord = await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: swapPath,
+      filename: "drag-swap-target.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: symKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const swapStats = await fs.promises.lstat(swapPath, { bigint: true });
+    warmVerifiedMediaDownloadFingerprint(symKey, symRecord!, swapStats);
+    expect(getVerifiedCachedMediaDownloadForDrag(symKey)).toEqual(symRecord);
+
+    await rm(swapPath, { force: true });
+    await symlink(realTarget, swapPath);
+    expect(getVerifiedCachedMediaDownloadForDrag(symKey)).toBeNull();
+    expect((await getMediaDownloadStatus(symKey)).downloaded).toBe(false);
+
+    // Deleted file after warming fingerprint is rejected and invalidated.
+    const deletedPath = path.join(tempDir, "drag-deleted.png");
+    await writeFile(deletedPath, content);
+    const delKey = makeKey("alice", "draggable-deleted");
+    const delRecord = await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: deletedPath,
+      filename: "drag-deleted.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: delKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const delStats = await fs.promises.lstat(deletedPath, { bigint: true });
+    warmVerifiedMediaDownloadFingerprint(delKey, delRecord!, delStats);
+    await rm(deletedPath, { force: true });
+    expect(getVerifiedCachedMediaDownloadForDrag(delKey)).toBeNull();
+    expect((await getMediaDownloadStatus(delKey)).downloaded).toBe(false);
+
+    // Warm skips caching when ino === 0n (e.g. FAT32).
+    const fatPath = path.join(tempDir, "drag-fat32.png");
+    await writeFile(fatPath, content);
+    const fatKey = makeKey("alice", "draggable-fat32");
+    const fatRecord = await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: fatPath,
+      filename: "drag-fat32.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: fatKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const realFatStats = await fs.promises.lstat(fatPath, { bigint: true });
+    const zeroInoStats = Object.assign(
+      Object.create(Object.getPrototypeOf(realFatStats)),
+      realFatStats,
+      { ino: 0n },
+    ) as fs.BigIntStats;
+    warmVerifiedMediaDownloadFingerprint(fatKey, fatRecord!, zeroInoStats);
+    expect(getVerifiedCachedMediaDownloadForDrag(fatKey)).toBeNull();
   });
 });

@@ -51,8 +51,20 @@ export function isRemoteImageError(value: unknown): value is RemoteImageError {
   );
 }
 
+export interface ClipboardImageResult {
+  animatedFrameOnly: boolean;
+}
+
+export interface ProcessedClipboardImage extends ClipboardImageResult {
+  png: Buffer;
+}
+
+export interface WireProcessedClipboardImage extends ClipboardImageResult {
+  png: Buffer | Uint8Array;
+}
+
 export type RemoteImageWorkerResponse =
-  | { ok: true; result: Buffer | Uint8Array | boolean }
+  | { ok: true; result: Buffer | Uint8Array | boolean | WireProcessedClipboardImage }
   | { ok: false; code: RemoteImageErrorCode; message: string };
 
 export function decodeBoundedBase64(
