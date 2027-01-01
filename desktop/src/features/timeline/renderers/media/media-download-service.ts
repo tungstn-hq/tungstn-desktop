@@ -50,7 +50,7 @@ export function base64ToArrayBuffer(
   return buffer;
 }
 
-function uint8ArrayToExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+export function uint8ArrayToExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   if (
     bytes.byteOffset === 0
     && bytes.byteLength === bytes.buffer.byteLength

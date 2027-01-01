@@ -43,6 +43,7 @@ interface UseImageClipboardCopyOptions {
   localMediaKey: string | null;
   localUrl: string | null;
   mimeType?: string | null;
+  onLocalDownloadMissing?: () => void;
   sourceJson?: string | null;
   url: string;
 }
@@ -137,6 +138,7 @@ export function useImageClipboardCopy({
   localMediaKey,
   localUrl,
   mimeType,
+  onLocalDownloadMissing,
   sourceJson,
   url,
 }: UseImageClipboardCopyOptions): ImageClipboardCopyController | undefined {
@@ -208,6 +210,8 @@ export function useImageClipboardCopy({
               if (!isMediaDownloadMissingError(error)) {
                 throw error;
               }
+              if (requestRef.current !== currentRequest) return;
+              onLocalDownloadMissing?.();
               localDownloadMissing = true;
             }
           }
@@ -285,6 +289,7 @@ export function useImageClipboardCopy({
     localMediaKey,
     localUrl,
     mimeType,
+    onLocalDownloadMissing,
     scopeKey,
     sourceJson,
     t,

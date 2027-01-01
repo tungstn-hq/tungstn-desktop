@@ -636,4 +636,122 @@ describe("AudioMessage", () => {
       playSpy.mockRestore();
     }
   });
+
+  it("does not create or leak an ObjectURL if unmounted while encrypted audio fetch is in flight", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/unmount-mid-fetch-audio" } });
+    let resolveFetch!: (value: { data: string; mimeType: string }) => void;
+    mockFetchMediaSource.mockReturnValueOnce(new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body: "secret-unmount.mp3",
+          url: "",
+          sourceJson,
+          mimeType: "audio/mpeg",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const playButton = await vi.waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn).not.toBeNull();
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+
+    await act(async () => {
+      playButton.click();
+      await Promise.resolve();
+    });
+
+    expect(mockFetchMediaSource).toHaveBeenCalledExactlyOnceWith("client-1", sourceJson);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+
+    await act(async () => {
+      resolveFetch({
+        data: window.btoa("late-decrypted-audio"),
+        mimeType: "audio/mpeg",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("calls audio.load() before audio.play() when retrying after <audio onError>", async () => {
+    const calls: string[] = [];
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {
+      calls.push("load");
+    });
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function play(this: HTMLMediaElement) {
+      calls.push("play");
+      this.dispatchEvent(new Event("play"));
+      return Promise.resolve();
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AudioMessage, {
+            clientId: "client-1",
+            body: "retryable.mp3",
+            url: "mxc://example/retryable-audio",
+            mimeType: "audio/mpeg",
+            size: 2048,
+            previewMedia: true,
+          }),
+        );
+      });
+      await flushPromises();
+
+      const playButton = await vi.waitFor(() => {
+        const btn = container.querySelector<HTMLButtonElement>("button");
+        expect(btn).not.toBeNull();
+        expect(btn?.disabled).toBe(false);
+        return btn!;
+      });
+
+      await act(async () => {
+        playButton.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      const audio = container.querySelector<HTMLAudioElement>("audio[data-native-audio-preview='true']");
+      expect(audio?.getAttribute("src")).toContain("tungstn-media-playback://");
+      expect(calls).toEqual(["play"]);
+
+      await act(async () => {
+        audio?.dispatchEvent(new Event("error"));
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("Audio failed to load.");
+
+      calls.length = 0;
+      await act(async () => {
+        playButton.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      expect(calls).toEqual(["load", "play"]);
+      expect(container.textContent).not.toContain("Audio failed to load.");
+      expect(playButton.textContent).toContain("Pause");
+    } finally {
+      loadSpy.mockRestore();
+      playSpy.mockRestore();
+    }
+  });
 });

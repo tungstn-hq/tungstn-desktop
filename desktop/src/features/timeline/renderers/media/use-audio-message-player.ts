@@ -70,6 +70,9 @@ export function useNativeAudioMessagePlayer({
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const keepVolumeOpenRef = useRef(false);
   const lastAudibleVolumeRef = useRef(1);
+  const fetchRequestRef = useRef(0);
+  const objectUrlRef = useRef<string | null>(null);
+  const playbackErroredRef = useRef(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [pendingPlayback, setPendingPlayback] = useState(false);
@@ -97,22 +100,45 @@ export function useNativeAudioMessagePlayer({
     : null;
 
   useEffect(() => {
+    fetchRequestRef.current += 1;
+    playbackErroredRef.current = false;
+    setIsLoading(false);
+    setPendingPlayback(false);
+    setObjectUrl(null);
     setStableAudioSource((current) => {
       if (current.identity === audioSourceIdentity) return current;
       return { identity: audioSourceIdentity, url: null };
     });
+    return () => {
+      fetchRequestRef.current += 1;
+    };
   }, [audioSourceIdentity]);
 
   const audioRef = useCallback((element: HTMLAudioElement | null) => {
+    if (audioElementRef.current !== element) {
+      playbackErroredRef.current = false;
+    }
     audioElementRef.current = element;
     preferredAudioRef(element);
   }, [preferredAudioRef]);
 
   useEffect(() => (
     () => {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (objectUrl && objectUrlRef.current === objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrlRef.current = null;
+      }
     }
   ), [objectUrl]);
+
+  useEffect(() => (
+    () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    }
+  ), []);
 
   useEffect(() => {
     const audio = audioElementRef.current;
@@ -122,6 +148,7 @@ export function useNativeAudioMessagePlayer({
   }, [muted, volume]);
 
   useEffect(() => {
+    playbackErroredRef.current = false;
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(declaredDuration);
@@ -142,6 +169,7 @@ export function useNativeAudioMessagePlayer({
   }, [audioSourceIdentity, isPlaying, loadFailed, localAudioUrl]);
 
   const handlePlaybackError = useCallback(() => {
+    playbackErroredRef.current = true;
     setIsPlaying(false);
     setPendingPlayback(false);
     setLoadFailed(true);
@@ -162,23 +190,33 @@ export function useNativeAudioMessagePlayer({
 
     if (!sourceJson) return false;
 
+    const requestId = ++fetchRequestRef.current;
     setIsLoading(true);
     setLoadFailed(false);
     try {
       const response = await fetchMediaBytes({ clientId, sourceJson, url });
+      if (fetchRequestRef.current !== requestId) {
+        return false;
+      }
       const blob = new Blob([response.bytes], { type: response.mimeType });
       const nextObjectUrl = URL.createObjectURL(blob);
-      setObjectUrl((current) => {
-        if (current) URL.revokeObjectURL(current);
-        return nextObjectUrl;
-      });
+      if (objectUrlRef.current && objectUrlRef.current !== nextObjectUrl) {
+        URL.revokeObjectURL(objectUrlRef.current);
+      }
+      objectUrlRef.current = nextObjectUrl;
+      setObjectUrl(nextObjectUrl);
       setStableAudioSource({ identity: audioSourceIdentity, url: nextObjectUrl });
       return true;
     } catch {
+      if (fetchRequestRef.current !== requestId) {
+        return false;
+      }
       setLoadFailed(true);
       return false;
     } finally {
-      setIsLoading(false);
+      if (fetchRequestRef.current === requestId) {
+        setIsLoading(false);
+      }
     }
   }, [clientId, audioSourceIdentity, audioUrl, download.statusReady, isLoading, localAudioUrl, sourceJson, url]);
 
@@ -216,8 +254,15 @@ export function useNativeAudioMessagePlayer({
     if (!audio) return;
 
     setPendingPlayback(false);
+    if (audio.error !== null || playbackErroredRef.current) {
+      playbackErroredRef.current = false;
+      audio.load();
+    }
     void audio.play()
-      .then(() => setIsPlaying(true))
+      .then(() => {
+        playbackErroredRef.current = false;
+        setIsPlaying(true);
+      })
       .catch(() => {
         setIsPlaying(false);
         setLoadFailed(true);

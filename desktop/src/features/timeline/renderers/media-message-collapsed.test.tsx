@@ -8,6 +8,7 @@ import {
   emitMediaDownloadProgress,
   flushPromises,
   mockCancelMediaDownload,
+  mockCopyMediaDownloadFile,
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
   mockShowMediaDownload,
@@ -222,5 +223,51 @@ describe("ImageMessage collapsed rendering", () => {
 
     expect(environment.container.querySelector("[data-image-collapsed='true']")).not.toBeNull();
     expect(environment.container.querySelector("[data-image-collapsed-download-action='true']")).toBeNull();
+  });
+
+  it("renders Copy file on downloaded CollapsedImageMessage and calls copyMediaDownloadFile", async () => {
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "photo.png",
+      localUrl: "tungstn-media-download://local/collapsed-copy-file",
+      size: 2048,
+    });
+
+    await act(async () => {
+      environment.root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          collapseImagesByDefault: true,
+          url: "mxc://example.org/collapsed-copy-file",
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const copyFileButton = await vi.waitFor(() => {
+      const btn = environment.container.querySelector<HTMLButtonElement>("[data-image-collapsed-copy-file='true']");
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    expect(copyFileButton.getAttribute("aria-label")).toBe("Copy file");
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    await act(async () => {
+      copyFileButton.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
   });
 });

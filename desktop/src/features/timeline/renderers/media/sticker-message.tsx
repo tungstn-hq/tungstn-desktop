@@ -331,6 +331,7 @@ export function StickerMessage({
     localMediaKey: download.mediaKey,
     localUrl: effectiveLocalImageUrl,
     mimeType,
+    onLocalDownloadMissing: download.handleInvalidateDownloaded,
     sourceJson: normalizedSourceJson,
     url: localSendQueueUrl ? "" : url,
   });

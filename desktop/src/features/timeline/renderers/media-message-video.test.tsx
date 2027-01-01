@@ -921,4 +921,75 @@ describe("VideoMessage", () => {
       mediaKey: resolvedKey,
     });
   });
+
+  it("renders download progress bar and error notice outside the aspect-ratio frame div", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "layout-check.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/layout-check-video",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const frame = await vi.waitFor(() => {
+      const element = testRoot.container.querySelector<HTMLElement>("div[style]");
+      expect(element?.style.aspectRatio).toBe("400 / 225");
+      return element!;
+    });
+    const downloadBtn = await vi.waitFor(() => {
+      const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']");
+      expect(btn).not.toBeNull();
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+
+    await act(async () => {
+      downloadBtn.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 50_000,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: req.mediaKey,
+        phase: "downloading",
+        totalBytes: 100_000,
+      });
+      await Promise.resolve();
+    });
+
+    const progress = testRoot.container.querySelector<HTMLElement>("[data-file-download-progress='true']");
+    expect(progress).not.toBeNull();
+    expect(frame.contains(progress)).toBe(false);
+    expect(progress?.closest("div[style]")).toBeNull();
+    expect(progress?.parentElement?.parentElement).toBe(frame.parentElement);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "network",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "layout-check.mp4",
+        mediaKey: req.mediaKey,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+
+    const errorNotice = testRoot.container.querySelector<HTMLElement>("[data-media-download-error='true']");
+    expect(errorNotice).not.toBeNull();
+    expect(frame.contains(errorNotice)).toBe(false);
+    expect(errorNotice?.closest("div[style]")).toBeNull();
+    expect(errorNotice?.parentElement).toBe(frame.parentElement);
+  });
 });

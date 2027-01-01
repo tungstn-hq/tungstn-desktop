@@ -183,8 +183,8 @@ export function VideoMessage({
 
   const box = getInitialMediaBox(width, height);
   const overlayClassName = download.isDownloading || download.isResumable || frameCopy?.isCopying
-    ? "pointer-events-auto absolute right-2 top-3 flex gap-1 opacity-100"
-    : "pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
+    ? "pointer-events-auto absolute right-2 top-2 flex gap-1 opacity-100"
+    : "pointer-events-none absolute right-2 top-2 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
   const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   let copyFrameLabel: string = t("timeline.media.video.actions.copyFrame", { defaultValue: "Copy frame" });
@@ -260,158 +260,160 @@ export function VideoMessage({
   };
 
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <div
-          className="group relative max-w-full pt-1"
-          style={getMediaFrameStyle(box)}
-          onContextMenuCapture={(event) => {
-            contextMenuOpenedByPointerRef.current = event.clientX !== 0 || event.clientY !== 0;
-          }}
-          {...dragProps}
-        >
-          <video
-            ref={videoRef}
-            controls
-            src={effectiveUrl}
-            poster={posterUrl}
-            width={box.w}
-            height={box.h}
-            className="block h-full w-full rounded-lg object-contain"
-            preload="none"
-            onLoadedData={(event) => {
-              const video = event.currentTarget;
-              if (
-                effectiveUrl
-                && video.readyState >= 2
-                && video.videoWidth > 0
-                && video.videoHeight > 0
-              ) {
-                setLoadedFrameUrl(effectiveUrl);
-              }
+    <div className="max-w-full pt-1">
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            className="group relative max-w-full"
+            style={getMediaFrameStyle(box)}
+            onContextMenuCapture={(event) => {
+              contextMenuOpenedByPointerRef.current = event.clientX !== 0 || event.clientY !== 0;
             }}
-            onError={() => {
-              if (effectiveUrl) setFailedPlaybackUrl(effectiveUrl);
-            }}
-          />
-          <div className={overlayClassName}>
-            {frameCopy && (
-              <SimpleTooltip content={copyFrameLabel}>
-                <MediaActionButton
-                  aria-label={copyFrameLabel}
-                  className="bg-card text-card-foreground shadow-lg"
-                  data-video-copy-frame="true"
-                  disabled={frameCopy.isCopying}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    frameCopy.handleCopyFrame();
-                  }}
-                >
-                  <CopyFrameIcon className={copyFrameIconClassName} aria-hidden="true" />
-                </MediaActionButton>
-              </SimpleTooltip>
-            )}
-            <MediaDownloadActions
-              clientId={clientId}
-              download={download}
-              filename={filename}
-              buttonClassName="bg-card text-card-foreground shadow-lg"
-              actionDataAttributes={{ "data-video-download-action": "true" }}
-              copyFileDataAttributes={{ "data-video-copy-file": "true" }}
-              folderDataAttributes={{ "data-video-show-in-folder": "true" }}
+            {...dragProps}
+          >
+            <video
+              ref={videoRef}
+              controls
+              src={effectiveUrl}
+              poster={posterUrl}
+              width={box.w}
+              height={box.h}
+              className="block h-full w-full rounded-lg object-contain"
+              preload="none"
+              onLoadedData={(event) => {
+                const video = event.currentTarget;
+                if (
+                  effectiveUrl
+                  && video.readyState >= 2
+                  && video.videoWidth > 0
+                  && video.videoHeight > 0
+                ) {
+                  setLoadedFrameUrl(effectiveUrl);
+                }
+              }}
+              onError={() => {
+                if (effectiveUrl) setFailedPlaybackUrl(effectiveUrl);
+              }}
             />
-          </div>
-          {download.showProgress && (
-            <div className="pt-1">
-              <MediaDownloadProgressBar download={download} />
-              <p className="pt-0.5 text-xs text-muted-foreground">
-                {describeMediaDownloadStatus(download, t)}
-              </p>
+            <div className={overlayClassName}>
+              {frameCopy && (
+                <SimpleTooltip content={copyFrameLabel}>
+                  <MediaActionButton
+                    aria-label={copyFrameLabel}
+                    className="bg-card text-card-foreground shadow-lg"
+                    data-video-copy-frame="true"
+                    disabled={frameCopy.isCopying}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      frameCopy.handleCopyFrame();
+                    }}
+                  >
+                    <CopyFrameIcon className={copyFrameIconClassName} aria-hidden="true" />
+                  </MediaActionButton>
+                </SimpleTooltip>
+              )}
+              <MediaDownloadActions
+                clientId={clientId}
+                download={download}
+                filename={filename}
+                buttonClassName="bg-card text-card-foreground shadow-lg"
+                actionDataAttributes={{ "data-video-download-action": "true" }}
+                copyFileDataAttributes={{ "data-video-copy-file": "true" }}
+                folderDataAttributes={{ "data-video-show-in-folder": "true" }}
+              />
             </div>
-          )}
-          <MediaDownloadErrorNotice download={download} />
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent
-        className="min-w-40"
-        onCloseAutoFocus={(event) => {
-          if (contextMenuOpenedByPointerRef.current) {
-            event.preventDefault();
-            contextMenuOpenedByPointerRef.current = false;
-          }
-        }}
-      >
-        {frameCopy && (
-          <ContextMenuItem
-            disabled={frameCopy.isCopying}
-            onSelect={() => frameCopy.handleCopyFrame()}
-            data-video-context-copy-frame-action="true"
-          >
-            <CopyFrameIcon className={copyFrameContextIconClassName} aria-hidden="true" />
-            <span>{copyFrameLabel}</span>
-          </ContextMenuItem>
-        )}
-        {fileCopy && !download.isDownloading && (
-          <ContextMenuItem
-            disabled={fileCopy.isCopying || download.isBusy}
-            onSelect={() => fileCopy.handleCopyFile()}
-            data-video-context-copy-file-action="true"
-          >
-            <CopyFileIcon className={copyFileContextIconClassName} aria-hidden="true" />
-            <span>{copyFileLabel}</span>
-          </ContextMenuItem>
-        )}
-        <ContextMenuItem
-          disabled={primaryDownloadDisabled}
-          onSelect={handlePrimaryDownloadClick}
-          data-video-context-download-action="true"
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent
+          className="min-w-40"
+          onCloseAutoFocus={(event) => {
+            if (contextMenuOpenedByPointerRef.current) {
+              event.preventDefault();
+              contextMenuOpenedByPointerRef.current = false;
+            }
+          }}
         >
-          <DownloadActionIcon
-            className={download.isDownloading ? "animate-spin" : undefined}
-            aria-hidden="true"
-          />
-          <span>{downloadAction.actionLabel}</span>
-        </ContextMenuItem>
-        {download.isDownloading && (
+          {frameCopy && (
+            <ContextMenuItem
+              disabled={frameCopy.isCopying}
+              onSelect={() => frameCopy.handleCopyFrame()}
+              data-video-context-copy-frame-action="true"
+            >
+              <CopyFrameIcon className={copyFrameContextIconClassName} aria-hidden="true" />
+              <span>{copyFrameLabel}</span>
+            </ContextMenuItem>
+          )}
+          {fileCopy && !download.isDownloading && (
+            <ContextMenuItem
+              disabled={fileCopy.isCopying || download.isBusy}
+              onSelect={() => fileCopy.handleCopyFile()}
+              data-video-context-copy-file-action="true"
+            >
+              <CopyFileIcon className={copyFileContextIconClassName} aria-hidden="true" />
+              <span>{copyFileLabel}</span>
+            </ContextMenuItem>
+          )}
           <ContextMenuItem
-            disabled={!downloadAction.canCancel}
-            onSelect={() => download.handleCancel()}
-            data-video-context-cancel-action="true"
+            disabled={primaryDownloadDisabled}
+            onSelect={handlePrimaryDownloadClick}
+            data-video-context-download-action="true"
           >
-            <X aria-hidden="true" />
-            <span>{cancelLabel}</span>
+            <DownloadActionIcon
+              className={download.isDownloading ? "animate-spin" : undefined}
+              aria-hidden="true"
+            />
+            <span>{downloadAction.actionLabel}</span>
           </ContextMenuItem>
-        )}
-        {canDiscardPartial && (
-          <ContextMenuItem
-            disabled={download.isBusy || download.isDiscardingPartial}
-            onSelect={() => download.handleDiscardPartial()}
-            data-video-context-discard-action="true"
-          >
-            <Trash2 aria-hidden="true" />
-            <span>{discardLabel}</span>
-          </ContextMenuItem>
-        )}
-        {!download.isDownloading && !download.unavailable && (
-          <ContextMenuItem
-            disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
-            onSelect={() => download.handleSaveAs()}
-            data-video-context-save-as-action="true"
-          >
-            <FolderDown aria-hidden="true" />
-            <span>{saveAsLabel}</span>
-          </ContextMenuItem>
-        )}
-        {downloadAction.showInFolder && (
-          <ContextMenuItem
-            onSelect={() => download.handleShowDownloaded()}
-            data-video-context-show-in-folder="true"
-          >
-            <FolderOpen aria-hidden="true" />
-            <span>{showInFolderLabel}</span>
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
+          {download.isDownloading && (
+            <ContextMenuItem
+              disabled={!downloadAction.canCancel}
+              onSelect={() => download.handleCancel()}
+              data-video-context-cancel-action="true"
+            >
+              <X aria-hidden="true" />
+              <span>{cancelLabel}</span>
+            </ContextMenuItem>
+          )}
+          {canDiscardPartial && (
+            <ContextMenuItem
+              disabled={download.isBusy || download.isDiscardingPartial}
+              onSelect={() => download.handleDiscardPartial()}
+              data-video-context-discard-action="true"
+            >
+              <Trash2 aria-hidden="true" />
+              <span>{discardLabel}</span>
+            </ContextMenuItem>
+          )}
+          {!download.isDownloading && !download.unavailable && (
+            <ContextMenuItem
+              disabled={download.isBusy || download.isDiscardingPartial || retryBlocked}
+              onSelect={() => download.handleSaveAs()}
+              data-video-context-save-as-action="true"
+            >
+              <FolderDown aria-hidden="true" />
+              <span>{saveAsLabel}</span>
+            </ContextMenuItem>
+          )}
+          {downloadAction.showInFolder && (
+            <ContextMenuItem
+              onSelect={() => download.handleShowDownloaded()}
+              data-video-context-show-in-folder="true"
+            >
+              <FolderOpen aria-hidden="true" />
+              <span>{showInFolderLabel}</span>
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+      {download.showProgress && (
+        <div className="max-w-sm pt-1">
+          <MediaDownloadProgressBar download={download} />
+          <p className="truncate pt-0.5 text-xs text-muted-foreground">
+            {describeMediaDownloadStatus(download, t)}
+          </p>
+        </div>
+      )}
+      <MediaDownloadErrorNotice download={download} />
+    </div>
   );
 }

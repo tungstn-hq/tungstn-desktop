@@ -593,4 +593,68 @@ describe("ImageMessage animation previews", () => {
       });
     }
   });
+
+  it("resets pointerFocusRef on right-click context menu so subsequent keyboard focus still activates animated preview", async () => {
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "reaction.gif",
+          autoplayGifs: false,
+          url: "mxc://example/full-gif-focus",
+          thumbnailUrl: "mxc://example/static-poster-focus",
+          mimeType: "image/gif",
+          thumbnailMimeType: "image/jpeg",
+          isAnimated: true,
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const { image } = await vi.waitFor(() => {
+      const rendered = requireRenderedImage(container);
+      expectAccountMediaUrl(rendered.src, "mxc://example/static-poster-focus");
+      return rendered;
+    });
+    const viewButton = container.querySelector<HTMLButtonElement>("button[aria-label='View image']")!;
+
+    // Simulate right-click where pointerdown fires and opens contextmenu without pointerup/click on the frame.
+    await act(async () => {
+      viewButton.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+      viewButton.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles: true,
+        button: 2,
+        cancelable: true,
+        clientX: 16,
+        clientY: 16,
+      }));
+      await Promise.resolve();
+    });
+    const menu = await vi.waitFor(() => {
+      const content = document.querySelector<HTMLElement>("[data-slot='context-menu-content']");
+      expect(content).not.toBeNull();
+      return content!;
+    });
+
+    // Dismiss the context menu and then move keyboard focus onto the image trigger.
+    await act(async () => {
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-slot='context-menu-content']")).toBeNull();
+    });
+
+    await act(async () => {
+      viewButton.focus();
+      await Promise.resolve();
+    });
+
+    expectAccountMediaUrl(image.getAttribute("src"), "mxc://example/full-gif-focus");
+    expect(container.querySelector("[data-timeline-gif-badge='true']")).not.toBeNull();
+  });
 });

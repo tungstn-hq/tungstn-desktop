@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,6 +12,8 @@ import {
   emitMediaDownloadProgress,
   flushPromises,
   installMediaRendererElectronApi,
+  mediaDownloadFinishedListeners,
+  mediaDownloadProgressListeners,
   mockCancelMediaDownload,
   mockCopyMediaDownloadFile,
   mockDiscardResumableMediaDownload,
@@ -889,5 +892,456 @@ describe("FileMessage", () => {
     expect(container.textContent).toContain("Paused · 4.9 KB / 9.8 KB (50%)");
     expect(container.querySelector("[data-media-download-resume='true']")?.textContent).toBe("Resume");
     expect(container.querySelector("[data-media-download-discard='true']")).not.toBeNull();
+  });
+
+  it("reconciles stale active downloads on remount after finishing while detached (completed, idle, and resumable)", async () => {
+    const completedUrl = "mxc://example/detached-completed";
+    const completedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url: completedUrl }));
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: completedUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const startButton = container.querySelector<HTMLButtonElement>("button");
+    await vi.waitFor(() => expect(startButton?.disabled).toBe(false));
+    await act(async () => {
+      startButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 2048,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: completedKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[data-file-download-progress='true']")?.getAttribute("aria-valuenow")).toBe("50");
+
+    // Unmount the last consumer so global IPC listeners detach and hydratedClients clears.
+    await act(async () => {
+      root.unmount();
+    });
+    expect(mediaDownloadProgressListeners.size).toBe(0);
+    expect(mediaDownloadFinishedListeners.size).toBe(0);
+
+    // Download finishes while detached: active list is now empty and status on disk is downloaded.
+    mockListActiveMediaDownloads.mockResolvedValue([]);
+    mockListResumableMediaDownloads.mockResolvedValue([]);
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "report.pdf",
+      localUrl: "tungstn-media-download://local/report-detached",
+      size: 4096,
+    });
+
+    root = createRoot(container);
+    testRoot.root = root;
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: completedUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+      expect(container.textContent).toContain("Downloaded");
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      expect(btn?.textContent).toContain("Open");
+    });
+
+    // Also verify unmount -> finish as resumable partial -> remount cleanly shows Paused / Resume.
+    const resumableUrl = "mxc://example/detached-resumable";
+    const resumableKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url: resumableUrl }));
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: false,
+      downloadedAt: null,
+      filename: null,
+      localUrl: null,
+      size: null,
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "backup.bin",
+          url: resumableUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const secondButton = await vi.waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+    await act(async () => {
+      secondButton.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 1024,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: resumableKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[data-file-download-progress='true']")?.getAttribute("aria-valuenow")).toBe("25");
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(mediaDownloadProgressListeners.size).toBe(0);
+    expect(mediaDownloadFinishedListeners.size).toBe(0);
+
+    mockListActiveMediaDownloads.mockResolvedValue([]);
+    mockListResumableMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 2048,
+        filename: "backup.bin",
+        mediaKey: resumableKey,
+        totalBytes: 4096,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    root = createRoot(container);
+    testRoot.root = root;
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "backup.bin",
+          url: resumableUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+      expect(container.textContent).toContain("Paused · 2.0 KB / 4.0 KB (50%)");
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      expect(btn?.textContent).toContain("Resume");
+    });
+
+    // Also verify unmount -> cancelled/non-resumable failure -> remount reconciles to idle Download.
+    const idleUrl = "mxc://example/detached-idle";
+    const idleKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url: idleUrl }));
+    mockListActiveMediaDownloads.mockResolvedValue([]);
+    mockListResumableMediaDownloads.mockResolvedValue([]);
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: false,
+      downloadedAt: null,
+      filename: null,
+      localUrl: null,
+      size: null,
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "cancelled.pdf",
+          url: idleUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const thirdButton = await vi.waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+    await act(async () => {
+      thirdButton.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 512,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: idleKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      root.unmount();
+    });
+    expect(mediaDownloadProgressListeners.size).toBe(0);
+
+    root = createRoot(container);
+    testRoot.root = root;
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "cancelled.pdf",
+          url: idleUrl,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+      expect(container.textContent).toContain("Ready to download");
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      expect(btn?.textContent).toContain("Download");
+    });
+  });
+
+  it("ignores late progress frames for cancelled ({ ok: false }) or superseded downloadIds", async () => {
+    const url = "mxc://example/late-progress-guard";
+    const mediaKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "archive.pdf",
+          url,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const button = container.querySelector<HTMLButtonElement>("button");
+    await vi.waitFor(() => expect(button?.disabled).toBe(false));
+
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 1024,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+
+    // Cancel returns { ok: false }, transitioning locally to cancelled while retaining targetDownloadId.
+    mockCancelMediaDownload.mockResolvedValueOnce({ ok: false });
+    const cancelButton = container.querySelector<HTMLButtonElement>("[data-media-download-cancel='true']");
+    await act(async () => {
+      cancelButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(container.textContent).toContain("Download cancelled");
+    expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+
+    // Late progress frame for the cancelled downloadId must NOT resurrect downloading state.
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 2048,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("Download cancelled");
+    expect(container.querySelector("[data-file-download-progress='true']")).toBeNull();
+    expect(button?.disabled).toBe(false);
+
+    // Start a fresh download with a new downloadId and verify stale frames from the previous downloadId are ignored.
+    mockStartMediaDownload.mockResolvedValueOnce({
+      downloadId: "22222222-2222-4222-8222-222222222222",
+      progress: { bytesReceived: 0, phase: "queued", totalBytes: 4096 },
+      state: "queued",
+    });
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 1024,
+        downloadId: "22222222-2222-4222-8222-222222222222",
+        mediaKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[data-file-download-progress='true']")?.getAttribute("aria-valuenow")).toBe("25");
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 3072,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey,
+        phase: "downloading",
+        totalBytes: 4096,
+      });
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[data-file-download-progress='true']")?.getAttribute("aria-valuenow")).toBe("25");
+  });
+
+  it("re-queries listResumableMediaDownloads on sidecar_restarted failure without resumable and surfaces Resume when persisted", async () => {
+    const url = "mxc://example/sidecar-restart-partial";
+    const mediaKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "big-archive.tar.gz",
+          url,
+          size: 8192,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const button = container.querySelector<HTMLButtonElement>("button");
+    await vi.waitFor(() => expect(button?.disabled).toBe(false));
+
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 2048,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey,
+        phase: "downloading",
+        totalBytes: 8192,
+      });
+      await Promise.resolve();
+    });
+
+    mockListResumableMediaDownloads.mockClear();
+    mockListResumableMediaDownloads.mockResolvedValueOnce([
+      {
+        bytesReceived: 4096,
+        filename: "big-archive.tar.gz",
+        mediaKey,
+        totalBytes: 8192,
+        updatedAtMs: Date.now(),
+      },
+    ]);
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "sidecar_restarted",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "big-archive.tar.gz",
+        mediaKey,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockListResumableMediaDownloads).toHaveBeenCalledExactlyOnceWith({ clientId: "client-1" });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Download was interrupted because the background service restarted.");
+      expect(container.textContent).toContain("Paused · 4.0 KB / 8.0 KB (50%)");
+      expect(container.querySelector("[data-media-download-resume='true']")?.textContent).toBe("Resume");
+      expect(container.querySelector("[data-media-download-retry='true']")).toBeNull();
+    });
+
+    // When no resumable partial exists on disk after sidecar restart, it remains non-resumable Retry.
+    const crashUrl = "mxc://example/sidecar-restart-no-partial";
+    const crashKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url: crashUrl }));
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "crash.tar.gz",
+          url: crashUrl,
+          size: 8192,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const crashBtn = await vi.waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("button");
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+    await act(async () => {
+      crashBtn.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    mockListResumableMediaDownloads.mockClear();
+    mockListResumableMediaDownloads.mockResolvedValueOnce([]);
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "sidecar_restarted",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "crash.tar.gz",
+        mediaKey: crashKey,
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockListResumableMediaDownloads).toHaveBeenCalledExactlyOnceWith({ clientId: "client-1" });
+    expect(container.querySelector("[data-media-download-retry='true']")?.textContent).toBe("Retry");
+    expect(container.querySelector("[data-media-download-resume='true']")).toBeNull();
   });
 });

@@ -955,4 +955,53 @@ describe("StickerMessage E2EE, downloads, clipboard copy, and context menu", () 
       mediaKey: resolvedKey,
     });
   });
+
+  it("invalidates downloaded status when sticker image copy reports [missing] before falling back", async () => {
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "wave sticker.webp",
+      localUrl: "tungstn-media-download://local/missing-sticker",
+      size: 2048,
+    });
+    mockCopyMediaDownloadImage.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-image': Error: [missing] Media download not found"),
+    );
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("fallback-sticker-bytes"),
+      mimeType: "image/webp",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(StickerMessage, {
+          clientId: "client-1",
+          body: "wave sticker",
+          url: "mxc://example/missing-sticker",
+          mimeType: "image/webp",
+          previewMedia: true,
+          autoplayGifs: true,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(requireRenderedImage(container).src).toBe("tungstn-media-download://local/missing-sticker");
+    });
+
+    await openRenderedStickerContextMenu(container);
+    expect(document.querySelector("[data-sticker-context-copy-file-action='true']")).not.toBeNull();
+    await selectContextMenuItem("[data-sticker-context-copy-action='true']");
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadImage).toHaveBeenCalledOnce();
+    expect(mockFetchMedia).toHaveBeenCalledExactlyOnceWith("client-1", "mxc://example/missing-sticker");
+    expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
+    const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
+    expect(new TextDecoder().decode(copiedBytes)).toBe("fallback-sticker-bytes");
+
+    await openRenderedStickerContextMenu(container);
+    expect(document.querySelector("[data-sticker-context-copy-file-action='true']")).toBeNull();
+    expect(document.querySelector("[data-sticker-download-action='true']")?.textContent).toContain("Download");
+  });
 });

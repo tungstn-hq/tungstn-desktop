@@ -130,11 +130,13 @@ export function CollapsedImageMessage({
             {imageType && <ContentGutterBadge>{imageType}</ContentGutterBadge>}
             {download && !download.unavailable && (
               <MediaDownloadActions
+                clientId={clientId}
                 download={download}
                 filename={filename}
                 size="icon-sm"
                 actionDataAttributes={{ "data-image-collapsed-download-action": "true" }}
                 cancelDataAttributes={{ "data-image-collapsed-cancel-action": "true" }}
+                copyFileDataAttributes={{ "data-image-collapsed-copy-file": "true" }}
                 discardDataAttributes={{ "data-image-collapsed-discard-action": "true" }}
                 folderDataAttributes={{ "data-image-collapsed-show-in-folder": "true" }}
               />
@@ -308,6 +310,7 @@ export function ImageMessage({
     localMediaKey: download.mediaKey,
     localUrl: localImageUrl && !localImageFailed ? localImageUrl : null,
     mimeType,
+    onLocalDownloadMissing: download.handleInvalidateDownloaded,
     sourceJson,
     url,
   });

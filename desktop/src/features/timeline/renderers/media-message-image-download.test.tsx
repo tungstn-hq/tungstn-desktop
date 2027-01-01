@@ -603,6 +603,10 @@ describe("ImageMessage downloads and previews", () => {
     await vi.waitFor(() => {
       expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
         .toBe("tungstn-media-download://local/photo");
+      expect(
+        container.querySelector<HTMLButtonElement>("[data-image-inline-download-action='true']")?.getAttribute("aria-label"),
+      ).toBe("Open");
+      expect(container.querySelector("[data-image-inline-show-in-folder='true']")).not.toBeNull();
     });
 
     await act(async () => {
@@ -616,6 +620,16 @@ describe("ImageMessage downloads and previews", () => {
     expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
     const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
     expect(new TextDecoder().decode(copiedBytes)).toBe("fallback-network-bytes");
+
+    // Downloaded status is invalidated when the local file reports [missing].
+    await vi.waitFor(() => {
+      expect(
+        container.querySelector<HTMLButtonElement>("[data-image-inline-download-action='true']")?.getAttribute("aria-label"),
+      ).toBe("Download");
+      expect(container.querySelector("[data-image-inline-show-in-folder='true']")).toBeNull();
+    });
+    await openRenderedImageContextMenu(container);
+    expect(document.querySelector("[data-image-context-copy-file-action='true']")).toBeNull();
   });
 
   it.each([

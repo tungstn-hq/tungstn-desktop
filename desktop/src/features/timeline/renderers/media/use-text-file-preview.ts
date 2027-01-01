@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { readMediaDownload } from "@/core/platform/media-downloads";
 import { downloadKeyClientId } from "../../../../../electron/download-key";
-import { fetchPlayableMediaBytes } from "./media-download-service";
+import { fetchPlayableMediaBytes, uint8ArrayToExactArrayBuffer } from "./media-download-service";
 import { decodeTextFilePreview, TEXT_FILE_DOWNLOAD_LIMIT, type TextFilePreview } from "./text-file-preview";
 import type { MediaDownloadController } from "./use-media-download";
 
@@ -13,19 +13,6 @@ interface TextFilePreviewCacheEntry {
 const previews = new Map<string, TextFilePreviewCacheEntry>();
 const pendingPreviews = new Map<string, Promise<TextFilePreview | null>>();
 const PREVIEW_CACHE_LIMIT = 256;
-
-function uint8ArrayToExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  if (
-    bytes.byteOffset === 0
-    && bytes.byteLength === bytes.buffer.byteLength
-    && bytes.buffer instanceof ArrayBuffer
-  ) {
-    return bytes.buffer;
-  }
-  const copy = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(copy).set(bytes);
-  return copy;
-}
 
 async function readLocalTextFileBytes(localMediaKey: string): Promise<ArrayBuffer | null> {
   const response = await readMediaDownload(localMediaKey);

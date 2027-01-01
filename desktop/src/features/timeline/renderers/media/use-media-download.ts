@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   type MouseEvent,
 } from "react";
+import { downloadKeyClientId } from "../../../../../electron/download-key";
 import {
   cancelMediaDownload,
   discardResumableMediaDownload,
@@ -89,10 +90,12 @@ const ACTIVE_STATES = new Set<MediaDownloadState>([
 ]);
 
 const SPEED_EMA_ALPHA = 0.3;
+const MAX_STORE_ENTRIES = 512;
 
 const storeEntries = new Map<string, MediaDownloadStoreEntry>();
 const storeListeners = new Set<() => void>();
 const hydratedClients = new Set<string>();
+const pendingSidecarRestartResumableRefreshes = new Map<string, Map<string, string | null>>();
 let unsubscribeProgress: (() => void) | null = null;
 let unsubscribeFinished: (() => void) | null = null;
 
@@ -102,8 +105,23 @@ function notifyStoreListeners(): void {
   }
 }
 
-function setStoreEntry(mediaKey: string, entry: MediaDownloadStoreEntry): void {
+function pruneStoreEntries(): void {
+  if (storeEntries.size <= MAX_STORE_ENTRIES) return;
+  for (const [key, entry] of storeEntries.entries()) {
+    if (storeEntries.size <= MAX_STORE_ENTRIES) break;
+    if (isActiveDownloadState(entry.state)) continue;
+    storeEntries.delete(key);
+  }
+}
+
+function writeStoreEntry(mediaKey: string, entry: MediaDownloadStoreEntry): void {
+  storeEntries.delete(mediaKey);
   storeEntries.set(mediaKey, entry);
+  pruneStoreEntries();
+}
+
+function setStoreEntry(mediaKey: string, entry: MediaDownloadStoreEntry): void {
+  writeStoreEntry(mediaKey, entry);
   notifyStoreListeners();
 }
 
@@ -122,6 +140,14 @@ function handleProgressEvent(event: MediaDownloadProgressEvent): void {
     existing
     && existing.downloadId === event.downloadId
     && (existing.state === "completed" || existing.state === "cancelled" || existing.state === "failed")
+  ) {
+    return;
+  }
+  if (
+    existing
+    && isActiveDownloadState(existing.state)
+    && existing.downloadId !== null
+    && existing.downloadId !== event.downloadId
   ) {
     return;
   }
@@ -280,6 +306,63 @@ function handleFinishedEvent(event: MediaDownloadFinishedEvent): void {
     state: "failed",
     totalBytes,
   });
+
+  if (event.code === "sidecar_restarted" && typeof event.resumable !== "boolean") {
+    const clientId = downloadKeyClientId(event.mediaKey);
+    if (clientId) {
+      refreshResumableAfterSidecarRestart(clientId, event.mediaKey, event.downloadId ?? null);
+    }
+  }
+}
+
+function refreshResumableAfterSidecarRestart(
+  clientId: string,
+  mediaKey: string,
+  downloadId: string | null,
+): void {
+  const existingTargets = pendingSidecarRestartResumableRefreshes.get(clientId);
+  if (existingTargets) {
+    existingTargets.set(mediaKey, downloadId);
+    return;
+  }
+
+  const targets = new Map<string, string | null>([[mediaKey, downloadId]]);
+  pendingSidecarRestartResumableRefreshes.set(clientId, targets);
+
+  void listResumableMediaDownloads({ clientId })
+    .then((items) => {
+      if (pendingSidecarRestartResumableRefreshes.get(clientId) !== targets) return;
+      pendingSidecarRestartResumableRefreshes.delete(clientId);
+
+      const resumableByKey = new Map(items.map((item) => [item.mediaKey, item]));
+      let changed = false;
+      for (const [targetMediaKey, targetDownloadId] of targets.entries()) {
+        const current = storeEntries.get(targetMediaKey);
+        if (
+          !current
+          || current.state !== "failed"
+          || current.errorCode !== "sidecar_restarted"
+          || current.downloadId !== targetDownloadId
+        ) {
+          continue;
+        }
+        const resumableItem = resumableByKey.get(targetMediaKey);
+        if (!resumableItem) continue;
+        writeStoreEntry(targetMediaKey, {
+          ...current,
+          bytesReceived: resumableItem.bytesReceived,
+          resumable: true,
+          totalBytes: resumableItem.totalBytes,
+        });
+        changed = true;
+      }
+      if (changed) notifyStoreListeners();
+    })
+    .catch(() => {
+      if (pendingSidecarRestartResumableRefreshes.get(clientId) === targets) {
+        pendingSidecarRestartResumableRefreshes.delete(clientId);
+      }
+    });
 }
 
 function attachGlobalListenersIfNeeded(): void {
@@ -309,6 +392,16 @@ function subscribeMediaDownloadStore(listener: () => void): () => void {
 function hydrateActiveDownloadsForClient(clientId: string): void {
   if (hydratedClients.has(clientId)) return;
   hydratedClients.add(clientId);
+  const preHydrationActiveDownloadIds = new Map<string, string | null>();
+  for (const [key, entry] of storeEntries.entries()) {
+    if (
+      downloadKeyClientId(key) === clientId
+      && isActiveDownloadState(entry.state)
+      && entry.state !== "starting"
+    ) {
+      preHydrationActiveDownloadIds.set(key, entry.downloadId);
+    }
+  }
   void Promise.allSettled([
     listActiveMediaDownloads({ clientId }),
     listResumableMediaDownloads({ clientId }),
@@ -317,6 +410,21 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
     let changed = false;
 
     if (activeResult.status === "fulfilled") {
+      const activeKeys = new Set(activeResult.value.map((item) => item.mediaKey));
+      for (const [key, expectedDownloadId] of preHydrationActiveDownloadIds.entries()) {
+        if (activeKeys.has(key)) continue;
+        const existing = storeEntries.get(key);
+        if (
+          existing
+          && isActiveDownloadState(existing.state)
+          && existing.state !== "starting"
+          && existing.downloadId === expectedDownloadId
+        ) {
+          storeEntries.delete(key);
+          changed = true;
+        }
+      }
+
       for (const item of activeResult.value) {
         const existing = storeEntries.get(item.mediaKey);
         if (
@@ -326,7 +434,7 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
         ) {
           continue;
         }
-        storeEntries.set(item.mediaKey, {
+        writeStoreEntry(item.mediaKey, {
           bytesPerSecond: existing?.bytesPerSecond ?? null,
           bytesReceived: item.bytesReceived,
           completedStatus: existing?.completedStatus ?? null,
@@ -361,7 +469,7 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
         ) {
           continue;
         }
-        storeEntries.set(item.mediaKey, {
+        writeStoreEntry(item.mediaKey, {
           ...IDLE_ENTRY,
           bytesReceived: item.bytesReceived,
           completedStatus: existing?.completedStatus ?? null,
@@ -384,6 +492,7 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
 export function resetMediaDownloadStore(): void {
   storeEntries.clear();
   hydratedClients.clear();
+  pendingSidecarRestartResumableRefreshes.clear();
   unsubscribeProgress?.();
   unsubscribeProgress = null;
   unsubscribeFinished?.();
@@ -783,6 +892,7 @@ export function useMediaDownload({
             setStoreEntry(mediaKey, {
               ...IDLE_ENTRY,
               completedStatus: latest.completedStatus,
+              downloadId: targetDownloadId,
               resumable: false,
               state: "cancelled",
             });
@@ -795,6 +905,7 @@ export function useMediaDownload({
           setStoreEntry(mediaKey, {
             ...IDLE_ENTRY,
             completedStatus: latest.completedStatus,
+            downloadId: targetDownloadId,
             resumable: false,
             state: "cancelled",
           });

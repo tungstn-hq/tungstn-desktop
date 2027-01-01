@@ -329,6 +329,7 @@ export function FocusAwareAnimatedImage({
             pointerFocusRef.current = false;
           }}
           onContextMenuCapture={(event) => {
+            pointerFocusRef.current = false;
             contextMenuOpenedByPointerRef.current = event.clientX !== 0 || event.clientY !== 0;
           }}
           onFocusCapture={(event) => {
