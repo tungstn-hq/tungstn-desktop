@@ -112,6 +112,7 @@ pub(super) const EXPECTED: &[CommandSpec] = &[
     public("update_room_emoticon_pack"),
     private("update_room_emoticon_pack_file"),
     public("delete_room_emoticon_pack"),
+    public("migrate_room_emoticon_pack"),
     public("create_room_emoticon"),
     private("create_room_emoticon_file"),
     public("update_room_emoticon"),

@@ -102,7 +102,7 @@ impl TimelineManager {
                 )?;
                 room.send(content).await?;
             }
-            ThreadReplyAction::ToggleReaction { key } => {
+            ThreadReplyAction::ToggleReaction { key, metadata } => {
                 let own = row
                     .reactions()
                     .get(&key)
@@ -126,9 +126,12 @@ impl TimelineManager {
                 if key.trim().is_empty() || !allowed {
                     return Err(CoreError::msg("Reaction is unavailable"));
                 }
-                if !removing {
+                let extra_content = if removing {
+                    None
+                } else {
                     crate::media::validate_reaction_key_for_add(&key)?;
-                }
+                    crate::media::reaction_extra_content(&key, metadata.as_ref())
+                };
                 if let Some(reaction) = remote_id
                     && own.is_none()
                 {
@@ -137,14 +140,17 @@ impl TimelineManager {
                     use matrix_sdk::ruma::events::{
                         reaction::ReactionEventContent, relation::Annotation,
                     };
-                    room.send_queue()
-                        .send(AnyMessageLikeEventContent::Reaction(
-                            ReactionEventContent::new(Annotation::new(id.to_owned(), key)),
-                        ))
-                        .await
-                        .map_err(anyhow::Error::from)?;
+                    let queue = room.send_queue();
+                    let send = queue.send(AnyMessageLikeEventContent::Reaction(
+                        ReactionEventContent::new(Annotation::new(id.to_owned(), key)),
+                    ));
+                    let send = match extra_content {
+                        Some(extra) => send.with_extra_content(extra),
+                        None => send,
+                    };
+                    send.await.map_err(anyhow::Error::from)?;
                 } else {
-                    toggle_or_retry(timeline, id, &key, failed).await?;
+                    toggle_or_retry(timeline, id, &key, failed, extra_content).await?;
                 }
             }
             ThreadReplyAction::Redact => {
@@ -176,12 +182,17 @@ pub(super) async fn toggle_or_retry(
     id: &EventId,
     key: &str,
     failed: bool,
+    extra_content: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<()> {
     if failed {
         return retry_reaction(timeline.room(), id, key).await;
     }
     timeline
-        .toggle_reaction(&TimelineEventItemId::EventId(id.to_owned()), key)
+        .toggle_reaction_with_extra_content(
+            &TimelineEventItemId::EventId(id.to_owned()),
+            key,
+            extra_content,
+        )
         .await?;
     Ok(())
 }

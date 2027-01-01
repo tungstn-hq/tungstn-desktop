@@ -9,7 +9,7 @@ use super::{
 async fn room_lookup_precedes_inner_identifier_media_and_sidecar_validation() {
     let (state, data_dir) = test_state("room-emoticon-room-lookup-order");
 
-    for case in command_cases().into_iter().take(16) {
+    for case in command_cases().into_iter().take(17) {
         let mut args = case.object_args;
         args["clientId"] = json!("not-a-client-id");
         args["roomId"] = json!("not-a-room-id");

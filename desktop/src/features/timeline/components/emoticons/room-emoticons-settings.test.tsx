@@ -12,6 +12,7 @@ import {
   type RoomSummary,
   type TungstnEmojiRepairRequest,
 } from "@/core/types";
+import * as sharedEmoticons from "@/shared/emoticons";
 import { RoomEmoticonsSettings } from "./room-emoticons-settings";
 
 const roomBridgeMocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const roomBridgeMocks = vi.hoisted(() => ({
   updateRoomEmoticonPack: vi.fn(),
   updateRoomEmoticonPackFile: vi.fn(),
   deleteRoomEmoticonPack: vi.fn(),
+  migrateRoomEmoticonPack: vi.fn(),
   createRoomEmoticon: vi.fn(),
   createRoomEmoticonFile: vi.fn(),
   updateRoomEmoticon: vi.fn(),
@@ -128,6 +130,7 @@ function makePack(
   name: string,
   emoticons: Emoticon[],
   usage: EmoticonUsage = EmoticonUsage.All,
+  eventType?: string,
 ): EmoticonPack {
   return {
     id: stateKey,
@@ -136,6 +139,7 @@ function makePack(
     avatar_url: null,
     usage,
     emoticons,
+    ...(eventType !== undefined ? { event_type: eventType } : {}),
     image_pack: {
       id: stateKey,
       state_key: stateKey,
@@ -188,6 +192,7 @@ describe("RoomEmoticonsSettings", () => {
     roomBridgeMocks.updateRoomEmoticonPack.mockResolvedValue(undefined);
     roomBridgeMocks.updateRoomEmoticonPackFile.mockResolvedValue(undefined);
     roomBridgeMocks.deleteRoomEmoticonPack.mockResolvedValue(undefined);
+    roomBridgeMocks.migrateRoomEmoticonPack.mockResolvedValue(undefined);
     roomBridgeMocks.createRoomEmoticon.mockResolvedValue(undefined);
     roomBridgeMocks.createRoomEmoticonFile.mockResolvedValue(undefined);
     roomBridgeMocks.updateRoomEmoticon.mockResolvedValue(undefined);
@@ -597,7 +602,7 @@ describe("RoomEmoticonsSettings", () => {
     );
     expect(favoriteButtons).toHaveLength(2);
     await act(async () => {
-      favoriteButtons[1]!.click();
+      favoriteButtons[0]!.click();
     });
     expect(profileBridgeMocks.addGlobalEmoticonPack).toHaveBeenCalledExactlyOnceWith(
       "client-1",
@@ -748,5 +753,114 @@ describe("RoomEmoticonsSettings", () => {
     expect(container.textContent).toContain("using the space’s current packs.");
     expect(container.textContent).toContain("1 repair record no longer matches an emoji in this space.");
     expect(container.textContent).toContain("You have repair authority in this space");
+  });
+
+  it("shows opt-in legacy pack upgrade only for editable legacy formats, migrates, refreshes, and surfaces errors", async () => {
+    const legacyV1 = makePack("legacy-v1", "Legacy V1", [], EmoticonUsage.All, "m.image_pack");
+    const ponies = makePack("legacy-ponies", "Ponies Pack", [], EmoticonUsage.All, "im.ponies.room_emotes");
+    const modern = makePack("modern", "Modern Pack", [], EmoticonUsage.All, "m.room.image_pack");
+    const unknown = makePack("unknown", "Unknown Format", [], EmoticonUsage.All);
+
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(
+      makeState({
+        packs: [legacyV1, ponies, modern, unknown],
+        can_edit: true,
+      }),
+    );
+
+    await render();
+
+    // Only legacy packs show the upgrade notice.
+    expect(container.textContent).toContain("Legacy pack format (m.image_pack) — Upgrade to Matrix v1.19");
+    expect(container.textContent).toContain("Legacy pack format (im.ponies.room_emotes) — Upgrade to Matrix v1.19");
+    expect(container.textContent).not.toContain("Legacy pack format (m.room.image_pack)");
+    const upgradeButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
+      (button) => button.textContent?.trim() === "Upgrade",
+    );
+    expect(upgradeButtons).toHaveLength(2);
+
+    // Upgrade first legacy pack, verify disabled in-flight state, notification, and refresh.
+    const notifySpy = vi.spyOn(sharedEmoticons, "notifyEmoticonPacksChanged");
+    let resolveMigration!: () => void;
+    roomBridgeMocks.migrateRoomEmoticonPack.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveMigration = resolve; }),
+    );
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValueOnce(
+      makeState({
+        packs: [
+          makePack("legacy-v1", "Legacy V1", [], EmoticonUsage.All, "m.room.image_pack"),
+          ponies,
+          modern,
+          unknown,
+        ],
+        can_edit: true,
+      }),
+    );
+    await act(async () => {
+      upgradeButtons[0]!.click();
+    });
+    expect(roomBridgeMocks.migrateRoomEmoticonPack).toHaveBeenCalledExactlyOnceWith(
+      "client-1",
+      "!room:example.org",
+      "legacy-v1",
+    );
+    expect(getButton("Upgrading…").disabled).toBe(true);
+    expect(upgradeButtons[1]!.disabled).toBe(true);
+    expect(notifySpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveMigration();
+    });
+    expect(notifySpy).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Legacy pack format (m.image_pack)");
+    expect(container.textContent).toContain("Legacy pack format (im.ponies.room_emotes)");
+    notifySpy.mockRestore();
+
+    // Surface errors when migration fails.
+    roomBridgeMocks.migrateRoomEmoticonPack.mockRejectedValueOnce(new Error("Missing permission for m.room.image_pack"));
+    const remainingUpgradeBtn = getButton("Upgrade");
+    await act(async () => {
+      remainingUpgradeBtn.click();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Missing permission for m.room.image_pack");
+  });
+
+  it("hides legacy pack upgrade controls in read-only mode", async () => {
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(
+      makeState({
+        packs: [makePack("legacy-v1", "Legacy V1", [], EmoticonUsage.All, "m.image_pack")],
+        can_edit: false,
+      }),
+    );
+
+    await render();
+
+    expect(findButton("Upgrade")).toBeNull();
+    expect(container.textContent).not.toContain("Legacy pack format");
+  });
+
+  it("preserves backend pack and emoticon order instead of re-sorting alphabetically", async () => {
+    const zetaPack = makePack("zeta", "Zeta Pack", [
+      makeEmoticon("z_second"),
+      makeEmoticon("a_first"),
+      makeEmoticon("m_middle"),
+    ]);
+    const alphaPack = makePack("alpha", "Alpha Pack", [
+      makeEmoticon("b_one"),
+    ]);
+
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(
+      makeState({
+        packs: [zetaPack, alphaPack],
+        can_edit: false,
+      }),
+    );
+
+    await render();
+
+    const text = container.textContent ?? "";
+    expect(text.indexOf("Zeta Pack")).toBeLessThan(text.indexOf("Alpha Pack"));
+    expect(text.indexOf(":z_second:")).toBeLessThan(text.indexOf(":a_first:"));
+    expect(text.indexOf(":a_first:")).toBeLessThan(text.indexOf(":m_middle:"));
   });
 });

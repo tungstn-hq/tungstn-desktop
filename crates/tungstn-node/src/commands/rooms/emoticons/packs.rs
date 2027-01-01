@@ -197,3 +197,22 @@ pub(in crate::commands::rooms) async fn delete_room_emoticon_pack(
     })
     .await
 }
+
+pub(in crate::commands::rooms) async fn migrate_room_emoticon_pack(
+    state: &AppState,
+    client_id: String,
+    room_id: String,
+    state_key: String,
+) -> Result<()> {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
+        let emoticons = handle.emoticons();
+        emoticons.migrate_pack(&state_key).await.map_err(|e| {
+            map_command_error(
+                e,
+                "Failed to upgrade room emoticon pack",
+                "Failed to upgrade emoji pack",
+            )
+        })
+    })
+    .await
+}

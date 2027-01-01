@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactionExtraMetadata } from "@/core/types";
 
 export function reactionPickerId(eventId: string): string {
     return `reaction-picker-${encodeURIComponent(eventId)}`;
@@ -10,7 +11,7 @@ interface TimelineReactionPickerState {
 }
 
 export function useTimelineReactionPicker(
-    onToggleReaction: (eventId: string, key: string) => void,
+    onToggleReaction: (eventId: string, key: string, metadata?: ReactionExtraMetadata) => void,
 ) {
     const [pickerState, setPickerState] = useState<TimelineReactionPickerState | null>(null);
     const triggerRef = useRef<HTMLElement | null>(null);
@@ -53,8 +54,9 @@ export function useTimelineReactionPicker(
         setPickerState({ eventId, anchorRect });
     }, []);
 
-    const selectReaction = useCallback((eventId: string, key: string) => {
-        onToggleReaction(eventId, key);
+    const selectReaction = useCallback((eventId: string, key: string, metadata?: ReactionExtraMetadata) => {
+        if (metadata !== undefined) onToggleReaction(eventId, key, metadata);
+        else onToggleReaction(eventId, key);
         setPickerState(null);
         restoreFocus();
     }, [onToggleReaction, restoreFocus]);

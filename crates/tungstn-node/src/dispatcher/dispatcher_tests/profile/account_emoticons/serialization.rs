@@ -13,6 +13,7 @@ fn image() -> ImagePackImage {
         url: "mxc://example.org/wave".to_owned(),
         display_name: Some("Wave".to_owned()),
         body: None,
+        order: None,
     }
 }
 
@@ -24,6 +25,7 @@ fn image_pack() -> ImagePack {
         avatar_url: Some("mxc://example.org/avatar".to_owned()),
         usage: EmoticonUsage::All,
         images: vec![image()],
+        order: None,
     }
 }
 
@@ -70,6 +72,7 @@ fn pack() -> EmoticonPack {
         usage: EmoticonUsage::All,
         emoticons: vec![emoticon()],
         image_pack: image_pack(),
+        event_type: None,
     }
 }
 

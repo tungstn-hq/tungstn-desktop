@@ -142,8 +142,8 @@ describe("emoji-mart frequent reactions", () => {
       limit: 4,
       roomEmoticonMap,
     })).toEqual([
-      { wireKey: "mxc://example.org/portable", frequentToken: ":blobcat:", label: ":blobcat:" },
-      { wireKey: "mxc://example.org/fallback", frequentToken: ":fallback:", label: ":fallback:" },
+      { wireKey: "mxc://example.org/portable", frequentToken: ":blobcat:", label: ":blobcat:", shortcode: ":blobcat:" },
+      { wireKey: "mxc://example.org/fallback", frequentToken: ":fallback:", label: ":fallback:", shortcode: ":fallback:" },
       { wireKey: ":nonmxc:", frequentToken: ":nonmxc:", label: ":nonmxc:" },
       { wireKey: "😂", frequentToken: "😂", label: "😂" },
     ]);

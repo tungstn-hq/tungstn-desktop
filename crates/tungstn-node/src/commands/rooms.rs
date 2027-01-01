@@ -732,8 +732,9 @@ async fn toggle_reaction(
     room_id: String,
     event_id: String,
     key: String,
+    metadata: Option<tungstn_ipc_types::ReactionExtraMetadata>,
 ) -> Result<()> {
-    timeline::toggle_reaction(state, client_id, room_id, event_id, key).await
+    timeline::toggle_reaction(state, client_id, room_id, event_id, key, metadata).await
 }
 
 async fn retry_local_message(

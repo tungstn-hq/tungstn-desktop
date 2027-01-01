@@ -18,6 +18,7 @@ fn image() -> ImagePackImage {
         url: "mxc://example.org/wave".to_owned(),
         display_name: Some("Wave".to_owned()),
         body: None,
+        order: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn image_pack() -> ImagePack {
         avatar_url: Some("mxc://example.org/avatar".to_owned()),
         usage: EmoticonUsage::All,
         images: vec![image()],
+        order: None,
     }
 }
 
@@ -110,6 +112,7 @@ fn pack() -> EmoticonPack {
         usage: EmoticonUsage::All,
         emoticons: vec![emoticon()],
         image_pack: image_pack(),
+        event_type: None,
     }
 }
 
@@ -264,4 +267,21 @@ fn unit_count_request_and_usage_response_families_preserve_serialization() {
         .expect("usage variants should serialize"),
         json!(["Emoji", "Sticker", "All", "Inherit"])
     );
+}
+
+#[test]
+fn emoticon_pack_and_image_optional_interop_fields_serialize_with_exact_keys() {
+    let mut img = image();
+    img.order = Some("02".to_owned());
+    let mut img_pack = image_pack();
+    img_pack.order = Some("01".to_owned());
+    img_pack.images = vec![img];
+    let mut p = pack();
+    p.event_type = Some("im.ponies.room_emotes".to_owned());
+    p.image_pack = img_pack;
+
+    let value = serde_json::to_value(p).expect("pack with interop fields should serialize");
+    assert_eq!(value["event_type"], "im.ponies.room_emotes");
+    assert_eq!(value["image_pack"]["order"], "01");
+    assert_eq!(value["image_pack"]["images"][0]["order"], "02");
 }

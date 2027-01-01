@@ -408,4 +408,29 @@ describe("EmojiPicker and FloatingEmojiPickerPopover", () => {
     expect(categories[0]?.emojis.map((emoji) => emoji.id)).toEqual(["room-alpha"]);
     expect(categories[1]?.emojis.map((emoji) => emoji.id)).toEqual(["room-beta"]);
   });
+
+  it("preserves backend pack and emoji order in custom categories", async () => {
+    const zetaPack = makePack("Zeta Pack", [
+      makeEmoticon({ shortcode: "z_last", url: "mxc://room/z" }),
+      makeEmoticon({ shortcode: "a_first", url: "mxc://room/a" }),
+    ]);
+    const alphaPack = makePack("Alpha Pack", [
+      makeEmoticon({ shortcode: "m_mid", url: "mxc://room/m" }),
+    ]);
+    const entries = filterEffectiveEmojiEntries(
+      buildEffectiveEmoticonEntries([zetaPack, alphaPack], []),
+    );
+
+    await act(async () => {
+      root.render(<EmojiPicker clientId="work" entries={entries} onSelect={vi.fn()} />);
+    });
+
+    expect(lastPickerProps.current?.custom?.map((category) => category.name)).toEqual([
+      "Zeta Pack",
+      "Alpha Pack",
+    ]);
+    expect(
+      lastPickerProps.current?.custom?.[0]?.emojis.map((emoji) => emoji.id),
+    ).toEqual(["room-z_last", "room-a_first"]);
+  });
 });

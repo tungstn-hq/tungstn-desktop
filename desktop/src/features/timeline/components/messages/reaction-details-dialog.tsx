@@ -45,7 +45,7 @@ export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, in
   const [selectedKey, setSelectedKey] = useState(initialKey);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  const { groups, profiles, status, retry } = useMessageReactions(clientId, roomId, eventId, reactions);
+  const { groups, profiles, shortcodes, status, retry } = useMessageReactions(clientId, roomId, eventId, reactions);
   const selected = groups.find(group => group.key === selectedKey) ?? groups[0];
   const title = t("timeline.reactions.title", { defaultValue: "Reactions" });
   const clearHoveredKey = (key: string) => {
@@ -65,7 +65,10 @@ export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, in
           aria-label={t("timeline.reactions.summary", {
             defaultValue: "{{emoji}}, {{count}} reactions",
             defaultValue_one: "{{emoji}}, {{count}} reaction",
-            emoji: formatReactionLabel(key, roomEmoticonMap, t, { preferNativeShortcode: true }),
+            emoji: formatReactionLabel(key, roomEmoticonMap, t, {
+              preferNativeShortcode: true,
+              fallbackShortcode: shortcodes.get(key),
+            }),
             count: senders.length,
           })}
           onMouseOver={event => {
@@ -99,7 +102,10 @@ export function ReactionDetailsDialog({ clientId, roomId, eventId, reactions, in
         <VList key={selected.key} data={selected.senders} itemSize={56} bufferSize={224} className="h-full"
           role="list" aria-label={t("timeline.reactions.senders", {
             defaultValue: "People who reacted with {{emoji}}",
-            emoji: formatReactionLabel(selected.key, roomEmoticonMap, t, { preferNativeShortcode: true }),
+            emoji: formatReactionLabel(selected.key, roomEmoticonMap, t, {
+              preferNativeShortcode: true,
+              fallbackShortcode: shortcodes.get(selected.key),
+            }),
           })}>
           {userId => <ReactorRow key={userId} userId={userId} clientId={clientId} member={profiles.get(userId)} />}
         </VList>

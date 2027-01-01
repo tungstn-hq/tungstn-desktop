@@ -9,6 +9,7 @@ import type {
 import type { EmoticonTargetRoom } from "./room-emoticons-settings-state";
 import { cn } from "@/lib/utils";
 import { EmoticonPackCard } from "@/shared/emoticon-pack-card";
+import { notifyEmoticonPacksChanged } from "@/shared/emoticons";
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { RoomEmoticonCard } from "./room-emoticon-card";
 
@@ -49,6 +50,13 @@ export function PackCard({
 
   const anyBusy = busyKey !== null;
   const isTogglingFavorite = busyKey === `favorite-pack:${pack.state_key}`;
+  const isMigratingPack = busyKey === `migrate-pack:${pack.state_key}`;
+  const legacyEventType = editable && pack.event_type && pack.event_type !== "m.room.image_pack"
+    ? pack.event_type
+    : null;
+  const upgradeLabel = isMigratingPack
+    ? t("roomEmoticons.actions.upgradingPack", { defaultValue: "Upgrading…" })
+    : t("roomEmoticons.actions.upgradePack", { defaultValue: "Upgrade" });
   const packAvatarSrc = pack.avatar_url ? scopedMediaUrl(room.client_id, pack.avatar_url) : null;
   let favoriteLabel: string = t("roomEmoticons.actions.favorite", { defaultValue: "Favorite" });
   if (isTogglingFavorite) {
@@ -56,6 +64,20 @@ export function PackCard({
   } else if (isFavorited) {
     favoriteLabel = t("roomEmoticons.actions.favorited", { defaultValue: "Favorited" });
   }
+
+  const handleMigratePack = async () => {
+    setBusyKey(`migrate-pack:${pack.state_key}`);
+    onError(null);
+    try {
+      await roomBridge.migrateRoomEmoticonPack(room.client_id, room.room_id, pack.state_key);
+      notifyEmoticonPacksChanged();
+      await onChanged();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   return (
     <EmoticonPackCard
@@ -69,6 +91,25 @@ export function PackCard({
       addEmojiLabel={t("roomEmoticons.actions.addEmoji", { defaultValue: "Add Emoji" })}
       editPackLabel={t("roomEmoticons.actions.editPack", { defaultValue: "Edit Pack" })}
       savePackLabel={t("roomEmoticons.actions.savePack", { defaultValue: "Save Pack" })}
+      headerNotice={legacyEventType ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-2 text-xs">
+          <span className="min-w-0 text-muted-foreground">
+            {t("roomEmoticons.legacyPack.notice", {
+              defaultValue: "Legacy pack format ({{eventType}}) — Upgrade to Matrix v1.19",
+              eventType: legacyEventType,
+            })}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={anyBusy}
+            onClick={() => { void handleMigratePack(); }}
+          >
+            {upgradeLabel}
+          </Button>
+        </div>
+      ) : undefined}
       extraHeaderActions={(
         <Button
           type="button"

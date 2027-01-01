@@ -557,7 +557,9 @@
       "requestRepair": "Reparatur anfordern",
       "savePack": "Paket speichern",
       "synthesizeMetadata": "Reparaturinformationen erstellen",
-      "synthesizing": "Reparaturinformationen werden erstellt…"
+      "synthesizing": "Reparaturinformationen werden erstellt…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "Noch keine Raum-Emoji-Pakete.",
@@ -596,6 +598,9 @@
       "summaryIssues": "{{issues}} von {{total}} müssen geprüft werden",
       "summaryOk": "{{total}} Emojis überwacht",
       "title": "Emoji-Zustand"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "Raumpakete"

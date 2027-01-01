@@ -16,7 +16,7 @@ import {
     useState,
     type UIEvent,
 } from "react";
-import type { MemberInfo, TimelineEventData, TimelineItemData } from "@/core/types";
+import type { MemberInfo, ReactionExtraMetadata, TimelineEventData, TimelineItemData } from "@/core/types";
 import { cn } from "@/lib/utils";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
 import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
@@ -170,7 +170,7 @@ export interface TimelinePanelProps {
     onReply: (event: TimelineEventData) => void;
     onCancelEdit?: () => void;
     onSaveEdit?: (event: TimelineEventData, body: string) => Promise<void>;
-    onToggleReaction: (eventId: string, key: string) => void;
+    onToggleReaction: (eventId: string, key: string, metadata?: ReactionExtraMetadata) => void;
     paginateBackward: TimelinePaginator;
     paginateForward: TimelinePaginator;
     unpaginateAroundScrollToken: (
@@ -429,14 +429,16 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         [ignoredUserIds, items, showStateEvents],
     );
     const displayItems = useMemo(() => projectTimelineReadMarker(items, readMarker), [items, readMarker]);
-    const togglePickedReaction = useCallback((id: string, key: string) => {
+    const togglePickedReaction = useCallback((id: string, key: string, metadata?: ReactionExtraMetadata) => {
         const event = eventById.get(id);
         if (!event?.is_remote || event.is_redacted || id === unconfirmedThreadEntryId) return;
         if (readOnly && (!threadRootId || id === threadRootId || event.thread_root_event_id !== threadRootId)) return;
         const own = event.reactions.some((group) => group.key === key && group.includes_self);
         const permission = own ? "can_redact_own" : "can_react";
         const allowed = permissions === undefined ? !readOnly : permissions?.[permission];
-        if (allowed) onToggleReaction(id, key);
+        if (!allowed) return;
+        if (metadata !== undefined) onToggleReaction(id, key, metadata);
+        else onToggleReaction(id, key);
     }, [eventById, onToggleReaction, permissions, readOnly, threadRootId, unconfirmedThreadEntryId]);
     const {
         closePicker,

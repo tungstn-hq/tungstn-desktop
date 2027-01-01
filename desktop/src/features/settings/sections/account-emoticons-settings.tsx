@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -59,10 +59,7 @@ function AccountEmoticonsSettings({ selectedClientId }: { selectedClientId: stri
         void reload();
     }, [reload]);
 
-    const sortedOwnedPacks = useMemo(
-        () => [...(state?.owned_packs ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
-        [state?.owned_packs],
-    );
+    const ownedPacks = state?.owned_packs ?? [];
     const globalPacks = state?.global_packs ?? [];
 
     const handleCreatePack = async () => {
@@ -162,16 +159,16 @@ function AccountEmoticonsSettings({ selectedClientId }: { selectedClientId: stri
                         })}
                     </p>
                 ) : null}
-                {!isLoading && sortedOwnedPacks.length === 0 ? (
+                {!isLoading && ownedPacks.length === 0 ? (
                     <EmoticonPacksEmptyState>
                         {t("settings.account.emoticons.personalPacks.empty", {
                             defaultValue: "No personal emoji packs yet.",
                         })}
                     </EmoticonPacksEmptyState>
                 ) : null}
-                {sortedOwnedPacks.length > 0 && (
+                {ownedPacks.length > 0 && (
                     <div className="space-y-4">
-                        {sortedOwnedPacks.map((pack) => (
+                        {ownedPacks.map((pack) => (
                             <AccountPackCard
                                 key={pack.state_key}
                                 clientId={selectedClientId}

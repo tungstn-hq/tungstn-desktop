@@ -141,11 +141,12 @@ pub async fn toggle_reaction(
     room_id: String,
     event_id: String,
     key: String,
+    metadata: Option<tungstn_ipc_types::ReactionExtraMetadata>,
 ) -> Result<()> {
     state
         .app
         .timelines()
-        .toggle_reaction(&client_id, &room_id, &event_id, &key)
+        .toggle_reaction_with_metadata(&client_id, &room_id, &event_id, &key, metadata.as_ref())
         .await
         .map_err(|e| {
             map_command_error(

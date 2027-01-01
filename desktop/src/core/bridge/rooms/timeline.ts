@@ -11,6 +11,7 @@ import type {
   LocalSendFailureResolutionResult,
   LocalSendFailureScope,
   MediaUploadConfig,
+  ReactionExtraMetadata,
   RoomUploadedAttachment,
   ThreadReplyAction,
   TimelineReceiptType,
@@ -529,6 +530,11 @@ export async function toggleReaction(
   roomId: string,
   eventId: string,
   key: string,
+  metadata?: ReactionExtraMetadata,
 ): Promise<void> {
+  if (metadata !== undefined) {
+    unwrap(await commands.toggleReaction(clientId, roomId, eventId, key, metadata));
+    return;
+  }
   unwrap(await commands.toggleReaction(clientId, roomId, eventId, key));
 }

@@ -539,7 +539,9 @@
       "requestRepair": "请求修复",
       "savePack": "保存表情包",
       "synthesizeMetadata": "创建修复信息",
-      "synthesizing": "正在创建修复信息…"
+      "synthesizing": "正在创建修复信息…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "暂无房间表情包。",
@@ -578,6 +580,9 @@
       "summaryIssues": "{{issues}} / {{total}} 个需处理",
       "summaryOk": "已追踪 {{total}} 个表情",
       "title": "表情健康状态"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "房间表情包"

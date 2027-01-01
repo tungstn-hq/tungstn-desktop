@@ -557,7 +557,9 @@
       "requestRepair": "Herstel aanvragen",
       "savePack": "Bundel opslaan",
       "synthesizeMetadata": "Herstelinformatie aanmaken",
-      "synthesizing": "Herstelinformatie aanmaken…"
+      "synthesizing": "Herstelinformatie aanmaken…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "Nog geen kamer-emojibundels.",
@@ -596,6 +598,9 @@
       "summaryIssues": "{{issues}} van {{total}} vereisen aandacht",
       "summaryOk": "{{total}} emoji’s bijgehouden",
       "title": "Emojistatus"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "Kamerbundels"

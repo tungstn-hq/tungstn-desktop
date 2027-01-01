@@ -1165,6 +1165,19 @@ impl TimelineManager {
         event_id: &str,
         key: &str,
     ) -> Result<()> {
+        self.toggle_reaction_with_metadata(client_id, room_id, event_id, key, None)
+            .await
+    }
+
+    /// Toggle a reaction on an event via the Timeline with optional interoperable metadata.
+    pub async fn toggle_reaction_with_metadata(
+        &self,
+        client_id: &str,
+        room_id: &str,
+        event_id: &str,
+        key: &str,
+        metadata: Option<&tungstn_ipc_types::ReactionExtraMetadata>,
+    ) -> Result<()> {
         let timeline = self
             .active_session(client_id, room_id)
             .map(|session| session.timeline)
@@ -1193,10 +1206,13 @@ impl TimelineManager {
             })
             .unwrap_or((false, false));
         let removing = has_own && !failed;
-        if !removing {
+        let extra_content = if removing {
+            None
+        } else {
             crate::media::validate_reaction_key_for_add(key)?;
-        }
-        thread_actions::toggle_or_retry(&timeline, &eid, key, failed).await
+            crate::media::reaction_extra_content(key, metadata)
+        };
+        thread_actions::toggle_or_retry(&timeline, &eid, key, failed, extra_content).await
     }
 }
 

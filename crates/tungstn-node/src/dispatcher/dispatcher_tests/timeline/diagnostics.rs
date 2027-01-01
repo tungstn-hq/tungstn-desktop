@@ -84,10 +84,11 @@ fn positional_layouts() -> Vec<PositionalLayout> {
                 "missing-client",
                 "!room:example.org",
                 "$event:example.org",
-                "👍"
+                "👍",
+                null
             ]),
             min_arity: 4,
-            max_arity: 4,
+            max_arity: 5,
         },
         PositionalLayout {
             command: SEND_TYPING_NOTICE,

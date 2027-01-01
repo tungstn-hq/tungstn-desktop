@@ -539,7 +539,9 @@
       "requestRepair": "修復をリクエスト",
       "savePack": "パックを保存",
       "synthesizeMetadata": "修復情報を作成",
-      "synthesizing": "修復情報を作成中…"
+      "synthesizing": "修復情報を作成中…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "ルームの絵文字パックはまだありません。",
@@ -578,6 +580,9 @@
       "summaryIssues": "{{total}}個中 {{issues}}個に確認が必要",
       "summaryOk": "{{total}}個の絵文字を管理中",
       "title": "絵文字の状態"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "ルームパック"

@@ -133,6 +133,7 @@ export const CORE_COMMAND_IDS = [
   "create_room_emoticon_pack",
   "update_room_emoticon_pack",
   "delete_room_emoticon_pack",
+  "migrate_room_emoticon_pack",
   "create_room_emoticon",
   "update_room_emoticon",
   "delete_room_emoticon",

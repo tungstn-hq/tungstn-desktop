@@ -47,6 +47,7 @@ export interface RoomEmoticonDiagnosticsState {
   clearRepairRequest: (emojiId: string) => Promise<void>;
 }
 
+const EMPTY_PACKS: RoomEmoticonState["packs"] = [];
 const SYNTHESIS_REFRESH_ATTEMPTS = 8;
 const SYNTHESIS_REFRESH_DELAY_MS = 750;
 
@@ -112,10 +113,7 @@ export function useRoomEmoticonsSettings(room: EmoticonTargetRoom) {
     void reload();
   }, [reload]);
 
-  const sortedPacks = useMemo(
-    () => [...(state?.packs ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
-    [state?.packs],
-  );
+  const packs = state?.packs ?? EMPTY_PACKS;
   const repairRequests = state?.repair_requests ?? [];
   const repairRequestByEmojiId = useMemo(
     () => new Map(repairRequests.map((request) => [request.emoji_id, request])),
@@ -126,11 +124,11 @@ export function useRoomEmoticonsSettings(room: EmoticonTargetRoom) {
   const orphanedEmojiIds = useMemo(() => new Set(orphanedMeta.map((meta) => meta.emoji_id)), [orphanedMeta]);
   const emoticonHealthSummary = useMemo(
     () => buildRoomEmoticonHealthSummary(
-      sortedPacks.flatMap((pack) => pack.emoticons),
+      packs.flatMap((pack) => pack.emoticons),
       repairRequestByEmojiId,
       orphanedEmojiIds,
     ),
-    [orphanedEmojiIds, repairRequestByEmojiId, sortedPacks],
+    [orphanedEmojiIds, repairRequestByEmojiId, packs],
   );
 
   const handleCreatePack = useCallback(async () => {
@@ -302,7 +300,7 @@ export function useRoomEmoticonsSettings(room: EmoticonTargetRoom) {
     orphanedMeta,
     repairRequests,
     healthSummary: emoticonHealthSummary,
-    hasPacks: sortedPacks.length > 0,
+    hasPacks: packs.length > 0,
     canRepairWithoutEdit: Boolean(state?.can_repair && !state.can_edit),
     busyKey,
     synthesizeMissingSidecars: handleSynthesizeMissingSidecars,
@@ -317,7 +315,7 @@ export function useRoomEmoticonsSettings(room: EmoticonTargetRoom) {
     setError,
     busyKey,
     setBusyKey,
-    sortedPacks,
+    packs,
     favoriteStateKeys,
     repairRequestByEmojiId,
     orphanedEmojiIds,

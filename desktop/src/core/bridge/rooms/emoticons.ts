@@ -129,6 +129,14 @@ export async function deleteRoomEmoticonPack(
   unwrap(await commands.deleteRoomEmoticonPack(clientId, roomId, stateKey));
 }
 
+export async function migrateRoomEmoticonPack(
+  clientId: string,
+  roomId: string,
+  stateKey: string,
+): Promise<void> {
+  unwrap(await commands.migrateRoomEmoticonPack(clientId, roomId, stateKey));
+}
+
 export async function createRoomEmoticon(
   clientId: string,
   roomId: string,

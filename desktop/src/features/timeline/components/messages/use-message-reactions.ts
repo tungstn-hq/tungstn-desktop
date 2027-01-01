@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listMessageReactions } from "@/core/bridge/rooms";
 import type { MessageReaction, ReactionGroup } from "@/core/types";
+import { sanitizeReactionShortcode } from "./reaction-key";
 
 interface ReactionRead {
   rows: MessageReaction[];
@@ -64,6 +65,7 @@ export function useMessageReactions(clientId: string, roomId: string, eventId: s
   const details = useMemo(() => {
     const byKey = new Map(live.map(({ key, senders }) => [key, new Set(senders)]));
     const profiles = new Map<string, Pick<MessageReaction, "displayName" | "avatarUrl">>();
+    const shortcodes = new Map<string, string>();
     for (const row of read.rows) {
       if (row.displayName || row.avatarUrl) {
         const previous = profiles.get(row.sender);
@@ -71,6 +73,10 @@ export function useMessageReactions(clientId: string, roomId: string, eventId: s
           displayName: row.displayName ?? previous?.displayName ?? null,
           avatarUrl: row.avatarUrl ?? previous?.avatarUrl ?? null,
         });
+      }
+      if (!shortcodes.has(row.key)) {
+        const sanitized = sanitizeReactionShortcode(row.shortcode);
+        if (sanitized) shortcodes.set(row.key, sanitized);
       }
       if (seenLive.current.get(row.key)?.has(row.sender)) continue;
       const senders = byKey.get(row.key) ?? new Set<string>();
@@ -80,7 +86,7 @@ export function useMessageReactions(clientId: string, roomId: string, eventId: s
     const groups = Array.from(byKey, ([key, senders]) => ({ key, senders: Array.from(senders) }))
       .filter(group => group.senders.length > 0)
       .sort((a, b) => b.senders.length - a.senders.length);
-    return { groups, profiles };
+    return { groups, profiles, shortcodes };
   }, [live, read.rows]);
 
   function retry() {

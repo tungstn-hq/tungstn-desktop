@@ -12,6 +12,7 @@ import { ReactionPills } from "./message-reactions";
 import { ReactionPreview } from "./reaction-preview";
 
 const bridgeMocks = vi.hoisted(() => ({
+  listMessageReactions: vi.fn().mockResolvedValue({ reactions: [], nextBatch: null }),
   recordRoomEmoticonFetchFailure: vi.fn().mockResolvedValue(undefined),
   recordRoomEmoticonValidated: vi.fn().mockResolvedValue(undefined),
   requestRoomEmoticonRepair: vi.fn().mockResolvedValue(undefined),
@@ -29,7 +30,7 @@ vi.mock("@/core/bridge/preferences", () => ({
 }));
 
 vi.mock("@/core/bridge/rooms", () => ({
-  listMessageReactions: vi.fn().mockResolvedValue({ reactions: [], nextBatch: null }),
+  listMessageReactions: bridgeMocks.listMessageReactions,
   requestRoomEmoticonRepair: bridgeMocks.requestRoomEmoticonRepair,
 }));
 
@@ -54,6 +55,8 @@ describe("ReactionPills", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     roomEmoticonMap = new Map();
+    bridgeMocks.listMessageReactions.mockReset();
+    bridgeMocks.listMessageReactions.mockResolvedValue({ reactions: [], nextBatch: null });
     bridgeMocks.recordRoomEmoticonFetchFailure.mockClear();
     bridgeMocks.recordRoomEmoticonValidated.mockClear();
     bridgeMocks.requestRoomEmoticonRepair.mockClear();
@@ -597,5 +600,57 @@ describe("ReactionPills", () => {
     expect(nextPreviewImg).not.toBeNull();
     expect(new URL(nextPreviewImg?.getAttribute("src") ?? "").protocol).toBe("tungstn-media-cache:");
     expect(new URL(nextPreviewImg?.getAttribute("src") ?? "").searchParams.get("purpose")).toBe("emoticon");
+  });
+
+  it("uses sanitized MessageReaction.shortcode for foreign mxc:// reactions in ReactionDetailsDialog and falls back to Custom emoji when missing or invalid", async () => {
+    const foreignWithValid = "mxc://remote.example/alien_wave";
+    const foreignWithInvalid = "mxc://remote.example/alien_bad";
+    bridgeMocks.listMessageReactions.mockResolvedValueOnce({
+      reactions: [
+        {
+          sender: "@alice:remote.example",
+          key: foreignWithValid,
+          displayName: "Alice",
+          avatarUrl: null,
+          shortcode: "alien_wave",
+        },
+        {
+          sender: "@bob:remote.example",
+          key: foreignWithInvalid,
+          displayName: "Bob",
+          avatarUrl: null,
+          shortcode: "mxc://remote.example/raw_leak",
+        },
+      ],
+      nextBatch: null,
+    });
+
+    await act(async () => {
+      root.render(createElement(ReactionDetailsDialog, {
+        clientId: "client-1",
+        roomId: "!room:example.com",
+        eventId: "$foreign-shortcodes",
+        reactions: [
+          { key: foreignWithValid, count: 1, senders: ["@alice:remote.example"], includes_self: false },
+          { key: foreignWithInvalid, count: 1, senders: ["@bob:remote.example"], includes_self: false },
+        ],
+        initialKey: foreignWithValid,
+        roomEmoticonMap: new Map(),
+        autoplayGifs: false,
+        onClose: vi.fn(),
+        restoreFocus: vi.fn(),
+      }));
+    });
+
+    expect(
+      document.body.querySelector('button[role="tab"][aria-label=":alien_wave:, 1 reaction"]'),
+    ).not.toBeNull();
+    expect(
+      document.body.querySelector('[role="list"]')?.getAttribute("aria-label"),
+    ).toBe("People who reacted with :alien_wave:");
+    expect(
+      document.body.querySelector('button[role="tab"][aria-label="Custom emoji, 1 reaction"]'),
+    ).not.toBeNull();
+    expect(document.body.textContent).not.toContain("mxc://");
   });
 });

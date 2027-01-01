@@ -31,8 +31,9 @@ use crate::{
         AccountImagePackRoomRef, EmojiRepairRunResult, Emoticon, EmoticonPack, EmoticonPackRef,
         EmoticonUsage, ImagePack, ImagePackImage, TungstnEmojiMeta, TungstnEmojiRepair, best_url,
         content::{
-            apply_pack_content, object_field, resolve_room_pack_avatar_url,
-            resolve_room_pack_display_name, usage_from_content, usage_to_value,
+            apply_pack_content, image_pack_order_key, object_field, parse_image_pack_order,
+            resolve_room_pack_avatar_url, resolve_room_pack_display_name, sort_emoticon_packs,
+            sort_image_pack_images, usage_from_content, usage_to_value,
         },
         ensure_emoticon_size, verify_sha256,
     },
@@ -52,15 +53,26 @@ const REPAIR_WORKER_PUBLISH_SUPPRESSION_MS: i64 = 30 * 60 * 1000;
 const REPAIR_WORKER_FAILURE_BACKOFF_MS: i64 = 5 * 60 * 1000;
 const MAX_REPAIRS_PER_PASS: usize = 16;
 
+#[derive(Clone, Copy)]
+struct PackRoomContext<'a> {
+    room_id: Option<&'a str>,
+    room_name: Option<&'a str>,
+    room_avatar_url: Option<&'a str>,
+}
+
 fn emote_pack_from_state_key(
-    room_id: Option<&str>,
-    room_name: Option<&str>,
-    room_avatar_url: Option<&str>,
+    room: PackRoomContext<'_>,
     state_key: String,
+    event_type: Option<String>,
     content: &Map<String, Value>,
     meta: &[TungstnEmojiMeta],
     repairs: &[TungstnEmojiRepair],
 ) -> Option<EmoticonPack> {
+    let PackRoomContext {
+        room_id,
+        room_name,
+        room_avatar_url,
+    } = room;
     if content.is_empty() {
         return None;
     }
@@ -72,6 +84,7 @@ fn emote_pack_from_state_key(
     let raw_avatar_url = pack
         .and_then(|pack| pack.get("avatar_url"))
         .and_then(Value::as_str);
+    let order = parse_image_pack_order(pack.and_then(|pack| pack.get("order")));
     let name = if room_id.is_some() {
         resolve_room_pack_display_name(raw_display_name, room_name, &state_key)
     } else {
@@ -89,7 +102,7 @@ fn emote_pack_from_state_key(
     };
     let usage = usage_from_content(pack.and_then(|pack| pack.get("usage")), EmoticonUsage::All);
 
-    let images = content
+    let mut images = content
         .get("images")
         .and_then(Value::as_object)
         .map(|images| {
@@ -109,11 +122,13 @@ fn emote_pack_from_state_key(
                             .get("body")
                             .and_then(Value::as_str)
                             .map(ToString::to_string),
+                        order: parse_image_pack_order(image.get("order")),
                     })
                 })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    sort_image_pack_images(&mut images);
 
     let image_pack = ImagePack {
         id: state_key.clone(),
@@ -122,6 +137,7 @@ fn emote_pack_from_state_key(
         avatar_url: avatar_url.clone(),
         usage,
         images: images.clone(),
+        order,
     };
 
     let emoticons = images
@@ -187,6 +203,7 @@ fn emote_pack_from_state_key(
         usage,
         emoticons,
         image_pack,
+        event_type,
     })
 }
 
@@ -358,14 +375,27 @@ async fn upload_image_with_client(
 }
 
 fn owned_packs_from_content(content: &Map<String, Value>) -> Vec<EmoticonPack> {
-    content
+    let mut packs = content
         .iter()
         .filter_map(|(state_key, value)| {
             value.as_object().and_then(|content| {
-                emote_pack_from_state_key(None, None, None, state_key.clone(), content, &[], &[])
+                emote_pack_from_state_key(
+                    PackRoomContext {
+                        room_id: None,
+                        room_name: None,
+                        room_avatar_url: None,
+                    },
+                    state_key.clone(),
+                    Some(USER_EMOTES_EVENT_TYPE.to_string()),
+                    content,
+                    &[],
+                    &[],
+                )
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+    sort_emoticon_packs(&mut packs);
+    packs
 }
 
 fn parse_meta(content: &Map<String, Value>, state_key: &str) -> Option<TungstnEmojiMeta> {
@@ -580,12 +610,12 @@ async fn resolve_global_pack_content(
     room: &matrix_sdk::room::Room,
     state_key: &str,
     server_fallbacks_remaining: &mut usize,
-) -> Result<Option<Map<String, Value>>> {
+) -> Result<Option<(String, Map<String, Value>)>> {
     let local_events = local_pack_events_for_key(room, state_key).await?;
     if !local_events.is_empty() {
         return Ok(resolve_room_pack_content_for_key(&local_events, state_key)
             .filter(|pack| !pack.content.is_empty())
-            .map(|pack| pack.content));
+            .map(|pack| (pack.event_type, pack.content)));
     }
 
     if *server_fallbacks_remaining == 0 {
@@ -602,7 +632,7 @@ async fn resolve_global_pack_content(
     let server_events = fetch_targeted_pack_events_for_key(room, state_key).await;
     Ok(resolve_room_pack_content_for_key(&server_events, state_key)
         .filter(|pack| !pack.content.is_empty())
-        .map(|pack| pack.content))
+        .map(|pack| (pack.event_type, pack.content)))
 }
 
 async fn load_room_sidecars(
@@ -751,7 +781,7 @@ impl ClientManager {
         let mut emoji_meta = Vec::new();
         let mut emoji_repairs = Vec::new();
 
-        for (reference, room, content) in resolved_packs {
+        for (reference, room, (event_type, content)) in resolved_packs {
             let room_id = room.room_id();
             if !room_sidecars_cache.contains_key(room_id) {
                 let (room_meta, room_repairs) = load_room_sidecars(&room).await?;
@@ -765,10 +795,13 @@ impl ClientManager {
             let room_avatar_url = room.avatar_url().map(|url| url.to_string());
 
             let Some(pack) = emote_pack_from_state_key(
-                Some(&reference.room_id),
-                room_name.as_deref(),
-                room_avatar_url.as_deref(),
+                PackRoomContext {
+                    room_id: Some(&reference.room_id),
+                    room_name: room_name.as_deref(),
+                    room_avatar_url: room_avatar_url.as_deref(),
+                },
                 reference.pack_state_key.clone(),
+                Some(event_type),
                 &content,
                 room_meta,
                 room_repairs,
@@ -786,6 +819,19 @@ impl ClientManager {
                 pack,
             });
         }
+        global_packs.sort_by(|left, right| {
+            (
+                image_pack_order_key(left.pack.image_pack.order.as_deref(), &left.pack_state_key),
+                left.room_id.as_str(),
+            )
+                .cmp(&(
+                    image_pack_order_key(
+                        right.pack.image_pack.order.as_deref(),
+                        &right.pack_state_key,
+                    ),
+                    right.room_id.as_str(),
+                ))
+        });
 
         Ok(AccountEmoticonState {
             can_create_pack: owned_packs.is_empty(),
@@ -1598,6 +1644,7 @@ mod tests {
                 url: url.to_string(),
                 display_name: None,
                 body: None,
+                order: None,
             },
             emoji_id: None,
             pack_ref: None,
@@ -1636,7 +1683,9 @@ mod tests {
                 avatar_url: None,
                 usage: EmoticonUsage::Emoji,
                 images: vec![],
+                order: None,
             },
+            event_type: None,
         }
     }
 
@@ -1681,10 +1730,13 @@ mod tests {
             let good = "mxc://example.org/ok";
             let pack = json!({"pack":{"avatar_url":invalid}, "images":{"a":{"url":invalid}, "b":{"url":good}}});
             let pack = super::emote_pack_from_state_key(
-                None,
-                None,
-                None,
+                super::PackRoomContext {
+                    room_id: None,
+                    room_name: None,
+                    room_avatar_url: None,
+                },
                 "p".into(),
+                None,
                 pack.as_object().expect("pack JSON must be an object"),
                 &[],
                 &[],

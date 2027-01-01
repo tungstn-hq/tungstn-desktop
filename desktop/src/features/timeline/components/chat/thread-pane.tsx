@@ -8,7 +8,7 @@ import { useTimelineMessageEditing } from "./hooks/use-timeline-message-editing"
 import { RoomSidePanelHeader } from "./room-side-panel-header";
 import { Button } from "@/components/ui/button";
 import { StatusPanel } from "@/components/ui/status-panel";
-import type { Permissions, ThreadReplyAction, TimelineEventData, TimelineItemData } from "@/core/types";
+import type { Permissions, ReactionExtraMetadata, ThreadReplyAction, TimelineEventData, TimelineItemData } from "@/core/types";
 import { eventItems, timelineItemId } from "../../model/timeline-normalize";
 import { loadThreadRoot, openThread, pageThread, type ThreadReader } from "../../state/thread-reader";
 import { createCappedTimelineWindowState, TIMELINE_WINDOW } from "../../state/timeline-window-controller";
@@ -127,7 +127,16 @@ export function ThreadPane({ reader, root, entry, permissions = null, composerAc
       ? t("timeline.message.deleteFailed", { defaultValue: "Could not delete the message. Try again." })
       : t("timeline.reactions.failed", { defaultValue: "Could not update the reaction. Try again." })));
   }, [generation, t, target]);
-  const toggleReaction = useCallback((id: string, key: string) => actOnReply(id, { kind: "toggle_reaction", key }), [actOnReply]);
+  const toggleReaction = useCallback(
+    (id: string, key: string, metadata?: ReactionExtraMetadata) =>
+      actOnReply(
+        id,
+        metadata !== undefined
+          ? { kind: "toggle_reaction", key, metadata }
+          : { kind: "toggle_reaction", key },
+      ),
+    [actOnReply],
+  );
   const redact = useCallback((id: string) => actOnReply(id, { kind: "redact" }), [actOnReply]);
   const hasStreamedReply = reader.items.some(item => item.type === "Event"
     && item.event.remote_event_id && item.event.remote_event_id !== rootId);

@@ -77,6 +77,17 @@ pub(in crate::commands::rooms::routing) async fn handle_delete_room_emoticon_pac
     .await
 }
 
+pub(in crate::commands::rooms::routing) async fn handle_migrate_room_emoticon_pack(
+    state: &Arc<AppState>,
+    request: ClientRoomStateKeyRequest,
+) -> Result<()> {
+    let (client_id, room_id, state_key) = request.into_parts();
+    crate::commands::rooms::emoticons::packs::migrate_room_emoticon_pack(
+        state, client_id, room_id, state_key,
+    )
+    .await
+}
+
 pub(in crate::commands::rooms::routing) async fn handle_create_room_emoticon(
     state: &Arc<AppState>,
     request: CreateRoomEmoticonRequest,

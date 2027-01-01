@@ -1,6 +1,50 @@
 use serde_json::{Map, Value, json};
 
-use super::EmoticonUsage;
+use super::{EmoticonPack, EmoticonUsage, ImagePackImage};
+
+const MAX_IMAGE_PACK_ORDER_BYTES: usize = 50;
+
+/// Parse an MSC4377 image pack or image `order` string.
+///
+/// Matches Matrix `m.space.child` `order` rules: 1..=50 bytes of printable ASCII (`0x20..=0x7E`).
+pub(crate) fn parse_image_pack_order(value: Option<&Value>) -> Option<String> {
+    let raw = value?.as_str()?;
+    let bytes = raw.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() > MAX_IMAGE_PACK_ORDER_BYTES
+        || !bytes.iter().all(|byte| (0x20..=0x7E).contains(byte))
+    {
+        return None;
+    }
+    Some(raw.to_owned())
+}
+
+/// Deterministic sort key matching MSC4377 `order` semantics.
+///
+/// Ordered items precede unordered items, sorted lexicographically by `order`, then `key`.
+pub(crate) fn image_pack_order_key<'a>(
+    order: Option<&'a str>,
+    key: &'a str,
+) -> (bool, Option<&'a str>, &'a str) {
+    (order.is_none(), order, key)
+}
+
+/// Sort images within a pack by `(order.is_none(), order, key)`.
+pub(crate) fn sort_image_pack_images(images: &mut [ImagePackImage]) {
+    images.sort_by(|left, right| {
+        image_pack_order_key(left.order.as_deref(), &left.key)
+            .cmp(&image_pack_order_key(right.order.as_deref(), &right.key))
+    });
+}
+
+/// Sort emoticon packs by `(order.is_none(), order, state_key)`.
+pub(crate) fn sort_emoticon_packs(packs: &mut [EmoticonPack]) {
+    packs.sort_by(|left, right| {
+        image_pack_order_key(left.image_pack.order.as_deref(), &left.state_key).cmp(
+            &image_pack_order_key(right.image_pack.order.as_deref(), &right.state_key),
+        )
+    });
+}
 
 pub(crate) fn object_field(content: &mut Map<String, Value>, key: &str) -> Map<String, Value> {
     content
@@ -196,5 +240,60 @@ mod tests {
             resolve_room_pack_avatar_url(None, Some("https://not-mxc.example.org/x")),
             None
         );
+    }
+
+    #[test]
+    fn parse_image_pack_order_enforces_printable_ascii_and_length_bounds() {
+        let max_order = "~".repeat(50);
+        let too_long = "~".repeat(51);
+
+        assert_eq!(
+            super::parse_image_pack_order(Some(&json!("01"))).as_deref(),
+            Some("01")
+        );
+        assert_eq!(
+            super::parse_image_pack_order(Some(&json!(" ~"))).as_deref(),
+            Some(" ~")
+        );
+        assert_eq!(
+            super::parse_image_pack_order(Some(&json!(max_order))).as_deref(),
+            Some(max_order.as_str())
+        );
+
+        for invalid in [
+            json!(""),
+            json!(too_long),
+            json!("a\nb"),
+            json!("a\x7fb"),
+            json!("é"),
+            json!("😀"),
+            json!(123),
+            json!(null),
+        ] {
+            assert_eq!(
+                super::parse_image_pack_order(Some(&invalid)),
+                None,
+                "expected None for {invalid:?}"
+            );
+        }
+        assert_eq!(super::parse_image_pack_order(None), None);
+    }
+
+    #[test]
+    fn apply_pack_content_preserves_msc4377_order() {
+        let source = json!({
+            "pack": {
+                "display_name": "Before",
+                "order": "001"
+            },
+            "images": {}
+        })
+        .as_object()
+        .expect("object")
+        .clone();
+
+        let updated = apply_pack_content(source, "After", EmoticonUsage::All, None);
+        assert_eq!(updated["pack"]["display_name"], "After");
+        assert_eq!(updated["pack"]["order"], "001");
     }
 }

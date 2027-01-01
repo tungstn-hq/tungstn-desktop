@@ -211,7 +211,7 @@ async fn room_emoticon_state_includes_closest_first_parent_space_packs_isolates_
             ResponseTemplate::new(404)
                 .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "not found" })),
         )
-        .expect(2)
+        .expect(3) // 1 direct get_room_emoticon_state + 1 create + 1 migrate (0 as ancestor)
         .mount(&fixture.primary_server)
         .await;
 
@@ -355,6 +355,19 @@ async fn room_emoticon_state_includes_closest_first_parent_space_packs_isolates_
     )
     .await
     .expect("create_room_emoticon_pack should succeed on a joined Space");
+
+    // `migrate_room_emoticon_pack` also permits joined Spaces (idempotent when already v1.19).
+    dispatch(
+        &fixture.state,
+        "migrate_room_emoticon_pack",
+        json!({
+            "clientId": fixture.primary_client_id,
+            "roomId": SUB_SPACE_ID,
+            "stateKey": "sub-pack",
+        }),
+    )
+    .await
+    .expect("migrate_room_emoticon_pack should succeed on a joined Space");
 
     // Healing record commands succeed on joined rooms/spaces and preserve key ordering,
     // while rejecting non-joined rooms without mutating `emoji_healing`.

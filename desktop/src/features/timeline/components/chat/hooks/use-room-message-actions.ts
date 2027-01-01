@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useRoomPermissions } from "@/features/permissions";
 import * as roomBridge from "@/core/bridge/rooms";
+import type { ReactionExtraMetadata } from "@/core/types";
 import type { TimelineRoomActions } from "@/features/timeline/state/timeline-store-access";
 import type { ComposerAccess } from "../../composer/composer-access";
 
@@ -27,9 +28,9 @@ export function useRoomMessageActions({
     else if (permissionState.status === "error") composerAccess = "error";
 
     const handleToggleReaction = useCallback(
-        (eventId: string, key: string) => {
+        (eventId: string, key: string, metadata?: ReactionExtraMetadata) => {
             if (!clientId) return;
-            roomBridge.toggleReaction(clientId, roomId, eventId, key).catch(() => toast.error(t("timeline.reactions.failed", { defaultValue: "Could not update the reaction. Try again." })));
+            roomBridge.toggleReaction(clientId, roomId, eventId, key, metadata).catch(() => toast.error(t("timeline.reactions.failed", { defaultValue: "Could not update the reaction. Try again." })));
         },
         [clientId, roomId, t],
     );

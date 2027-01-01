@@ -476,3 +476,84 @@ fn room_pack_rejects_overlong_media_locations() {
         assert_eq!(parsed.images[0].key, "valid");
     }
 }
+
+#[test]
+fn packs_and_images_sort_deterministically_by_msc4377_order_and_keep_event_type() {
+    let events = vec![
+        parsed_event(
+            ROOM_IMAGE_PACK_EVENT_TYPE,
+            "zeta_unordered",
+            Some(10),
+            json!({
+                "pack": { "display_name": "Zeta", "order": "bad\norder" },
+                "images": {
+                    "b_unord": { "url": "mxc://example.org/b" },
+                    "a_unord": { "url": "mxc://example.org/a", "order": "🚀" },
+                    "z_first": { "url": "mxc://example.org/z", "order": "01" },
+                    "m_second": { "url": "mxc://example.org/m", "order": "02" },
+                    "a_second_tie": { "url": "mxc://example.org/a2", "order": "02" }
+                }
+            }),
+        ),
+        parsed_event(
+            LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+            "alpha_unordered",
+            Some(20),
+            json!({ "pack": { "display_name": "Alpha" }, "images": {} }),
+        ),
+        parsed_event(
+            LEGACY_ROOM_EMOTES_EVENT_TYPE,
+            "mid_ordered",
+            Some(30),
+            json!({ "pack": { "display_name": "Mid", "order": "05" }, "images": {} }),
+        ),
+        parsed_event(
+            ROOM_IMAGE_PACK_EVENT_TYPE,
+            "first_ordered",
+            Some(40),
+            json!({ "pack": { "display_name": "First", "order": "01" }, "images": {} }),
+        ),
+    ];
+
+    let packs = super::image_packs_with_event_type_from_state_events(&events);
+    let summary: Vec<(&str, Option<&str>, &str)> = packs
+        .iter()
+        .map(|(pack, event_type)| {
+            (
+                pack.state_key.as_str(),
+                pack.order.as_deref(),
+                event_type.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("first_ordered", Some("01"), ROOM_IMAGE_PACK_EVENT_TYPE),
+            ("mid_ordered", Some("05"), LEGACY_ROOM_EMOTES_EVENT_TYPE),
+            (
+                "alpha_unordered",
+                None,
+                LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE
+            ),
+            ("zeta_unordered", None, ROOM_IMAGE_PACK_EVENT_TYPE),
+        ]
+    );
+
+    let ordered_images: Vec<(&str, Option<&str>)> = packs[3]
+        .0
+        .images
+        .iter()
+        .map(|img| (img.key.as_str(), img.order.as_deref()))
+        .collect();
+    assert_eq!(
+        ordered_images,
+        vec![
+            ("z_first", Some("01")),
+            ("a_second_tie", Some("02")),
+            ("m_second", Some("02")),
+            ("a_unord", None),
+            ("b_unord", None),
+        ]
+    );
+}

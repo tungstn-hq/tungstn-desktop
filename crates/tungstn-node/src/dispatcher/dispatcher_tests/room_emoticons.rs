@@ -18,6 +18,7 @@ pub(super) const GET_ROOM_EMOTICON_STATE: &str = "get_room_emoticon_state";
 pub(super) const CREATE_ROOM_EMOTICON_PACK: &str = "create_room_emoticon_pack";
 pub(super) const UPDATE_ROOM_EMOTICON_PACK: &str = "update_room_emoticon_pack";
 pub(super) const DELETE_ROOM_EMOTICON_PACK: &str = "delete_room_emoticon_pack";
+pub(super) const MIGRATE_ROOM_EMOTICON_PACK: &str = "migrate_room_emoticon_pack";
 pub(super) const CREATE_ROOM_EMOTICON: &str = "create_room_emoticon";
 pub(super) const UPDATE_ROOM_EMOTICON: &str = "update_room_emoticon";
 pub(super) const DELETE_ROOM_EMOTICON: &str = "delete_room_emoticon";
@@ -34,11 +35,12 @@ pub(super) const RELINK_ROOM_EMOTICON_METADATA: &str = "relink_room_emoticon_met
 pub(super) const RECORD_ROOM_EMOTICON_FETCH_FAILURE: &str = "record_room_emoticon_fetch_failure";
 pub(super) const RECORD_ROOM_EMOTICON_VALIDATED: &str = "record_room_emoticon_validated";
 
-pub(super) const ROOM_EMOTICON_COMMANDS: [&str; 18] = [
+pub(super) const ROOM_EMOTICON_COMMANDS: [&str; 19] = [
     GET_ROOM_EMOTICON_STATE,
     CREATE_ROOM_EMOTICON_PACK,
     UPDATE_ROOM_EMOTICON_PACK,
     DELETE_ROOM_EMOTICON_PACK,
+    MIGRATE_ROOM_EMOTICON_PACK,
     CREATE_ROOM_EMOTICON,
     UPDATE_ROOM_EMOTICON,
     DELETE_ROOM_EMOTICON,
@@ -149,7 +151,7 @@ async fn commands_preserve_object_positional_unknown_and_handler_outcomes() {
     let cases = command_cases();
     assert_eq!(
         cases.len(),
-        18,
+        19,
         "every legacy room-emoticon route needs a fixture"
     );
 

@@ -193,6 +193,7 @@ export type {
   RoomThreadPage,
   MessageReaction,
   MessageReactionPage,
+  ReactionExtraMetadata,
   RoomThreadReply,
   RoomThreadSender,
   RoomThreadSummary,

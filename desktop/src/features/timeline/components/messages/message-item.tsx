@@ -1,7 +1,7 @@
 import type { TimelineThreadCard } from "../chat/thread-room-projection";
 import { memo, useCallback, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { MemberInfo, TimelineEventData } from "@/core/types";
+import type { MemberInfo, ReactionExtraMetadata, TimelineEventData } from "@/core/types";
 import type { ReplyPreviewEvent } from "@/features/timeline/model/reply-preview-event";
 import { Avatar } from "@/components/ui/avatar";
 import { SenderNameButton } from "./sender-name-button";
@@ -119,7 +119,7 @@ export interface TimelineMessageItemSharedProps {
     autoLoadRemoteGifLinks?: boolean;
     showStateEvents: boolean;
     quickReactions: QuickReactionItem[];
-    onToggleReaction: (eventId: string, key: string) => void;
+    onToggleReaction: (eventId: string, key: string, metadata?: ReactionExtraMetadata) => void;
     onReply: (event: TimelineEventData) => void;
     onBeginEdit: (event: TimelineEventData) => void;
     onScrollToReply?: (eventId: string) => void;

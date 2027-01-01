@@ -867,9 +867,9 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async toggleReaction(clientId: string, roomId: string, eventId: string, key: string): Promise<Result<null, CommandError>> {
+    async toggleReaction(clientId: string, roomId: string, eventId: string, key: string, metadata?: ReactionExtraMetadata | null): Promise<Result<null, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("toggle_reaction", { clientId, roomId, eventId, key }) };
+            return { status: "ok", data: await invoke("toggle_reaction", metadata == null ? { clientId, roomId, eventId, key } : { clientId, roomId, eventId, key, metadata }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -1070,6 +1070,14 @@ export const commands = {
     async deleteRoomEmoticonPack(clientId: string, roomId: string, stateKey: string): Promise<Result<null, CommandError>> {
         try {
             return { status: "ok", data: await invoke("delete_room_emoticon_pack", { clientId, roomId, stateKey }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async migrateRoomEmoticonPack(clientId: string, roomId: string, stateKey: string): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("migrate_room_emoticon_pack", { clientId, roomId, stateKey }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -2614,7 +2622,7 @@ export type EmojiRepairRunResult = { claimed_count: number; failed_count: number
 
 export type Emoticon = { bad_candidate_urls: string[]; bad_publishers: string[]; body: string | null; display_name: string | null; emoji_id: string | null; has_local_verified_copy: boolean; height: number | null; image: ImagePackImage; last_fetch_failed_at: number | null; last_repair_published_at: number | null; last_request_claimed_at: number | null; last_request_opened_at: number | null; last_validated_at: number | null; last_validated_url: string | null; local_url: string | null; mime: string | null; missing_sidecar: boolean; pack_ref: EmoticonPackRef | null; repair_mirrors: string[]; repair_url: string | null; sha256: string | null; shortcode: string; url: string; usage: EmoticonUsage; width: number | null }
 
-export type EmoticonPack = { avatar_url: string | null; emoticons: Emoticon[]; id: string; image_pack: ImagePack; name: string; state_key: string; usage: EmoticonUsage }
+export type EmoticonPack = { avatar_url: string | null; emoticons: Emoticon[]; event_type?: string | null; id: string; image_pack: ImagePack; name: string; state_key: string; usage: EmoticonUsage }
 
 export type EmoticonPackRef = { image_key: string; pack_state_key: string; room_id: string }
 
@@ -2760,9 +2768,9 @@ export type IgnoredUsersState = { client_id: string; users: IgnoredUserEntry[] }
 
 export type ImageMetadataRemoval = { details: string; removed_count: number; retained_count: number; retained_details: string; retained_truncated: boolean; truncated: boolean }
 
-export type ImagePack = { avatar_url: string | null; display_name: string | null; id: string; images: ImagePackImage[]; state_key: string; usage: EmoticonUsage }
+export type ImagePack = { avatar_url: string | null; display_name: string | null; id: string; images: ImagePackImage[]; order?: string | null; state_key: string; usage: EmoticonUsage }
 
-export type ImagePackImage = { body: string | null; display_name: string | null; key: string; url: string }
+export type ImagePackImage = { body: string | null; display_name: string | null; key: string; order?: string | null; url: string }
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 
@@ -2901,7 +2909,7 @@ export type MemberRole =
  */
 "Member"
 
-export type MessageReaction = { avatarUrl: string | null; displayName: string | null; key: string; sender: string }
+export type MessageReaction = { avatarUrl: string | null; displayName: string | null; key: string; sender: string; shortcode?: string | null }
 
 export type MessageReactionPage = { nextBatch: string | null; reactions: MessageReaction[] }
 
@@ -3029,6 +3037,11 @@ export type QrLoginProgress =
 { stage: "unknown" }
 
 export type RailUnreadCounts = { highlights: number; unread: number }
+
+/**
+ * Optional interoperable metadata attached when adding a reaction.
+ */
+export type ReactionExtraMetadata = { shortcode?: string | null }
 
 /**
  * A group of reactions with the same key.
@@ -3614,7 +3627,7 @@ export type ThreadFileSource = { destination: TimelineView; source_json: string 
 /**
  * Remote actions qualified on a reply in an open thread.
  */
-export type ThreadReplyAction = { body: string; formatted_body: string | null; kind: "edit"; mentioned_user_ids?: string[] } | { key: string; kind: "toggle_reaction" } | { kind: "redact" }
+export type ThreadReplyAction = { body: string; formatted_body: string | null; kind: "edit"; mentioned_user_ids?: string[] } | { key: string; kind: "toggle_reaction"; metadata?: ReactionExtraMetadata | null } | { kind: "redact" }
 
 export type ThreadRootChange = "Edited" | "RelationRedacted" | "Redacted" | "KeysReceived"
 

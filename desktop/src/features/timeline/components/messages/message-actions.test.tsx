@@ -151,6 +151,7 @@ describe("MessageInlineActions", () => {
             wireKey: "mxc://example.com/blobcat",
             frequentToken: ":blobcat:",
             label: ":blobcat:",
+            shortcode: ":blobcat:",
           }],
           roomEmoticonMap,
           onToggleReaction,
@@ -175,7 +176,11 @@ describe("MessageInlineActions", () => {
     await act(async () => {
       button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(onToggleReaction).toHaveBeenCalledExactlyOnceWith("$custom", "mxc://example.com/blobcat");
+    expect(onToggleReaction).toHaveBeenCalledExactlyOnceWith(
+      "$custom",
+      "mxc://example.com/blobcat",
+      { shortcode: ":blobcat:" },
+    );
     expect(JSON.parse(window.localStorage.getItem("emoji-mart.frequently") ?? "{}")).toMatchObject({
       "room-blobcat": 1,
     });

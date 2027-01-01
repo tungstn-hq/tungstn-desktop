@@ -33,6 +33,11 @@ crate::command_registry::declare_mixed_commands! {
         request: requests::ClientRoomStateKeyRequest, response: (),
         handler: Async(handlers::handle_delete_room_emoticon_pack)
     },
+    MIGRATE_ROOM_EMOTICON_PACK {
+        visibility: Public, id: "migrate_room_emoticon_pack",
+        request: requests::ClientRoomStateKeyRequest, response: (),
+        handler: Async(handlers::handle_migrate_room_emoticon_pack)
+    },
     CREATE_ROOM_EMOTICON {
         visibility: Public, id: "create_room_emoticon",
         request: crate::commands::rooms::CreateRoomEmoticonRequest, response: (),

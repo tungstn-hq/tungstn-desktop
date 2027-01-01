@@ -3,9 +3,9 @@ use serde_json::{Value, json};
 use super::{
     CREATE_ROOM_EMOTICON, CREATE_ROOM_EMOTICON_PACK, CommandCase, DELETE_ROOM_EMOTICON,
     DELETE_ROOM_EMOTICON_METADATA, DELETE_ROOM_EMOTICON_PACK, DELETE_ROOM_EMOTICON_REPAIR,
-    DELETE_ROOM_EMOTICON_REPAIR_REQUEST, GET_ROOM_EMOTICON_STATE, PUBLISH_ROOM_REPAIR_LOCATION,
-    RECORD_ROOM_EMOTICON_FETCH_FAILURE, RECORD_ROOM_EMOTICON_VALIDATED,
-    RELINK_ROOM_EMOTICON_METADATA, REQUEST_ROOM_EMOTICON_REPAIR,
+    DELETE_ROOM_EMOTICON_REPAIR_REQUEST, GET_ROOM_EMOTICON_STATE, MIGRATE_ROOM_EMOTICON_PACK,
+    PUBLISH_ROOM_REPAIR_LOCATION, RECORD_ROOM_EMOTICON_FETCH_FAILURE,
+    RECORD_ROOM_EMOTICON_VALIDATED, RELINK_ROOM_EMOTICON_METADATA, REQUEST_ROOM_EMOTICON_REPAIR,
     SYNTHESIZE_ROOM_MISSING_EMOTICON_SIDECARS, UPDATE_ROOM_EMOTICON, UPDATE_ROOM_EMOTICON_PACK,
     UPSERT_ROOM_EMOTICON_METADATA, UPSERT_ROOM_EMOTICON_REPAIR, room_not_found,
 };
@@ -43,7 +43,7 @@ pub(super) fn repair() -> Value {
     })
 }
 
-pub(super) fn command_cases() -> [CommandCase; 18] {
+pub(super) fn command_cases() -> [CommandCase; 19] {
     [
         CommandCase {
             command: GET_ROOM_EMOTICON_STATE,
@@ -85,6 +85,19 @@ pub(super) fn command_cases() -> [CommandCase; 18] {
         },
         CommandCase {
             command: DELETE_ROOM_EMOTICON_PACK,
+            object_args: json!({
+                "clientId": CLIENT_ID,
+                "roomId": ROOM_ID,
+                "stateKey": "pack"
+            }),
+            positional_args: json!([CLIENT_ID, ROOM_ID, "pack"]),
+            dto_name: "A",
+            min_arity: 3,
+            max_arity: 3,
+            outcome: room_not_found(),
+        },
+        CommandCase {
+            command: MIGRATE_ROOM_EMOTICON_PACK,
             object_args: json!({
                 "clientId": CLIENT_ID,
                 "roomId": ROOM_ID,

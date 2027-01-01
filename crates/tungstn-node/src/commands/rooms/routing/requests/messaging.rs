@@ -190,6 +190,21 @@ mod client_room_event_key_request {
 }
 pub(in crate::commands::rooms::routing) use client_room_event_key_request::A as ClientRoomEventKeyRequest;
 
+mod toggle_reaction_request {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(in crate::commands::rooms::routing) struct A {
+        pub(in crate::commands::rooms::routing) client_id: String,
+        pub(in crate::commands::rooms::routing) room_id: String,
+        pub(in crate::commands::rooms::routing) event_id: String,
+        pub(in crate::commands::rooms::routing) key: String,
+        #[serde(default)]
+        pub(in crate::commands::rooms::routing) metadata:
+            Option<tungstn_ipc_types::ReactionExtraMetadata>,
+    }
+}
+pub(in crate::commands::rooms::routing) use toggle_reaction_request::A as ToggleReactionRequest;
+
 mod client_room_event_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]

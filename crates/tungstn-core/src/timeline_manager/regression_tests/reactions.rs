@@ -572,6 +572,7 @@ async fn thread_reply_toggle_reaction_guards_mxc_add_but_permits_existing_own_re
             reply_id.as_str(),
             ThreadReplyAction::ToggleReaction {
                 key: "mxc://example.org/".to_owned(),
+                metadata: None,
             },
         )
         .await
@@ -589,6 +590,7 @@ async fn thread_reply_toggle_reaction_guards_mxc_add_but_permits_existing_own_re
             reply_id.as_str(),
             ThreadReplyAction::ToggleReaction {
                 key: valid_mxc.to_owned(),
+                metadata: None,
             },
         )
         .await
@@ -612,8 +614,410 @@ async fn thread_reply_toggle_reaction_guards_mxc_add_but_permits_existing_own_re
             reply_id.as_str(),
             ThreadReplyAction::ToggleReaction {
                 key: malformed.to_owned(),
+                metadata: None,
             },
         )
         .await
         .expect("redacting existing own malformed reaction in thread should be allowed");
+}
+
+#[tokio::test]
+async fn toggle_reaction_sends_beeper_shortcode_only_for_valid_mxc_adds() {
+    use tungstn_ipc_types::ReactionExtraMetadata;
+
+    let fixture = Fixture::new(false, false).await;
+    fixture
+        .timeline
+        .room()
+        .client()
+        .send_queue()
+        .set_enabled(true)
+        .await;
+    fixture
+        .server
+        .mock_room_send()
+        .ok(event_id!("$r-mxc"))
+        .mock_once()
+        .mount()
+        .await;
+    fixture
+        .server
+        .mock_room_send()
+        .ok(event_id!("$r-unicode"))
+        .mock_once()
+        .mount()
+        .await;
+    fixture
+        .server
+        .mock_room_send()
+        .ok(event_id!("$r-sc"))
+        .mock_once()
+        .mount()
+        .await;
+
+    let mxc_key = "mxc://example.org/party_cat";
+    let room_id = fixture.timeline.room().room_id().as_str().to_owned();
+    let meta = ReactionExtraMetadata {
+        shortcode: Some("party_cat".to_owned()),
+    };
+
+    // 1. Valid mxc:// add attaches sanitized com.beeper.reaction.shortcode.
+    fixture
+        .manager
+        .toggle_reaction_with_metadata(
+            CLIENT_ID,
+            &room_id,
+            target_id().as_str(),
+            mxc_key,
+            Some(&meta),
+        )
+        .await
+        .expect("mxc reaction with shortcode sends");
+
+    // 2. Unicode reaction add must NOT attach com.beeper.reaction.shortcode.
+    fixture
+        .manager
+        .toggle_reaction_with_metadata(CLIENT_ID, &room_id, target_id().as_str(), "🔥", Some(&meta))
+        .await
+        .expect("unicode reaction sends");
+
+    // 3. :shortcode: reaction add must NOT attach com.beeper.reaction.shortcode.
+    fixture
+        .manager
+        .toggle_reaction_with_metadata(
+            CLIENT_ID,
+            &room_id,
+            target_id().as_str(),
+            ":custom:",
+            Some(&meta),
+        )
+        .await
+        .expect("shortcode reaction sends");
+
+    // 4. Malformed mxc:// add is rejected before sending.
+    let err = fixture
+        .manager
+        .toggle_reaction_with_metadata(
+            CLIENT_ID,
+            &room_id,
+            target_id().as_str(),
+            "mxc://example.org/",
+            Some(&meta),
+        )
+        .await
+        .expect_err("malformed mxc:// must be rejected");
+    assert!(matches!(err, crate::error::CoreError::InvalidInput(_)));
+
+    // Wait for all 3 valid reaction sends to hit the mock server.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let sends = fixture
+                .server
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|req| req.url.path().contains("/send/m.reaction/"))
+                .count();
+            if sends == 3 {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("three reaction requests should reach homeserver");
+
+    let send_bodies: Vec<serde_json::Value> = fixture
+        .server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|req| req.url.path().contains("/send/m.reaction/"))
+        .map(|req| serde_json::from_slice(&req.body).expect("valid JSON reaction body"))
+        .collect();
+    assert_eq!(send_bodies.len(), 3);
+
+    let mxc_body = send_bodies
+        .iter()
+        .find(|body| body["m.relates_to"]["key"] == mxc_key)
+        .expect("mxc reaction body");
+    assert_eq!(mxc_body["com.beeper.reaction.shortcode"], ":party_cat:");
+
+    for non_mxc in ["🔥", ":custom:"] {
+        let body = send_bodies
+            .iter()
+            .find(|body| body["m.relates_to"]["key"] == non_mxc)
+            .expect("non-mxc reaction body");
+        assert!(
+            body.get("com.beeper.reaction.shortcode").is_none(),
+            "non-mxc key {non_mxc} must not carry com.beeper.reaction.shortcode: {body}"
+        );
+    }
+
+    // 5. Redacting the mxc:// reaction succeeds cleanly without sending.
+    fixture
+        .server
+        .sync_room(
+            &fixture.timeline.room().client(),
+            JoinedRoomBuilder::new(fixture.timeline.room().room_id()).add_timeline_event(
+                EventFactory::new()
+                    .reaction(target_id(), mxc_key)
+                    .sender(fixture.timeline.room().own_user_id())
+                    .event_id(event_id!("$r-mxc")),
+            ),
+        )
+        .await;
+    fixture
+        .wait_for_reaction_key(mxc_key, |info| {
+            info.is_some_and(|info| info.send_state.is_none())
+        })
+        .await;
+    Mock::given(method("PUT"))
+        .and(path_regex(r"/redact/\$r-mxc/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"event_id": "$r-mxc-redact"})),
+        )
+        .expect(1)
+        .mount(fixture.server.server())
+        .await;
+    fixture
+        .manager
+        .toggle_reaction_with_metadata(
+            CLIENT_ID,
+            &room_id,
+            target_id().as_str(),
+            mxc_key,
+            Some(&meta),
+        )
+        .await
+        .expect("mxc reaction redacts cleanly");
+    fixture
+        .wait_for_reaction_key(mxc_key, |info| info.is_none())
+        .await;
+}
+
+#[tokio::test]
+async fn thread_reply_action_attaches_beeper_shortcode_on_valid_mxc_add_and_omits_on_removal() {
+    use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+    use tungstn_ipc_types::{
+        ReactionExtraMetadata, ThreadReplyAction, TimelineScope, TimelineView,
+    };
+
+    let valid_mxc = "mxc://example.org/thread_blobcat";
+    let meta = ReactionExtraMetadata {
+        shortcode: Some("thread_blobcat".to_owned()),
+    };
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    client.send_queue().set_enabled(true).await;
+    let room_id = room_id!("!thread-shortcode:example.org");
+    let room = server.sync_joined_room(&client, room_id).await;
+    server.mock_room_state_encryption().plain().mount().await;
+
+    let root_id = event_id!("$sc-root");
+    let reply_id = event_id!("$sc-reply");
+    let own_user = client.user_id().expect("own user").to_owned();
+    let factory = EventFactory::new().room(room_id);
+    let power_levels = serde_json::from_value(serde_json::json!({
+        "type": "m.room.power_levels",
+        "state_key": "",
+        "event_id": "$sc-levels",
+        "sender": own_user,
+        "origin_server_ts": 1,
+        "content": { "events_default": 0, "users_default": 0, "redact": 50 },
+    }))
+    .expect("valid power levels event");
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_state_event(
+                    factory
+                        .create(&own_user, matrix_sdk::ruma::RoomVersionId::V11)
+                        .sender(&own_user),
+                )
+                .add_state_bulk([power_levels])
+                .add_timeline_event(factory.text_msg("root").sender(User::Bob).event_id(root_id))
+                .add_timeline_event(
+                    factory
+                        .text_msg("reply")
+                        .sender(User::Bob)
+                        .in_thread(root_id, root_id)
+                        .event_id(reply_id),
+                ),
+        )
+        .await;
+
+    server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+
+    let timeline = Arc::new(
+        TimelineBuilder::new(&room)
+            .with_focus(TimelineFocus::Thread {
+                thread_id: root_id.to_owned(),
+            })
+            .build()
+            .await
+            .expect("thread timeline builds"),
+    );
+
+    let manager = TimelineManager::new(
+        Arc::new(EventBus::new()),
+        Arc::new(
+            SearchIndexService::open(std::env::temp_dir().join(format!(
+                "tungstn-thread-sc-{}.sqlite3",
+                uuid::Uuid::new_v4()
+            )))
+            .expect("search index opens"),
+        ),
+    );
+    let view = TimelineView::scoped(
+        CLIENT_ID,
+        room_id.as_str(),
+        TimelineScope::Thread {
+            root_event_id: root_id.to_string(),
+        },
+    );
+    let reservation = manager.sessions.reserve(view.clone());
+    let generation = reservation.generation();
+    let scope = timeline_item_id_scope(CLIENT_ID, room_id.as_str(), generation.value());
+    let session = TimelineSession::prepared(timeline.clone(), room.clone(), generation, scope);
+    assert!(
+        reservation
+            .claim()
+            .expect("claim thread session")
+            .install(session)
+            .is_ok()
+    );
+
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if timeline.item_by_event_id(reply_id).await.is_some() {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("thread reply loads");
+
+    server
+        .mock_room_send()
+        .ok(event_id!("$sc-reaction"))
+        .mock_once()
+        .mount()
+        .await;
+
+    manager
+        .apply_thread_reply_action(
+            &view,
+            generation.value(),
+            reply_id.as_str(),
+            ThreadReplyAction::ToggleReaction {
+                key: valid_mxc.to_owned(),
+                metadata: Some(meta.clone()),
+            },
+        )
+        .await
+        .expect("thread reply mxc reaction with shortcode sends");
+
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let sends = server
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|req| req.url.path().contains("/send/m.reaction/"))
+                .count();
+            if sends == 1 {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("reaction send should reach homeserver");
+
+    let send_body: serde_json::Value = server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|req| req.url.path().contains("/send/m.reaction/"))
+        .map(|req| serde_json::from_slice(&req.body).expect("valid JSON reaction body"))
+        .expect("reaction send body");
+    assert_eq!(send_body["m.relates_to"]["key"], valid_mxc);
+    assert_eq!(
+        send_body["com.beeper.reaction.shortcode"],
+        ":thread_blobcat:"
+    );
+
+    // Sync the remote echo and verify removal redacts without sending another reaction.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(
+                factory
+                    .reaction(reply_id, valid_mxc)
+                    .sender(&own_user)
+                    .event_id(event_id!("$sc-reaction")),
+            ),
+        )
+        .await;
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(item) = timeline.item_by_event_id(reply_id).await
+                && item
+                    .reactions()
+                    .get(valid_mxc)
+                    .and_then(|senders| senders.get(&own_user))
+                    .is_some_and(|info| info.send_state.is_none())
+            {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("remote echo synced");
+
+    Mock::given(method("PUT"))
+        .and(path_regex(r"/redact/\$sc-reaction/"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"event_id": "$sc-redact"})),
+        )
+        .expect(1)
+        .mount(server.server())
+        .await;
+
+    manager
+        .apply_thread_reply_action(
+            &view,
+            generation.value(),
+            reply_id.as_str(),
+            ThreadReplyAction::ToggleReaction {
+                key: valid_mxc.to_owned(),
+                metadata: Some(meta),
+            },
+        )
+        .await
+        .expect("removing reaction with metadata succeeds");
+
+    let reaction_sends = server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|req| req.url.path().contains("/send/m.reaction/"))
+        .count();
+    assert_eq!(reaction_sends, 1, "removal must not send another reaction");
 }

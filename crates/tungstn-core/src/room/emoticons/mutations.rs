@@ -12,8 +12,9 @@ mod repairs;
 
 pub use items::{
     create_emoticon, create_emoticon_pack, create_emoticon_pack_with_policy,
-    create_emoticon_with_policy, delete_emoticon, delete_emoticon_pack, update_emoticon,
-    update_emoticon_pack, update_emoticon_pack_with_policy, update_emoticon_with_policy,
+    create_emoticon_with_policy, delete_emoticon, delete_emoticon_pack, migrate_emoticon_pack,
+    update_emoticon, update_emoticon_pack, update_emoticon_pack_with_policy,
+    update_emoticon_with_policy,
 };
 pub use repair_requests::{
     claim_emoticon_repair_request, delete_emoticon_repair_request,

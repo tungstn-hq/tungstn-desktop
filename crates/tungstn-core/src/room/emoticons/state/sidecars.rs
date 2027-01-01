@@ -266,8 +266,10 @@ mod sidecars_tests {
                     url: format!("mxc://example/{key}"),
                     display_name: None,
                     body: None,
+                    order: None,
                 })
                 .collect(),
+            order: None,
         }
     }
 

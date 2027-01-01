@@ -575,7 +575,9 @@
       "requestRepair": "Demander une réparation",
       "savePack": "Enregistrer le pack",
       "synthesizeMetadata": "Créer les informations de réparation",
-      "synthesizing": "Création des informations de réparation…"
+      "synthesizing": "Création des informations de réparation…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "Aucun pack d’émojis de salon pour le moment.",
@@ -614,6 +616,9 @@
       "summaryIssues": "{{issues}} sur {{total}} nécessitent votre attention",
       "summaryOk": "{{total}} émojis suivis",
       "title": "Santé des émojis"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "Packs du salon"

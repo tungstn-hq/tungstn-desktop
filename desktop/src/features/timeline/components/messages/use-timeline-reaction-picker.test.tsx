@@ -44,3 +44,34 @@ it("exposes the controlled picker, dismisses with Escape, and returns focus", as
         container.remove();
     }
 });
+
+it("forwards optional reaction metadata when selecting a custom reaction", async () => {
+    const onToggle = vi.fn();
+    function Probe() {
+        const { pickerState, openPicker, selectReaction } = useTimelineReactionPicker(onToggle);
+        return <>
+            <button
+                data-emoji-picker-button
+                onClick={(event) => openPicker("$event", event.currentTarget.getBoundingClientRect())}
+            >Reactions</button>
+            {pickerState && <div id={reactionPickerId(pickerState.eventId)} data-emoji-picker-root>
+                <button onClick={() => selectReaction("$event", "mxc://example.org/blobcat", { shortcode: ":blobcat:" })}>Blobcat</button>
+            </div>}
+        </>;
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Probe />));
+    try {
+        const trigger = container.querySelector("button")!;
+        trigger.focus();
+        await act(async () => trigger.click());
+        await act(async () => container.querySelector<HTMLButtonElement>("[data-emoji-picker-root] button")!.click());
+        expect(onToggle).toHaveBeenCalledExactlyOnceWith("$event", "mxc://example.org/blobcat", { shortcode: ":blobcat:" });
+        expect(document.activeElement).toBe(trigger);
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+    }
+});

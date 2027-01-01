@@ -559,7 +559,9 @@ export default interface Resources {
         "requesting": "Requesting…",
         "savePack": "Save Pack",
         "synthesizeMetadata": "Create repair information",
-        "synthesizing": "Creating repair information…"
+        "synthesizing": "Creating repair information…",
+        "upgradePack": "Upgrade",
+        "upgradingPack": "Upgrading…"
       },
       "empty": {
         "editable": "No room emoji packs yet.",
@@ -598,6 +600,9 @@ export default interface Resources {
         "summaryIssues": "{{issues}} of {{total}} need attention",
         "summaryOk": "{{total}} emoji tracked",
         "title": "Emoji health"
+      },
+      "legacyPack": {
+        "notice": "Legacy pack format ({{eventType}}) — Upgrade to Matrix v1.19"
       },
       "packs": {
         "title": "Room packs"

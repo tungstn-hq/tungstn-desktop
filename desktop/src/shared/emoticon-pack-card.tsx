@@ -35,6 +35,7 @@ export interface EmoticonPackCardProps {
   onDeletePack: () => Promise<void>;
   onUploadItem: (shortcode: string, file: File) => Promise<void>;
   extraHeaderActions?: ReactNode;
+  headerNotice?: ReactNode;
   addEmojiLabel?: string;
   editPackLabel: string;
   savePackLabel: string;
@@ -55,6 +56,7 @@ export function EmoticonPackCard({
   onDeletePack,
   onUploadItem,
   extraHeaderActions,
+  headerNotice,
   addEmojiLabel,
   editPackLabel,
   savePackLabel,
@@ -80,10 +82,7 @@ export function EmoticonPackCard({
     if (packFileRef.current) discardUploadGrant(packFileRef.current);
   }, []);
 
-  const sortedEmoticons = useMemo(
-    () => [...pack.emoticons].sort((a, b) => a.shortcode.localeCompare(b.shortcode)),
-    [pack.emoticons],
-  );
+  const emoticons = pack.emoticons;
   const existingShortcodes = useMemo(
     () => new Set(pack.emoticons.map((item) => item.shortcode)),
     [pack.emoticons],
@@ -91,12 +90,12 @@ export function EmoticonPackCard({
   const showFilter = pack.emoticons.length > FILTER_THRESHOLD;
   const filteredEmoticons = useMemo(() => {
     const query = showFilter ? filterQuery.trim().toLowerCase() : "";
-    if (!query) return sortedEmoticons;
-    return sortedEmoticons.filter((item) =>
+    if (!query) return emoticons;
+    return emoticons.filter((item) =>
       item.shortcode.toLowerCase().includes(query)
       || (item.display_name?.toLowerCase().includes(query) ?? false),
     );
-  }, [filterQuery, showFilter, sortedEmoticons]);
+  }, [filterQuery, showFilter, emoticons]);
 
   const packBusy = busyKey !== null;
   const isSavingPack = busyKey === `pack:${pack.state_key}`;
@@ -232,6 +231,8 @@ export function EmoticonPackCard({
         )}
       </div>
 
+      {headerNotice}
+
       {editable && isEditingPack && (
         <div className="space-y-3 rounded-lg border border-border/70 bg-background/40 p-4">
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px]">
@@ -341,7 +342,7 @@ export function EmoticonPackCard({
         </div>
       )}
 
-      {sortedEmoticons.length === 0 && !isAddingEmoji ? (
+      {emoticons.length === 0 && !isAddingEmoji ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-background/40 px-4 py-3">
           <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
             <Smile className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -364,7 +365,7 @@ export function EmoticonPackCard({
         </div>
       ) : null}
 
-      {sortedEmoticons.length > 0 && filteredEmoticons.length === 0 ? (
+      {emoticons.length > 0 && filteredEmoticons.length === 0 ? (
         <p className="py-2 text-xs text-muted-foreground">
           {t("emoticons.pack.noMatches", { defaultValue: "No emoji match that filter." })}
         </p>

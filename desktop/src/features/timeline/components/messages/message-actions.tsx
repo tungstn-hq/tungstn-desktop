@@ -5,13 +5,15 @@ import { useTranslation } from "react-i18next";
 import { ConnectedUserName, USERNAME_BLEED_CLASS, type UsernameSurface } from "@/features/profile";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import type { TimelineEventData } from "@/core/types";
+import type { ReactionExtraMetadata, TimelineEventData } from "@/core/types";
 import type { ReplyPreviewEvent } from "@/features/timeline/model/reply-preview-event";
 import { formatTimelineEventJsonForClipboard } from "../../model/timeline-event-json";
 import { useClipboardCopy } from "@/hooks/use-clipboard-copy";
 import type { RenderedEmoticon } from "../emoticons/emoticon-rendering";
 import { recordEmojiMartFrequentReaction, type QuickReactionItem } from "../emoji-mart-frequent";
+import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import { ReactionEmoji } from "./reaction-emoji";
+import { sanitizeReactionShortcode } from "./reaction-key";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { RoomPinAction } from "../chat/room-pin-actions";
 import { isRtcNotificationVideoCall } from "./rtc-notification";
@@ -72,7 +74,7 @@ interface MessageInlineActionsProps {
   quickReactions: QuickReactionItem[];
   roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
   autoplayGifs?: boolean;
-  onToggleReaction: (eventId: string, key: string) => void;
+  onToggleReaction: (eventId: string, key: string, metadata?: ReactionExtraMetadata) => void;
   onReply: (() => void) | null;
   threadAction?: { start: boolean; open: (trigger: HTMLButtonElement) => void };
   onEdit: (() => void) | null;
@@ -210,7 +212,14 @@ export function MessageInlineActions({
                 onBlur={() => setFocusedQuickReaction((current) => current === item.wireKey ? null : current)}
                 onClick={() => {
                   recordEmojiMartFrequentReaction(item.frequentToken, roomEmoticonMap);
-                  onToggleReaction(matrixEventId, item.wireKey);
+                  const shortcode = isMxcUrl(item.wireKey)
+                    ? sanitizeReactionShortcode(item.shortcode)
+                    : null;
+                  if (shortcode) {
+                    onToggleReaction(matrixEventId, item.wireKey, { shortcode });
+                  } else {
+                    onToggleReaction(matrixEventId, item.wireKey);
+                  }
                 }}
                 className="h-7 w-7 text-base"
                 disabled={!canRemoveReaction && event.reactions.some((group) => group.key === item.wireKey && group.includes_self)}

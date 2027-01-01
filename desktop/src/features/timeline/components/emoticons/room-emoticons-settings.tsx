@@ -94,13 +94,13 @@ export function RoomEmoticonsSettings({ room, scope = "room" }: RoomEmoticonsSet
           </p>
         ) : null}
 
-        {!emoticons.isLoading && emoticons.sortedPacks.length === 0 ? (
+        {!emoticons.isLoading && emoticons.packs.length === 0 ? (
           <EmoticonPacksEmptyState>{emptyPacksMessage}</EmoticonPacksEmptyState>
         ) : null}
 
-        {emoticons.sortedPacks.length > 0 && (
+        {emoticons.packs.length > 0 && (
           <div className="space-y-4">
-            {emoticons.sortedPacks.map((pack) => (
+            {emoticons.packs.map((pack) => (
               <PackCard
                 key={pack.state_key}
                 room={room}

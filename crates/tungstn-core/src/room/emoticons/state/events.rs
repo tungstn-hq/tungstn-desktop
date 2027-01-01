@@ -5,7 +5,12 @@ use matrix_sdk::ruma::api::client::state::get_state_events;
 use matrix_sdk::ruma::events::StateEventType;
 use serde_json::{Map, Value};
 
-use crate::emoticons::{EmoticonUsage, ImagePack, ImagePackImage, content::usage_from_content};
+use crate::emoticons::{
+    EmoticonUsage, ImagePack, ImagePackImage,
+    content::{
+        image_pack_order_key, parse_image_pack_order, sort_image_pack_images, usage_from_content,
+    },
+};
 use crate::error::Result;
 use crate::room::{
     LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE, LEGACY_ROOM_EMOTES_EVENT_TYPE,
@@ -356,10 +361,30 @@ pub(in crate::room::emoticons) async fn room_image_pack_state_events(
     Ok(room_pack_contents_from_state_events(&state_events))
 }
 
-pub(super) fn image_packs_from_state_events(state_events: &[ParsedStateEvent]) -> Vec<ImagePack> {
-    room_pack_contents_from_state_events(state_events)
+pub(super) fn image_packs_with_event_type_from_state_events(
+    state_events: &[ParsedStateEvent],
+) -> Vec<(ImagePack, String)> {
+    let mut packs = room_pack_contents_from_state_events(state_events)
         .into_iter()
-        .filter_map(|event| image_pack_from_state_key(event.state_key, &event.content))
+        .filter_map(|event| {
+            let image_pack = image_pack_from_state_key(event.state_key, &event.content)?;
+            Some((image_pack, event.event_type))
+        })
+        .collect::<Vec<_>>();
+    packs.sort_by(|(left, _), (right, _)| {
+        image_pack_order_key(left.order.as_deref(), &left.state_key).cmp(&image_pack_order_key(
+            right.order.as_deref(),
+            &right.state_key,
+        ))
+    });
+    packs
+}
+
+#[cfg(test)]
+pub(super) fn image_packs_from_state_events(state_events: &[ParsedStateEvent]) -> Vec<ImagePack> {
+    image_packs_with_event_type_from_state_events(state_events)
+        .into_iter()
+        .map(|(pack, _)| pack)
         .collect()
 }
 
@@ -378,9 +403,10 @@ fn image_pack_from_state_key(state_key: String, content: &Map<String, Value>) ->
         .and_then(Value::as_str)
         .and_then(crate::media::validated_mxc)
         .map(ToString::to_string);
+    let order = parse_image_pack_order(pack.and_then(|pack| pack.get("order")));
     let usage = usage_from_content(pack.and_then(|pack| pack.get("usage")), EmoticonUsage::All);
 
-    let images = content
+    let mut images = content
         .get("images")
         .and_then(Value::as_object)
         .map(|images| {
@@ -400,11 +426,13 @@ fn image_pack_from_state_key(state_key: String, content: &Map<String, Value>) ->
                             .get("body")
                             .and_then(Value::as_str)
                             .map(ToString::to_string),
+                        order: parse_image_pack_order(image.get("order")),
                     })
                 })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    sort_image_pack_images(&mut images);
 
     Some(ImagePack {
         id: state_key.clone(),
@@ -413,6 +441,7 @@ fn image_pack_from_state_key(state_key: String, content: &Map<String, Value>) ->
         avatar_url,
         usage,
         images,
+        order,
     })
 }
 

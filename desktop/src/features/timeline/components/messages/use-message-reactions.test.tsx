@@ -77,3 +77,27 @@ it("stops paging when the dialog closes while a request is in flight", async () 
   await act(() => finish({ reactions: [row(bob)], nextBatch: "older" }));
   expect(list).toHaveBeenCalledTimes(1);
 });
+
+it("extracts and sanitizes the first valid shortcode per reaction key", async () => {
+  const foreignValid = "mxc://remote.example/cat";
+  const foreignInvalid = "mxc://remote.example/bad";
+  list.mockResolvedValueOnce({
+    reactions: [
+      { ...row(alice, foreignValid), shortcode: "<script>alert(1)</script>" },
+      { ...row(bob, foreignValid), shortcode: "blob_cat-1" },
+      { ...row(charlie, foreignValid), shortcode: ":later_name:" },
+      { ...row(alice, foreignInvalid), shortcode: ":missing_end" },
+      { ...row(bob, foreignInvalid), shortcode: "missing_start:" },
+      { ...row(charlie, foreignInvalid), shortcode: "mxc://remote.example/leak" },
+    ],
+    nextBatch: null,
+  });
+
+  await act(() => root.render(<Reader live={[
+    { key: foreignValid, senders: [alice], count: 1, includes_self: false },
+    { key: foreignInvalid, senders: [alice], count: 1, includes_self: false },
+  ]} />));
+
+  expect(result.shortcodes.get(foreignValid)).toBe(":blob_cat-1:");
+  expect(result.shortcodes.has(foreignInvalid)).toBe(false);
+});

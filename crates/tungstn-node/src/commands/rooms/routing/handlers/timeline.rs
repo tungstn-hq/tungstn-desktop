@@ -5,10 +5,10 @@ use std::sync::Arc;
 use tungstn_ipc_types::{MemberInfo, TimelinePaginationResult, TimelineSubscription};
 
 use super::super::requests::{
-    ClientRoomEventKeyRequest, ClientRoomRequest, FetchReplyDetailsRequest, MarkRoomAsReadRequest,
+    ClientRoomRequest, FetchReplyDetailsRequest, MarkRoomAsReadRequest,
     OpenRoomTimelineAroundEventRequest, OpenRoomTimelineRequest, SendFullyReadMarkerRequest,
     SendTypingNoticeRequest, SetRoomMarkedUnreadRequest, TimelinePaginationRequest,
-    UnsubscribeRequest,
+    ToggleReactionRequest, UnsubscribeRequest,
 };
 use crate::error::Result;
 use crate::state::AppState;
@@ -252,7 +252,7 @@ pub(in crate::commands::rooms::routing) async fn handle_list_message_reactions(
 
 pub(in crate::commands::rooms::routing) async fn handle_toggle_reaction(
     state: &Arc<AppState>,
-    request: ClientRoomEventKeyRequest,
+    request: ToggleReactionRequest,
 ) -> Result<()> {
     crate::commands::rooms::toggle_reaction(
         state,
@@ -260,6 +260,7 @@ pub(in crate::commands::rooms::routing) async fn handle_toggle_reaction(
         request.room_id,
         request.event_id,
         request.key,
+        request.metadata,
     )
     .await
 }

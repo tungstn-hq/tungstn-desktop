@@ -1337,9 +1337,9 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async toggleReaction(clientId: string, roomId: string, eventId: string, key: string): Promise<Result<null, CommandError>> {
+    async toggleReaction(clientId: string, roomId: string, eventId: string, key: string, metadata?: ReactionExtraMetadata | null): Promise<Result<null, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("toggle_reaction", { clientId, roomId, eventId, key }) };
+            return { status: "ok", data: await invoke("toggle_reaction", metadata == null ? { clientId, roomId, eventId, key } : { clientId, roomId, eventId, key, metadata }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -1540,6 +1540,14 @@ export const commands = {
     async deleteRoomEmoticonPack(clientId: string, roomId: string, stateKey: string): Promise<Result<null, CommandError>> {
         try {
             return { status: "ok", data: await invoke("delete_room_emoticon_pack", { clientId, roomId, stateKey }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async migrateRoomEmoticonPack(clientId: string, roomId: string, stateKey: string): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("migrate_room_emoticon_pack", { clientId, roomId, stateKey }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };

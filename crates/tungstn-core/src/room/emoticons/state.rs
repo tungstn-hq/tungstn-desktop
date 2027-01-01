@@ -19,7 +19,8 @@ pub(super) use events::{
     room_image_pack_state_events,
 };
 use events::{
-    image_packs_from_state_events, read_emoticon_state_events, read_local_emoticon_state_events,
+    image_packs_with_event_type_from_state_events, read_emoticon_state_events,
+    read_local_emoticon_state_events,
 };
 pub(super) use sidecars::can_repair_emoticons;
 pub(crate) use sidecars::parse_repair;
@@ -27,15 +28,26 @@ use sidecars::{
     detect_orphaned_meta, metadata_by_pack_ref, repairs_by_emoji_id, sidecars_from_state_events,
 };
 
+#[derive(Clone, Copy)]
+struct RoomPackContext<'a> {
+    room_id: &'a str,
+    room_name: Option<&'a str>,
+    room_avatar_url: Option<&'a str>,
+}
+
 fn build_emoticon_pack(
-    room_id: &str,
-    room_name: Option<&str>,
-    room_avatar_url: Option<&str>,
+    room: RoomPackContext<'_>,
     image_pack: ImagePack,
+    event_type: Option<String>,
     meta_by_ref: &HashMap<(String, String), TungstnEmojiMeta>,
     repair_by_emoji_id: &HashMap<String, TungstnEmojiRepair>,
     missing_sidecars: &mut Vec<EmoticonPackRef>,
 ) -> EmoticonPack {
+    let RoomPackContext {
+        room_id,
+        room_name,
+        room_avatar_url,
+    } = room;
     let name = resolve_room_pack_display_name(
         image_pack.display_name.as_deref(),
         room_name,
@@ -110,6 +122,7 @@ fn build_emoticon_pack(
         usage,
         emoticons,
         image_pack,
+        event_type,
     }
 }
 
@@ -117,8 +130,8 @@ fn build_emoticon_pack(
 /// requests and no power-level queries). Used for ancestor Space inheritance.
 pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<EmoticonPack>> {
     let state_events = read_local_emoticon_state_events(handle).await?;
-    let image_packs = image_packs_from_state_events(&state_events);
-    if image_packs.is_empty() {
+    let image_packs_with_type = image_packs_with_event_type_from_state_events(&state_events);
+    if image_packs_with_type.is_empty() {
         return Ok(Vec::new());
     }
     let sidecars = sidecars_from_state_events(&state_events);
@@ -130,14 +143,18 @@ pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<Emot
     let repair_by_emoji_id = repairs_by_emoji_id(&sidecars.emoji_repairs);
 
     let mut missing_sidecars = Vec::new();
-    Ok(image_packs
+    let room_context = RoomPackContext {
+        room_id: &room_id,
+        room_name: room_name.as_deref(),
+        room_avatar_url: room_avatar_url.as_deref(),
+    };
+    Ok(image_packs_with_type
         .into_iter()
-        .map(|image_pack| {
+        .map(|(image_pack, event_type)| {
             build_emoticon_pack(
-                &room_id,
-                room_name.as_deref(),
-                room_avatar_url.as_deref(),
+                room_context,
                 image_pack,
+                Some(event_type),
                 &meta_by_ref,
                 &repair_by_emoji_id,
                 &mut missing_sidecars,
@@ -148,7 +165,7 @@ pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<Emot
 
 pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
     let state_events = read_emoticon_state_events(handle).await?;
-    let image_packs = image_packs_from_state_events(&state_events);
+    let image_packs_with_type = image_packs_with_event_type_from_state_events(&state_events);
     let sidecars = sidecars_from_state_events(&state_events);
 
     let room_id = handle.room_id();
@@ -158,21 +175,28 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
     let repair_by_emoji_id = repairs_by_emoji_id(&sidecars.emoji_repairs);
 
     let mut missing_sidecars = Vec::new();
-    let packs = image_packs
-        .iter()
-        .cloned()
-        .map(|image_pack| {
+    let room_context = RoomPackContext {
+        room_id: &room_id,
+        room_name: room_name.as_deref(),
+        room_avatar_url: room_avatar_url.as_deref(),
+    };
+    let packs = image_packs_with_type
+        .into_iter()
+        .map(|(image_pack, event_type)| {
             build_emoticon_pack(
-                &room_id,
-                room_name.as_deref(),
-                room_avatar_url.as_deref(),
+                room_context,
                 image_pack,
+                Some(event_type),
                 &meta_by_ref,
                 &repair_by_emoji_id,
                 &mut missing_sidecars,
             )
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let image_packs = packs
+        .iter()
+        .map(|pack| pack.image_pack.clone())
+        .collect::<Vec<_>>();
 
     let orphaned_meta = detect_orphaned_meta(&room_id, &image_packs, &sidecars.emoji_meta);
 
@@ -207,7 +231,9 @@ mod characterization {
                 url: "mxc://example/blobcat".to_owned(),
                 display_name: None,
                 body: None,
+                order: None,
             }],
+            order: None,
         }
     }
 
@@ -236,10 +262,13 @@ mod characterization {
 
         let mut missing = Vec::new();
         let with_metadata = build_emoticon_pack(
-            "!room:example.org",
-            None,
-            None,
+            RoomPackContext {
+                room_id: "!room:example.org",
+                room_name: None,
+                room_avatar_url: None,
+            },
             image_pack(),
+            None,
             &HashMap::from([(metadata_key, metadata)]),
             &repairs,
             &mut missing,
@@ -253,10 +282,13 @@ mod characterization {
 
         let mut missing = Vec::new();
         let without_metadata = build_emoticon_pack(
-            "!room:example.org",
-            None,
-            None,
+            RoomPackContext {
+                room_id: "!room:example.org",
+                room_name: None,
+                room_avatar_url: None,
+            },
             image_pack(),
+            None,
             &HashMap::new(),
             &repairs,
             &mut missing,
@@ -282,13 +314,17 @@ mod characterization {
             avatar_url: None,
             usage: EmoticonUsage::All,
             images: Vec::new(),
+            order: None,
         };
         let mut missing = Vec::new();
         let pack = build_emoticon_pack(
-            "!room:example.org",
-            Some("Lounge"),
-            Some("mxc://example.org/room-avatar"),
+            RoomPackContext {
+                room_id: "!room:example.org",
+                room_name: Some("Lounge"),
+                room_avatar_url: Some("mxc://example.org/room-avatar"),
+            },
             unnamed.clone(),
+            None,
             &HashMap::new(),
             &HashMap::new(),
             &mut missing,
@@ -300,10 +336,13 @@ mod characterization {
         );
 
         let fallback = build_emoticon_pack(
-            "!room:example.org",
-            None,
-            Some("https://invalid.example.org/avatar"),
+            RoomPackContext {
+                room_id: "!room:example.org",
+                room_name: None,
+                room_avatar_url: Some("https://invalid.example.org/avatar"),
+            },
             unnamed,
+            None,
             &HashMap::new(),
             &HashMap::new(),
             &mut missing,

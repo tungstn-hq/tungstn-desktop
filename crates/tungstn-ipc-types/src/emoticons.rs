@@ -21,6 +21,9 @@ pub struct ImagePackImage {
     pub url: String,
     pub display_name: Option<String>,
     pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub order: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, PartialEq, Eq)]
@@ -31,6 +34,9 @@ pub struct ImagePack {
     pub avatar_url: Option<String>,
     pub usage: EmoticonUsage,
     pub images: Vec<ImagePackImage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub order: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, PartialEq, Eq)]
@@ -84,6 +90,9 @@ pub struct EmoticonPack {
     pub usage: EmoticonUsage,
     pub emoticons: Vec<Emoticon>,
     pub image_pack: ImagePack,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub event_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

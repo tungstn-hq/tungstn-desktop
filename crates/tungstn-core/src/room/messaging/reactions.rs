@@ -4,24 +4,45 @@ use matrix_sdk::{
     ruma::{
         EventId, OwnedEventId, OwnedUserId, UserId,
         events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, relation::RelationType},
+        serde::Raw,
     },
 };
+use serde::Deserialize;
+use serde_json::Value;
 use tungstn_ipc_types::{MessageReaction, MessageReactionPage};
 
 use super::Timeline;
 use crate::error::{CoreError, Result};
+use crate::media::{sanitize_reaction_shortcode, validated_mxc};
+
+#[derive(Deserialize)]
+struct ReactionShortcodeContent {
+    #[serde(default, rename = "com.beeper.reaction.shortcode")]
+    shortcode: Option<Value>,
+}
 
 fn message_reaction(
-    event: AnySyncTimelineEvent,
+    raw: &Raw<AnySyncTimelineEvent>,
     target: &EventId,
-) -> Option<(OwnedUserId, String)> {
+) -> Option<(OwnedUserId, String, Option<String>)> {
+    let event = raw.deserialize().ok()?;
     let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(reaction)) = event
     else {
         return None;
     };
     let reaction = reaction.as_original()?;
     let annotation = &reaction.content.relates_to;
-    (annotation.event_id == target).then(|| (reaction.sender.clone(), annotation.key.clone()))
+    if annotation.event_id != target {
+        return None;
+    }
+    let shortcode = validated_mxc(&annotation.key).and_then(|_| {
+        raw.get_field::<ReactionShortcodeContent>("content")
+            .ok()
+            .flatten()
+            .and_then(|content| content.shortcode)
+            .and_then(|value| value.as_str().and_then(sanitize_reaction_shortcode))
+    });
+    Some((reaction.sender.clone(), annotation.key.clone(), shortcode))
 }
 
 impl Timeline {
@@ -53,11 +74,11 @@ impl Timeline {
         let annotations: Vec<_> = page
             .chunk
             .iter()
-            .filter_map(|event| message_reaction(event.raw().deserialize().ok()?, &target))
+            .filter_map(|event| message_reaction(event.raw(), &target))
             .collect();
         let mut users: Vec<_> = annotations
             .iter()
-            .map(|(sender, _)| sender.clone())
+            .map(|(sender, _, _)| sender.clone())
             .collect();
         users.sort_unstable();
         users.dedup();
@@ -71,7 +92,7 @@ impl Timeline {
             .unwrap_or_default();
         let reactions = annotations
             .into_iter()
-            .map(|(sender, key)| {
+            .map(|(sender, key, shortcode)| {
                 let profile = profiles.get::<UserId>(&sender);
                 MessageReaction {
                     key,
@@ -80,6 +101,7 @@ impl Timeline {
                     avatar_url: profile
                         .and_then(|p| p.content.avatar_url.as_ref())
                         .map(ToString::to_string),
+                    shortcode,
                 }
             })
             .collect();
@@ -170,6 +192,73 @@ mod tests {
         assert_eq!(reaction.sender, other.as_str());
         assert_eq!(reaction.key, ":custom:");
         assert!(reaction.display_name.is_none());
+        assert!(reaction.shortcode.is_none());
         assert!(page.next_batch.is_none());
+    }
+
+    #[tokio::test]
+    async fn extracts_and_sanitizes_incoming_beeper_reaction_shortcode() {
+        use matrix_sdk::ruma::serde::Raw;
+        use serde_json::json;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!shortcodes:example.org");
+        let sender = user_id!("@alice:example.org");
+        let target = event_id!("$target");
+        let room = server.sync_joined_room(&client, room_id).await;
+        let timeline = Timeline::from_matrix_room("client".into(), room);
+
+        let raw_reaction = |id: &str, key: &str, shortcode: Option<&str>| {
+            let mut content = json!({
+                "m.relates_to": {
+                    "rel_type": "m.annotation",
+                    "event_id": target.as_str(),
+                    "key": key,
+                }
+            });
+            if let Some(sc) = shortcode {
+                content["com.beeper.reaction.shortcode"] = json!(sc);
+            }
+            Raw::new(&json!({
+                "type": "m.reaction",
+                "event_id": id,
+                "room_id": room_id.as_str(),
+                "sender": sender.as_str(),
+                "origin_server_ts": 1000,
+                "content": content,
+            }))
+            .expect("serialize raw reaction")
+            .cast_unchecked()
+        };
+
+        let response = RoomRelationsResponseTemplate::default().events(vec![
+            raw_reaction("$r1", "mxc://example.org/cat", Some(":blob_cat:")),
+            raw_reaction("$r2", "mxc://example.org/dog", Some("  good_dog  ")),
+            raw_reaction("$r3", "mxc://example.org/bad", Some(":bad\nname:")),
+            raw_reaction("$r4", "mxc://example.org/none", None),
+            raw_reaction("$r5", "🔥", Some(":spoofed:")),
+            raw_reaction("$r6", "mxc://example.org/", Some(":malformed:")),
+        ]);
+        server
+            .mock_room_relations()
+            .match_target_event(target.to_owned())
+            .match_subrequest(IncludeRelations::RelationsOfType(RelationType::Annotation))
+            .ok(response)
+            .mock_once()
+            .mount()
+            .await;
+
+        let page = timeline
+            .list_message_reactions(target.as_str(), None)
+            .await
+            .expect("list reactions with shortcode");
+        assert_eq!(page.reactions.len(), 6);
+        assert_eq!(page.reactions[0].shortcode.as_deref(), Some(":blob_cat:"));
+        assert_eq!(page.reactions[1].shortcode.as_deref(), Some(":good_dog:"));
+        assert!(page.reactions[2].shortcode.is_none());
+        assert!(page.reactions[3].shortcode.is_none());
+        assert!(page.reactions[4].shortcode.is_none());
+        assert!(page.reactions[5].shortcode.is_none());
     }
 }

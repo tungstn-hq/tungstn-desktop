@@ -106,6 +106,7 @@ fn edit() -> ThreadReplyAction {
 fn reaction() -> ThreadReplyAction {
     ThreadReplyAction::ToggleReaction {
         key: KEY.to_owned(),
+        metadata: None,
     }
 }
 

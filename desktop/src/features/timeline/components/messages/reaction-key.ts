@@ -62,18 +62,30 @@ export function resolveReactionPresentation(
   };
 }
 
+const REACTION_SHORTCODE_RE = /^(?::([A-Za-z0-9_+-]{1,64}):|([A-Za-z0-9_+-]{1,64}))$/;
+const ASCII_WHITESPACE_TRIM_RE = /^[ \t\n\r\f]+|[ \t\n\r\f]+$/g;
+
+export function sanitizeReactionShortcode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.replace(ASCII_WHITESPACE_TRIM_RE, "");
+  const match = REACTION_SHORTCODE_RE.exec(trimmed);
+  if (!match) return null;
+  return `:${match[1] ?? match[2]}:`;
+}
+
 export function formatReactionLabel(
   reactionKey: string,
   roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>,
   t: TFunction,
-  options?: { preferNativeShortcode?: boolean },
+  options?: { preferNativeShortcode?: boolean; fallbackShortcode?: string | null },
 ): string {
   const presentation = resolveReactionPresentation(reactionKey, roomEmoticonMap);
   switch (presentation.kind) {
     case "known-custom":
       return `:${presentation.shortcode}:`;
     case "foreign-mxc":
-      return t("timeline.reactions.customEmoji", { defaultValue: "Custom emoji" });
+      return sanitizeReactionShortcode(options?.fallbackShortcode)
+        ?? t("timeline.reactions.customEmoji", { defaultValue: "Custom emoji" });
     case "text":
       return options?.preferNativeShortcode
         ? reactionShortcode(presentation.text)

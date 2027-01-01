@@ -17,6 +17,7 @@ export interface QuickReactionItem {
   wireKey: string;
   frequentToken: string;
   label: string;
+  shortcode?: string;
 }
 
 export {
@@ -244,10 +245,12 @@ function resolveEmojiIdToQuickReaction(
     const shortcode = emojiId.slice(CUSTOM_EMOJI_PREFIX.length);
     const emoticon = roomEmoticonMap.get(shortcode);
     if (!emoticon) return null;
+    const wireKey = resolvePortableQuickReactionWireKey(shortcode, emoticon);
     return {
-      wireKey: resolvePortableQuickReactionWireKey(shortcode, emoticon),
+      wireKey,
       frequentToken: `:${shortcode}:`,
       label: `:${shortcode}:`,
+      ...(isMxcUrl(wireKey) ? { shortcode: `:${shortcode}:` } : {}),
     };
   }
 

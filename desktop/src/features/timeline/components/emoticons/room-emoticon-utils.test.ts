@@ -187,4 +187,21 @@ describe("room-emoticon-utils", () => {
     expect(selectOriginalEmoticonUrl(emoticon)).toBe("https://room/blobcat-animated.webp");
     expect(selectPreferredEmoticonUrl(emoticon)).toBe("file:///tmp/blobcat.webp");
   });
+
+  it("preserves backend pack and emoticon order through effective entries and packs", () => {
+    const zetaPack = makePack("zeta", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "z_one", url: "https://room/z.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "a_two", url: "https://room/a.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+    const alphaPack = makePack("alpha", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "m_three", url: "https://room/m.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+
+    const packs = buildEffectiveEmoticonPacks([zetaPack, alphaPack], []);
+    const entries = buildEffectiveEmoticonEntries([zetaPack, alphaPack], []);
+
+    expect(packs.map((pack) => pack.id)).toEqual(["zeta", "alpha"]);
+    expect(packs[0]?.emoticons.map((item) => item.shortcode)).toEqual(["z_one", "a_two"]);
+    expect(entries.map((entry) => entry.emoticon.shortcode)).toEqual(["z_one", "a_two", "m_three"]);
+  });
 });

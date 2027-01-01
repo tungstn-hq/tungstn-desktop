@@ -575,7 +575,9 @@
       "requestRepair": "Solicitar reparación",
       "savePack": "Guardar paquete",
       "synthesizeMetadata": "Crear información de reparación",
-      "synthesizing": "Creando información de reparación…"
+      "synthesizing": "Creando información de reparación…",
+      "upgradePack": "",
+      "upgradingPack": ""
     },
     "empty": {
       "editable": "Aún no hay paquetes de emojis en esta sala.",
@@ -614,6 +616,9 @@
       "summaryIssues": "{{issues}} de {{total}} requieren atención",
       "summaryOk": "{{total}} emojis registrados",
       "title": "Estado de los emojis"
+    },
+    "legacyPack": {
+      "notice": ""
     },
     "packs": {
       "title": "Paquetes de la sala"

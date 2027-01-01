@@ -75,7 +75,7 @@ crate::command_registry::declare_mixed_commands! {
         response: tungstn_ipc_types::MessageReactionPage, handler: Async(handlers::handle_list_message_reactions)
     },
     TOGGLE_REACTION {
-        visibility: Public, id: "toggle_reaction", request: requests::ClientRoomEventKeyRequest,
+        visibility: Public, id: "toggle_reaction", request: requests::ToggleReactionRequest,
         response: (), handler: Async(handlers::handle_toggle_reaction)
     },
     SEND_TYPING_NOTICE {

@@ -187,7 +187,7 @@ describe("reaction picker presentation", () => {
             mxcUrl: "mxc://example.org/blobcat",
         };
         capturedPickerOnSelect!(":blobcat:", customWithMxc);
-        expect(onSelect).toHaveBeenNthCalledWith(1, "$event", "mxc://example.org/blobcat");
+        expect(onSelect).toHaveBeenNthCalledWith(1, "$event", "mxc://example.org/blobcat", { shortcode: ":blobcat:" });
 
         const customWithoutMxc: EmojiPickerSelection = {
             kind: "custom",
@@ -213,5 +213,16 @@ describe("reaction picker presentation", () => {
 
         capturedPickerOnSelect!("🔥", { kind: "native", value: "🔥" });
         expect(onSelect).toHaveBeenNthCalledWith(4, "$event", "🔥");
+
+        const customWithInvalidShortcode: EmojiPickerSelection = {
+            kind: "custom",
+            value: ":bad shortcode!:",
+            shortcode: "bad shortcode!",
+            entry: null,
+            previewUrl: null,
+            mxcUrl: "mxc://example.org/valid",
+        };
+        capturedPickerOnSelect!(":bad shortcode!:", customWithInvalidShortcode);
+        expect(onSelect).toHaveBeenNthCalledWith(5, "$event", "mxc://example.org/valid");
     });
 });

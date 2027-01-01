@@ -192,6 +192,15 @@ pub struct TimelineEventReadReceiptsPage {
     pub has_more: bool,
 }
 
+/// Optional interoperable metadata attached when adding a reaction.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactionExtraMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub shortcode: Option<String>,
+}
+
 /// Remote actions qualified on a reply in an open thread.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -204,6 +213,9 @@ pub enum ThreadReplyAction {
     },
     ToggleReaction {
         key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        metadata: Option<ReactionExtraMetadata>,
     },
     Redact,
 }
@@ -563,6 +575,9 @@ pub struct MessageReaction {
     pub sender: String,
     pub display_name: Option<String>,
     pub avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub shortcode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

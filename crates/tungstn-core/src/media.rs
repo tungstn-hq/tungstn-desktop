@@ -96,6 +96,51 @@ pub(crate) fn validated_mxc(uri: &str) -> Option<&str> {
         .then_some(uri)
 }
 
+/// Provisional Beeper reaction shortcode content field name.
+pub(crate) const REACTION_SHORTCODE_CONTENT_KEY: &str = "com.beeper.reaction.shortcode";
+const MAX_REACTION_SHORTCODE_LEN: usize = 64;
+
+/// Sanitize a reaction shortcode into canonical `":name:"` form.
+///
+/// Accepts `name` or `:name:` with surrounding ASCII whitespace trimmed.
+/// Requires 1..=64 ASCII characters matching `[A-Za-z0-9_+-]+`.
+pub(crate) fn sanitize_reaction_shortcode(raw: &str) -> Option<String> {
+    let trimmed = raw.trim_ascii();
+    let inner = trimmed
+        .strip_prefix(':')
+        .and_then(|rest| rest.strip_suffix(':'))
+        .unwrap_or(trimmed);
+    if inner.is_empty()
+        || inner.len() > MAX_REACTION_SHORTCODE_LEN
+        || !inner
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'+' | b'-'))
+    {
+        return None;
+    }
+    Some(format!(":{inner}:"))
+}
+
+/// Build optional `extra_content` for an outbound reaction add.
+///
+/// Only attaches `"com.beeper.reaction.shortcode"` when the reaction key is a
+/// valid `mxc://` URI and the supplied shortcode passes [`sanitize_reaction_shortcode`].
+pub(crate) fn reaction_extra_content(
+    key: &str,
+    metadata: Option<&tungstn_ipc_types::ReactionExtraMetadata>,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    validated_mxc(key)?;
+    let shortcode = metadata
+        .and_then(|meta| meta.shortcode.as_deref())
+        .and_then(sanitize_reaction_shortcode)?;
+    let mut extra = serde_json::Map::new();
+    extra.insert(
+        REACTION_SHORTCODE_CONTENT_KEY.to_owned(),
+        serde_json::Value::String(shortcode),
+    );
+    Some(extra)
+}
+
 /// Validate an outbound reaction key when adding a new reaction.
 ///
 /// Any reaction key prefixed with `"mxc://"` must be a valid MXC URI.
@@ -1698,5 +1743,74 @@ mod tests {
         assert_eq!(detect_audio_mime(b"fLa"), None);
         assert_eq!(detect_audio_mime(&[0x1A, 0x45, 0xDF]), None);
         assert_eq!(detect_audio_mime(b"random binary \x01\x02\x03\x04"), None);
+    }
+
+    #[test]
+    fn sanitize_reaction_shortcode_accepts_safe_ascii_and_rejects_invalid_values() {
+        assert_eq!(
+            super::sanitize_reaction_shortcode("heart").as_deref(),
+            Some(":heart:")
+        );
+        assert_eq!(
+            super::sanitize_reaction_shortcode("  :blob_cat+1-ok:  ").as_deref(),
+            Some(":blob_cat+1-ok:")
+        );
+        let max_len = "a".repeat(super::MAX_REACTION_SHORTCODE_LEN);
+        assert_eq!(
+            super::sanitize_reaction_shortcode(&max_len).as_deref(),
+            Some(format!(":{max_len}:").as_str())
+        );
+
+        let too_long = "a".repeat(super::MAX_REACTION_SHORTCODE_LEN + 1);
+        for invalid in [
+            "",
+            "   ",
+            "::",
+            ":missing_end",
+            "missing_start:",
+            "::double::",
+            ":has space:",
+            ":line\nbreak:",
+            ":ctrl\x07char:",
+            ":emoji_😀:",
+            ":slash/bad:",
+            "\u{feff}ok\u{feff}",
+            "\u{0085}ok\u{0085}",
+            too_long.as_str(),
+        ] {
+            assert_eq!(
+                super::sanitize_reaction_shortcode(invalid),
+                None,
+                "expected None for {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reaction_extra_content_only_attaches_shortcode_for_valid_mxc_keys() {
+        let meta = tungstn_ipc_types::ReactionExtraMetadata {
+            shortcode: Some("blobcat".to_owned()),
+        };
+
+        let attached = super::reaction_extra_content("mxc://example.org/blobcat", Some(&meta))
+            .expect("valid mxc + shortcode attaches extra content");
+        assert_eq!(
+            attached.get(super::REACTION_SHORTCODE_CONTENT_KEY),
+            Some(&serde_json::json!(":blobcat:"))
+        );
+
+        assert!(super::reaction_extra_content("👍", Some(&meta)).is_none());
+        assert!(super::reaction_extra_content(":blobcat:", Some(&meta)).is_none());
+        assert!(super::reaction_extra_content("mxc://example.org/", Some(&meta)).is_none());
+        assert!(super::reaction_extra_content("mxc://example.org/blobcat", None).is_none());
+        assert!(
+            super::reaction_extra_content(
+                "mxc://example.org/blobcat",
+                Some(&tungstn_ipc_types::ReactionExtraMetadata {
+                    shortcode: Some(":bad space:".to_owned()),
+                }),
+            )
+            .is_none()
+        );
     }
 }

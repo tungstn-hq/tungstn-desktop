@@ -15,10 +15,11 @@ pub use mutations::{
     claim_emoticon_repair_request, create_emoticon, create_emoticon_pack,
     create_emoticon_pack_with_policy, create_emoticon_with_policy, delete_emoticon,
     delete_emoticon_metadata, delete_emoticon_pack, delete_emoticon_repair,
-    delete_emoticon_repair_request, mark_emoticon_repair_request_error, publish_repair_location,
-    relink_emoticon_metadata, request_emoticon_repair, synthesize_missing_emoticon_sidecars,
-    update_emoticon, update_emoticon_pack, update_emoticon_pack_with_policy,
-    update_emoticon_with_policy, upsert_emoticon_metadata, upsert_emoticon_repair,
+    delete_emoticon_repair_request, mark_emoticon_repair_request_error, migrate_emoticon_pack,
+    publish_repair_location, relink_emoticon_metadata, request_emoticon_repair,
+    synthesize_missing_emoticon_sidecars, update_emoticon, update_emoticon_pack,
+    update_emoticon_pack_with_policy, update_emoticon_with_policy, upsert_emoticon_metadata,
+    upsert_emoticon_repair,
 };
 pub use state::{get_emoticon_state, get_local_emoticon_packs};
 
@@ -99,6 +100,10 @@ impl RoomEmoticons {
 
     pub async fn delete_pack(&self, state_key: &str) -> Result<()> {
         delete_emoticon_pack(self, state_key).await
+    }
+
+    pub async fn migrate_pack(&self, state_key: &str) -> Result<()> {
+        migrate_emoticon_pack(self, state_key).await
     }
 
     pub async fn create(

@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { floatingEmojiPickerPosition } from "@/shared/emoji-picker";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
+import type { ReactionExtraMetadata } from "@/core/types";
 import type { EffectiveEmoticonEntry } from "../emoticons/room-emoticon-utils";
 import { ChatEmojiPicker } from "../composer/chat-emoji-picker";
+import { sanitizeReactionShortcode } from "./reaction-key";
 
 export function useDelayedTrue(value: boolean, delayMs: number): boolean {
     const [visible, setVisible] = useState(false);
@@ -288,7 +290,7 @@ export function ReactionPickerOverlay({
 }: {
     clientId?: string;
     emojiEntries: EffectiveEmoticonEntry[];
-    onSelect: (eventId: string, key: string) => void;
+    onSelect: (eventId: string, key: string, metadata?: ReactionExtraMetadata) => void;
     pickerState: { eventId: string; anchorRect: DOMRect } | null;
 }) {
     if (!pickerState) return null;
@@ -303,10 +305,16 @@ export function ReactionPickerOverlay({
             <ChatEmojiPicker clientId={clientId}
                 entries={emojiEntries}
                 onSelect={(value, selection) => {
-                    const key = selection?.kind === "custom" && selection.mxcUrl && isMxcUrl(selection.mxcUrl)
-                        ? selection.mxcUrl
-                        : value;
-                    onSelect(pickerState.eventId, key);
+                    if (selection?.kind === "custom" && selection.mxcUrl && isMxcUrl(selection.mxcUrl)) {
+                        const shortcode = sanitizeReactionShortcode(selection.shortcode);
+                        if (shortcode) {
+                            onSelect(pickerState.eventId, selection.mxcUrl, { shortcode });
+                        } else {
+                            onSelect(pickerState.eventId, selection.mxcUrl);
+                        }
+                        return;
+                    }
+                    onSelect(pickerState.eventId, value);
                 }}
             />
         </div>,
