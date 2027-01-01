@@ -1,31 +1,36 @@
+import type {
+  ActiveMediaDownloadInfo,
+  MediaDownloadCancelResult,
+  MediaDownloadErrorCode,
+  MediaDownloadFinishedEvent,
+  MediaDownloadOpenResult,
+  MediaDownloadPhase,
+  MediaDownloadProgressEvent,
+  MediaDownloadReadResult,
+  MediaDownloadStartOptions,
+  MediaDownloadStartResult,
+  MediaDownloadStatus,
+} from "../../../electron/preload-api";
 import { getElectronApi, missingPlatformApiResult } from "./electron-api";
-export { downloadFilenameExtension, revealDownloadOnly, sanitizeDownloadFilename } from "../../../electron/download-filename";
+export {
+  downloadFilenameExtension,
+  revealDownloadOnly,
+  sanitizeDownloadFilename,
+} from "../../../electron/download-filename";
 
-export interface MediaDownloadFinishedEvent {
-  filename: string;
-  mediaKey: string;
-  state: "completed" | "cancelled" | "interrupted";
-}
-
-export interface MediaDownloadStatus {
-  downloaded: boolean;
-  downloadedAt: number | null;
-  filename: string | null;
-  localUrl: string | null;
-  size: number | null;
-}
-
-export interface MediaDownloadOpenResult {
-  ok: boolean;
-  reason?: string;
-}
-
-export interface MediaDownloadReadResult {
-  data?: string;
-  mimeType?: string;
-  ok: boolean;
-  reason?: string;
-}
+export type {
+  ActiveMediaDownloadInfo,
+  MediaDownloadCancelResult,
+  MediaDownloadErrorCode,
+  MediaDownloadFinishedEvent,
+  MediaDownloadOpenResult,
+  MediaDownloadPhase,
+  MediaDownloadProgressEvent,
+  MediaDownloadReadResult,
+  MediaDownloadStartOptions,
+  MediaDownloadStartResult,
+  MediaDownloadStatus,
+};
 
 const noopUnlisten = () => {};
 
@@ -50,13 +55,31 @@ export async function registerEncryptedThumbnailSource(options: {
   return api.registerEncryptedThumbnailSource(options);
 }
 
-export async function registerMediaDownloadIntent(options: {
-    ticket: string;
-    blobUrl?: string;
-  filename: string;
-  mediaKey: string;
-}): Promise<void> {
-  await getElectronApi()?.registerMediaDownloadIntent?.(options);
+export async function startMediaDownload(
+  options: MediaDownloadStartOptions,
+): Promise<MediaDownloadStartResult> {
+  const api = getElectronApi();
+  if (!api?.startMediaDownload) {
+    return {
+      code: "internal",
+      message: "Media download is unavailable outside Electron.",
+      state: "failed",
+    };
+  }
+  return api.startMediaDownload(options);
+}
+
+export async function cancelMediaDownload(options: {
+  clientId: string;
+  downloadId: string;
+}): Promise<MediaDownloadCancelResult> {
+  return getElectronApi()?.cancelMediaDownload?.(options) ?? { ok: false };
+}
+
+export async function listActiveMediaDownloads(options: {
+  clientId: string;
+}): Promise<ActiveMediaDownloadInfo[]> {
+  return getElectronApi()?.listActiveMediaDownloads?.(options) ?? [];
 }
 
 export async function getMediaDownloadStatus(
@@ -85,6 +108,12 @@ export async function readMediaDownload(
 ): Promise<MediaDownloadReadResult> {
   return getElectronApi()?.readMediaDownload?.(mediaKey)
     ?? missingPlatformApiResult("Media download read");
+}
+
+export function onMediaDownloadProgress(
+  callback: (event: MediaDownloadProgressEvent) => void,
+): () => void {
+  return getElectronApi()?.onMediaDownloadProgress?.(callback) ?? noopUnlisten;
 }
 
 export function onMediaDownloadFinished(

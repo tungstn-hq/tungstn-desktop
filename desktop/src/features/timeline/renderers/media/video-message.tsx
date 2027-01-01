@@ -8,7 +8,12 @@ import {
   getMediaFrameStyle,
 } from "./media-layout";
 import { MediaPlaceholder } from "./media-placeholder";
-import { MediaDownloadActions } from "./media-download-actions";
+import {
+  MediaDownloadActions,
+  MediaDownloadErrorNotice,
+  MediaDownloadProgressBar,
+} from "./media-download-actions";
+import { describeMediaDownloadStatus } from "./media-download-ui";
 import { resolveOriginalVideoUrl } from "./media-preview-urls";
 import { useEncryptedMediaObjectUrl } from "./use-encrypted-media-object-url";
 import { useMediaDownload } from "./use-media-download";
@@ -128,6 +133,10 @@ export function VideoMessage({
   }
 
   const box = getInitialMediaBox(width, height);
+  const overlayClassName = download.isDownloading
+    ? "pointer-events-auto absolute right-2 top-3 flex gap-1 opacity-100"
+    : "pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
+
   return (
     <div className="group relative max-w-full pt-1" style={getMediaFrameStyle(box)}>
       <video
@@ -140,7 +149,7 @@ export function VideoMessage({
         className="block h-full w-full rounded-lg object-contain"
         preload="none"
       />
-      <div className="pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+      <div className={overlayClassName}>
         <MediaDownloadActions
           download={download}
           buttonClassName="bg-card text-card-foreground shadow-lg"
@@ -148,7 +157,15 @@ export function VideoMessage({
           folderDataAttributes={{ "data-video-show-in-folder": "true" }}
         />
       </div>
-      {download.downloadFailed && <p className="pt-1 text-xs text-destructive">Download failed.</p>}
+      {download.showProgress && (
+        <div className="pt-1">
+          <MediaDownloadProgressBar download={download} />
+          <p className="pt-0.5 text-xs text-muted-foreground">
+            {describeMediaDownloadStatus(download, t)}
+          </p>
+        </div>
+      )}
+      <MediaDownloadErrorNotice download={download} />
     </div>
   );
 }

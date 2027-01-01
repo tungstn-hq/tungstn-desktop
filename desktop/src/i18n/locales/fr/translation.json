@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "Annuler le téléchargement",
       "downloading": "Téléchargement",
+      "retryWait": "Réessayer ({{seconds}}s)",
+      "saveAs": "Enregistrer sous…",
       "showInFolder": "Afficher dans le dossier"
     },
     "confirmOpen": "Ouvrir ce téléchargement dans une autre application ?",
     "errors": {
-      "missing": "Ce fichier n’est plus disponible à son emplacement de téléchargement."
+      "diskFull": "Espace disque insuffisant pour enregistrer ce fichier.",
+      "forbidden": "Vous n’avez pas l’autorisation de télécharger ce fichier.",
+      "integrityMismatch": "Échec de la vérification du fichier. Le téléchargement est peut-être corrompu.",
+      "invalidSource": "Ce lien de fichier est invalide.",
+      "missing": "Ce fichier n’est plus disponible à son emplacement de téléchargement.",
+      "network": "Erreur réseau lors du téléchargement. Veuillez réessayer.",
+      "notFound": "Ce fichier n’est plus disponible sur le serveur.",
+      "publishFailed": "Impossible d’enregistrer le fichier téléchargé sur le disque.",
+      "rateLimited": "Trop de requêtes. Veuillez réessayer dans un instant.",
+      "rateLimitedWait": "Trop de requêtes. Réessayez dans {{seconds}}s.",
+      "sessionInvalidated": "Votre session a expiré. Reconnectez-vous pour télécharger ce fichier.",
+      "sidecarRestarted": "Le téléchargement a été interrompu suite au redémarrage du service en arrière-plan.",
+      "stalled": "Le téléchargement a expiré. Vérifiez votre connexion et réessayez.",
+      "tooLarge": "Ce fichier dépasse la taille maximale de téléchargement.",
+      "tooManyConcurrent": "Trop de téléchargements sont déjà en cours. Attendez qu’un se termine.",
+      "unsupportedEncryption": "Ce format de fichier chiffré n’est pas pris en charge."
     },
+    "progressLabel": "Progression du téléchargement",
     "status": {
+      "cancelled": "Téléchargement annulé",
+      "cancelling": "Annulation…",
+      "connecting": "Connexion…",
       "downloaded": "Téléchargé",
       "downloading": "Téléchargement…",
-      "ready": "Prêt à télécharger"
+      "downloadingBytes": "Téléchargement ({{received}})…",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}} %)",
+      "failed": "Échec du téléchargement",
+      "queued": "En file d’attente…",
+      "ready": "Prêt à télécharger",
+      "saving": "Enregistrement…",
+      "verifying": "Vérification…"
     },
     "toast": {
       "ready": "Téléchargement prêt"

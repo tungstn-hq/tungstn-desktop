@@ -7,14 +7,13 @@ import {
   cleanupImageMessageTestEnvironment,
   emitMediaDownloadFinished,
   flushPromises,
-  loadDownloadIframeAndReadPostMessage,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
   mockReadMediaDownload,
-  mockRegisterMediaDownloadIntent,
   mockShowMediaDownload,
+  mockStartMediaDownload,
   mockWriteClipboardImage,
   openRenderedImageContextMenu,
   requireRenderedImage,
@@ -23,6 +22,10 @@ import {
   type ImageMessageTestEnvironment,
 } from "./media-message-test-harness";
 import { ImageMessage } from "./media/image-message";
+import {
+  fetchPlayableMediaBytes,
+  MediaDownloadReadError,
+} from "./media/media-download-service";
 
 describe("ImageMessage downloads and previews", () => {
   let environment: ImageMessageTestEnvironment;
@@ -108,26 +111,24 @@ describe("ImageMessage downloads and previews", () => {
     await vi.waitFor(() => expect(download?.hasAttribute("data-disabled")).toBe(false));
 
     await selectContextMenuItem("[data-image-download-action='true']");
-
-    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example/plain-image");
     await flushPromises();
-    expect(mockRegisterMediaDownloadIntent).toHaveBeenCalledWith({
-      ticket: expect.any(String),
-      filename: "photo.png",
-      mediaKey: expect.stringMatching(/^client-1~(sha256|fnv1a):/),
-    });
 
-    const { data } = await loadDownloadIframeAndReadPostMessage();
-    expect(data).toMatchObject({
-      auto: true,
-      download: "photo.png",
-      textContent: "photo.png",
-    });
-    const intent = mockRegisterMediaDownloadIntent.mock.calls[0]?.[0] as { mediaKey: string };
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      filename: "photo.png",
+      mediaKey: expect.stringMatching(/^client-1~sha256:[a-f0-9]{64}$/),
+      url: "mxc://example/plain-image",
+    }));
+
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
     await act(async () => {
       emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
         filename: "photo.png",
-        mediaKey: intent.mediaKey,
+        localUrl: "tungstn-media-download://local/photo",
+        mediaKey: req.mediaKey,
+        size: 1234,
         state: "completed",
       });
       await Promise.resolve();
@@ -219,20 +220,23 @@ describe("ImageMessage downloads and previews", () => {
     await vi.waitFor(() => expect(download?.hasAttribute("data-disabled")).toBe(false));
 
     await selectContextMenuItem("[data-image-download-action='true']");
-
-    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example/full-image");
-
     await flushPromises();
-    const iframe = document.querySelector<HTMLIFrameElement>("[data-file-download-iframe='true']");
-    await act(async () => {
-      iframe?.dispatchEvent(new Event("load"));
-      await Promise.resolve();
-    });
-    const intent = mockRegisterMediaDownloadIntent.mock.calls[0]?.[0] as { mediaKey: string };
+
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      filename: "photo.png",
+      mediaKey: expect.stringMatching(/^client-1~sha256:[a-f0-9]{64}$/),
+      url: "mxc://example/full-image",
+    }));
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
     await act(async () => {
       emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
         filename: "photo.png",
-        mediaKey: intent.mediaKey,
+        localUrl: "tungstn-media-download://local/photo",
+        mediaKey: req.mediaKey,
+        size: 1234,
         state: "completed",
       });
       await Promise.resolve();
@@ -545,5 +549,25 @@ describe("ImageMessage downloads and previews", () => {
     expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
     const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
     expect(new TextDecoder().decode(copiedBytes)).toBe("saved-original-disk-bytes");
+  });
+
+  it("rethrows too_large from readMediaDownload in fetchPlayableMediaBytes without falling back to network", async () => {
+    mockReadMediaDownload.mockResolvedValue({
+      ok: false,
+      reason: "too_large",
+    });
+
+    await expect(
+      fetchPlayableMediaBytes({
+        clientId: "client-1",
+        localMediaKey: `client-1~sha256:${"a".repeat(64)}`,
+        localUrl: "tungstn-media-download://local/huge",
+        url: "mxc://example/huge-image",
+      }),
+    ).rejects.toBeInstanceOf(MediaDownloadReadError);
+
+    expect(mockReadMediaDownload).toHaveBeenCalledOnce();
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
   });
 });

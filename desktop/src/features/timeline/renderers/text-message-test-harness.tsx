@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import { clearRemoteAnimatedImageCache } from "../model/remote-animated-image-cache";
 import { useTrustedRemoteGifOriginsStore } from "../state/trusted-remote-gif-origins-store";
+import { resetMediaDownloadStore } from "./media/use-media-download";
 
 export const mockFetchMedia = vi.fn();
 export const mockFetchMediaSource = vi.fn();
@@ -12,7 +13,9 @@ export const mockLoadRemoteAnimatedImage = vi.fn();
 export const mockGetMediaDownloadStatus = vi.fn();
 export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
-export const mockRegisterMediaDownloadIntent = vi.fn();
+export const mockStartMediaDownload = vi.fn();
+export const mockCancelMediaDownload = vi.fn();
+export const mockListActiveMediaDownloads = vi.fn();
 export const mockShowMediaDownload = vi.fn();
 export const mockOpenExternal = vi.fn();
 export const mockClearEmbedSession = vi.fn();
@@ -72,6 +75,7 @@ export async function flushPromises(count = 4): Promise<void> {
 }
 
 export function resetTextMessageRendererMocks(): void {
+  resetMediaDownloadStore();
   clearRemoteAnimatedImageCache();
   useTrustedRemoteGifOriginsStore.setState({ originsByAccount: {} });
   mockFetchMedia.mockReset();
@@ -90,8 +94,16 @@ export function resetTextMessageRendererMocks(): void {
   mockOpenMediaDownload.mockResolvedValue({ ok: true });
   mockReadMediaDownload.mockReset();
   mockReadMediaDownload.mockResolvedValue({ ok: false, reason: "missing" });
-  mockRegisterMediaDownloadIntent.mockReset();
-  mockRegisterMediaDownloadIntent.mockResolvedValue(undefined);
+  mockStartMediaDownload.mockReset();
+  mockStartMediaDownload.mockResolvedValue({
+    downloadId: "11111111-1111-4111-8111-111111111111",
+    progress: { bytesReceived: 0, phase: "queued", totalBytes: null },
+    state: "queued",
+  });
+  mockCancelMediaDownload.mockReset();
+  mockCancelMediaDownload.mockResolvedValue({ ok: true });
+  mockListActiveMediaDownloads.mockReset();
+  mockListActiveMediaDownloads.mockResolvedValue([]);
   mockShowMediaDownload.mockReset();
   mockShowMediaDownload.mockResolvedValue({ ok: true });
   mockOpenExternal.mockReset();
@@ -105,21 +117,25 @@ export function installTextMessageElectronApi(): void {
   Object.defineProperty(window, "electronAPI", {
     configurable: true,
     value: {
+      cancelMediaDownload: mockCancelMediaDownload,
       clearEmbedSession: mockClearEmbedSession,
-      loadRemoteAnimatedImage: mockLoadRemoteAnimatedImage,
       getMediaDownloadStatus: mockGetMediaDownloadStatus,
+      listActiveMediaDownloads: mockListActiveMediaDownloads,
+      loadRemoteAnimatedImage: mockLoadRemoteAnimatedImage,
       onMediaDownloadFinished: vi.fn(() => () => {}),
+      onMediaDownloadProgress: vi.fn(() => () => {}),
       openExternal: mockOpenExternal,
       openMediaDownload: mockOpenMediaDownload,
       readMediaDownload: mockReadMediaDownload,
-      registerMediaDownloadIntent: mockRegisterMediaDownloadIntent,
       showMediaDownload: mockShowMediaDownload,
+      startMediaDownload: mockStartMediaDownload,
       writeClipboardImage: mockWriteClipboardImage,
     },
   });
 }
 
 export function cleanupTextMessageElectronApi(): void {
+  resetMediaDownloadStore();
   delete (window as { electronAPI?: unknown }).electronAPI;
 }
 

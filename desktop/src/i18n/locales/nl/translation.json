@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "Download annuleren",
       "downloading": "Downloaden",
+      "retryWait": "Opnieuw proberen ({{seconds}}s)",
+      "saveAs": "Opslaan als…",
       "showInFolder": "Tonen in map"
     },
     "confirmOpen": "Deze download openen in een andere app?",
     "errors": {
-      "missing": "Dat bestand is niet meer beschikbaar op de downloadlocatie."
+      "diskFull": "Onvoldoende vrije schijfruimte om dit bestand op te slaan.",
+      "forbidden": "Je hebt geen toestemming om dit bestand te downloaden.",
+      "integrityMismatch": "Bestandsverificatie mislukt. De download is mogelijk beschadigd.",
+      "invalidSource": "Deze bestandslink is ongeldig.",
+      "missing": "Dat bestand is niet meer beschikbaar op de downloadlocatie.",
+      "network": "Netwerkfout tijdens het downloaden. Probeer het opnieuw.",
+      "notFound": "Dit bestand is niet meer beschikbaar op de server.",
+      "publishFailed": "Kan het gedownloade bestand niet op schijf opslaan.",
+      "rateLimited": "Te veel verzoeken. Probeer het zo meteen opnieuw.",
+      "rateLimitedWait": "Te veel verzoeken. Probeer het over {{seconds}}s opnieuw.",
+      "sessionInvalidated": "Je sessie is verlopen. Meld je opnieuw aan om dit bestand te downloaden.",
+      "sidecarRestarted": "De download is onderbroken omdat de achtergrondservice opnieuw is gestart.",
+      "stalled": "Time-out tijdens het downloaden. Controleer je verbinding en probeer het opnieuw.",
+      "tooLarge": "Dit bestand overschrijdt de maximale downloadgrootte.",
+      "tooManyConcurrent": "Er lopen al te veel downloads. Wacht tot er een is voltooid.",
+      "unsupportedEncryption": "Dit versleutelde bestandsformaat wordt niet ondersteund."
     },
+    "progressLabel": "Downloadvoortgang",
     "status": {
+      "cancelled": "Download geannuleerd",
+      "cancelling": "Annuleren...",
+      "connecting": "Verbinden...",
       "downloaded": "Gedownload",
       "downloading": "Downloaden...",
-      "ready": "Klaar om te downloaden"
+      "downloadingBytes": "Downloaden ({{received}})...",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+      "failed": "Download mislukt",
+      "queued": "In wachtrij...",
+      "ready": "Klaar om te downloaden",
+      "saving": "Opslaan...",
+      "verifying": "Verifiëren..."
     },
     "toast": {
       "ready": "Download gereed"

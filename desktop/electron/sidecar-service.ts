@@ -14,6 +14,7 @@ export type SidecarCommandId =
   | "read_cached_emoji"
   | "read_cached_soundboard_audio"
   | "get_native_screen_audio_candidates"
+  | "start_media_download"
   | "upload_attachment_file"
   | "prepare_attachment_file"
   | "upload_power_level_tag_icon_file"
@@ -302,6 +303,12 @@ export class SidecarService {
         message: "Image preparation was cancelled.",
       },
     });
+  }
+
+  cancelMediaDownload(downloadId: string): void {
+    if (typeof downloadId !== "string" || !downloadId) return;
+    if (!this.sidecar?.stdin?.writable) return;
+    this.sidecar.stdin.write(JSON.stringify({ cancel_download: downloadId }) + "\n");
   }
 
   get hasActiveTransfers() { return this.activeTransfers > 0; }

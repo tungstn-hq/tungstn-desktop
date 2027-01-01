@@ -1,0 +1,962 @@
+import crypto, { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearAccountDownloads,
+  clearVerifiedMediaDownloadCache,
+  downloadGeneration,
+  getMediaDownloadStatus,
+  recordCompletedMediaDownload,
+} from "./media-download-registry";
+import {
+  FREE_DISK_RESERVE_BYTES,
+  isInternalMediaDownloadEvent,
+  MEDIA_DOWNLOAD_SCHEME,
+  MediaDownloadService,
+} from "./media-downloads";
+import { APP_DOCUMENT_URL, APP_ORIGIN } from "./security";
+import { SidecarService } from "./sidecar-service";
+
+const mocks = vi.hoisted(() => {
+  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
+  const protocolHandlers = new Map<string, (req: Request) => Promise<Response>>();
+  return {
+    getPath: vi.fn(),
+    ipcHandlers,
+    protocolHandlers,
+    showSaveDialog: vi.fn(),
+    spawn: vi.fn(),
+  };
+});
+
+vi.mock("child_process", () => ({
+  spawn: mocks.spawn,
+}));
+
+vi.mock("electron", () => ({
+  app: { getPath: mocks.getPath },
+  dialog: { showMessageBox: vi.fn(), showSaveDialog: mocks.showSaveDialog },
+  ipcMain: {
+    handle: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
+      mocks.ipcHandlers.set(channel, listener);
+    }),
+  },
+  protocol: {
+    handle: vi.fn((scheme: string, handler: (req: Request) => Promise<Response>) => {
+      mocks.protocolHandlers.set(scheme, handler);
+    }),
+  },
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
+}));
+
+let rootDir: string;
+let userDataDir: string;
+let stagingDir: string;
+let downloadsDir: string;
+
+function sha256Hex(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function makeMediaKey(clientId: string, label: string): string {
+  return `${encodeURIComponent(clientId)}~sha256:${sha256Hex(label)}`;
+}
+
+function makeMockWindow() {
+  const send = vi.fn();
+  const mainFrame = {
+    detached: false,
+    isDestroyed: () => false,
+    url: APP_DOCUMENT_URL,
+  };
+  const win = {
+    isDestroyed: () => false,
+    webContents: {
+      isCrashed: () => false,
+      isDestroyed: () => false,
+      mainFrame,
+      send,
+    },
+  } as unknown as BrowserWindow;
+  return { send, win };
+}
+
+function makeIpcEvent(): IpcMainInvokeEvent {
+  return {
+    sender: {
+      on: vi.fn(),
+      once: vi.fn(),
+      removeListener: vi.fn(),
+    },
+  } as unknown as IpcMainInvokeEvent;
+}
+
+beforeAll(async () => {
+  rootDir = await mkdtemp(path.join(tmpdir(), "tungstn-media-downloads-"));
+  userDataDir = path.join(rootDir, "user-data");
+  stagingDir = path.join(userDataDir, "download-staging");
+  downloadsDir = path.join(rootDir, "downloads");
+  await fs.promises.mkdir(stagingDir, { recursive: true });
+  await fs.promises.mkdir(downloadsDir, { recursive: true });
+  mocks.getPath.mockImplementation((name: string) => {
+    if (name === "downloads") return downloadsDir;
+    return userDataDir;
+  });
+});
+
+afterAll(async () => {
+  await rm(rootDir, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  mocks.ipcHandlers.clear();
+  mocks.protocolHandlers.clear();
+  clearVerifiedMediaDownloadCache();
+  mocks.getPath.mockImplementation((name: string) => {
+    if (name === "downloads") return downloadsDir;
+    return userDataDir;
+  });
+  // Clean staging & downloads dirs between tests.
+  for (const dir of [stagingDir, downloadsDir]) {
+    const entries = await fs.promises.readdir(dir).catch(() => []);
+    for (const entry of entries) {
+      await rm(path.join(dir, entry), { recursive: true, force: true });
+    }
+  }
+});
+
+describe("MediaDownloadService protocol handler", () => {
+  it("hashes once on cold start, serves 100 Range seeks with 0 hashes, and enforces strict URL/method/HEAD/416/403 checks", async () => {
+    const filePath = path.join(downloadsDir, "seekable.mp4");
+    const content = Buffer.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(200));
+    await writeFile(filePath, content);
+    const mediaKey = makeMediaKey("alice", "seekable-video");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "seekable.mp4",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    let allowWrite = true;
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      policy: { isDev: false },
+    });
+    service.registerProtocol();
+    const handler = mocks.protocolHandlers.get(MEDIA_DOWNLOAD_SCHEME)!;
+    const headers = { Origin: APP_ORIGIN, "Sec-Fetch-Site": "cross-site" };
+    const encodedKey = encodeURIComponent(mediaKey);
+    const validUrl = `${MEDIA_DOWNLOAD_SCHEME}://local/${encodedKey}`;
+
+    const hashSpy = vi.spyOn(crypto, "createHash");
+
+    // Cold-start Range request hashes once AND serves exact requested slice using explicit start.
+    const coldRange = await handler(
+      new Request(validUrl, { headers: { ...headers, Range: "bytes=10-19" } }),
+    );
+    expect(coldRange.status).toBe(206);
+    expect(coldRange.headers.get("Content-Range")).toBe(`bytes 10-19/${content.byteLength}`);
+    expect(coldRange.headers.get("Content-Type")).toBe("video/mp4");
+    expect(Buffer.from(await coldRange.arrayBuffer())).toEqual(content.subarray(10, 20));
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+
+    // 100 Range seeks hash 0 additional times.
+    for (let i = 0; i < 100; i += 1) {
+      const start = i * 16;
+      const end = start + 15;
+      const res = await handler(
+        new Request(validUrl, { headers: { ...headers, Range: `bytes=${start}-${end}` } }),
+      );
+      expect(res.status).toBe(206);
+      expect(Buffer.from(await res.arrayBuffer())).toEqual(content.subarray(start, end + 1));
+    }
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+
+    // HEAD returns headers and null body.
+    const headRes = await handler(
+      new Request(validUrl, { headers, method: "HEAD" }),
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("Content-Length")).toBe(String(content.byteLength));
+    expect(headRes.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(headRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headRes.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(headRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(headRes.body).toBeNull();
+
+    // Invalid Range -> 416.
+    const rangeErr = await handler(
+      new Request(validUrl, { headers: { ...headers, Range: "bytes=999999-1000000" } }),
+    );
+    expect(rangeErr.status).toBe(416);
+    expect(rangeErr.headers.get("Content-Range")).toBe(`bytes */${content.byteLength}`);
+
+    // Malformed / invalid URLs -> 400.
+    const badUrls = [
+      `${MEDIA_DOWNLOAD_SCHEME}://wrong-host/${encodedKey}`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local:8080/${encodedKey}`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/${encodedKey}?foo=bar`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/${encodedKey}?`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/${encodedKey}/extra-segment`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/%E0%A4%A`,
+      `${MEDIA_DOWNLOAD_SCHEME}://local/not-a-valid-key`,
+    ];
+    for (const badUrl of badUrls) {
+      const res = await handler(new Request(badUrl, { headers }));
+      expect(res.status, badUrl).toBe(400);
+    }
+
+    // Synthetic protocol requests carrying userinfo or syntactically malformed URLs -> 400.
+    for (const syntheticUrl of [
+      `${MEDIA_DOWNLOAD_SCHEME}://user:pass@local/${encodedKey}`,
+      `${MEDIA_DOWNLOAD_SCHEME}://[::1`,
+    ]) {
+      const res = await handler({
+        headers: new Headers(headers),
+        method: "GET",
+        url: syntheticUrl,
+      } as unknown as Request);
+      expect(res.status, syntheticUrl).toBe(400);
+    }
+
+    // Disallowed method -> 405.
+    const postRes = await handler(new Request(validUrl, { headers, method: "POST" }));
+    expect(postRes.status).toBe(405);
+
+    // assertMayWrite denial -> 403 (NOT 500!).
+    allowWrite = false;
+    const deniedRes = await handler(new Request(validUrl, { headers }));
+    expect(deniedRes.status).toBe(403);
+  });
+});
+
+describe("MediaDownloadService streaming orchestration and safe publish", () => {
+  it("validates start inputs, deduplicates activeByMediaKey, pre-registers before invoke, and handles non-Error rejections without logging sourceJson", async () => {
+    const { send, win } = makeMockWindow();
+    const invokeSidecar = vi.fn();
+    const cancelSidecarDownload = vi.fn();
+    const service = new MediaDownloadService({
+      cancelSidecarDownload,
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+      policy: { isDev: false },
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+    const activeListHandler = mocks.ipcHandlers.get("media-download-active-list")!;
+    const event = makeIpcEvent();
+
+    // Rejects legacy fnv1a: key, clientId mismatch, >16 KiB sourceJson, non-mxc URL.
+    await expect(startHandler(event, {
+      clientId: "alice",
+      filename: "a.bin",
+      mediaKey: "alice~fnv1a:00000001",
+      url: "mxc://example.org/a",
+    })).rejects.toThrow("Invalid media download key");
+
+    await expect(startHandler(event, {
+      clientId: "alice",
+      filename: "a.bin",
+      mediaKey: makeMediaKey("bob", "mismatch"),
+      url: "mxc://example.org/a",
+    })).rejects.toThrow("does not match account");
+
+    await expect(startHandler(event, {
+      clientId: "alice",
+      filename: "a.bin",
+      mediaKey: makeMediaKey("alice", "huge-source"),
+      sourceJson: "x".repeat(16 * 1024 + 1),
+    })).rejects.toThrow("exceeds size limit");
+
+    await expect(startHandler(event, {
+      clientId: "alice",
+      filename: "a.bin",
+      mediaKey: makeMediaKey("alice", "http-url"),
+      url: "https://evil.example/file",
+    })).rejects.toThrow("Invalid media download source");
+
+    // Non-Error string rejection from SidecarService.rejectPending does not log sourceJson and cleans up maps.
+    const secretSourceJson = JSON.stringify({ file: { key: { k: "SUPER_SECRET_AES_KEY" }, url: "mxc://example.org/secret" } });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    invokeSidecar.mockRejectedValueOnce("Sidecar stopping");
+
+    const failedStart = await startHandler(event, {
+      clientId: "alice",
+      filename: "secret.bin",
+      mediaKey: makeMediaKey("alice", "string-reject"),
+      sourceJson: secretSourceJson,
+    });
+    expect(failedStart).toMatchObject({ code: "sidecar_restarted", state: "failed" });
+    expect(service.activeDownloads).toBe(0);
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("SUPER_SECRET_AES_KEY");
+    warnSpy.mockRestore();
+
+    // Pre-registration before invoke: immediate MediaDownloadFinished arriving during invoke succeeds cleanly!
+    const fastBytes = Buffer.from("instant download payload");
+    const fastKey = makeMediaKey("alice", "instant-finish");
+    invokeSidecar.mockImplementationOnce(async (_cmd, args: { downloadId: string; clientId: string }) => {
+      const stagedName = `${args.downloadId}.verified`;
+      await writeFile(path.join(stagingDir, stagedName), fastBytes);
+      service.handleSidecarEvent({
+        domain: "MediaDownloadFinished",
+        payload: {
+          clientId: args.clientId,
+          downloadId: args.downloadId,
+          outcome: {
+            sha256: sha256Hex(fastBytes),
+            size: fastBytes.byteLength,
+            stagedFilename: stagedName,
+            status: "completed",
+          },
+        },
+      });
+      return { downloadId: args.downloadId };
+    });
+
+    await startHandler(event, {
+      clientId: "alice",
+      filename: "instant.txt",
+      mediaKey: fastKey,
+      url: "mxc://example.org/instant",
+    });
+    await service.waitForPendingPublishes();
+    expect(service.activeDownloads).toBe(0);
+    expect((await getMediaDownloadStatus(fastKey)).downloaded).toBe(true);
+    expect(await readFile(path.join(downloadsDir, "instant.txt"))).toEqual(fastBytes);
+
+    // Dedup + clientId-scoped active-list.
+    const dupKey = makeMediaKey("alice", "dedup-item");
+    const bobKey = makeMediaKey("bob", "bob-item");
+    invokeSidecar.mockResolvedValue({ ok: true });
+    const first = await startHandler(event, {
+      clientId: "alice",
+      filename: "movie.mp4",
+      mediaKey: dupKey,
+      url: "mxc://example.org/movie",
+    }) as { downloadId: string };
+    const second = await startHandler(event, {
+      clientId: "alice",
+      filename: "movie.mp4",
+      mediaKey: dupKey,
+      url: "mxc://example.org/movie",
+    }) as { downloadId: string };
+    expect(second.downloadId).toBe(first.downloadId);
+    expect(invokeSidecar).toHaveBeenCalledTimes(3); // 1 failed + 1 instant + 1 movie
+
+    await startHandler(event, {
+      clientId: "bob",
+      filename: "bob.mp4",
+      mediaKey: bobKey,
+      url: "mxc://example.org/bob",
+    });
+
+    expect(service.activeDownloads).toBe(2);
+    expect(activeListHandler(event, { clientId: "alice" })).toEqual([
+      expect.objectContaining({ downloadId: first.downloadId, mediaKey: dupKey }),
+    ]);
+    expect(activeListHandler(event, { clientId: "bob" })).toEqual([
+      expect.objectContaining({ mediaKey: bobKey }),
+    ]);
+
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({ mediaKey: fastKey, state: "completed" }),
+    );
+  });
+
+  it("publishes with collision suffix (1) on EEXIST without overwriting and closes staged handle before unlinking", async () => {
+    const { win } = makeMockWindow();
+    const callOrder: string[] = [];
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const service = new MediaDownloadService({
+      fsOps: {
+        openReadOnly: async (filePath, platform) => {
+          const handle = await origOpen(filePath, fs.constants.O_RDONLY);
+          const stats = await handle.stat({ bigint: true });
+          const origClose = handle.close.bind(handle);
+          handle.close = async () => {
+            callOrder.push(`close:${path.basename(filePath)}`);
+            return origClose();
+          };
+          void platform;
+          return { handle, stats };
+        },
+        unlink: async (filePath) => {
+          callOrder.push(`unlink:${path.basename(filePath)}`);
+          return fs.promises.unlink(filePath);
+        },
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    // Pre-existing file at Downloads/report.pdf must NOT be overwritten.
+    await writeFile(path.join(downloadsDir, "report.pdf"), "existing original");
+
+    const mediaKey = makeMediaKey("alice", "collision-report");
+    const started = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "report.pdf",
+      mediaKey,
+      url: "mxc://example.org/report",
+    }) as { downloadId: string };
+
+    const newBytes = Buffer.from("newly downloaded pdf");
+    const stagedFilename = `${started.downloadId}.verified`;
+    await writeFile(path.join(stagingDir, stagedFilename), newBytes);
+
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          sha256: sha256Hex(newBytes),
+          size: newBytes.byteLength,
+          stagedFilename,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+
+    expect(await readFile(path.join(downloadsDir, "report.pdf"), "utf8")).toBe("existing original");
+    expect(await readFile(path.join(downloadsDir, "report (1).pdf"))).toEqual(newBytes);
+    // Staged file was closed BEFORE being unlinked.
+    expect(callOrder.indexOf(`close:${stagedFilename}`)).toBeGreaterThanOrEqual(0);
+    expect(callOrder.indexOf(`unlink:${stagedFilename}`)).toBeGreaterThan(
+      callOrder.indexOf(`close:${stagedFilename}`),
+    );
+    await expect(fs.promises.access(path.join(stagingDir, stagedFilename))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("handles EXDEV copy-once fallback for hardlink-capable FS, FAT32/exFAT direct-open FS, and low statfs reserve", async () => {
+    const { send, win } = makeMockWindow();
+    const makeExdev = () => Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+    const makeEopnotsupp = () => Object.assign(new Error("EOPNOTSUPP"), { code: "EOPNOTSUPP" });
+
+    // 1. EXDEV on cross-device link, destination supports hardlinks (probe succeeds).
+    const linkMock1 = vi.fn(async (src: string, dst: string) => {
+      if (src.startsWith(stagingDir)) throw makeExdev();
+      return fs.promises.link(src, dst);
+    });
+    const service1 = new MediaDownloadService({
+      fsOps: {
+        link: linkMock1,
+        statfs: async () => ({ bavail: 10n * 1024n * 1024n, bsize: 4096n }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service1.registerIpc();
+    const start1 = mocks.ipcHandlers.get("media-download-start")!;
+    const bytes1 = Buffer.from("cross-device hardlink payload");
+    const key1 = makeMediaKey("alice", "exdev-hardlink");
+    const started1 = await start1(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "exdev.bin",
+      mediaKey: key1,
+      url: "mxc://example.org/exdev1",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${started1.downloadId}.verified`), bytes1);
+    service1.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started1.downloadId,
+        outcome: {
+          sha256: sha256Hex(bytes1),
+          size: bytes1.byteLength,
+          stagedFilename: `${started1.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service1.waitForPendingPublishes();
+    expect(await readFile(path.join(downloadsDir, "exdev.bin"))).toEqual(bytes1);
+    expect(send).toHaveBeenCalledWith(
+      "media-download-progress",
+      expect.objectContaining({ mediaKey: key1, phase: "saving" }),
+    );
+
+    // 2. Non-hardlink destination (FAT32/exFAT: every link() throws EOPNOTSUPP) -> direct O_EXCL copy once!
+    const linkMock2 = vi.fn(async () => {
+      throw makeEopnotsupp();
+    });
+    const service2 = new MediaDownloadService({
+      fsOps: {
+        link: linkMock2,
+        statfs: async () => ({ bavail: 10n * 1024n * 1024n, bsize: 4096n }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service2.registerIpc();
+    const start2 = mocks.ipcHandlers.get("media-download-start")!;
+    const bytes2 = Buffer.from("fat32 direct copy payload");
+    const key2 = makeMediaKey("alice", "fat32-direct");
+    const started2 = await start2(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "exdev.bin", // collides with existing exdev.bin -> writes exdev (1).bin directly!
+      mediaKey: key2,
+      url: "mxc://example.org/exdev2",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${started2.downloadId}.verified`), bytes2);
+    service2.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started2.downloadId,
+        outcome: {
+          sha256: sha256Hex(bytes2),
+          size: bytes2.byteLength,
+          stagedFilename: `${started2.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service2.waitForPendingPublishes();
+    expect(await readFile(path.join(downloadsDir, "exdev (1).bin"))).toEqual(bytes2);
+
+    // 3. Low disk space on destination (< size + 1 GiB) fails cleanly with disk_full.
+    send.mockClear();
+    const service3 = new MediaDownloadService({
+      fsOps: {
+        statfs: async () => ({
+          bavail: (FREE_DISK_RESERVE_BYTES / 4096n) - 1n,
+          bsize: 4096n,
+        }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "win32", // Windows always uses copy path (avoids staging protected DACL)
+    });
+    service3.registerIpc();
+    const start3 = mocks.ipcHandlers.get("media-download-start")!;
+    const bytes3 = Buffer.from("win32 low disk");
+    const key3 = makeMediaKey("alice", "low-disk");
+    const started3 = await start3(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "lowdisk.bin",
+      mediaKey: key3,
+      url: "mxc://example.org/lowdisk",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${started3.downloadId}.verified`), bytes3);
+    service3.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started3.downloadId,
+        outcome: {
+          sha256: sha256Hex(bytes3),
+          size: bytes3.byteLength,
+          stagedFilename: `${started3.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service3.waitForPendingPublishes();
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({ code: "disk_full", mediaKey: key3, state: "failed" }),
+    );
+  });
+
+  it("reserves activeByMediaKey before Save As dialog, bypasses alreadyDownloaded, replaces confirmed file atomically, and rejects symlinks", async () => {
+    const { send, win } = makeMockWindow();
+    const invokeSidecar = vi.fn().mockResolvedValue({});
+    const service = new MediaDownloadService({
+      fsOps: {
+        statfs: async () => ({ bavail: 10n * 1024n * 1024n, bsize: 4096n }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    // Existing recorded download would normally hit alreadyDownloaded, but saveAs: true bypasses it.
+    const existingTarget = path.join(downloadsDir, "replace-me.txt");
+    const oldBytes = Buffer.from("old file content");
+    await writeFile(existingTarget, oldBytes);
+    const mediaKey = makeMediaKey("alice", "save-as-replace");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: existingTarget,
+      filename: "replace-me.txt",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(oldBytes),
+      size: oldBytes.byteLength,
+    });
+
+    // Reserve activeByMediaKey BEFORE showSaveDialog resolves -> second click deduplicates!
+    let resolveDialog!: (value: { canceled: boolean; filePath?: string }) => void;
+    mocks.showSaveDialog.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveDialog = resolve; }),
+    );
+    const firstPromise = startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "replace-me.txt",
+      mediaKey,
+      saveAs: true,
+      url: "mxc://example.org/replace",
+    }) as Promise<{ downloadId: string }>;
+
+    const dedupResult = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "replace-me.txt",
+      mediaKey,
+      saveAs: true,
+      url: "mxc://example.org/replace",
+    }) as { downloadId: string };
+    expect(mocks.showSaveDialog).toHaveBeenCalledTimes(1);
+
+    resolveDialog({ canceled: false, filePath: existingTarget });
+    const started = await firstPromise;
+    expect(started.downloadId).toBe(dedupResult.downloadId);
+
+    const replacementBytes = Buffer.from("fresh replaced content");
+    await writeFile(path.join(stagingDir, `${started.downloadId}.verified`), replacementBytes);
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          sha256: sha256Hex(replacementBytes),
+          size: replacementBytes.byteLength,
+          stagedFilename: `${started.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+    expect(await readFile(existingTarget)).toEqual(replacementBytes);
+
+    // Rejects Save As target if target is a symlink.
+    const symlinkTarget = path.join(downloadsDir, "symlink-dest.txt");
+    await symlink(existingTarget, symlinkTarget);
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: symlinkTarget });
+    send.mockClear();
+    const symKey = makeMediaKey("alice", "save-as-symlink");
+    const symStarted = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "symlink-dest.txt",
+      mediaKey: symKey,
+      saveAs: true,
+      url: "mxc://example.org/symlink-dest",
+    }) as { downloadId: string };
+    await writeFile(path.join(stagingDir, `${symStarted.downloadId}.verified`), replacementBytes);
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: symStarted.downloadId,
+        outcome: {
+          sha256: sha256Hex(replacementBytes),
+          size: replacementBytes.byteLength,
+          stagedFilename: `${symStarted.downloadId}.verified`,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({ code: "publish_failed", mediaKey: symKey, state: "failed" }),
+    );
+  });
+
+  it("handles forgetAccount, re-entrant cancelAllForShutdown, handleSidecarStopped, and SidecarService.cancelMediaDownload", async () => {
+    const { send, win } = makeMockWindow();
+    const cancelSidecarDownload = vi.fn();
+    const service = new MediaDownloadService({
+      cancelSidecarDownload,
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+    const cancelHandler = mocks.ipcHandlers.get("media-download-cancel")!;
+
+    const aliceKey = makeMediaKey("alice", "acct-forget-a");
+    const bobKey = makeMediaKey("bob", "acct-forget-b");
+    const aliceStart = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "a.bin",
+      mediaKey: aliceKey,
+      url: "mxc://example.org/a",
+    }) as { downloadId: string };
+    const bobStart = await startHandler(makeIpcEvent(), {
+      clientId: "bob",
+      filename: "b.bin",
+      mediaKey: bobKey,
+      url: "mxc://example.org/b",
+    }) as { downloadId: string };
+
+    // Cross-account cancel attempt is refused.
+    expect(cancelHandler(makeIpcEvent(), {
+      clientId: "alice",
+      downloadId: bobStart.downloadId,
+    })).toEqual({ ok: false });
+
+    // forgetAccount cancels only alice's jobs.
+    await service.forgetAccount("alice");
+    expect(cancelSidecarDownload).toHaveBeenCalledWith(aliceStart.downloadId);
+    expect(service.activeDownloads).toBe(1);
+
+    // handleSidecarStopped fails remaining active jobs with sidecar_restarted.
+    send.mockClear();
+    service.handleSidecarStopped();
+    expect(service.activeDownloads).toBe(0);
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({
+        code: "sidecar_restarted",
+        downloadId: bobStart.downloadId,
+        mediaKey: bobKey,
+        state: "failed",
+      }),
+    );
+
+    // cancelAllForShutdown is re-entrant (QuitPreparation.resumeCore safe).
+    const resumeKey = makeMediaKey("bob", "resume-after-cancel");
+    const beforeQuit = await startHandler(makeIpcEvent(), {
+      clientId: "bob",
+      filename: "q.bin",
+      mediaKey: resumeKey,
+      url: "mxc://example.org/q",
+    }) as { downloadId: string };
+    service.cancelAllForShutdown();
+    expect(service.activeDownloads).toBe(0);
+    expect(cancelSidecarDownload).toHaveBeenCalledWith(beforeQuit.downloadId);
+
+    // Can start a fresh download after cancelAllForShutdown (re-entrant!).
+    const afterResume = await startHandler(makeIpcEvent(), {
+      clientId: "bob",
+      filename: "q2.bin",
+      mediaKey: makeMediaKey("bob", "after-resume"),
+      url: "mxc://example.org/q2",
+    }) as { downloadId: string };
+    expect(afterResume.downloadId).toBeTruthy();
+    expect(service.activeDownloads).toBe(1);
+    service.cancelAllForShutdown();
+
+    // SidecarService.cancelMediaDownload writes out-of-band cancel_download frame.
+    const child = Object.assign(new EventEmitter(), {
+      kill: vi.fn(() => true),
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+    });
+    mocks.spawn.mockReturnValue(child);
+    const sidecar = new SidecarService({
+      getSidecarPath: () => "tungstn-node",
+      getWatchPath: () => "tungstn-node",
+      isDev: false,
+      onCoreEvent: vi.fn(),
+      onRestart: vi.fn(),
+    });
+    sidecar.start();
+    sidecar.cancelMediaDownload("11111111-1111-4111-8111-111111111111");
+    expect(JSON.parse(child.stdin.read().toString())).toEqual({
+      cancel_download: "11111111-1111-4111-8111-111111111111",
+    });
+    const disposePromise = sidecar.dispose();
+    child.emit("close", 0, null);
+    await disposePromise;
+  });
+
+  it("intercepts MediaDownloadProgress and MediaDownloadFinished in main.ts handleCoreEvent before forwarding to renderer", async () => {
+    expect(isInternalMediaDownloadEvent({ domain: "MediaDownloadProgress", payload: {} })).toBe(true);
+    expect(isInternalMediaDownloadEvent({ domain: "MediaDownloadFinished", payload: {} })).toBe(true);
+    expect(isInternalMediaDownloadEvent({ domain: "TimelineUpdate", payload: {} })).toBe(false);
+
+    const mainSource = await readFile(path.resolve(__dirname, "main.ts"), "utf8");
+    const fnStart = mainSource.indexOf("function handleCoreEvent(");
+    const fnBody = mainSource.slice(fnStart, fnStart + 1800);
+    const progressIdx = fnBody.indexOf('"MediaDownloadProgress"');
+    const finishedIdx = fnBody.indexOf('"MediaDownloadFinished"');
+    const interceptIdx = fnBody.indexOf("mediaDownloads.handleSidecarEvent");
+    const returnIdx = fnBody.indexOf("return;", interceptIdx);
+    const gateIdx = fnBody.indexOf("rendererCanReceiveAppCommands");
+    const coreEventSendIdx = fnBody.indexOf('"core-event"');
+
+    expect(progressIdx).toBeGreaterThan(0);
+    expect(finishedIdx).toBeGreaterThan(0);
+    expect(interceptIdx).toBeGreaterThan(progressIdx);
+    expect(returnIdx).toBeGreaterThan(interceptIdx);
+    expect(returnIdx).toBeLessThan(gateIdx);
+    expect(gateIdx).toBeLessThan(coreEventSendIdx);
+  });
+
+  it("ignores clearAccountDownloads late completions and cleans up post-dialog retirement", async () => {
+    const { win } = makeMockWindow();
+    const invokeSidecar = vi.fn().mockResolvedValue({});
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar,
+      isTrustedIpcSender: () => true,
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+
+    let resolveDialog!: (v: { canceled: boolean; filePath?: string }) => void;
+    mocks.showSaveDialog.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveDialog = resolve; }),
+    );
+    const key = makeMediaKey("retiring-save-as", "file");
+    const pending = startHandler(makeIpcEvent(), {
+      clientId: "retiring-save-as",
+      filename: "out.bin",
+      mediaKey: key,
+      saveAs: true,
+      url: "mxc://example.org/out",
+    });
+
+    await clearAccountDownloads("retiring-save-as");
+    resolveDialog({ canceled: false, filePath: path.join(downloadsDir, "out.bin") });
+    const result = await pending;
+    expect(result).toEqual({ state: "cancelled" });
+    expect(invokeSidecar).not.toHaveBeenCalled();
+    expect(service.activeDownloads).toBe(0);
+  });
+
+  it("cleans up partial destination and staged files when cancelled mid-copy on non-hardlink FS", async () => {
+    const { send, win } = makeMockWindow();
+    const makeEopnotsupp = () => Object.assign(new Error("EOPNOTSUPP"), { code: "EOPNOTSUPP" });
+    let cancelTriggered = false;
+    let cancelHandlerRef!: (...args: unknown[]) => unknown;
+    let activeDownloadId = "";
+
+    const service = new MediaDownloadService({
+      fsOps: {
+        link: async () => {
+          throw makeEopnotsupp();
+        },
+        openExclusiveWrite: async (filePath) => {
+          const handle = await fs.promises.open(
+            filePath,
+            fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+            0o600,
+          );
+          const origWrite = handle.write.bind(handle);
+          handle.write = (async (...args: Parameters<typeof handle.write>) => {
+            const res = await origWrite(...args);
+            if (!cancelTriggered && !path.basename(filePath).startsWith(".tungstn-probe-")) {
+              cancelTriggered = true;
+              cancelHandlerRef(makeIpcEvent(), {
+                clientId: "alice",
+                downloadId: activeDownloadId,
+              });
+            }
+            return res;
+          }) as typeof handle.write;
+          return handle;
+        },
+        statfs: async () => ({ bavail: 10n * 1024n * 1024n, bsize: 4096n }),
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      invokeSidecar: vi.fn().mockResolvedValue({}),
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const startHandler = mocks.ipcHandlers.get("media-download-start")!;
+    cancelHandlerRef = mocks.ipcHandlers.get("media-download-cancel")!;
+
+    const bigBytes = Buffer.alloc(256 * 1024, 0x55);
+    const key = makeMediaKey("alice", "cancel-mid-copy");
+    const started = await startHandler(makeIpcEvent(), {
+      clientId: "alice",
+      filename: "cancelled-copy.bin",
+      mediaKey: key,
+      url: "mxc://example.org/cancel-mid-copy",
+    }) as { downloadId: string };
+    activeDownloadId = started.downloadId;
+
+    const stagedName = `${started.downloadId}.verified`;
+    await writeFile(path.join(stagingDir, stagedName), bigBytes);
+    service.handleSidecarEvent({
+      domain: "MediaDownloadFinished",
+      payload: {
+        clientId: "alice",
+        downloadId: started.downloadId,
+        outcome: {
+          sha256: sha256Hex(bigBytes),
+          size: bigBytes.byteLength,
+          stagedFilename: stagedName,
+          status: "completed",
+        },
+      },
+    });
+    await service.waitForPendingPublishes();
+
+    expect(cancelTriggered).toBe(true);
+    expect(service.activeDownloads).toBe(0);
+    expect(send).toHaveBeenCalledWith(
+      "media-download-finished",
+      expect.objectContaining({ mediaKey: key, state: "cancelled" }),
+    );
+    // Neither partial destination nor staged file remains on disk.
+    expect(await fs.promises.readdir(downloadsDir)).toEqual([]);
+    expect(await fs.promises.readdir(stagingDir)).toEqual([]);
+  });
+});

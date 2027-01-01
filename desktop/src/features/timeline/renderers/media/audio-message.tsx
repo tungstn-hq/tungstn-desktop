@@ -10,7 +10,12 @@ import { FileMessage } from "./file-message";
 import { canNativeAudioPlay } from "./media-classification";
 import { formatDurationSeconds } from "./media-duration";
 import { formatFileSize } from "./media-format";
-import { MediaDownloadActions } from "./media-download-actions";
+import {
+  MediaDownloadActions,
+  MediaDownloadErrorNotice,
+  MediaDownloadProgressBar,
+} from "./media-download-actions";
+import { describeMediaDownloadStatus } from "./media-download-ui";
 import { useNativeAudioMessagePlayer } from "./use-audio-message-player";
 import { useTrackerAudioMessagePlayer } from "./use-tracker-audio-message-player";
 import { SimpleTooltip } from "@/components/ui/tooltip";
@@ -133,13 +138,21 @@ function NativeAudioMessage({
           value={[player.sliderValue]}
           onValueChange={player.handleSeekChange}
         />
+        {player.download.showProgress && (
+          <div className="pt-1.5">
+            <MediaDownloadProgressBar download={player.download} />
+            <p className="pt-0.5 text-xs text-muted-foreground">
+              {describeMediaDownloadStatus(player.download, t)}
+            </p>
+          </div>
+        )}
       </div>
       {player.loadFailed && (
         <p className="pt-1 text-xs text-destructive">
           {t("timeline.media.audio.loadFailed", { defaultValue: "Audio failed to load." })}
         </p>
       )}
-      {player.download.downloadFailed && <p className="pt-1 text-xs text-destructive">Download failed.</p>}
+      <MediaDownloadErrorNotice download={player.download} />
     </div>
   );
 }
@@ -265,13 +278,21 @@ function TrackerAudioMessage({
           value={[player.sliderValue]}
           onValueChange={player.handleSeekChange}
         />
+        {player.download.showProgress && (
+          <div className="pt-1.5">
+            <MediaDownloadProgressBar download={player.download} />
+            <p className="pt-0.5 text-xs text-muted-foreground">
+              {describeMediaDownloadStatus(player.download, t)}
+            </p>
+          </div>
+        )}
       </div>
       {player.loadFailed && (
         <p className="pt-1 text-xs text-destructive">
           {t("timeline.media.audio.trackerFailed", { defaultValue: "Tracker playback failed." })}
         </p>
       )}
-      {player.download.downloadFailed && <p className="pt-1 text-xs text-destructive">Download failed.</p>}
+      <MediaDownloadErrorNotice download={player.download} />
     </div>
   );
 }

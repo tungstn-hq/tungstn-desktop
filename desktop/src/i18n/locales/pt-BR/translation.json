@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "Cancelar download",
       "downloading": "Baixando",
+      "retryWait": "Tentar novamente ({{seconds}}s)",
+      "saveAs": "Salvar como…",
       "showInFolder": "Mostrar na pasta"
     },
     "confirmOpen": "Abrir este arquivo baixado em outro aplicativo?",
     "errors": {
-      "missing": "Esse arquivo não está mais disponível no local onde foi baixado."
+      "diskFull": "Não há espaço livre em disco suficiente para salvar este arquivo.",
+      "forbidden": "Você não tem permissão para baixar este arquivo.",
+      "integrityMismatch": "Falha na verificação do arquivo. O download pode estar corrompido.",
+      "invalidSource": "Este link de arquivo é inválido.",
+      "missing": "Esse arquivo não está mais disponível no local onde foi baixado.",
+      "network": "Erro de rede durante o download. Tente novamente.",
+      "notFound": "Este arquivo não está mais disponível no servidor.",
+      "publishFailed": "Não foi possível salvar o arquivo baixado no disco.",
+      "rateLimited": "Muitas solicitações. Tente novamente em breve.",
+      "rateLimitedWait": "Muitas solicitações. Tente novamente em {{seconds}}s.",
+      "sessionInvalidated": "Sua sessão expirou. Entre novamente para baixar este arquivo.",
+      "sidecarRestarted": "O download foi interrompido porque o serviço em segundo plano foi reiniciado.",
+      "stalled": "Tempo limite de download atingido. Verifique sua conexão e tente novamente.",
+      "tooLarge": "Este arquivo excede o tamanho máximo de download.",
+      "tooManyConcurrent": "Já há muitos downloads em andamento. Aguarde um terminar.",
+      "unsupportedEncryption": "Este formato de arquivo criptografado não é suportado."
     },
+    "progressLabel": "Progresso do download",
     "status": {
+      "cancelled": "Download cancelado",
+      "cancelling": "Cancelando…",
+      "connecting": "Conectando…",
       "downloaded": "Baixado",
       "downloading": "Baixando…",
-      "ready": "Pronto para baixar"
+      "downloadingBytes": "Baixando ({{received}})…",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+      "failed": "Falha no download",
+      "queued": "Na fila…",
+      "ready": "Pronto para baixar",
+      "saving": "Salvando…",
+      "verifying": "Verificando…"
     },
     "toast": {
       "ready": "Download concluído"

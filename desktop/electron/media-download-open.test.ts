@@ -3,9 +3,15 @@ import { assertAccountMayWrite, recordHardRetirement, retryRetiredAccountCleanup
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { BrowserWindow, DownloadItem } from "electron";
+import type { BrowserWindow } from "electron";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAccountDownloads, getMediaDownloadStatus, openMediaDownload, rememberCompletedMediaDownload } from "./media-download-registry";
+import { downloadKeyClientId } from "./download-key";
+import {
+  clearAccountDownloads,
+  getMediaDownloadStatus,
+  openMediaDownload,
+  recordCompletedMediaDownload,
+} from "./media-download-registry";
 import { revealDownloadOnly, sanitizeDownloadFilename } from "./download-filename";
 
 const { getPath, openPath, showItemInFolder, showMessageBox } = vi.hoisted(() => ({
@@ -27,22 +33,78 @@ beforeEach(() => {
 
 async function recordDownload(mediaKey: string, savedName: string) {
   const file = path.join(directory, savedName);
-  await writeFile(file, "test fixture");
-  await rememberCompletedMediaDownload({ filename: "suggested.txt", mediaKey, generation: 0, registeredAt: 1 }, {
-    getSavePath: () => file,
-  } as DownloadItem);
+  const content = Buffer.from("test fixture");
+  await writeFile(file, content);
+  const sha256 = createHash("sha256").update(content).digest("hex");
+  const clientId = downloadKeyClientId(mediaKey)!;
+  await recordCompletedMediaDownload({
+    clientId,
+    filePath: file,
+    filename: "suggested.txt",
+    generation: 0,
+    mediaKey,
+    sha256,
+    size: content.byteLength,
+  });
   return file;
 }
 
 describe("download opening", () => {
-  it("cleans control characters and spacing and classifies the saved extension", () => {
+  it("cleans control characters, NTFS invalid chars, Windows reserved names, UTF-16 surrogates, and classifies extensions", () => {
     expect(sanitizeDownloadFilename(" \u2066bill\u202e\u007f    (1).pdf\u0000\u2069 ")).toBe("bill (1).pdf");
     expect(sanitizeDownloadFilename("ab\u0080\u009f\u200b\u200c\u200d\ufeffcd")).toBe("abcd");
+    expect(sanitizeDownloadFilename('a<b>c:d"e|f?g*h/i\\j.txt')).toBe("a_b_c_d_e_f_g_h_i_j.txt");
+    expect(sanitizeDownloadFilename("...leading.and.trailing...   ")).toBe("leading.and.trailing");
+    expect(sanitizeDownloadFilename("CON .tar.gz")).toBe("_CON .tar.gz");
+    expect(sanitizeDownloadFilename("con.txt")).toBe("_con.txt");
+    expect(sanitizeDownloadFilename("LPT9")).toBe("_LPT9");
+    expect(sanitizeDownloadFilename("nul.pdf")).toBe("_nul.pdf");
+    expect(sanitizeDownloadFilename("   ...   ")).toBe("attachment");
+    expect(sanitizeDownloadFilename(null)).toBe("attachment");
+
+    // UTF-16 surrogate-safe truncation to 180 chars preserving up to 32-char extension.
+    const surrogateEdge = `${"a".repeat(175)}\uD83D\uDE00.txt`;
+    const truncatedWithExt = sanitizeDownloadFilename(surrogateEdge);
+    expect(truncatedWithExt).toBe(`${"a".repeat(175)}.txt`);
+    expect(truncatedWithExt.length).toBeLessThanOrEqual(180);
+
+    const longExt = `${"a".repeat(180)}.${"b".repeat(40)}`;
+    expect(sanitizeDownloadFilename(longExt)).toBe("a".repeat(180));
+
+    const maxExt = `${"a".repeat(180)}.${"b".repeat(31)}`;
+    expect(sanitizeDownloadFilename(maxExt)).toBe(`${"a".repeat(148)}.${"b".repeat(31)}`);
+
     expect(revealDownloadOnly("readme")).toBe(true);
     expect(revealDownloadOnly("readme.TxT")).toBe(false);
     for (const extension of "exe msi bat cmd ps1 vbs vbe js jse wsf wsh scr com pif lnk hta cpl reg jar app command pkg dmg sh desktop AppImage html htm svg xhtml iso img unknown terminal tool msix chm appinstaller library-ms xlsm py deb run".split(" ")) {
       expect(revealDownloadOnly(`example.${extension.toUpperCase()}`)).toBe(true);
     }
+  });
+
+  it("refuses shell.openPath if account retires or generation bumps while open confirmation dialog is open", async () => {
+    const key = "dialog-race~fnv1a:00000009";
+    await recordDownload(key, "dialog-race.txt");
+    let allowWrite = true;
+    showMessageBox.mockImplementationOnce(async () => {
+      allowWrite = false;
+      return { response: 1 };
+    });
+
+    const result = await openMediaDownload(key, "open", parent, () => {
+      if (!allowWrite) throw new Error("Account retirement in progress");
+    });
+    expect(result).toEqual({ ok: false, reason: "missing" });
+    expect(openPath).not.toHaveBeenCalled();
+
+    const key2 = "dialog-gen-race~fnv1a:0000000a";
+    await recordDownload(key2, "dialog-gen-race.txt");
+    showMessageBox.mockImplementationOnce(async () => {
+      await clearAccountDownloads("dialog-gen-race");
+      return { response: 1 };
+    });
+    const result2 = await openMediaDownload(key2, "open", parent);
+    expect(result2).toEqual({ ok: false, reason: "missing" });
+    expect(openPath).not.toHaveBeenCalled();
   });
 
   it("only reveals files whose saved extension requires it", async () => {

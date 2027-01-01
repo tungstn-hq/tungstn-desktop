@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "ダウンロードをキャンセル",
       "downloading": "ダウンロード中",
+      "retryWait": "再試行 ({{seconds}}秒)",
+      "saveAs": "名前を付けて保存…",
       "showInFolder": "フォルダーで表示"
     },
     "confirmOpen": "ダウンロードしたファイルを別のアプリケーションで開きますか？",
     "errors": {
-      "missing": "そのファイルはダウンロード先に存在しません。"
+      "diskFull": "このファイルを保存するのに十分なディスク空き容量がありません。",
+      "forbidden": "このファイルをダウンロードする権限がありません。",
+      "integrityMismatch": "ファイルの検証に失敗しました。ダウンロードが破損している可能性があります。",
+      "invalidSource": "このファイルリンクは無効です。",
+      "missing": "そのファイルはダウンロード先に存在しません。",
+      "network": "ダウンロード中にネットワークエラーが発生しました。もう一度お試しください。",
+      "notFound": "このファイルはサーバー上に存在しません。",
+      "publishFailed": "ダウンロードしたファイルをディスクに保存できませんでした。",
+      "rateLimited": "リクエストが多すぎます。しばらくしてからもう一度お試しください。",
+      "rateLimitedWait": "リクエストが多すぎます。{{seconds}}秒後に再試行してください。",
+      "sessionInvalidated": "セッションの有効期限が切れました。再度サインインしてダウンロードしてください。",
+      "sidecarRestarted": "バックグラウンドサービスが再起動されたため、ダウンロードが中断されました。",
+      "stalled": "ダウンロードがタイムアウトしました。接続を確認して再試行してください。",
+      "tooLarge": "このファイルは最大ダウンロードサイズを超えています。",
+      "tooManyConcurrent": "同時に実行中のダウンロードが多すぎます。完了するまでお待ちください。",
+      "unsupportedEncryption": "この暗号化ファイル形式はサポートされていません。"
     },
+    "progressLabel": "ダウンロードの進行状況",
     "status": {
+      "cancelled": "ダウンロードをキャンセルしました",
+      "cancelling": "キャンセル中…",
+      "connecting": "接続中…",
       "downloaded": "ダウンロード済み",
       "downloading": "ダウンロード中…",
-      "ready": "ダウンロード可能"
+      "downloadingBytes": "ダウンロード中 ({{received}})…",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+      "failed": "ダウンロードに失敗しました",
+      "queued": "待機中…",
+      "ready": "ダウンロード可能",
+      "saving": "保存中…",
+      "verifying": "検証中…"
     },
     "toast": {
       "ready": "ダウンロード完了"

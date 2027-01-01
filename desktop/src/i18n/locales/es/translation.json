@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "Cancelar descarga",
       "downloading": "Descargando",
+      "retryWait": "Reintentar ({{seconds}}s)",
+      "saveAs": "Guardar como…",
       "showInFolder": "Mostrar en la carpeta"
     },
     "confirmOpen": "¿Abrir esta descarga en otra aplicación?",
     "errors": {
-      "missing": "Ese archivo ya no está disponible en la ubicación donde se descargó."
+      "diskFull": "No hay suficiente espacio libre en disco para guardar este archivo.",
+      "forbidden": "No tienes permiso para descargar este archivo.",
+      "integrityMismatch": "Error al verificar el archivo. Es posible que la descarga esté dañada.",
+      "invalidSource": "Este enlace de archivo no es válido.",
+      "missing": "Ese archivo ya no está disponible en la ubicación donde se descargó.",
+      "network": "Error de red durante la descarga. Inténtalo de nuevo.",
+      "notFound": "Este archivo ya no está disponible en el servidor.",
+      "publishFailed": "No se pudo guardar el archivo descargado en el disco.",
+      "rateLimited": "Demasiadas solicitudes. Inténtalo de nuevo en breve.",
+      "rateLimitedWait": "Demasiadas solicitudes. Inténtalo de nuevo en {{seconds}}s.",
+      "sessionInvalidated": "Tu sesión caducó. Inicia sesión de nuevo para descargar este archivo.",
+      "sidecarRestarted": "La descarga se interrumpió porque se reinició el servicio en segundo plano.",
+      "stalled": "Se agotó el tiempo de descarga. Comprueba tu conexión e inténtalo de nuevo.",
+      "tooLarge": "Este archivo supera el tamaño máximo de descarga.",
+      "tooManyConcurrent": "Ya hay demasiadas descargas activas. Espera a que termine una.",
+      "unsupportedEncryption": "Este formato de archivo cifrado no es compatible."
     },
+    "progressLabel": "Progreso de la descarga",
     "status": {
+      "cancelled": "Descarga cancelada",
+      "cancelling": "Cancelando…",
+      "connecting": "Conectando…",
       "downloaded": "Descargado",
       "downloading": "Descargando…",
-      "ready": "Listo para descargar"
+      "downloadingBytes": "Descargando ({{received}})…",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+      "failed": "Error en la descarga",
+      "queued": "En cola…",
+      "ready": "Listo para descargar",
+      "saving": "Guardando…",
+      "verifying": "Verificando…"
     },
     "toast": {
       "ready": "Descarga lista"

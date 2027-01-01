@@ -14,7 +14,7 @@ import {
     mockGetMediaDownloadStatus,
     mockOpenMediaDownload,
     mockReadMediaDownload,
-    mockRegisterMediaDownloadIntent,
+    mockStartMediaDownload,
     resetMediaRendererMocks,
     restoreResizeObserverMock,
     type MediaRendererTestRoot,
@@ -72,7 +72,7 @@ describe("text file attachment previews", () => {
         expect(container.querySelector("img")).toBeNull();
         expect(container.querySelector("[data-code-block-footer]")?.textContent).toContain("settings.json");
         expect(container.querySelector("button[aria-label='Download']")).not.toBeNull();
-        expect(mockRegisterMediaDownloadIntent).not.toHaveBeenCalled();
+        expect(mockStartMediaDownload).not.toHaveBeenCalled();
         await act(async () => { container.querySelector<HTMLButtonElement>("button[aria-label='Copy code']")!.click(); });
         expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith(source);
 

@@ -2,21 +2,25 @@ import { cloneElement, createElement, isValidElement, type ButtonHTMLAttributes 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { expect, vi } from "vitest";
+import type {
+  MediaDownloadFinishedEvent,
+  MediaDownloadProgressEvent,
+} from "@/core/platform/media-downloads";
+import { resetMediaDownloadStore } from "./media/use-media-download";
 
 export const mockFetchMedia = vi.fn();
 export const mockFetchMediaSource = vi.fn();
 export const mockRegisterEncryptedThumbnailSource = vi.fn();
-export const mockRegisterMediaDownloadIntent = vi.fn();
+export const mockStartMediaDownload = vi.fn();
+export const mockCancelMediaDownload = vi.fn();
+export const mockListActiveMediaDownloads = vi.fn();
 export const mockGetMediaDownloadStatus = vi.fn();
 export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
 export const mockShowMediaDownload = vi.fn();
 export const mockWriteClipboardImage = vi.fn();
-export const mediaDownloadFinishedListeners = new Set<(event: {
-  filename: string;
-  mediaKey: string;
-  state: "completed" | "cancelled" | "interrupted";
-}) => void>();
+export const mediaDownloadProgressListeners = new Set<(event: MediaDownloadProgressEvent) => void>();
+export const mediaDownloadFinishedListeners = new Set<(event: MediaDownloadFinishedEvent) => void>();
 
 vi.mock("@/core/bridge/media", () => ({
   fetchMedia: (...args: unknown[]) => mockFetchMedia(...args),
@@ -58,6 +62,7 @@ export async function cleanupMediaRendererTestRoot({ container, root }: MediaRen
 }
 
 export function resetMediaRendererMocks(): void {
+  resetMediaDownloadStore();
   mockFetchMedia.mockReset();
   mockFetchMedia.mockResolvedValue({
     data: window.btoa("file bytes"),
@@ -70,8 +75,16 @@ export function resetMediaRendererMocks(): void {
   });
   mockRegisterEncryptedThumbnailSource.mockReset();
   mockRegisterEncryptedThumbnailSource.mockResolvedValue({ token: "a".repeat(64) });
-  mockRegisterMediaDownloadIntent.mockReset();
-  mockRegisterMediaDownloadIntent.mockResolvedValue(undefined);
+  mockStartMediaDownload.mockReset();
+  mockStartMediaDownload.mockResolvedValue({
+    downloadId: "11111111-1111-4111-8111-111111111111",
+    progress: { bytesReceived: 0, phase: "queued", totalBytes: null },
+    state: "queued",
+  });
+  mockCancelMediaDownload.mockReset();
+  mockCancelMediaDownload.mockResolvedValue({ ok: true });
+  mockListActiveMediaDownloads.mockReset();
+  mockListActiveMediaDownloads.mockResolvedValue([]);
   mockGetMediaDownloadStatus.mockReset();
   mockGetMediaDownloadStatus.mockResolvedValue({
     downloaded: false,
@@ -88,6 +101,7 @@ export function resetMediaRendererMocks(): void {
   mockShowMediaDownload.mockResolvedValue({ ok: true });
   mockWriteClipboardImage.mockReset();
   mockWriteClipboardImage.mockResolvedValue(undefined);
+  mediaDownloadProgressListeners.clear();
   mediaDownloadFinishedListeners.clear();
 }
 
@@ -95,24 +109,30 @@ export function installMediaRendererElectronApi(): void {
   Object.defineProperty(window, "electronAPI", {
     configurable: true,
     value: {
+      cancelMediaDownload: mockCancelMediaDownload,
       getMediaDownloadStatus: mockGetMediaDownloadStatus,
+      listActiveMediaDownloads: mockListActiveMediaDownloads,
       onMediaDownloadFinished: vi.fn((callback) => {
         mediaDownloadFinishedListeners.add(callback);
         return () => mediaDownloadFinishedListeners.delete(callback);
+      }),
+      onMediaDownloadProgress: vi.fn((callback) => {
+        mediaDownloadProgressListeners.add(callback);
+        return () => mediaDownloadProgressListeners.delete(callback);
       }),
       openExternal: vi.fn(),
       openMediaDownload: mockOpenMediaDownload,
       readMediaDownload: mockReadMediaDownload,
       registerEncryptedThumbnailSource: mockRegisterEncryptedThumbnailSource,
-      registerMediaDownloadIntent: mockRegisterMediaDownloadIntent,
       showMediaDownload: mockShowMediaDownload,
+      startMediaDownload: mockStartMediaDownload,
       writeClipboardImage: mockWriteClipboardImage,
     },
   });
 }
 
 export function cleanupMediaRendererElectronApi(): void {
-  document.querySelectorAll("[data-file-download-iframe='true']").forEach((element) => element.remove());
+  resetMediaDownloadStore();
   delete (window as { electronAPI?: unknown }).electronAPI;
 }
 
@@ -218,63 +238,12 @@ export async function selectContextMenuItem(selector: string): Promise<HTMLEleme
   return item;
 }
 
-export function emitMediaDownloadFinished(event: {
-  filename: string;
-  mediaKey: string;
-  state: "completed" | "cancelled" | "interrupted";
-}): void {
-  for (const listener of mediaDownloadFinishedListeners) listener(event);
+export function emitMediaDownloadProgress(event: MediaDownloadProgressEvent): void {
+  for (const listener of mediaDownloadProgressListeners) listener(event);
 }
 
-export async function loadDownloadIframeAndReadPostMessage(): Promise<{
-  data: Record<string, unknown>;
-}> {
-  const iframe = await vi.waitFor(() => {
-    const element = document.querySelector<HTMLIFrameElement>("[data-file-download-iframe='true']");
-    expect(element).not.toBeNull();
-    return element!;
-  });
-  let contentWindow = iframe.contentWindow;
-  if (!contentWindow) {
-    // happy-dom 21 disables iframe page loading by default, leaving contentWindow null.
-    const stubWindow = { postMessage: vi.fn() } as unknown as Window;
-    Object.defineProperty(iframe, "contentWindow", {
-      configurable: true,
-      value: stubWindow,
-    });
-    contentWindow = stubWindow;
-  }
-  const postMessage = vi.spyOn(contentWindow, "postMessage");
-
-  await act(async () => {
-    iframe?.dispatchEvent(new Event("load"));
-    await Promise.resolve();
-  });
-
-  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
-  const call = postMessage.mock.calls[0];
-  expect(call).toBeDefined();
-  if (!call) throw new Error("Download iframe postMessage call was not captured");
-  expect(call[1]).toBe("*");
-  const port = ((call as unknown[])[2] as Transferable[] | undefined)?.[0] as MessagePort;
-  expect(port).toBeDefined();
-  const click = new Promise<void>((resolve) => {
-    port.onmessage = ({ data }) => { expect(data).toBe("download"); port.close(); resolve(); };
-  });
-  port.postMessage("blob:null/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa");
-  await click;
-  const data = call[0];
-  expect(data).toEqual(expect.objectContaining({
-    blob: expect.any(Blob),
-    token: expect.any(String),
-  }));
-  if (typeof data !== "object" || data === null) {
-    throw new Error("Download iframe postMessage payload was invalid");
-  }
-  const token = (data as { token?: unknown }).token;
-  expect(new URL(iframe!.src).hash).not.toBe("");
-  expect(decodeURIComponent(new URL(iframe!.src).hash.slice(1))).toBe(token);
-  return { data: data as Record<string, unknown> };
+export function emitMediaDownloadFinished(event: MediaDownloadFinishedEvent): void {
+  for (const listener of mediaDownloadFinishedListeners) listener(event);
 }
 
 export interface ObjectUrlMockState {

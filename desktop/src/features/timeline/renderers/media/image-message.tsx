@@ -3,9 +3,14 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } fr
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ContentFrame, ContentGutter, ContentGutterActions, ContentGutterBadge, ContentGutterText } from "@/components/ui/content-gutter";
-import { ImageIcon, Maximize2 } from "lucide-react";
+import { ImageIcon, Maximize2, X } from "lucide-react";
 import { FileMessage } from "./file-message";
 import { FocusAwareAnimatedImage } from "./focus-aware-animated-image";
+import {
+  MediaDownloadErrorNotice,
+  MediaDownloadProgressBar,
+} from "./media-download-actions";
+import { describeMediaDownloadStatus } from "./media-download-ui";
 import {
   getImageTypeLabel,
   isSendQueueLocalMediaUrl,
@@ -377,31 +382,55 @@ export function ImageMessage({
   }
 
   return (
-    <FocusAwareAnimatedImage
-      contentId={contentId}
-      disclosureButtonRef={disclosureButtonRef}
-      autoplayGifs={autoplayGifs}
-      collapsible
-      src={displayImageUrl}
-      thumbnailUrl={localImageUrl && !localImageFailed ? null : previewImageUrl}
-      mimeType={mimeType}
-      thumbnailMimeType={thumbnailMimeType}
-      isAnimated={isAnimated}
-      alt={body}
-      sizeLabel={sizeLabel}
-      className="rounded-lg"
-      copy={copy}
-      download={download}
-      intrinsicWidth={width}
-      intrinsicHeight={height}
-      openUrl={!sourceJson && !localImageUrl ? url : null}
-      onViewerOpenChange={setViewerOpen}
-      onCollapse={() => toggleCollapsed(true)}
-      onDecodeError={(failedUrl) => {
-        setFailedImageUrls((current) => (
-          current.includes(failedUrl) ? current : [...current, failedUrl]
-        ));
-      }}
-    />
+    <>
+      <FocusAwareAnimatedImage
+        contentId={contentId}
+        disclosureButtonRef={disclosureButtonRef}
+        autoplayGifs={autoplayGifs}
+        collapsible
+        src={displayImageUrl}
+        thumbnailUrl={localImageUrl && !localImageFailed ? null : previewImageUrl}
+        mimeType={mimeType}
+        thumbnailMimeType={thumbnailMimeType}
+        isAnimated={isAnimated}
+        alt={body}
+        sizeLabel={sizeLabel}
+        className="rounded-lg"
+        copy={copy}
+        download={download}
+        intrinsicWidth={width}
+        intrinsicHeight={height}
+        openUrl={!sourceJson && !localImageUrl ? url : null}
+        onViewerOpenChange={setViewerOpen}
+        onCollapse={() => toggleCollapsed(true)}
+        onDecodeError={(failedUrl) => {
+          setFailedImageUrls((current) => (
+            current.includes(failedUrl) ? current : [...current, failedUrl]
+          ));
+        }}
+      />
+      {download.showProgress && (
+        <div className="flex max-w-sm items-center gap-2 pt-1">
+          <div className="min-w-0 flex-1">
+            <MediaDownloadProgressBar download={download} />
+            <p className="truncate pt-0.5 text-xs text-muted-foreground">
+              {describeMediaDownloadStatus(download, t)}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("downloads.actions.cancel", { defaultValue: "Cancel download" })}
+            data-media-download-cancel="true"
+            disabled={!download.downloadId || download.isCancelling}
+            onClick={download.handleCancel}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+      <MediaDownloadErrorNotice download={download} />
+    </>
   );
 }

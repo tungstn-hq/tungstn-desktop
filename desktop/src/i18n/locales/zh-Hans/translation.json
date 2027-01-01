@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "取消下载",
       "downloading": "下载中",
+      "retryWait": "重试（{{seconds}}秒）",
+      "saveAs": "另存为…",
       "showInFolder": "在文件夹中显示"
     },
     "confirmOpen": "要在其他应用中打开此下载文件吗？",
     "errors": {
-      "missing": "在下载位置已找不到该文件。"
+      "diskFull": "可用磁盘空间不足，无法保存此文件。",
+      "forbidden": "你没有权限下载此文件。",
+      "integrityMismatch": "文件校验失败，下载内容可能已损坏。",
+      "invalidSource": "此文件链接无效。",
+      "missing": "在下载位置已找不到该文件。",
+      "network": "下载时发生网络错误，请重试。",
+      "notFound": "服务器上已找不到此文件。",
+      "publishFailed": "无法将已下载的文件保存到磁盘。",
+      "rateLimited": "请求过于频繁，请稍后重试。",
+      "rateLimitedWait": "请求过于频繁，请在 {{seconds}} 秒后重试。",
+      "sessionInvalidated": "会话已过期，请重新登录后再下载此文件。",
+      "sidecarRestarted": "后台服务已重启，下载已中断。",
+      "stalled": "下载超时，请检查网络连接后重试。",
+      "tooLarge": "此文件超出最大下载大小限制。",
+      "tooManyConcurrent": "同时进行的下载过多，请等待其中一项完成。",
+      "unsupportedEncryption": "不支持此加密文件格式。"
     },
+    "progressLabel": "下载进度",
     "status": {
+      "cancelled": "已取消下载",
+      "cancelling": "正在取消…",
+      "connecting": "正在连接…",
       "downloaded": "已下载",
       "downloading": "正在下载…",
-      "ready": "可下载"
+      "downloadingBytes": "正在下载（{{received}}）…",
+      "downloadingProgress": "{{received}} / {{total}}（{{percent}}%）",
+      "failed": "下载失败",
+      "queued": "排队中…",
+      "ready": "可下载",
+      "saving": "正在保存…",
+      "verifying": "正在校验…"
     },
     "toast": {
       "ready": "下载已完成"

@@ -285,17 +285,45 @@ export default interface Resources {
     },
     "downloads": {
       "actions": {
+        "cancel": "Cancel download",
         "downloading": "Downloading",
+        "retryWait": "Retry ({{seconds}}s)",
+        "saveAs": "Save as…",
         "showInFolder": "Show in folder"
       },
       "confirmOpen": "Open this download in another application?",
       "errors": {
-        "missing": "That file is no longer available at its downloaded location."
+        "diskFull": "Not enough free disk space to save this file.",
+        "forbidden": "You do not have permission to download this file.",
+        "integrityMismatch": "File verification failed. The download may be corrupted.",
+        "invalidSource": "This file link is invalid.",
+        "missing": "That file is no longer available at its downloaded location.",
+        "network": "Network error while downloading. Please try again.",
+        "notFound": "This file is no longer available on the server.",
+        "publishFailed": "Could not save the downloaded file to disk.",
+        "rateLimited": "Too many requests. Please try again shortly.",
+        "rateLimitedWait": "Too many requests. Try again in {{seconds}}s.",
+        "sessionInvalidated": "Your session expired. Sign in again to download this file.",
+        "sidecarRestarted": "Download was interrupted because the background service restarted.",
+        "stalled": "Download timed out. Check your connection and try again.",
+        "tooLarge": "This file exceeds the maximum download size.",
+        "tooManyConcurrent": "Too many downloads are already running. Wait for one to finish.",
+        "unsupportedEncryption": "This encrypted file format is not supported."
       },
+      "progressLabel": "Download progress",
       "status": {
+        "cancelled": "Download cancelled",
+        "cancelling": "Cancelling...",
+        "connecting": "Connecting...",
         "downloaded": "Downloaded",
         "downloading": "Downloading...",
-        "ready": "Ready to download"
+        "downloadingBytes": "Downloading ({{received}})...",
+        "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+        "failed": "Download failed",
+        "queued": "Queued...",
+        "ready": "Ready to download",
+        "saving": "Saving...",
+        "verifying": "Verifying..."
       },
       "toast": {
         "ready": "Download ready"

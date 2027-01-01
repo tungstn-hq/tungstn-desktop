@@ -7,19 +7,25 @@ import {
   cleanupMediaRendererTestRoot,
   createMediaRendererTestRoot,
   emitMediaDownloadFinished,
+  emitMediaDownloadProgress,
   flushPromises,
   installMediaRendererElectronApi,
-  loadDownloadIframeAndReadPostMessage,
+  mockCancelMediaDownload,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
+  mockListActiveMediaDownloads,
   mockOpenMediaDownload,
-  mockRegisterMediaDownloadIntent,
   mockShowMediaDownload,
+  mockStartMediaDownload,
   resetMediaRendererMocks,
   type MediaRendererTestRoot,
 } from "./media-message-test-harness";
 import { FileMessage } from "./media/file-message";
+import {
+  createMediaDownloadKey,
+  mediaDownloadIdentity,
+} from "./media/media-download-service";
 
 describe("FileMessage", () => {
   let testRoot: MediaRendererTestRoot;
@@ -39,7 +45,7 @@ describe("FileMessage", () => {
     cleanupMediaRendererElectronApi();
   });
 
-  it("renders plain file messages as download buttons", async () => {
+  it("renders plain file messages as streaming download buttons", async () => {
     await act(async () => {
       root.render(
         createElement(FileMessage, {
@@ -64,15 +70,16 @@ describe("FileMessage", () => {
       button?.click();
       await Promise.resolve();
     });
-
-    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example/archive");
-    expect(mockFetchMediaSource).not.toHaveBeenCalled();
     await flushPromises();
-    expect(mockRegisterMediaDownloadIntent).toHaveBeenCalledWith({
-      ticket: expect.any(String),
+
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
       filename: "archive.tar.gz",
-      mediaKey: expect.stringMatching(/^client-1~(sha256|fnv1a):/),
-    });
+      mediaKey: expect.stringMatching(/^client-1~sha256:[a-f0-9]{64}$/),
+      url: "mxc://example/archive",
+    }));
   });
 
   it("shows send-queue local files as uploading instead of downloadable", async () => {
@@ -101,10 +108,10 @@ describe("FileMessage", () => {
 
     expect(mockFetchMedia).not.toHaveBeenCalled();
     expect(mockFetchMediaSource).not.toHaveBeenCalled();
-    expect(mockRegisterMediaDownloadIntent).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).not.toHaveBeenCalled();
   });
 
-  it("posts tokenized sandbox downloads with conservative filenames", async () => {
+  it("sanitizes crafted filenames before starting streaming downloads", async () => {
     const craftedFilename = "\u202E../bad\u0001/name\\      .txt";
 
     await act(async () => {
@@ -128,17 +135,14 @@ describe("FileMessage", () => {
       button?.click();
       await Promise.resolve();
     });
-
     await flushPromises();
-    const { data } = await loadDownloadIframeAndReadPostMessage();
-    expect(data).toMatchObject({
-      auto: true,
-      download: "_bad_name_ .txt",
-      textContent: "_bad_name_ .txt",
-    });
+
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      filename: "_bad_name_ .txt",
+    }));
   });
 
-  it("downloads encrypted file messages only after clicking the file chip", async () => {
+  it("downloads encrypted file messages via streaming startMediaDownload without fetchMediaSource", async () => {
     const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-file" } });
 
     await act(async () => {
@@ -162,25 +166,19 @@ describe("FileMessage", () => {
       button?.click();
       await Promise.resolve();
     });
-
-    expect(mockFetchMediaSource).toHaveBeenCalledWith("client-1", sourceJson);
-    expect(mockFetchMedia).not.toHaveBeenCalled();
     await flushPromises();
-    expect(mockRegisterMediaDownloadIntent).toHaveBeenCalledWith({
-      ticket: expect.any(String),
+
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
       filename: "secret.tar.gz",
-      mediaKey: expect.stringMatching(/^client-1~(sha256|fnv1a):/),
-    });
+      mediaKey: expect.stringMatching(/^client-1~sha256:[a-f0-9]{64}$/),
+      sourceJson,
+    }));
   });
 
-  it("shows a subdued progress line while a file download is pending", async () => {
-    let resolveFetch: (value: { data: string; mimeType: string }) => void = () => {};
-    mockFetchMedia.mockImplementationOnce(() => (
-      new Promise<{ data: string; mimeType: string }>((resolve) => {
-        resolveFetch = resolve;
-      })
-    ));
-
+  it("renders real determinate progress, supports cancel, and updates on completion", async () => {
     await act(async () => {
       root.render(
         createElement(FileMessage, {
@@ -199,37 +197,147 @@ describe("FileMessage", () => {
       button?.click();
       await Promise.resolve();
     });
+    await flushPromises();
 
+    const startCall = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
     expect(button?.disabled).toBe(true);
-    await vi.waitFor(() => {
-      const progress = container.querySelector<HTMLElement>("[data-file-download-progress='true']");
-      expect(progress).not.toBeNull();
-      expect(progress?.getAttribute("aria-valuenow")).not.toBe("0");
-      expect(progress?.querySelector("span")?.getAttribute("style")).toContain("scaleX");
-    });
 
+    // Indeterminate while queued.
+    const initialProgress = container.querySelector<HTMLElement>("[data-file-download-progress='true']");
+    expect(initialProgress).not.toBeNull();
+    expect(initialProgress?.getAttribute("data-file-download-progress-indeterminate")).toBe("true");
+    expect(initialProgress?.getAttribute("aria-label")).toBe("Download progress");
+
+    // Determinate once downloading bytes arrive.
     await act(async () => {
-      resolveFetch({
-        data: window.btoa("file bytes"),
-        mimeType: "application/octet-stream",
+      emitMediaDownloadProgress({
+        bytesReceived: 2048,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: startCall.mediaKey,
+        phase: "downloading",
+        totalBytes: 4096,
       });
       await Promise.resolve();
     });
-    await loadDownloadIframeAndReadPostMessage();
-    const intent = mockRegisterMediaDownloadIntent.mock.calls[0]?.[0] as { mediaKey: string };
+
+    const progress = container.querySelector<HTMLElement>("[data-file-download-progress='true']");
+    expect(progress?.getAttribute("aria-valuenow")).toBe("50");
+    expect(progress?.querySelector("span")?.getAttribute("style")).toContain("scaleX(0.5)");
+
+    const cancelButton = container.querySelector<HTMLButtonElement>("[data-media-download-cancel='true']");
+    expect(cancelButton).not.toBeNull();
+    await act(async () => {
+      cancelButton?.click();
+      await Promise.resolve();
+    });
+    expect(mockCancelMediaDownload).toHaveBeenCalledWith({
+      clientId: "client-1",
+      downloadId: "11111111-1111-4111-8111-111111111111",
+    });
+
     await act(async () => {
       emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
         filename: "archive.tar.gz",
-        mediaKey: intent.mediaKey,
-        state: "completed",
+        mediaKey: startCall.mediaKey,
+        state: "cancelled",
       });
       await Promise.resolve();
     });
 
     expect(button?.disabled).toBe(false);
+    expect(container.textContent).toContain("Download cancelled");
   });
 
-  it("shows Open and Show in folder actions for downloaded allowlisted files", async () => {
+  it("shows localized error messages and retry on failure and supports Save As", async () => {
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "big-video.mp4",
+          url: "mxc://example/big-video",
+          size: 100_000_000,
+          previewMedia: true,
+        }),
+      );
+    });
+
+    const saveAsButton = container.querySelector<HTMLButtonElement>("[data-media-save-as='true']");
+    await vi.waitFor(() => expect(saveAsButton?.disabled).toBe(false));
+    await act(async () => {
+      saveAsButton?.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      saveAs: true,
+    }));
+    const startCall = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "disk_full",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "big-video.mp4",
+        mediaKey: startCall.mediaKey,
+        message: "Not enough free disk space.",
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("Not enough free disk space to save this file.");
+    const retryButton = container.querySelector<HTMLButtonElement>("[data-media-download-retry='true']");
+    expect(retryButton).not.toBeNull();
+    await act(async () => {
+      retryButton?.click();
+      await Promise.resolve();
+    });
+    expect(mockStartMediaDownload).toHaveBeenCalledTimes(2);
+  });
+
+  it("hydrates active downloads on mount via listActiveMediaDownloads", async () => {
+    const resolvedKey = await createMediaDownloadKey(
+      "client-1",
+      mediaDownloadIdentity({
+        filename: "reloaded.bin",
+        size: 1000,
+        url: "mxc://example/reloaded",
+      }),
+    );
+    mockListActiveMediaDownloads.mockResolvedValue([
+      {
+        bytesReceived: 750,
+        cancelling: false,
+        downloadId: "22222222-2222-4222-8222-222222222222",
+        filename: "reloaded.bin",
+        mediaKey: resolvedKey,
+        phase: "downloading",
+        totalBytes: 1000,
+      },
+    ]);
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "reloaded.bin",
+          url: "mxc://example/reloaded",
+          size: 1000,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      const progress = container.querySelector<HTMLElement>("[data-file-download-progress='true']");
+      expect(progress?.getAttribute("aria-valuenow")).toBe("75");
+    });
+  });
+
+  it("shows Open, Save as, and Show in folder actions for downloaded allowlisted files and retains status on transient open failure", async () => {
     mockGetMediaDownloadStatus.mockResolvedValue({
       downloaded: true,
       downloadedAt: Date.now(),
@@ -256,14 +364,22 @@ describe("FileMessage", () => {
       expect(container.querySelector("button")?.textContent).toContain("Open");
     });
 
-    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
-    expect(buttons).toHaveLength(2);
-    const [primary, showInFolder] = buttons;
-    expect(showInFolder?.getAttribute("aria-label")).toBe("Show in folder");
+    const primary = container.querySelector<HTMLButtonElement>("button");
+    const showInFolder = container.querySelector<HTMLButtonElement>("button[aria-label='Show in folder']");
+    const saveAs = container.querySelector<HTMLButtonElement>("[data-media-save-as='true']");
+    expect(showInFolder).not.toBeNull();
+    expect(saveAs).not.toBeNull();
+
+    // Transient OS open error must NOT clear stored downloaded status.
+    mockOpenMediaDownload.mockResolvedValueOnce({ ok: false, reason: "No application associated" });
     await act(async () => {
       primary?.click();
       await Promise.resolve();
     });
+    await flushPromises();
+    expect(container.textContent).toContain("Downloaded");
+    expect(container.textContent).toContain("Download failed.");
+
     await act(async () => {
       showInFolder?.click();
       await Promise.resolve();
@@ -277,7 +393,7 @@ describe("FileMessage", () => {
   it.each([
     { filename: "archive.tar.gz", mediaId: "archive", previewMedia: true },
     { filename: "notes.md", mediaId: "notes-md", previewMedia: false },
-  ])("shows a single Show in folder action for downloaded reveal-only $filename", async ({ filename, mediaId, previewMedia }) => {
+  ])("shows Show in folder as primary action (no duplicate folder button) for downloaded reveal-only $filename", async ({ filename, mediaId, previewMedia }) => {
     mockGetMediaDownloadStatus.mockResolvedValue({
       downloaded: true,
       downloadedAt: Date.now(),
@@ -304,11 +420,10 @@ describe("FileMessage", () => {
       expect(container.querySelector("button")?.textContent).toContain("Show in folder");
     });
 
-    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
-    expect(buttons).toHaveLength(1);
     expect(container.querySelector("button[aria-label='Show in folder']")).toBeNull();
+    const primary = container.querySelector<HTMLButtonElement>("button");
     await act(async () => {
-      buttons[0]?.click();
+      primary?.click();
       await Promise.resolve();
     });
 

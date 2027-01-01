@@ -7,6 +7,8 @@ import {
   cleanupMediaRendererElectronApi,
   cleanupMediaRendererTestRoot,
   createMediaRendererTestRoot,
+  emitMediaDownloadFinished,
+  emitMediaDownloadProgress,
   flushPromises,
   installMediaRendererElectronApi,
   installObjectUrlMock,
@@ -14,6 +16,7 @@ import {
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
   mockShowMediaDownload,
+  mockStartMediaDownload,
   resetMediaRendererMocks,
   restoreObjectUrlMock,
   type MediaRendererTestRoot,
@@ -196,5 +199,66 @@ describe("VideoMessage", () => {
     const mediaKey = mockGetMediaDownloadStatus.mock.calls[0]?.[0];
     expect(mockOpenMediaDownload).toHaveBeenCalledWith(mediaKey);
     expect(mockShowMediaDownload).toHaveBeenCalledWith(mediaKey);
+  });
+
+  it("shows streaming download progress and localized retryable errors on video messages", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "large.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/large-video",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const downloadBtn = await vi.waitFor(() => {
+      const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']");
+      expect(btn).not.toBeNull();
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+
+    await act(async () => {
+      downloadBtn.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
+    await act(async () => {
+      emitMediaDownloadProgress({
+        bytesReceived: 50_000_000,
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        mediaKey: req.mediaKey,
+        phase: "downloading",
+        totalBytes: 100_000_000,
+      });
+      await Promise.resolve();
+    });
+
+    expect(testRoot.container.querySelector("[data-file-download-progress='true']")?.getAttribute("aria-valuenow")).toBe("50");
+    expect(testRoot.container.querySelector("[data-media-download-cancel='true']")).not.toBeNull();
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        code: "integrity_mismatch",
+        downloadId: "11111111-1111-4111-8111-111111111111",
+        filename: "large.mp4",
+        mediaKey: req.mediaKey,
+        message: "Downloaded file failed integrity verification.",
+        state: "failed",
+      });
+      await Promise.resolve();
+    });
+
+    expect(testRoot.container.textContent).toContain("File verification failed. The download may be corrupted.");
+    expect(testRoot.container.querySelector("[data-media-download-retry='true']")).not.toBeNull();
   });
 });

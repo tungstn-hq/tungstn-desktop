@@ -227,6 +227,13 @@ function handleCoreEvent(payload: unknown): void {
     };
   } | null;
   if (
+    event?.domain === "MediaDownloadProgress"
+    || event?.domain === "MediaDownloadFinished"
+  ) {
+    mediaDownloads.handleSidecarEvent(event);
+    return;
+  }
+  if (
     event?.domain === "VoipScreenShareRuntimeChanged"
     && event.payload?.runtime == null
     && typeof event.payload?.session_id === "string"
@@ -390,6 +397,7 @@ const sidecarService = new SidecarService({
       existingPulsePropOverride: process.env.PULSE_PROP_OVERRIDE,
     }),
     TUNGSTN_DESKTOP_ACCOUNT_STORAGE: path.join(app.getPath("userData"), "account-storage"),
+    TUNGSTN_DOWNLOAD_STAGING_DIR: path.join(app.getPath("userData"), "download-staging"),
   }),
   getSidecarPath: sidecarRuntime.getSidecarPath,
   getWatchPath: sidecarRuntime.getWatchPath,
@@ -398,6 +406,7 @@ const sidecarService = new SidecarService({
   onStopping: () => {
     profileOwned = false;
     nativeGeneration++;
+    mediaDownloads.handleSidecarStopped();
     windowsScreenSharePicker?.cancelActive();
     windowsScreenSharePicker?.clearActiveShares();
     qrLoginService.shutdown();
@@ -459,7 +468,11 @@ const notificationFiles = new NotificationFileService({
 });
 const mediaDownloads = new MediaDownloadService({
   assertMayWrite: assertAccountWrite,
+  cancelSidecarDownload: (downloadId) => sidecarService.cancelMediaDownload(downloadId),
+  getDownloadsDir: () => app.getPath("downloads"),
   getMainWindow: () => windowService.getMainWindow(),
+  getStagingDir: () => path.join(app.getPath("userData"), "download-staging"),
+  invokeSidecar: (command, args) => sidecarService.invoke(command, args),
   isTrustedIpcSender,
   policy: appDocumentPolicy,
 });
@@ -539,6 +552,7 @@ const preparation = new QuitPreparation({
   },
   stopCore: async () => {
     signingInClosed = true;
+    mediaDownloads.cancelAllForShutdown();
     windowsScreenSharePicker?.cancelActive();
     qrLoginService.shutdown();
     oauthService.cancelPendingLogin();
@@ -816,7 +830,6 @@ app.whenReady().then(async () => {
   });
   registerAppMediaPermissions(session.defaultSession, () => windowService.getMainWindow(), appDocumentPolicy);
   displayMedia.registerDisplayMediaRequestHandler();
-  mediaDownloads.installTracking();
 
   await mediaDownloads.pruneAbandonedWrites();
   await videoPresentation.start();
@@ -873,6 +886,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("quit", () => {
+  mediaDownloads.cancelAllForShutdown();
   desktopUpdates.stop();
   trayService.destroy();
   systemThemeService.dispose();

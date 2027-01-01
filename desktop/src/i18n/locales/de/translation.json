@@ -283,17 +283,45 @@
   },
   "downloads": {
     "actions": {
+      "cancel": "Download abbrechen",
       "downloading": "Wird heruntergeladen",
+      "retryWait": "Erneut versuchen ({{seconds}}s)",
+      "saveAs": "Speichern unter…",
       "showInFolder": "Im Ordner anzeigen"
     },
     "confirmOpen": "Diesen Download in einer anderen Anwendung öffnen?",
     "errors": {
-      "missing": "Diese Datei ist am Download-Speicherort nicht mehr verfügbar."
+      "diskFull": "Nicht genügend freier Speicherplatz zum Speichern dieser Datei.",
+      "forbidden": "Sie haben keine Berechtigung, diese Datei herunterzuladen.",
+      "integrityMismatch": "Dateiüberprüfung fehlgeschlagen. Der Download ist möglicherweise beschädigt.",
+      "invalidSource": "Dieser Dateilink ist ungültig.",
+      "missing": "Diese Datei ist am Download-Speicherort nicht mehr verfügbar.",
+      "network": "Netzwerkfehler beim Herunterladen. Bitte versuchen Sie es erneut.",
+      "notFound": "Diese Datei ist auf dem Server nicht mehr verfügbar.",
+      "publishFailed": "Die heruntergeladene Datei konnte nicht gespeichert werden.",
+      "rateLimited": "Zu viele Anfragen. Bitte versuchen Sie es gleich erneut.",
+      "rateLimitedWait": "Zu viele Anfragen. Versuchen Sie es in {{seconds}}s erneut.",
+      "sessionInvalidated": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um diese Datei herunterzuladen.",
+      "sidecarRestarted": "Der Download wurde unterbrochen, weil der Hintergrunddienst neu gestartet wurde.",
+      "stalled": "Zeitüberschreitung beim Download. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+      "tooLarge": "Diese Datei überschreitet die maximale Downloadgröße.",
+      "tooManyConcurrent": "Es laufen bereits zu viele Downloads. Warten Sie, bis einer abgeschlossen ist.",
+      "unsupportedEncryption": "Dieses verschlüsselte Dateiformat wird nicht unterstützt."
     },
+    "progressLabel": "Download-Fortschritt",
     "status": {
+      "cancelled": "Download abgebrochen",
+      "cancelling": "Wird abgebrochen…",
+      "connecting": "Wird verbunden…",
       "downloaded": "Heruntergeladen",
       "downloading": "Wird heruntergeladen…",
-      "ready": "Bereit zum Herunterladen"
+      "downloadingBytes": "Wird heruntergeladen ({{received}})…",
+      "downloadingProgress": "{{received}} / {{total}} ({{percent}}%)",
+      "failed": "Download fehlgeschlagen",
+      "queued": "In Warteschlange…",
+      "ready": "Bereit zum Herunterladen",
+      "saving": "Wird gespeichert…",
+      "verifying": "Wird überprüft…"
     },
     "toast": {
       "ready": "Download bereit"

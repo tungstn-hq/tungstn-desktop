@@ -9,6 +9,9 @@ import type {
   CoreCommandApi,
   CoreCommandArgs,
   ElectronAPI,
+  MediaDownloadErrorCode,
+  MediaDownloadFinishedEvent,
+  MediaDownloadPhase,
   UploadPurpose,
 } from "./preload-api";
 import type { NativeVideoFrameMetadata } from "./native-video-presentation-metadata";
@@ -73,6 +76,45 @@ async function stageUploadFile(
     await ipcRenderer.invoke("upload-file-transfer", "discard", { grantId }).catch(() => {});
     throw error;
   }
+}
+
+const MEDIA_DOWNLOAD_PHASES = new Set<MediaDownloadPhase>([
+  "queued",
+  "connecting",
+  "downloading",
+  "verifying",
+  "saving",
+]);
+
+const MEDIA_DOWNLOAD_ERROR_CODES = new Set<MediaDownloadErrorCode>([
+  "invalid_source",
+  "not_found",
+  "forbidden",
+  "session_invalidated",
+  "rate_limited",
+  "too_large",
+  "stalled",
+  "network",
+  "integrity_mismatch",
+  "unsupported_encryption",
+  "disk_full",
+  "cancelled",
+  "too_many_concurrent_downloads",
+  "internal",
+  "sidecar_restarted",
+  "publish_failed",
+]);
+
+function isMediaDownloadPhase(value: unknown): value is MediaDownloadPhase {
+  return typeof value === "string" && MEDIA_DOWNLOAD_PHASES.has(value as MediaDownloadPhase);
+}
+
+function isMediaDownloadErrorCode(value: unknown): value is MediaDownloadErrorCode {
+  return typeof value === "string" && MEDIA_DOWNLOAD_ERROR_CODES.has(value as MediaDownloadErrorCode);
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 const NATIVE_VIDEO_FRAME_KIND = "tungstn-native-video-frame";
@@ -748,8 +790,16 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-thumbnail-register-encrypted-source", options);
   },
 
-  async registerMediaDownloadIntent(options) {
-    await ipcRenderer.invoke("media-download-register-intent", options);
+  startMediaDownload(options) {
+    return ipcRenderer.invoke("media-download-start", options);
+  },
+
+  cancelMediaDownload(options) {
+    return ipcRenderer.invoke("media-download-cancel", options);
+  },
+
+  listActiveMediaDownloads(options) {
+    return ipcRenderer.invoke("media-download-active-list", options);
   },
 
   getMediaDownloadStatus(mediaKey) {
@@ -772,23 +822,66 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-download-show", mediaKey);
   },
 
+  onMediaDownloadProgress(callback) {
+    const handler = (_event: unknown, payload: unknown) => {
+      if (typeof payload !== "object" || payload === null) return;
+      const record = payload as Record<string, unknown>;
+      if (
+        typeof record.downloadId !== "string"
+        || typeof record.mediaKey !== "string"
+        || !isMediaDownloadPhase(record.phase)
+        || !isNonNegativeFiniteNumber(record.bytesReceived)
+      ) {
+        return;
+      }
+      const rawTotal = record.totalBytes;
+      if (rawTotal !== null && rawTotal !== undefined && !isNonNegativeFiniteNumber(rawTotal)) {
+        return;
+      }
+      callback({
+        downloadId: record.downloadId,
+        mediaKey: record.mediaKey,
+        phase: record.phase,
+        bytesReceived: record.bytesReceived,
+        totalBytes: typeof rawTotal === "number" ? rawTotal : null,
+      });
+    };
+    ipcRenderer.on("media-download-progress", handler);
+    return () => ipcRenderer.removeListener("media-download-progress", handler);
+  },
+
   onMediaDownloadFinished(callback) {
     const handler = (_event: unknown, payload: unknown) => {
+      if (typeof payload !== "object" || payload === null) return;
+      const record = payload as Record<string, unknown>;
       if (
-        typeof payload === "object" &&
-        payload !== null &&
-        typeof (payload as { mediaKey?: unknown }).mediaKey === "string" &&
-        typeof (payload as { filename?: unknown }).filename === "string"
+        typeof record.mediaKey !== "string"
+        || typeof record.filename !== "string"
       ) {
-        const state = (payload as { state?: unknown }).state;
-        if (state === "completed" || state === "cancelled" || state === "interrupted") {
-          callback({
-            filename: (payload as { filename: string }).filename,
-            mediaKey: (payload as { mediaKey: string }).mediaKey,
-            state,
-          });
-        }
+        return;
       }
+      const state = record.state;
+      if (state !== "completed" && state !== "cancelled" && state !== "failed") {
+        return;
+      }
+      const event: MediaDownloadFinishedEvent = {
+        filename: record.filename,
+        mediaKey: record.mediaKey,
+        state,
+      };
+      if (typeof record.downloadId === "string") event.downloadId = record.downloadId;
+      if (isMediaDownloadErrorCode(record.code)) event.code = record.code;
+      if (typeof record.message === "string") event.message = record.message;
+      if (record.retryAfterMs === null || isNonNegativeFiniteNumber(record.retryAfterMs)) {
+        event.retryAfterMs = record.retryAfterMs;
+      }
+      if (record.localUrl === null || typeof record.localUrl === "string") {
+        event.localUrl = record.localUrl;
+      }
+      if (record.size === null || isNonNegativeFiniteNumber(record.size)) {
+        event.size = record.size;
+      }
+      callback(event);
     };
     ipcRenderer.on("media-download-finished", handler);
     return () => ipcRenderer.removeListener("media-download-finished", handler);

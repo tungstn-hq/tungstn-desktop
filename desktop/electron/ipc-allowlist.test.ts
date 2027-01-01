@@ -41,6 +41,10 @@ describe("IPC allowlists", () => {
     expect(assertKnownIpcInvokeChannel("clipboard-write-image")).toBe("clipboard-write-image");
     expect(isKnownIpcInvokeChannel("embed-session-clear")).toBe(true);
     expect(assertKnownIpcInvokeChannel("embed-session-clear")).toBe("embed-session-clear");
+    expect(isKnownIpcInvokeChannel("media-download-start")).toBe(true);
+    expect(isKnownIpcInvokeChannel("media-download-cancel")).toBe(true);
+    expect(isKnownIpcInvokeChannel("media-download-active-list")).toBe(true);
+    expect(isKnownIpcInvokeChannel("media-download-register-intent")).toBe(false);
     expect(assertKnownIpcInvokeChannel("list-bundled-licenses")).toBe("list-bundled-licenses");
     expect(assertKnownIpcInvokeChannel("read-bundled-license")).toBe("read-bundled-license");
     expect(assertKnownIpcInvokeChannel("read-soundboard-audio")).toBe("read-soundboard-audio");
@@ -67,6 +71,7 @@ describe("IPC allowlists", () => {
     expect(() => assertAllowedCoreCommandId("prepare_attachment_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("create_room_emoticon_file")).toThrow("Unknown core command");
     expect(() => assertAllowedCoreCommandId("create_account_emoticon_file")).toThrow("Unknown core command");
+    expect(() => assertAllowedCoreCommandId("start_media_download")).toThrow("Unknown core command");
   });
 
   it("accepts known IPC listen channels", () => {

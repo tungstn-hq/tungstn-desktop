@@ -93,10 +93,87 @@ export interface ApplicationAudioCaptureInfo {
   useDefaultDevice: boolean;
 }
 
+export type MediaDownloadPhase =
+  | "queued"
+  | "connecting"
+  | "downloading"
+  | "verifying"
+  | "saving";
+
+export type MediaDownloadErrorCode =
+  | "invalid_source"
+  | "not_found"
+  | "forbidden"
+  | "session_invalidated"
+  | "rate_limited"
+  | "too_large"
+  | "stalled"
+  | "network"
+  | "integrity_mismatch"
+  | "unsupported_encryption"
+  | "disk_full"
+  | "cancelled"
+  | "too_many_concurrent_downloads"
+  | "internal"
+  | "sidecar_restarted"
+  | "publish_failed";
+
+export interface MediaDownloadProgressEvent {
+  downloadId: string;
+  mediaKey: string;
+  phase: MediaDownloadPhase;
+  bytesReceived: number;
+  totalBytes: number | null;
+}
+
 export interface MediaDownloadFinishedEvent {
+  downloadId?: string;
   filename: string;
   mediaKey: string;
-  state: "completed" | "cancelled" | "interrupted";
+  state: "completed" | "cancelled" | "failed";
+  code?: MediaDownloadErrorCode;
+  message?: string;
+  retryAfterMs?: number | null;
+  localUrl?: string | null;
+  size?: number | null;
+}
+
+export interface MediaDownloadStartOptions {
+  clientId: string;
+  mediaKey: string;
+  filename: string;
+  sourceJson?: string | null;
+  url?: string | null;
+  saveAs?: boolean;
+  forceRedownload?: boolean;
+}
+
+export interface MediaDownloadStartResult {
+  downloadId?: string;
+  state: MediaDownloadPhase | "completed" | "cancelled" | "failed";
+  progress?: {
+    phase: MediaDownloadPhase;
+    bytesReceived: number;
+    totalBytes: number | null;
+  };
+  alreadyDownloaded?: boolean;
+  status?: MediaDownloadStatus;
+  code?: MediaDownloadErrorCode;
+  message?: string;
+}
+
+export interface MediaDownloadCancelResult {
+  ok: boolean;
+}
+
+export interface ActiveMediaDownloadInfo {
+  downloadId: string;
+  mediaKey: string;
+  filename: string;
+  phase: MediaDownloadPhase;
+  bytesReceived: number;
+  totalBytes: number | null;
+  cancelling: boolean;
 }
 
 export interface MediaDownloadStatus {
@@ -521,12 +598,14 @@ export interface ElectronAPI {
     clientId: string;
     sourceJson: string;
   }): Promise<{ token: string }>;
-  registerMediaDownloadIntent(options: {
-    ticket: string;
-    blobUrl?: string;
-    filename: string;
-    mediaKey: string;
-  }): Promise<void>;
+  startMediaDownload(options: MediaDownloadStartOptions): Promise<MediaDownloadStartResult>;
+  cancelMediaDownload(options: {
+    clientId: string;
+    downloadId: string;
+  }): Promise<MediaDownloadCancelResult>;
+  listActiveMediaDownloads(options: {
+    clientId: string;
+  }): Promise<ActiveMediaDownloadInfo[]>;
   getMediaDownloadStatus(mediaKey: string): Promise<MediaDownloadStatus>;
   openMediaDownload(mediaKey: string): Promise<MediaDownloadOpenResult>;
   readMediaDownload(mediaKey: string): Promise<MediaDownloadReadResult>;
@@ -534,6 +613,7 @@ export interface ElectronAPI {
     request: SoundboardAudioRequest,
   ): Promise<SoundboardAudioReadResult>;
   showMediaDownload(mediaKey: string): Promise<MediaDownloadOpenResult>;
+  onMediaDownloadProgress(callback: (event: MediaDownloadProgressEvent) => void): () => void;
   onMediaDownloadFinished(callback: (event: MediaDownloadFinishedEvent) => void): () => void;
   /** Write plain text to the native system clipboard. */
   writeClipboardText(text: string): Promise<void>;

@@ -56,6 +56,84 @@ export function fileStreamBody(
   return Readable.toWeb(stream) as BodyInit;
 }
 
+const FILE_HANDLE_STREAM_CHUNK_BYTES = 64 * 1024;
+
+export function fileHandleStreamBody(
+  handle: fs.promises.FileHandle,
+  totalSize: number,
+  range?: MediaByteRange,
+): BodyInit {
+  const start = range ? range.start : 0;
+  const end = range ? range.end : totalSize - 1;
+  if (totalSize <= 0 || end < start) {
+    void handle.close().catch(() => {});
+    return new Uint8Array(0);
+  }
+
+  let position = start;
+  const endExclusive = end + 1;
+  let cancelled = false;
+  let activeRead: Promise<unknown> | null = null;
+  let closePromise: Promise<void> | null = null;
+
+  const closeHandle = (): Promise<void> => {
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      if (activeRead) {
+        await activeRead.catch(() => {});
+      }
+      await handle.close().catch(() => {});
+    })();
+    return closePromise;
+  };
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (cancelled) {
+        await closeHandle();
+        return;
+      }
+      if (position >= endExclusive) {
+        await closeHandle();
+        if (!cancelled) controller.close();
+        return;
+      }
+
+      const toRead = Math.min(FILE_HANDLE_STREAM_CHUNK_BYTES, endExclusive - position);
+      const buffer = new Uint8Array(toRead);
+      const readOp = handle.read(buffer, 0, toRead, position);
+      activeRead = readOp;
+      try {
+        const { bytesRead } = await readOp;
+        activeRead = null;
+        if (cancelled) {
+          await closeHandle();
+          return;
+        }
+        if (bytesRead <= 0) {
+          await closeHandle();
+          controller.close();
+          return;
+        }
+        position += bytesRead;
+        controller.enqueue(bytesRead === toRead ? buffer : buffer.subarray(0, bytesRead));
+        if (position >= endExclusive) {
+          await closeHandle();
+          controller.close();
+        }
+      } catch (error) {
+        activeRead = null;
+        await closeHandle();
+        if (!cancelled) controller.error(error);
+      }
+    },
+    async cancel() {
+      cancelled = true;
+      await closeHandle();
+    },
+  }) as BodyInit;
+}
+
 function bufferBody(bytes: Buffer): BodyInit {
   return bytes.buffer.slice(
     bytes.byteOffset,

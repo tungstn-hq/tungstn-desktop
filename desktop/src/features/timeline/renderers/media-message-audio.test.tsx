@@ -15,8 +15,8 @@ import {
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
-  mockRegisterMediaDownloadIntent,
   mockShowMediaDownload,
+  mockStartMediaDownload,
   resetMediaRendererMocks,
   restoreMediaElementMocks,
   restoreObjectUrlMock,
@@ -186,25 +186,24 @@ describe("AudioMessage", () => {
       download?.click();
       await Promise.resolve();
     });
-
-    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example/audio");
     await flushPromises();
-    expect(mockRegisterMediaDownloadIntent).toHaveBeenCalledWith({
-      ticket: expect.any(String),
-      filename: "voice-note.mp3",
-      mediaKey: expect.stringMatching(/^client-1~(sha256|fnv1a):/),
-    });
 
-    const iframe = document.querySelector<HTMLIFrameElement>("[data-file-download-iframe='true']");
-    await act(async () => {
-      iframe?.dispatchEvent(new Event("load"));
-      await Promise.resolve();
-    });
-    const intent = mockRegisterMediaDownloadIntent.mock.calls[0]?.[0] as { mediaKey: string };
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockStartMediaDownload).toHaveBeenCalledWith(expect.objectContaining({
+      clientId: "client-1",
+      filename: "voice-note.mp3",
+      mediaKey: expect.stringMatching(/^client-1~sha256:[a-f0-9]{64}$/),
+      url: "mxc://example/audio",
+    }));
+
+    const req = mockStartMediaDownload.mock.calls[0]?.[0] as { mediaKey: string };
     await act(async () => {
       emitMediaDownloadFinished({
+        downloadId: "11111111-1111-4111-8111-111111111111",
         filename: "voice-note.mp3",
-        mediaKey: intent.mediaKey,
+        localUrl: "tungstn-media-download://local/voice-note",
+        mediaKey: req.mediaKey,
+        size: 2048,
         state: "completed",
       });
       await Promise.resolve();

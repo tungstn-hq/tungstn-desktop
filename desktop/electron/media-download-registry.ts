@@ -1,13 +1,21 @@
-import { downloadKeyClientId } from "./download-key";
-import { createHash, randomUUID } from "crypto";
-import { app, dialog, shell, type BrowserWindow, type DownloadItem } from "electron";
+import crypto, { randomUUID } from "crypto";
+import { app, dialog, shell, type BrowserWindow } from "electron";
 import fs from "fs";
 import path from "path";
+import { downloadKeyClientId } from "./download-key";
 import { MEDIA_DOWNLOAD_SCHEME } from "./media-download-constants";
-import { downloadFilenameExtension, revealDownloadOnly, sanitizeDownloadFilename } from "./download-filename";
+import {
+  downloadFilenameExtension,
+  revealDownloadOnly,
+  sanitizeDownloadFilename,
+} from "./download-filename";
 import { nativeI18n } from "./native-i18n";
 
-interface MediaDownloadRecord {
+export const MAX_VERIFIED_FINGERPRINTS = 512;
+export const MAX_READ_MEDIA_DOWNLOAD_BYTES = 32 * 1024 * 1024;
+const HASH_CHUNK_BYTES = 64 * 1024;
+
+export interface MediaDownloadRecord {
   clientId: string;
   downloadedAt: number;
   filename: string;
@@ -17,11 +25,30 @@ interface MediaDownloadRecord {
   size: number | null;
 }
 
-export interface MediaDownloadIntent {
-  filename: string;
+export interface VerifiedFingerprint {
+  path: string;
+  sha256: string;
+  size: bigint;
+  dev: bigint;
+  ino: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}
+
+export interface CompletedMediaDownloadInput {
+  clientId: string;
   mediaKey: string;
-  registeredAt: number;
+  filePath: string;
+  filename: string;
+  sha256: string;
+  size: number;
   generation: number;
+}
+
+export interface VerifiedOpenedMediaDownload {
+  handle: fs.promises.FileHandle;
+  record: MediaDownloadRecord;
+  stats: fs.BigIntStats;
 }
 
 export interface MediaDownloadStatus {
@@ -45,6 +72,8 @@ export interface MediaDownloadReadResult {
 }
 
 const mediaDownloadRegistry = new Map<string, MediaDownloadRecord>();
+const verifiedFingerprints = new Map<string, VerifiedFingerprint>();
+const inflightVerifications = new Map<string, Promise<VerifiedFingerprint | null>>();
 let mediaDownloadRegistryLoaded = false;
 let mediaDownloadRegistryLoadPromise: Promise<void> | null = null;
 let mediaDownloadRegistrySavePromise: Promise<void> = Promise.resolve();
@@ -53,7 +82,13 @@ export function isValidMediaDownloadKey(value: unknown): value is string {
   return downloadKeyClientId(value) !== null;
 }
 
-function isValidMediaDownloadSha256(value: unknown): value is string {
+export function isValidSha256MediaDownloadKey(value: unknown): value is string {
+  if (typeof value !== "string" || downloadKeyClientId(value) === null) return false;
+  const split = value.lastIndexOf("~");
+  return split >= 1 && /^sha256:[a-f0-9]{64}$/.test(value.slice(split + 1));
+}
+
+export function isValidMediaDownloadSha256(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
 }
 
@@ -65,13 +100,13 @@ function isMediaDownloadRecord(value: unknown): value is MediaDownloadRecord {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Partial<MediaDownloadRecord>;
   return (
-    isValidMediaDownloadKey(record.mediaKey) &&
-    record.clientId === downloadKeyClientId(record.mediaKey) &&
-    typeof record.path === "string" &&
-    typeof record.filename === "string" &&
-    isValidMediaDownloadSha256(record.sha256) &&
-    typeof record.downloadedAt === "number" &&
-    (record.size === null || typeof record.size === "number")
+    isValidMediaDownloadKey(record.mediaKey)
+    && record.clientId === downloadKeyClientId(record.mediaKey)
+    && typeof record.path === "string"
+    && typeof record.filename === "string"
+    && isValidMediaDownloadSha256(record.sha256)
+    && typeof record.downloadedAt === "number"
+    && (record.size === null || typeof record.size === "number")
   );
 }
 
@@ -83,6 +118,114 @@ function normalizeMediaDownloadRecord(
     filename: sanitizeDownloadFilename(path.basename(record.path)),
     sha256: record.sha256.toLowerCase(),
   };
+}
+
+function getCachedFingerprint(mediaKey: string): VerifiedFingerprint | null {
+  const cached = verifiedFingerprints.get(mediaKey);
+  if (!cached) return null;
+  verifiedFingerprints.delete(mediaKey);
+  verifiedFingerprints.set(mediaKey, cached);
+  return cached;
+}
+
+function setCachedFingerprint(mediaKey: string, fingerprint: VerifiedFingerprint): void {
+  if (fingerprint.ino === 0n) return;
+  verifiedFingerprints.delete(mediaKey);
+  if (verifiedFingerprints.size >= MAX_VERIFIED_FINGERPRINTS) {
+    const oldestKey = verifiedFingerprints.keys().next().value;
+    if (oldestKey !== undefined) {
+      verifiedFingerprints.delete(oldestKey);
+    }
+  }
+  verifiedFingerprints.set(mediaKey, fingerprint);
+}
+
+function matchesFingerprint(
+  fingerprint: VerifiedFingerprint,
+  record: MediaDownloadRecord,
+  stats: fs.BigIntStats,
+): boolean {
+  if (stats.ino === 0n || fingerprint.ino === 0n) return false;
+  return (
+    fingerprint.path === record.path
+    && fingerprint.sha256 === record.sha256.toLowerCase()
+    && fingerprint.size === stats.size
+    && fingerprint.dev === stats.dev
+    && fingerprint.ino === stats.ino
+    && fingerprint.mtimeNs === stats.mtimeNs
+    && fingerprint.ctimeNs === stats.ctimeNs
+  );
+}
+
+export function clearVerifiedMediaDownloadCache(): void {
+  verifiedFingerprints.clear();
+  inflightVerifications.clear();
+}
+
+export function getVerifiedFingerprintCacheSize(): number {
+  return verifiedFingerprints.size;
+}
+
+export async function openRegularFileReadOnly(
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<{ handle: fs.promises.FileHandle; stats: fs.BigIntStats }> {
+  const openFlags =
+    fs.constants.O_RDONLY
+    | (fs.constants.O_NOFOLLOW ?? 0)
+    | (fs.constants.O_NONBLOCK ?? 0);
+
+  if (platform === "win32") {
+    const lstats = await fs.promises.lstat(filePath, { bigint: true });
+    if (lstats.isSymbolicLink() || !lstats.isFile()) {
+      throw new Error("Path is not a regular file");
+    }
+    const handle = await fs.promises.open(filePath, openFlags);
+    try {
+      const stats = await handle.stat({ bigint: true });
+      if (
+        !stats.isFile()
+        || stats.dev !== lstats.dev
+        || stats.ino !== lstats.ino
+        || stats.size !== lstats.size
+      ) {
+        throw new Error("File identity changed during open");
+      }
+      return { handle, stats };
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
+  }
+
+  const handle = await fs.promises.open(filePath, openFlags);
+  try {
+    const stats = await handle.stat({ bigint: true });
+    if (!stats.isFile()) {
+      throw new Error("Path is not a regular file");
+    }
+    return { handle, stats };
+  } catch (error) {
+    await handle.close().catch(() => {});
+    throw error;
+  }
+}
+
+export async function hashFileHandleSha256(
+  handle: fs.promises.FileHandle,
+): Promise<{ sha256: string; bytesReadTotal: bigint }> {
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
+  let position = 0;
+  let bytesReadTotal = 0n;
+  for (;;) {
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    if (bytesRead <= 0) break;
+    hash.update(buffer.subarray(0, bytesRead));
+    position += bytesRead;
+    bytesReadTotal += BigInt(bytesRead);
+  }
+  return { sha256: hash.digest("hex"), bytesReadTotal };
 }
 
 async function loadMediaDownloadRegistry(): Promise<void> {
@@ -108,7 +251,9 @@ async function loadMediaDownloadRegistry(): Promise<void> {
         throw error;
       }
     })
-    .then(() => { mediaDownloadRegistryLoaded = true; })
+    .then(() => {
+      mediaDownloadRegistryLoaded = true;
+    })
     .finally(() => {
       mediaDownloadRegistryLoadPromise = null;
     });
@@ -120,10 +265,16 @@ async function loadMediaDownloadRegistry(): Promise<void> {
 export async function pruneAbandonedDownloadWrites(): Promise<void> {
   const directory = path.dirname(getMediaDownloadRegistryPath());
   let names: string[];
-  try { names = await fs.promises.readdir(directory); }
-  catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return; throw err; }
+  try {
+    names = await fs.promises.readdir(directory);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
   for (const name of names) {
-    if (/^media-downloads\.json\.[0-9a-f-]{36}$/.test(name)) await fs.promises.rm(path.join(directory, name), { force: true });
+    if (/^media-downloads\.json\.[0-9a-f-]{36}$/.test(name)) {
+      await fs.promises.rm(path.join(directory, name), { force: true });
+    }
   }
 }
 
@@ -140,114 +291,228 @@ function saveMediaDownloadRegistry(): Promise<void> {
       const temporary = filePath + "." + randomUUID();
       try {
         const file = await fs.promises.open(temporary, "wx", 0o600);
-        try { await file.writeFile(JSON.stringify(records)); await file.sync(); }
-        finally { await file.close(); }
+        try {
+          await file.writeFile(JSON.stringify(records));
+          await file.sync();
+        } finally {
+          await file.close();
+        }
         await fs.promises.rename(temporary, filePath);
         if (process.platform !== "win32") {
           const dir = await fs.promises.open(path.dirname(filePath), "r");
-          try { await dir.sync(); } finally { await dir.close(); }
+          try {
+            await dir.sync();
+          } finally {
+            await dir.close();
+          }
         }
-      } finally { await fs.promises.rm(temporary, { force: true }); }
+      } finally {
+        await fs.promises.rm(temporary, { force: true });
+      }
     });
   return mediaDownloadRegistrySavePromise;
 }
 
-function hashBufferSha256(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-function hashFileSha256(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = fs.createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
-  });
-}
-
 const generations = new Map<string, number>();
+
 export function downloadGeneration(clientId: string): number {
   return generations.get(clientId) ?? 0;
 }
+
 export async function clearAccountDownloads(clientId: string): Promise<void> {
   generations.set(clientId, downloadGeneration(clientId) + 1);
+  for (const key of verifiedFingerprints.keys()) {
+    if (downloadKeyClientId(key) === clientId) {
+      verifiedFingerprints.delete(key);
+    }
+  }
+  for (const key of inflightVerifications.keys()) {
+    if (downloadKeyClientId(key) === clientId) {
+      inflightVerifications.delete(key);
+    }
+  }
   await loadMediaDownloadRegistry();
-  for (const [key, record] of mediaDownloadRegistry) if (record.clientId === clientId) mediaDownloadRegistry.delete(key);
+  for (const [key, record] of mediaDownloadRegistry) {
+    if (record.clientId === clientId) {
+      mediaDownloadRegistry.delete(key);
+      verifiedFingerprints.delete(key);
+      inflightVerifications.delete(key);
+    }
+  }
   await saveMediaDownloadRegistry();
 }
 
 export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>): Promise<void> {
   await loadMediaDownloadRegistry();
+  const retiredClientIds = new Set<string>();
+  const hashClientId = (clientId: string) =>
+    crypto.createHash("sha256").update(clientId).digest("hex");
+
   for (const [key, record] of mediaDownloadRegistry) {
-    if (hashes.has(createHash("sha256").update(record.clientId).digest("hex"))) {
+    if (hashes.has(hashClientId(record.clientId))) {
       mediaDownloadRegistry.delete(key);
+      verifiedFingerprints.delete(key);
+      inflightVerifications.delete(key);
+      retiredClientIds.add(record.clientId);
     }
+  }
+  for (const key of verifiedFingerprints.keys()) {
+    const clientId = downloadKeyClientId(key);
+    if (clientId && hashes.has(hashClientId(clientId))) {
+      verifiedFingerprints.delete(key);
+      inflightVerifications.delete(key);
+      retiredClientIds.add(clientId);
+    }
+  }
+  for (const clientId of generations.keys()) {
+    if (hashes.has(hashClientId(clientId))) {
+      retiredClientIds.add(clientId);
+    }
+  }
+  for (const clientId of retiredClientIds) {
+    generations.set(clientId, downloadGeneration(clientId) + 1);
   }
   await saveMediaDownloadRegistry();
 }
 
 export function invalidateMediaDownloadRecord(mediaKey: string): void {
+  verifiedFingerprints.delete(mediaKey);
+  inflightVerifications.delete(mediaKey);
   if (!mediaDownloadRegistry.delete(mediaKey)) return;
   void saveMediaDownloadRegistry().catch(() => console.warn("[downloads] Registry cleanup failed"));
+}
+
+async function verifyOpenedHandle(
+  mediaKey: string,
+  record: MediaDownloadRecord,
+  handle: fs.promises.FileHandle,
+  stats: fs.BigIntStats,
+): Promise<VerifiedFingerprint | null> {
+  const expectedSha256 = record.sha256.toLowerCase();
+  const { sha256, bytesReadTotal } = await hashFileHandleSha256(handle);
+  if (bytesReadTotal !== stats.size || sha256 !== expectedSha256) {
+    return null;
+  }
+  const postStats = await handle.stat({ bigint: true });
+  if (
+    !postStats.isFile()
+    || postStats.size !== stats.size
+    || postStats.dev !== stats.dev
+    || postStats.ino !== stats.ino
+    || postStats.mtimeNs !== stats.mtimeNs
+    || postStats.ctimeNs !== stats.ctimeNs
+  ) {
+    return null;
+  }
+  const fingerprint: VerifiedFingerprint = {
+    path: record.path,
+    sha256,
+    size: postStats.size,
+    dev: postStats.dev,
+    ino: postStats.ino,
+    mtimeNs: postStats.mtimeNs,
+    ctimeNs: postStats.ctimeNs,
+  };
+  if (postStats.ino !== 0n && mediaDownloadRegistry.get(mediaKey) === record) {
+    setCachedFingerprint(mediaKey, fingerprint);
+  }
+  return fingerprint;
+}
+
+export async function openVerifiedMediaDownload(
+  mediaKey: string,
+  options?: { platform?: NodeJS.Platform },
+): Promise<VerifiedOpenedMediaDownload | null> {
+  await loadMediaDownloadRegistry();
+  const record = mediaDownloadRegistry.get(mediaKey);
+  if (!record) return null;
+
+  if (!isValidMediaDownloadSha256(record.sha256)) {
+    invalidateMediaDownloadRecord(mediaKey);
+    return null;
+  }
+
+  let opened: { handle: fs.promises.FileHandle; stats: fs.BigIntStats };
+  try {
+    opened = await openRegularFileReadOnly(record.path, options?.platform);
+  } catch {
+    invalidateMediaDownloadRecord(mediaKey);
+    return null;
+  }
+
+  const { handle, stats } = opened;
+  try {
+    if (
+      stats.size > BigInt(Number.MAX_SAFE_INTEGER)
+      || (record.size !== null && BigInt(record.size) !== stats.size)
+    ) {
+      throw new Error("Downloaded media size changed");
+    }
+
+    if (stats.ino !== 0n) {
+      const cached = getCachedFingerprint(mediaKey);
+      if (cached && matchesFingerprint(cached, record, stats)) {
+        if (mediaDownloadRegistry.get(mediaKey) !== record) {
+          await handle.close().catch(() => {});
+          return null;
+        }
+        return { handle, record, stats };
+      }
+
+      const inflight = inflightVerifications.get(mediaKey);
+      if (inflight) {
+        const resolved = await inflight;
+        if (resolved && matchesFingerprint(resolved, record, stats)) {
+          if (mediaDownloadRegistry.get(mediaKey) !== record) {
+            await handle.close().catch(() => {});
+            return null;
+          }
+          return { handle, record, stats };
+        }
+        if (mediaDownloadRegistry.get(mediaKey) !== record) {
+          await handle.close().catch(() => {});
+          return null;
+        }
+      }
+    }
+
+    const shouldTrackInflight = stats.ino !== 0n && !inflightVerifications.has(mediaKey);
+    const verifyPromise = verifyOpenedHandle(mediaKey, record, handle, stats).catch(() => null);
+    if (shouldTrackInflight) {
+      inflightVerifications.set(mediaKey, verifyPromise);
+    }
+
+    let verified: VerifiedFingerprint | null;
+    try {
+      verified = await verifyPromise;
+    } finally {
+      if (shouldTrackInflight && inflightVerifications.get(mediaKey) === verifyPromise) {
+        inflightVerifications.delete(mediaKey);
+      }
+    }
+
+    if (!verified) {
+      throw new Error("Downloaded media hash changed");
+    }
+    if (mediaDownloadRegistry.get(mediaKey) !== record) {
+      await handle.close().catch(() => {});
+      return null;
+    }
+    return { handle, record, stats };
+  } catch {
+    invalidateMediaDownloadRecord(mediaKey);
+    await handle.close().catch(() => {});
+    return null;
+  }
 }
 
 export async function getExistingMediaDownloadRecord(
   mediaKey: string,
 ): Promise<MediaDownloadRecord | null> {
-  await loadMediaDownloadRegistry();
-  const record = mediaDownloadRegistry.get(mediaKey);
-  if (!record) return null;
-
-  try {
-    if (!isValidMediaDownloadSha256(record.sha256)) {
-      throw new Error("Downloaded media hash is missing");
-    }
-    const stats = await fs.promises.stat(record.path);
-    if (!stats.isFile()) throw new Error("Downloaded path is not a file");
-    if (record.size != null && record.size !== stats.size) {
-      throw new Error("Downloaded media size changed");
-    }
-    const actualSha256 = await hashFileSha256(record.path);
-    if (actualSha256 !== record.sha256.toLowerCase()) {
-      throw new Error("Downloaded media hash changed");
-    }
-    return mediaDownloadRegistry.get(mediaKey) === record ? record : null;
-  } catch {
-    invalidateMediaDownloadRecord(mediaKey);
-    return null;
-  }
-}
-
-async function readExistingMediaDownload(
-  mediaKey: string,
-): Promise<{ bytes: Buffer; record: MediaDownloadRecord } | null> {
-  await loadMediaDownloadRegistry();
-  const record = mediaDownloadRegistry.get(mediaKey);
-  if (!record) return null;
-
-  try {
-    if (!isValidMediaDownloadSha256(record.sha256)) {
-      throw new Error("Downloaded media hash is missing");
-    }
-    const stats = await fs.promises.stat(record.path);
-    if (!stats.isFile()) throw new Error("Downloaded path is not a file");
-    if (record.size != null && record.size !== stats.size) {
-      throw new Error("Downloaded media size changed");
-    }
-
-    const bytes = await fs.promises.readFile(record.path);
-    if (record.size != null && record.size !== bytes.byteLength) {
-      throw new Error("Downloaded media size changed");
-    }
-    if (hashBufferSha256(bytes) !== record.sha256.toLowerCase()) {
-      throw new Error("Downloaded media hash changed");
-    }
-    return mediaDownloadRegistry.get(mediaKey) === record ? { bytes, record } : null;
-  } catch {
-    invalidateMediaDownloadRecord(mediaKey);
-    return null;
-  }
+  const verified = await openVerifiedMediaDownload(mediaKey);
+  if (!verified) return null;
+  await verified.handle.close().catch(() => {});
+  return verified.record;
 }
 
 export async function getMediaDownloadStatus(
@@ -272,8 +537,10 @@ export async function getMediaDownloadStatus(
   };
 }
 
-function mediaDownloadPreviewUrl(record: MediaDownloadRecord): string {
-  return `${MEDIA_DOWNLOAD_SCHEME}://local/${encodeURIComponent(record.mediaKey)}/${encodeURIComponent(record.filename)}`;
+export function mediaDownloadPreviewUrl(
+  record: Pick<MediaDownloadRecord, "mediaKey">,
+): string {
+  return `${MEDIA_DOWNLOAD_SCHEME}://local/${encodeURIComponent(record.mediaKey)}`;
 }
 
 export function mediaDownloadContentType(filename: string): string {
@@ -297,10 +564,15 @@ export function mediaDownloadContentType(filename: string): string {
       return "audio/mp4";
     case ".m4v":
       return "video/mp4";
+    case ".mov":
+      return "video/quicktime";
     case ".mp3":
       return "audio/mpeg";
     case ".mp4":
       return "video/mp4";
+    case ".mpeg":
+    case ".mpg":
+      return "video/mpeg";
     case ".oga":
     case ".ogg":
     case ".opus":
@@ -311,7 +583,7 @@ export function mediaDownloadContentType(filename: string): string {
       return "image/png";
     case ".svg":
     case ".svgz":
-      return "image/svg+xml";
+      return "application/octet-stream";
     case ".tif":
     case ".tiff":
       return "image/tiff";
@@ -328,31 +600,43 @@ export function mediaDownloadContentType(filename: string): string {
   }
 }
 
-export async function rememberCompletedMediaDownload(
-  intent: MediaDownloadIntent,
-  item: DownloadItem,
+export async function recordCompletedMediaDownload(
+  input: CompletedMediaDownloadInput,
 ): Promise<MediaDownloadRecord | null> {
-  const clientId = downloadKeyClientId(intent.mediaKey);
-  if (!clientId || intent.generation !== downloadGeneration(clientId)) return null;
-  const savePath = item.getSavePath();
-  if (!savePath) return null;
-
-  const stats = await fs.promises.stat(savePath);
-  if (!stats.isFile()) return null;
+  if (
+    !isValidMediaDownloadKey(input.mediaKey)
+    || downloadKeyClientId(input.mediaKey) !== input.clientId
+    || !isValidMediaDownloadSha256(input.sha256)
+    || !Number.isSafeInteger(input.size)
+    || input.size < 0
+  ) {
+    return null;
+  }
+  if (input.generation !== downloadGeneration(input.clientId)) return null;
 
   await loadMediaDownloadRegistry();
+  if (input.generation !== downloadGeneration(input.clientId)) return null;
+
   const record: MediaDownloadRecord = {
-    clientId,
+    clientId: input.clientId,
     downloadedAt: Date.now(),
-    filename: sanitizeDownloadFilename(path.basename(savePath) || intent.filename),
-    mediaKey: intent.mediaKey,
-    path: savePath,
-    sha256: await hashFileSha256(savePath),
-    size: stats.size,
+    filename: sanitizeDownloadFilename(path.basename(input.filePath) || input.filename),
+    mediaKey: input.mediaKey,
+    path: input.filePath,
+    sha256: input.sha256.toLowerCase(),
+    size: input.size,
   };
-  if (intent.generation !== downloadGeneration(clientId)) return null;
-  mediaDownloadRegistry.set(intent.mediaKey, record);
+
+  verifiedFingerprints.delete(input.mediaKey);
+  inflightVerifications.delete(input.mediaKey);
+  mediaDownloadRegistry.set(input.mediaKey, record);
   await saveMediaDownloadRegistry();
+  if (
+    input.generation !== downloadGeneration(input.clientId)
+    || mediaDownloadRegistry.get(input.mediaKey) !== record
+  ) {
+    return null;
+  }
   return record;
 }
 
@@ -360,9 +644,31 @@ export async function openMediaDownload(
   mediaKey: string,
   mode: "open" | "show",
   parent?: BrowserWindow | null,
+  assertMayWrite?: (owner: string) => void,
 ): Promise<MediaDownloadOpenResult> {
+  const clientId = downloadKeyClientId(mediaKey);
+  if (!clientId) return { ok: false, reason: "missing" };
+  if (assertMayWrite) {
+    try {
+      assertMayWrite(clientId);
+    } catch {
+      return { ok: false, reason: "missing" };
+    }
+  }
+
+  const generation = downloadGeneration(clientId);
   const record = await getExistingMediaDownloadRecord(mediaKey);
   if (!record) return { ok: false, reason: "missing" };
+  if (assertMayWrite) {
+    try {
+      assertMayWrite(clientId);
+    } catch {
+      return { ok: false, reason: "missing" };
+    }
+  }
+  if (downloadGeneration(clientId) !== generation) {
+    return { ok: false, reason: "missing" };
+  }
 
   const filename = sanitizeDownloadFilename(path.basename(record.path));
   if (mode === "show" || revealDownloadOnly(path.basename(record.path))) {
@@ -376,27 +682,113 @@ export async function openMediaDownload(
     type: "question",
     message: t("downloads.confirmOpen", { defaultValue: "Open this download in another application?" }),
     detail: `${filename}\n${downloadFilenameExtension(filename)}`,
-    buttons: [t("common.actions.cancel", { defaultValue: "Cancel" }), t("common.actions.open", { defaultValue: "Open" })],
+    buttons: [
+      t("common.actions.cancel", { defaultValue: "Cancel" }),
+      t("common.actions.open", { defaultValue: "Open" }),
+    ],
     cancelId: 0,
     defaultId: 0,
     noLink: true,
   });
   if (response !== 1) return { ok: false, reason: "cancelled" };
-  // A native dialog can stay open while the account signs out or the file changes.
-  if (await getExistingMediaDownloadRecord(mediaKey) !== record) return { ok: false, reason: "missing" };
+
+  // A native dialog can stay open while the account signs out, retires, or the file changes.
+  if (assertMayWrite) {
+    try {
+      assertMayWrite(clientId);
+    } catch {
+      return { ok: false, reason: "missing" };
+    }
+  }
+  if (downloadGeneration(clientId) !== generation) {
+    return { ok: false, reason: "missing" };
+  }
+  if (await getExistingMediaDownloadRecord(mediaKey) !== record) {
+    return { ok: false, reason: "missing" };
+  }
   const error = await shell.openPath(record.path);
   return error ? { ok: false, reason: error } : { ok: true };
 }
 
 export async function readMediaDownload(
   mediaKey: string,
+  options?: { platform?: NodeJS.Platform },
 ): Promise<MediaDownloadReadResult> {
-  const download = await readExistingMediaDownload(mediaKey);
-  if (!download) return { ok: false, reason: "missing" };
+  await loadMediaDownloadRegistry();
+  const record = mediaDownloadRegistry.get(mediaKey);
+  if (!record) return { ok: false, reason: "missing" };
 
-  return {
-    data: download.bytes.toString("base64"),
-    mimeType: mediaDownloadContentType(download.record.filename),
-    ok: true,
-  };
+  if (!isValidMediaDownloadSha256(record.sha256)) {
+    invalidateMediaDownloadRecord(mediaKey);
+    return { ok: false, reason: "missing" };
+  }
+
+  let opened: { handle: fs.promises.FileHandle; stats: fs.BigIntStats };
+  try {
+    opened = await openRegularFileReadOnly(record.path, options?.platform);
+  } catch {
+    invalidateMediaDownloadRecord(mediaKey);
+    return { ok: false, reason: "missing" };
+  }
+
+  const { handle, stats } = opened;
+  try {
+    if (
+      stats.size > BigInt(Number.MAX_SAFE_INTEGER)
+      || (record.size !== null && BigInt(record.size) !== stats.size)
+    ) {
+      invalidateMediaDownloadRecord(mediaKey);
+      return { ok: false, reason: "missing" };
+    }
+
+    if (stats.size > BigInt(MAX_READ_MEDIA_DOWNLOAD_BYTES)) {
+      return { ok: false, reason: "too_large" };
+    }
+
+    const byteSize = Number(stats.size);
+    const bytes = Buffer.alloc(byteSize);
+    let offset = 0;
+    while (offset < byteSize) {
+      const { bytesRead } = await handle.read(bytes, offset, byteSize - offset, offset);
+      if (bytesRead <= 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== byteSize) {
+      invalidateMediaDownloadRecord(mediaKey);
+      return { ok: false, reason: "missing" };
+    }
+
+    const actualSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    if (actualSha256 !== record.sha256.toLowerCase()) {
+      invalidateMediaDownloadRecord(mediaKey);
+      return { ok: false, reason: "missing" };
+    }
+
+    if (mediaDownloadRegistry.get(mediaKey) !== record) {
+      return { ok: false, reason: "missing" };
+    }
+
+    if (stats.ino !== 0n) {
+      setCachedFingerprint(mediaKey, {
+        path: record.path,
+        sha256: actualSha256,
+        size: stats.size,
+        dev: stats.dev,
+        ino: stats.ino,
+        mtimeNs: stats.mtimeNs,
+        ctimeNs: stats.ctimeNs,
+      });
+    }
+
+    return {
+      data: bytes.toString("base64"),
+      mimeType: mediaDownloadContentType(record.filename),
+      ok: true,
+    };
+  } catch {
+    invalidateMediaDownloadRecord(mediaKey);
+    return { ok: false, reason: "missing" };
+  } finally {
+    await handle.close().catch(() => {});
+  }
 }

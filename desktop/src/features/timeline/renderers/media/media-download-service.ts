@@ -1,16 +1,18 @@
-import { scopedDownloadKey, downloadKeyClientId } from "../../../../../electron/download-key";
+import { downloadKeyClientId, scopedDownloadKey } from "../../../../../electron/download-key";
 import * as mediaBridge from "@/core/bridge/media";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
-import {
-  onMediaDownloadFinished,
-  readMediaDownload,
-  registerMediaDownloadIntent,
-  sanitizeDownloadFilename,
-} from "@/core/platform/media-downloads";
+import { readMediaDownload } from "@/core/platform/media-downloads";
 import { normalizedMimeType } from "../../model/media-classification";
 
-const DOWNLOAD_FILENAME_MAX_LENGTH = 180;
-const DOWNLOAD_FILENAME_EXTENSION_MAX_LENGTH = 32;
+export class MediaDownloadReadError extends Error {
+  readonly reason: string;
+
+  constructor(reason: string, message?: string) {
+    super(message ?? reason);
+    this.name = "MediaDownloadReadError";
+    this.reason = reason;
+  }
+}
 
 function base64ToArrayBuffer(data: string): ArrayBuffer {
   const binary = window.atob(data);
@@ -20,29 +22,6 @@ function base64ToArrayBuffer(data: string): ArrayBuffer {
     bytes[i] = binary.charCodeAt(i);
   }
   return buffer;
-}
-
-export async function downloadMediaFile({
-  clientId,
-  filename,
-  mediaKey,
-  sourceJson,
-  url,
-}: {
-  clientId?: string | null;
-  filename: string;
-  mediaKey: string;
-  sourceJson?: string | null;
-  url: string;
-}): Promise<void> {
-  const safeName = truncateDownloadFilename(trimDownloadFilenameEdges(sanitizeDownloadFilename(filename))) || "attachment";
-  const intent = { filename: safeName, mediaKey, ticket: createDownloadIframeToken() };
-  await registerMediaDownloadIntent(intent);
-  const response = await fetchMediaBytes({ clientId, sourceJson, url });
-  const blob = new Blob([response.bytes], {
-    type: response.mimeType,
-  });
-  await downloadBlobInSandbox(blob, intent);
 }
 
 export async function fetchMediaBytes({
@@ -72,7 +51,10 @@ async function readMediaDownloadBytes(
 ): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
   const response = await readMediaDownload(mediaKey);
   if (!response.ok || typeof response.data !== "string") {
-    throw new Error(response.reason || "Media download preview failed");
+    throw new MediaDownloadReadError(
+      response.reason || "missing",
+      response.reason || "Media download preview failed",
+    );
   }
   return {
     bytes: base64ToArrayBuffer(response.data),
@@ -96,7 +78,10 @@ export async function fetchPlayableMediaBytes({
   if (clientId && localMediaKey && localUrl && downloadKeyClientId(localMediaKey) === clientId) {
     try {
       return await readMediaDownloadBytes(localMediaKey);
-    } catch {
+    } catch (error) {
+      if (error instanceof MediaDownloadReadError && error.reason === "too_large") {
+        throw error;
+      }
       // Keep playback available if a stale preload or missing local file makes
       // the saved-download fast path unavailable.
     }
@@ -122,17 +107,10 @@ export function emptyDownloadedMediaStatus(): DownloadedMediaStatus {
   };
 }
 
-function fallbackHash(value: string): string {
-  let hash = 2_166_136_261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  return `fnv1a:${(hash >>> 0).toString(16).padStart(8, "0")}`;
-}
-
 export async function createMediaDownloadKey(clientId: string, input: string): Promise<string> {
-  if (!globalThis.crypto?.subtle) return scopedDownloadKey(clientId, fallbackHash(input));
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("Secure hashing is unavailable for media downloads");
+  }
 
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
@@ -159,146 +137,6 @@ export function mediaDownloadIdentity({
     filename,
     size,
     source: sourceJson ? { encrypted: sourceJson } : { url },
-  });
-}
-
-export function waitForMediaDownloadFinished(
-  mediaKey: string,
-  timeoutMs = 120_000,
-): {
-  cancel: () => void;
-  promise: Promise<{ filename: string; mediaKey: string; state: "completed" | "cancelled" | "interrupted" }>;
-} {
-  let unsubscribe: (() => void) | null = null;
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  let settled = false;
-
-  const cleanup = () => {
-    if (timeout) window.clearTimeout(timeout);
-    timeout = null;
-    unsubscribe?.();
-    unsubscribe = null;
-  };
-
-  const promise = new Promise<{ filename: string; mediaKey: string; state: "completed" | "cancelled" | "interrupted" }>(
-    (resolve, reject) => {
-      unsubscribe = onMediaDownloadFinished((event) => {
-        if (event.mediaKey !== mediaKey || settled) return;
-        settled = true;
-        cleanup();
-        resolve(event);
-      });
-      timeout = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(new Error("Download did not finish"));
-      }, timeoutMs);
-    },
-  );
-
-  return {
-    cancel: () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-    },
-    promise,
-  };
-}
-
-let downloadIframe: HTMLIFrameElement | null = null;
-let downloadIframeLoaded: Promise<void> | null = null;
-let downloadIframeToken: string | null = null;
-
-function getUsercontentUrl(): string {
-  return new URL("usercontent/index.html", window.location.href).toString();
-}
-
-function createDownloadIframeToken(): string {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-
-  if (globalThis.crypto?.getRandomValues) {
-    const bytes = new Uint8Array(32);
-    globalThis.crypto.getRandomValues(bytes);
-    return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-
-  throw new Error("Download sandbox token generator is unavailable");
-}
-
-function trimDownloadFilenameEdges(value: string): string {
-  return value.replace(/^[\s.]+|[\s.]+$/g, "");
-}
-
-function truncateDownloadFilename(value: string): string {
-  if (value.length <= DOWNLOAD_FILENAME_MAX_LENGTH) return value;
-
-  const extensionStart = value.lastIndexOf(".");
-  if (extensionStart > 0) {
-    const extension = value.slice(extensionStart);
-    if (
-      extension.length <= DOWNLOAD_FILENAME_EXTENSION_MAX_LENGTH
-      && extension.length < DOWNLOAD_FILENAME_MAX_LENGTH
-    ) {
-      return `${value.slice(0, DOWNLOAD_FILENAME_MAX_LENGTH - extension.length)}${extension}`;
-    }
-  }
-
-  return value.slice(0, DOWNLOAD_FILENAME_MAX_LENGTH);
-}
-
-function getDownloadIframe(): HTMLIFrameElement {
-  if (downloadIframe?.isConnected) return downloadIframe;
-
-  const token = createDownloadIframeToken();
-  const iframe = document.createElement("iframe");
-  iframe.hidden = true;
-  iframe.tabIndex = -1;
-  iframe.setAttribute("aria-hidden", "true");
-  iframe.setAttribute("sandbox", "allow-scripts allow-downloads");
-  iframe.setAttribute("data-file-download-iframe", "true");
-  downloadIframeLoaded = new Promise((resolve) => {
-    iframe.addEventListener("load", () => resolve(), { once: true });
-  });
-  iframe.src = `${getUsercontentUrl()}#${encodeURIComponent(token)}`;
-  document.body.appendChild(iframe);
-  downloadIframe = iframe;
-  downloadIframeToken = token;
-  return iframe;
-}
-
-async function downloadBlobInSandbox(blob: Blob, intent: { filename: string; mediaKey: string; ticket: string }): Promise<void> {
-  const iframe = getDownloadIframe();
-  await downloadIframeLoaded;
-  if (!iframe.contentWindow || !downloadIframeToken) {
-    throw new Error("Download sandbox is unavailable");
-  }
-  // The opaque sandbox owns the blob URL. Bind that exact Chromium download
-  // to its account before clicking, including for simultaneous downloads.
-  const { port1, port2 } = new MessageChannel();
-  const frame = iframe.contentWindow;
-  await new Promise<void>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      port1.close();
-      reject(new Error("Download sandbox timed out"));
-    }, 30_000);
-    port1.onmessage = async ({ data }) => {
-      try {
-        if (typeof data !== "string") throw new Error("Invalid sandbox download URL");
-        await registerMediaDownloadIntent({ ...intent, blobUrl: data });
-        port1.postMessage("download");
-        resolve();
-      } catch (error) { reject(error); }
-      finally { window.clearTimeout(timeout); port1.close(); }
-    };
-    frame.postMessage({
-      token: downloadIframeToken,
-      auto: true,
-      blob,
-      download: intent.filename,
-      textContent: intent.filename,
-    }, "*", [port2]);
   });
 }
 
