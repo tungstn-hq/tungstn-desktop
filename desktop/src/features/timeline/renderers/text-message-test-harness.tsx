@@ -13,6 +13,7 @@ export const mockLoadRemoteAnimatedImage = vi.fn();
 export const mockGetMediaDownloadStatus = vi.fn();
 export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
+export const mockCopyMediaDownloadImage = vi.fn();
 export const mockStartMediaDownload = vi.fn();
 export const mockCancelMediaDownload = vi.fn();
 export const mockListActiveMediaDownloads = vi.fn();
@@ -94,6 +95,8 @@ export function resetTextMessageRendererMocks(): void {
   mockOpenMediaDownload.mockResolvedValue({ ok: true });
   mockReadMediaDownload.mockReset();
   mockReadMediaDownload.mockResolvedValue({ ok: false, reason: "missing" });
+  mockCopyMediaDownloadImage.mockReset();
+  mockCopyMediaDownloadImage.mockResolvedValue(undefined);
   mockStartMediaDownload.mockReset();
   mockStartMediaDownload.mockResolvedValue({
     downloadId: "11111111-1111-4111-8111-111111111111",
@@ -119,6 +122,7 @@ export function installTextMessageElectronApi(): void {
     value: {
       cancelMediaDownload: mockCancelMediaDownload,
       clearEmbedSession: mockClearEmbedSession,
+      copyMediaDownloadImage: mockCopyMediaDownloadImage,
       getMediaDownloadStatus: mockGetMediaDownloadStatus,
       listActiveMediaDownloads: mockListActiveMediaDownloads,
       loadRemoteAnimatedImage: mockLoadRemoteAnimatedImage,

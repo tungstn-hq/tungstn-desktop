@@ -10,6 +10,7 @@ import {
 } from "electron";
 import fs from "fs";
 import path from "path";
+import { writeSanitizedClipboardImage } from "./clipboard-image";
 import { downloadKeyClientId } from "./download-key";
 import {
   downloadFilenameExtension,
@@ -21,6 +22,7 @@ import {
   clearAccountDownloads,
   downloadGeneration,
   getMediaDownloadStatus,
+  invalidateMediaDownloadRecord,
   isValidMediaDownloadKey,
   isValidMediaDownloadSha256,
   isValidSha256MediaDownloadKey,
@@ -39,6 +41,11 @@ import {
   parseMediaRangeHeader,
 } from "./media-protocol-utils";
 import { isMxcUrl } from "./mxc-uri";
+import {
+  MAX_CLIPBOARD_IMAGE_BYTES,
+  REMOTE_IMAGE_ERROR_MESSAGES,
+  RemoteImageError,
+} from "./remote-image-contract";
 import type {
   ActiveMediaDownloadInfo,
   MediaDownloadErrorCode,
@@ -544,6 +551,14 @@ export class MediaDownloadService {
         });
       },
     );
+
+    handle(
+      "media-download-copy-image",
+      async (event, rawRequest: unknown): Promise<void> => {
+        assertTrusted(event);
+        return this.handleCopyImageRequest(rawRequest);
+      },
+    );
   }
 
   registerProtocol(): void {
@@ -930,6 +945,78 @@ export class MediaDownloadService {
       this.cancelSidecarDownload?.(downloadId);
     }
     return { ok: true };
+  }
+
+  private async handleCopyImageRequest(rawRequest: unknown): Promise<void> {
+    if (typeof rawRequest !== "object" || rawRequest === null || Array.isArray(rawRequest)) {
+      throw new Error("Invalid media download copy request");
+    }
+    const req = rawRequest as Record<string, unknown>;
+    const clientId = req.clientId;
+    if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
+      throw new Error("Invalid client id");
+    }
+    const mediaKey = req.mediaKey;
+    if (!isValidMediaDownloadKey(mediaKey)) {
+      throw new Error("Invalid media download key");
+    }
+    if (downloadKeyClientId(mediaKey) !== clientId) {
+      throw new Error("Media download key does not match account");
+    }
+    this.assertMayWrite?.(clientId);
+
+    const generation = downloadGeneration(clientId);
+    const verified = await openVerifiedMediaDownload(mediaKey, {
+      platform: this.platform,
+    });
+    if (!verified) {
+      throw new Error("[missing] Media download not found");
+    }
+
+    const { handle, stats } = verified;
+    let bytes: Buffer;
+    try {
+      if (stats.size <= 0n || stats.size > BigInt(MAX_CLIPBOARD_IMAGE_BYTES)) {
+        throw new RemoteImageError(
+          "input_too_large",
+          `[input_too_large] ${REMOTE_IMAGE_ERROR_MESSAGES.input_too_large}`,
+        );
+      }
+      const byteSize = Number(stats.size);
+      const buffer = Buffer.alloc(byteSize);
+      let offset = 0;
+      while (offset < byteSize) {
+        const { bytesRead } = await handle.read(buffer, offset, byteSize - offset, offset);
+        if (bytesRead <= 0) break;
+        offset += bytesRead;
+      }
+      if (offset !== byteSize) {
+        invalidateMediaDownloadRecord(mediaKey);
+        throw new Error("[missing] Media download not found");
+      }
+      const postStats = await handle.stat({ bigint: true });
+      if (
+        !postStats.isFile()
+        || postStats.size !== stats.size
+        || postStats.dev !== stats.dev
+        || postStats.ino !== stats.ino
+        || postStats.mtimeNs !== stats.mtimeNs
+        || postStats.ctimeNs !== stats.ctimeNs
+      ) {
+        invalidateMediaDownloadRecord(mediaKey);
+        throw new Error("[missing] Media download not found");
+      }
+      bytes = buffer;
+    } finally {
+      await handle.close().catch(() => {});
+    }
+
+    if (downloadGeneration(clientId) !== generation) {
+      throw new Error("[missing] Media download not found");
+    }
+    this.assertMayWrite?.(clientId);
+
+    await writeSanitizedClipboardImage(bytes);
   }
 
   private handleActiveListRequest(rawRequest: unknown): ActiveMediaDownloadInfo[] {

@@ -2,16 +2,24 @@
 import { expectAccountMediaUrl } from "./media-message-test-harness";
 import { createElement } from "react";
 import { act } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ClipboardImageError,
+  isClipboardImageError,
+  MAX_CLIPBOARD_IMAGE_BYTES,
+} from "@/core/platform/clipboard-image-error";
 import {
   cleanupImageMessageTestEnvironment,
   emitMediaDownloadFinished,
   flushPromises,
+  mockCopyMediaDownloadImage,
   mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
   mockReadMediaDownload,
+  mockRegisterEncryptedThumbnailSource,
   mockShowMediaDownload,
   mockStartMediaDownload,
   mockWriteClipboardImage,
@@ -24,8 +32,10 @@ import {
 import { ImageMessage } from "./media/image-message";
 import {
   fetchPlayableMediaBytes,
+  maxBase64LengthForBytes,
   MediaDownloadReadError,
 } from "./media/media-download-service";
+import { decodeDataImageUrl } from "./media/use-image-clipboard-copy";
 
 describe("ImageMessage downloads and previews", () => {
   let environment: ImageMessageTestEnvironment;
@@ -504,18 +514,13 @@ describe("ImageMessage downloads and previews", () => {
     expect(new TextDecoder().decode(copiedBytes)).toBe(decryptedOriginal);
   });
 
-  it("reuses a saved local download when copying an already-downloaded original image", async () => {
+  it("copies already-downloaded images directly via main-process media-download-copy-image without readMediaDownload or fetchMedia", async () => {
     mockGetMediaDownloadStatus.mockResolvedValue({
       downloaded: true,
       downloadedAt: Date.now(),
       filename: "photo.png",
       localUrl: "tungstn-media-download://local/photo",
       size: 4096,
-    });
-    mockReadMediaDownload.mockResolvedValue({
-      ok: true,
-      data: window.btoa("saved-original-disk-bytes"),
-      mimeType: "image/png",
     });
 
     await act(async () => {
@@ -544,11 +549,360 @@ describe("ImageMessage downloads and previews", () => {
     });
     await flushPromises();
 
-    expect(mockReadMediaDownload).toHaveBeenCalledOnce();
+    const expectedMediaKey = mockGetMediaDownloadStatus.mock.calls[0]?.[0] as string;
+    expect(mockCopyMediaDownloadImage).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey: expectedMediaKey,
+    });
+    expect(mockReadMediaDownload).not.toHaveBeenCalled();
     expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    expect(mockWriteClipboardImage).not.toHaveBeenCalled();
+  });
+
+  it("falls back to non-downloaded copy only when copyMediaDownloadImage reports [missing]", async () => {
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "photo.png",
+      localUrl: "tungstn-media-download://local/photo",
+      size: 4096,
+    });
+    mockCopyMediaDownloadImage.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-image': Error: [missing] Media download not found"),
+    );
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("fallback-network-bytes"),
+      mimeType: "image/png",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url: "mxc://example/full-image",
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+        .toBe("tungstn-media-download://local/photo");
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadImage).toHaveBeenCalledOnce();
+    expect(mockReadMediaDownload).not.toHaveBeenCalled();
+    expect(mockFetchMedia).toHaveBeenCalledExactlyOnceWith("client-1", "mxc://example/full-image");
     expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
     const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
-    expect(new TextDecoder().decode(copiedBytes)).toBe("saved-original-disk-bytes");
+    expect(new TextDecoder().decode(copiedBytes)).toBe("fallback-network-bytes");
+  });
+
+  it.each([
+    [
+      "clipboard_png_too_large",
+      "Image is too large to copy to the clipboard as PNG. Download it instead.",
+    ],
+    [
+      "input_too_large",
+      "Image is too large to copy to the clipboard. Download it instead.",
+    ],
+    [
+      "unsupported_image",
+      "This image format or size cannot be copied to the clipboard.",
+    ],
+    [
+      "unsupported_format",
+      "This image format or size cannot be copied to the clipboard.",
+    ],
+    [
+      "decode_failed",
+      "Could not decode this image for the clipboard.",
+    ],
+    [
+      "worker_failed",
+      "Could not copy to clipboard. Please try again.",
+    ],
+  ] as const)(
+    "never falls back on [%s] from copyMediaDownloadImage and surfaces the dedicated error toast",
+    async (errorCode, expectedToast) => {
+      mockGetMediaDownloadStatus.mockResolvedValue({
+        downloaded: true,
+        downloadedAt: Date.now(),
+        filename: "photo.jpg",
+        localUrl: "tungstn-media-download://local/photo",
+        size: 4096,
+      });
+      mockCopyMediaDownloadImage.mockRejectedValueOnce(
+        new Error(`Error invoking remote method 'media-download-copy-image': RemoteImageError: [${errorCode}] failed`),
+      );
+      const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+      await act(async () => {
+        root.render(
+          createElement(ImageMessage, {
+            clientId: "client-1",
+            body: "photo.jpg",
+            autoplayGifs: false,
+            url: "mxc://example/full-image",
+            mimeType: "image/jpeg",
+            width: 320,
+            height: 240,
+            previewMedia: true,
+          }),
+        );
+      });
+
+      await vi.waitFor(() => {
+        expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+          .toBe("tungstn-media-download://local/photo");
+      });
+
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+      });
+      await flushPromises();
+
+      expect(mockCopyMediaDownloadImage).toHaveBeenCalledOnce();
+      expect(mockReadMediaDownload).not.toHaveBeenCalled();
+      expect(mockFetchMedia).not.toHaveBeenCalled();
+      expect(mockFetchMediaSource).not.toHaveBeenCalled();
+      expect(mockWriteClipboardImage).not.toHaveBeenCalled();
+      expect(toastErrorSpy).toHaveBeenCalledWith(expectedToast);
+    },
+  );
+
+  it("surfaces the dedicated clipboard_png_too_large toast when writeClipboardImage rejects on non-downloaded images", async () => {
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("dense-jpeg-bytes"),
+      mimeType: "image/jpeg",
+    });
+    mockWriteClipboardImage.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'clipboard-write-image': RemoteImageError: [clipboard_png_too_large] Clipboard image exceeds byte limit when encoded as PNG",
+      ),
+    );
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "dense.jpg",
+          autoplayGifs: false,
+          url: "mxc://example/dense-jpeg",
+          mimeType: "image/jpeg",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+
+    expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      "Image is too large to copy to the clipboard as PNG. Download it instead.",
+    );
+  });
+
+  it("reuses the already-loaded encrypted Blob on copy without re-fetching fetch_media_source", async () => {
+    mockRegisterEncryptedThumbnailSource.mockRejectedValueOnce(new Error("no thumbnail cache"));
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-inline" } });
+    const decryptedOriginal = "already-loaded-encrypted-png-bytes";
+    mockFetchMediaSource.mockResolvedValue({
+      data: window.btoa(decryptedOriginal),
+      mimeType: "image/png",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "secret.png",
+          autoplayGifs: false,
+          url: "",
+          sourceJson,
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+
+    await vi.waitFor(async () => {
+      await act(async () => { await Promise.resolve(); });
+      expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+        .toBe("blob:encrypted-image");
+    });
+    expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+
+    // Must reuse the already-allocated Blob rather than triggering a second fetch_media_source IPC!
+    expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+    expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
+    const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
+    expect(new TextDecoder().decode(copiedBytes)).toBe(decryptedOriginal);
+  });
+
+  it("reuses the viewer-loaded encrypted Blob when copying from the fullscreen preview dialog", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-viewer" } });
+    const decryptedOriginal = "viewer-loaded-encrypted-bytes";
+    mockFetchMediaSource.mockResolvedValue({
+      data: window.btoa(decryptedOriginal),
+      mimeType: "image/png",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "viewer.png",
+          autoplayGifs: false,
+          url: "",
+          sourceJson,
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    // Initially uses cached encrypted thumbnail without fetching full original.
+    await vi.waitFor(() => {
+      expect(requireRenderedImage(container).src.startsWith("tungstn-media-cache://thumbnail?")).toBe(true);
+    });
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+
+    // Open fullscreen viewer -> triggers single fetchMediaSource and creates Blob.
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View image"]');
+    expect(viewButton).not.toBeNull();
+    await act(async () => {
+      viewButton!.click();
+    });
+    await vi.waitFor(async () => {
+      await act(async () => { await Promise.resolve(); });
+      expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+      expect(document.querySelector<HTMLButtonElement>("[data-image-preview-copy-action='true']")).not.toBeNull();
+    });
+    await flushPromises();
+
+    // Clicking Copy in the preview dialog must reuse the already-loaded Blob with 0 extra fetches.
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("[data-image-preview-copy-action='true']")!.click();
+    });
+    await flushPromises();
+
+    expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+    expect(mockWriteClipboardImage).toHaveBeenCalledOnce();
+    const copiedBytes = mockWriteClipboardImage.mock.calls[0]?.[0] as Uint8Array;
+    expect(new TextDecoder().decode(copiedBytes)).toBe(decryptedOriginal);
+  });
+
+  it("rejects an oversized loaded encrypted Blob before calling blob.arrayBuffer()", async () => {
+    mockRegisterEncryptedThumbnailSource.mockRejectedValueOnce(new Error("no thumbnail cache"));
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/oversized-blob" } });
+    mockFetchMediaSource.mockResolvedValue({
+      data: window.btoa("small-placeholder"),
+      mimeType: "image/png",
+    });
+
+    const sizeSpy = vi.spyOn(Blob.prototype, "size", "get").mockReturnValue(MAX_CLIPBOARD_IMAGE_BYTES + 1);
+    const arrayBufferSpy = vi.spyOn(Blob.prototype, "arrayBuffer");
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(ImageMessage, {
+            clientId: "client-1",
+            body: "huge.png",
+            autoplayGifs: false,
+            url: "",
+            sourceJson,
+            mimeType: "image/png",
+            width: 320,
+            height: 240,
+            previewMedia: true,
+          }),
+        );
+      });
+
+      await vi.waitFor(async () => {
+        await act(async () => { await Promise.resolve(); });
+        expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+          .toBe("blob:encrypted-image");
+      });
+      expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+      });
+      await flushPromises();
+
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
+      expect(mockFetchMediaSource).toHaveBeenCalledTimes(1);
+      expect(mockWriteClipboardImage).not.toHaveBeenCalled();
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Image is too large to copy to the clipboard. Download it instead.",
+      );
+    } finally {
+      sizeSpy.mockRestore();
+    }
+  });
+
+  it("caps decodeDataImageUrl at MAX_CLIPBOARD_IMAGE_BYTES before invoking window.atob", () => {
+    const atobSpy = vi.spyOn(window, "atob");
+    const overLimitBase64 = "A".repeat(maxBase64LengthForBytes(MAX_CLIPBOARD_IMAGE_BYTES) + 4);
+
+    let caught: unknown;
+    try {
+      decodeDataImageUrl(`data:image/png;base64,${overLimitBase64}`);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isClipboardImageError(caught)).toBe(true);
+    expect(caught).toBeInstanceOf(ClipboardImageError);
+    expect((caught as ClipboardImageError).code).toBe("input_too_large");
+    expect(atobSpy).not.toHaveBeenCalled();
+
+    // Exact boundary + 1 byte (same padded 4-char length, single "=" padding) is also rejected before atob.
+    const oneByteOverBase64 = `${"A".repeat(maxBase64LengthForBytes(MAX_CLIPBOARD_IMAGE_BYTES) - 1)}=`;
+    let boundaryCaught: unknown;
+    try {
+      decodeDataImageUrl(`data:image/png;base64,${oneByteOverBase64}`);
+    } catch (error) {
+      boundaryCaught = error;
+    }
+    expect(isClipboardImageError(boundaryCaught)).toBe(true);
+    expect((boundaryCaught as ClipboardImageError).code).toBe("input_too_large");
+    expect(atobSpy).not.toHaveBeenCalled();
   });
 
   it("rethrows too_large from readMediaDownload in fetchPlayableMediaBytes without falling back to network", async () => {

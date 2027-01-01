@@ -190,7 +190,7 @@ export interface MediaDownloadOpenResult {
 }
 
 export interface MediaDownloadReadResult {
-  data?: string;
+  bytes?: Uint8Array<ArrayBuffer>;
   mimeType?: string;
   ok: boolean;
   reason?: string;
@@ -609,6 +609,10 @@ export interface ElectronAPI {
   getMediaDownloadStatus(mediaKey: string): Promise<MediaDownloadStatus>;
   openMediaDownload(mediaKey: string): Promise<MediaDownloadOpenResult>;
   readMediaDownload(mediaKey: string): Promise<MediaDownloadReadResult>;
+  copyMediaDownloadImage(options: {
+    clientId: string;
+    mediaKey: string;
+  }): Promise<void>;
   readSoundboardAudio(
     request: SoundboardAudioRequest,
   ): Promise<SoundboardAudioReadResult>;

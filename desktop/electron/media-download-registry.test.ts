@@ -411,7 +411,52 @@ describe("media-download-registry hardening and verification cache", () => {
     expect(mediaDownloadContentType("container.mkv")).toBe("application/octet-stream");
   });
 
-  it("rejects readMediaDownload > 32 MiB before allocating and closes fd", async () => {
+  it("reads verified downloaded files as exact-length binary Uint8Array without base64", async () => {
+    const filePath = path.join(tempDir, "tracker-song.xm");
+    const content = Buffer.from([0x45, 0x78, 0x74, 0x65, 0x6e, 0x64, 0x65, 0x64, 0x00, 0xff]);
+    await writeFile(filePath, content);
+    const mediaKey = makeKey("alice", "tracker-song");
+
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "tracker-song.xm",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    const result = await readMediaDownload(mediaKey);
+    expect(result.ok).toBe(true);
+    expect(result.mimeType).toBe("application/octet-stream");
+    expect(result.bytes).toBeInstanceOf(Uint8Array);
+    expect(result.bytes!.byteOffset).toBe(0);
+    expect(result.bytes!.byteLength).toBe(content.byteLength);
+    expect(result.bytes!.buffer.byteLength).toBe(content.byteLength);
+    expect(Buffer.from(result.bytes!)).toEqual(content);
+
+    // 0-byte verified file also returns an empty Uint8Array cleanly.
+    const emptyPath = path.join(tempDir, "empty-read.txt");
+    await writeFile(emptyPath, Buffer.alloc(0));
+    const emptyKey = makeKey("alice", "empty-read");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: emptyPath,
+      filename: "empty-read.txt",
+      generation: downloadGeneration("alice"),
+      mediaKey: emptyKey,
+      sha256: sha256Hex(Buffer.alloc(0)),
+      size: 0,
+    });
+    const emptyResult = await readMediaDownload(emptyKey);
+    expect(emptyResult.ok).toBe(true);
+    expect(emptyResult.bytes).toBeInstanceOf(Uint8Array);
+    expect(emptyResult.bytes!.byteLength).toBe(0);
+  });
+
+  it("rejects readMediaDownload > 16 MiB before allocating or reading and closes fd", async () => {
+    expect(MAX_READ_MEDIA_DOWNLOAD_BYTES).toBe(16 * 1024 * 1024);
     const filePath = path.join(tempDir, "oversized-sim.bin");
     const content = Buffer.from("tiny-backing-file");
     await writeFile(filePath, content);
@@ -430,16 +475,22 @@ describe("media-download-registry hardening and verification cache", () => {
 
     const origOpen = fs.promises.open.bind(fs.promises);
     const closeSpy = vi.fn();
+    const readSpy = vi.fn();
     const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
       const handle = await origOpen(...args);
       const origStat = handle.stat.bind(handle);
       const origClose = handle.close.bind(handle);
+      const origRead = handle.read.bind(handle);
       handle.stat = (async (opts?: unknown) => {
         const st = await origStat(opts as { bigint: true });
         return Object.assign(Object.create(Object.getPrototypeOf(st)), st, {
           size: BigInt(oversizedBytes),
         });
       }) as typeof handle.stat;
+      handle.read = (async (...readArgs: Parameters<typeof handle.read>) => {
+        readSpy();
+        return origRead(...readArgs);
+      }) as typeof handle.read;
       handle.close = (async () => {
         closeSpy();
         return origClose();
@@ -447,12 +498,11 @@ describe("media-download-registry hardening and verification cache", () => {
       return handle;
     });
 
-    const allocSpy = vi.spyOn(Buffer, "alloc");
     const result = await readMediaDownload(mediaKey);
     openSpy.mockRestore();
 
     expect(result).toEqual({ ok: false, reason: "too_large" });
-    expect(allocSpy).not.toHaveBeenCalledWith(oversizedBytes);
+    expect(readSpy).not.toHaveBeenCalled();
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 

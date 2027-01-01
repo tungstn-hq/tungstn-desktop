@@ -3791,6 +3791,10 @@
         "cachedPreviewLabel": "Cached preview",
         "downloadName": "image",
         "errors": {
+          "copyDecodeFailed": "Could not decode this image for the clipboard.",
+          "copyPngTooLarge": "Image is too large to copy to the clipboard as PNG. Download it instead.",
+          "copyTooLarge": "Image is too large to copy to the clipboard. Download it instead.",
+          "copyUnsupported": "This image format or size cannot be copied to the clipboard.",
           "tooLarge": "Image too large",
           "unavailable": "Unavailable"
         },

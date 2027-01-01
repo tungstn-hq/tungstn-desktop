@@ -3790,6 +3790,10 @@
         "cachedPreviewLabel": "Zwischengespeicherte Vorschau",
         "downloadName": "bild",
         "errors": {
+          "copyDecodeFailed": "Dieses Bild konnte nicht für die Zwischenablage dekodiert werden.",
+          "copyPngTooLarge": "Das Bild ist als PNG zu groß für die Zwischenablage. Lade es stattdessen herunter.",
+          "copyTooLarge": "Das Bild ist zu groß für die Zwischenablage. Lade es stattdessen herunter.",
+          "copyUnsupported": "Dieses Bildformat oder diese Bildgröße kann nicht in die Zwischenablage kopiert werden.",
           "tooLarge": "Bild zu groß",
           "unavailable": "Nicht verfügbar"
         },

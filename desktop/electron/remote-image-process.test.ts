@@ -155,4 +155,54 @@ describe("processRemoteImage clipboard job", () => {
     expect((caught as RemoteImageError).code).toBe("decode_failed");
     expect((caught as RemoteImageError).message).toBe("Image decode failed");
   });
+
+  it("allows classic TIFF only for clipboard jobs and rejects HEIC ftyp headers", async () => {
+    const tiffBytes = await sharp({
+      create: {
+        width: 24,
+        height: 16,
+        channels: 3,
+        background: { r: 64, g: 128, b: 192 },
+      },
+    })
+      .tiff()
+      .toBuffer();
+
+    const clipboardPng = await processRemoteImage({ kind: "clipboard" }, tiffBytes);
+    expect(Buffer.isBuffer(clipboardPng)).toBe(true);
+    const meta = await sharp(clipboardPng as Buffer).metadata();
+    expect(meta.format).toBe("png");
+    expect(meta.space).toBe("srgb");
+    expect(meta.width).toBe(24);
+    expect(meta.height).toBe(16);
+
+    let thumbErr: unknown;
+    try {
+      await processRemoteImage(
+        { kind: "thumbnail", width: 24, height: 16, method: "scale" },
+        tiffBytes,
+      );
+    } catch (error) {
+      thumbErr = error;
+    }
+    expect(isRemoteImageError(thumbErr)).toBe(true);
+    expect((thumbErr as RemoteImageError).code).toBe("unsupported_image");
+
+    const heicHeader = Buffer.from([
+      0x00, 0x00, 0x00, 0x18,
+      0x66, 0x74, 0x79, 0x70, // ftyp
+      0x68, 0x65, 0x69, 0x63, // heic
+      0x00, 0x00, 0x00, 0x00,
+      0x6d, 0x69, 0x66, 0x31,
+      0x68, 0x65, 0x69, 0x63,
+    ]);
+    let heicErr: unknown;
+    try {
+      await processRemoteImage({ kind: "clipboard" }, heicHeader);
+    } catch (error) {
+      heicErr = error;
+    }
+    expect(isRemoteImageError(heicErr)).toBe(true);
+    expect((heicErr as RemoteImageError).code).toBe("unsupported_image");
+  });
 });

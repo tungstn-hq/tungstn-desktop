@@ -13,19 +13,20 @@ export function useEncryptedMediaObjectUrl(
     clientId?: string | null;
     sourceJson?: string | null;
     url: string | null;
+    blob: Blob | null;
     loading: boolean;
     error: boolean;
-  }>({ url: null, loading: false, error: false });
+  }>({ url: null, blob: null, loading: false, error: false });
 
   useEffect(() => {
     if (!sourceJson || !clientId) {
-      setState({ clientId, sourceJson, url: null, loading: false, error: false });
+      setState({ clientId, sourceJson, url: null, blob: null, loading: false, error: false });
       return;
     }
 
     let cancelled = false;
     let objectUrl: string | null = null;
-    setState({ clientId, sourceJson, url: null, loading: true, error: false });
+    setState({ clientId, sourceJson, url: null, blob: null, loading: true, error: false });
 
     void fetchMediaBytes({ clientId, sourceJson, url: "" })
       .then((response) => {
@@ -34,10 +35,10 @@ export function useEncryptedMediaObjectUrl(
           type: mediaBlobType(mimeType, response.mimeType),
         });
         objectUrl = URL.createObjectURL(blob);
-        setState({ clientId, sourceJson, url: objectUrl, loading: false, error: false });
+        setState({ clientId, sourceJson, url: objectUrl, blob, loading: false, error: false });
       })
       .catch(() => {
-        if (!cancelled) setState({ clientId, sourceJson, url: null, loading: false, error: true });
+        if (!cancelled) setState({ clientId, sourceJson, url: null, blob: null, loading: false, error: true });
       });
 
     return () => {
@@ -46,5 +47,7 @@ export function useEncryptedMediaObjectUrl(
     };
   }, [clientId, mimeType, sourceJson]);
 
-  return state.clientId === clientId && state.sourceJson === sourceJson ? state : { url: null, loading: Boolean(clientId && sourceJson), error: false };
+  return state.clientId === clientId && state.sourceJson === sourceJson
+    ? state
+    : { url: null, blob: null, loading: Boolean(clientId && sourceJson), error: false };
 }

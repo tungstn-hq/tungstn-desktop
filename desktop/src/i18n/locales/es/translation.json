@@ -3865,6 +3865,10 @@
         "cachedPreviewLabel": "Vista previa en caché",
         "downloadName": "imagen",
         "errors": {
+          "copyDecodeFailed": "No se pudo decodificar esta imagen para el portapapeles.",
+          "copyPngTooLarge": "La imagen es demasiado grande para copiarla al portapapeles como PNG. Descárgala en su lugar.",
+          "copyTooLarge": "La imagen es demasiado grande para copiarla al portapapeles. Descárgala en su lugar.",
+          "copyUnsupported": "Este formato o tamaño de imagen no se puede copiar al portapapeles.",
           "tooLarge": "Imagen demasiado grande",
           "unavailable": "No disponible"
         },

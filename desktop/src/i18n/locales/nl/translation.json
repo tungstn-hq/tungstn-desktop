@@ -3790,6 +3790,10 @@
         "cachedPreviewLabel": "Voorbeeld uit cache",
         "downloadName": "afbeelding",
         "errors": {
+          "copyDecodeFailed": "Deze afbeelding kan niet worden gedecodeerd voor het klembord.",
+          "copyPngTooLarge": "De afbeelding is te groot om als PNG naar het klembord te kopiëren. Download de afbeelding in plaats daarvan.",
+          "copyTooLarge": "De afbeelding is te groot om naar het klembord te kopiëren. Download de afbeelding in plaats daarvan.",
+          "copyUnsupported": "Dit afbeeldingsformaat of deze grootte kan niet naar het klembord worden gekopieerd.",
           "tooLarge": "Afbeelding te groot",
           "unavailable": "Niet beschikbaar"
         },

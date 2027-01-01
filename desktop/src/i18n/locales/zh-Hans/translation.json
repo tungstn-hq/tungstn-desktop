@@ -3715,6 +3715,10 @@
         "cachedPreviewLabel": "已缓存预览",
         "downloadName": "图片",
         "errors": {
+          "copyDecodeFailed": "无法解码此图片以复制到剪贴板。",
+          "copyPngTooLarge": "该图片转为 PNG 后过大，无法复制到剪贴板。请改为下载。",
+          "copyTooLarge": "该图片过大，无法复制到剪贴板。请改为下载。",
+          "copyUnsupported": "无法将此图片格式或尺寸复制到剪贴板。",
           "tooLarge": "图片过大",
           "unavailable": "不可用"
         },

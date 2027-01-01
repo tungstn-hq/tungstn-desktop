@@ -3865,6 +3865,10 @@
         "cachedPreviewLabel": "Aperçu en cache",
         "downloadName": "image",
         "errors": {
+          "copyDecodeFailed": "Impossible de décoder cette image pour le presse-papiers.",
+          "copyPngTooLarge": "L’image est trop volumineuse pour être copiée en PNG dans le presse-papiers. Téléchargez-la à la place.",
+          "copyTooLarge": "L’image est trop volumineuse pour être copiée dans le presse-papiers. Téléchargez-la à la place.",
+          "copyUnsupported": "Ce format ou cette taille d’image ne peut pas être copié dans le presse-papiers.",
           "tooLarge": "Image trop volumineuse",
           "unavailable": "Indisponible"
         },

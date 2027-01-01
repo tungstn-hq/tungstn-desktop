@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ClipboardImageError, isClipboardImageError } from "./clipboard";
 import {
+  canCopyMediaDownloadImage,
   cancelMediaDownload,
+  copyMediaDownloadImage,
   emptyMediaDownloadStatus,
   getMediaDownloadStatus,
+  isMediaDownloadMissingError,
   listActiveMediaDownloads,
+  MediaDownloadMissingError,
   onMediaDownloadFinished,
   onMediaDownloadProgress,
   openMediaDownload,
@@ -52,9 +57,16 @@ describe("media download platform service", () => {
     await expect(
       listActiveMediaDownloads({ clientId: "client-1" }),
     ).resolves.toEqual([]);
+    expect(canCopyMediaDownloadImage()).toBe(false);
+    await expect(
+      copyMediaDownloadImage({
+        clientId: "client-1",
+        mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+      }),
+    ).rejects.toThrow("unavailable");
   });
 
-  it("forwards start, cancel, active list, status, read, open, and reveal calls to Electron", async () => {
+  it("forwards start, cancel, active list, status, read, copy image, open, and reveal calls to Electron", async () => {
     const status = {
       downloaded: true,
       downloadedAt: 12,
@@ -81,15 +93,18 @@ describe("media download platform service", () => {
     const getStatus = vi.fn().mockResolvedValue(status);
     const open = vi.fn().mockResolvedValue({ ok: true });
     const show = vi.fn().mockResolvedValue({ ok: true });
+    const readBytes = new TextEncoder().encode("data");
     const read = vi.fn().mockResolvedValue({
       ok: true,
-      data: "ZGF0YQ==",
+      bytes: readBytes,
       mimeType: "image/png",
     });
+    const copyImage = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(window, "electronAPI", {
       configurable: true,
       value: {
         cancelMediaDownload: cancel,
+        copyMediaDownloadImage: copyImage,
         getMediaDownloadStatus: getStatus,
         listActiveMediaDownloads: listActive,
         openMediaDownload: open,
@@ -119,8 +134,64 @@ describe("media download platform service", () => {
     await expect(showMediaDownload("media-1")).resolves.toEqual({ ok: true });
     await expect(readMediaDownload("media-1")).resolves.toMatchObject({
       ok: true,
-      data: "ZGF0YQ==",
+      bytes: readBytes,
     });
+    expect(canCopyMediaDownloadImage()).toBe(true);
+    const copyOptions = {
+      clientId: "client-1",
+      mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+    };
+    await expect(copyMediaDownloadImage(copyOptions)).resolves.toBeUndefined();
+    expect(copyImage).toHaveBeenCalledExactlyOnceWith(copyOptions);
+  });
+
+  it("normalizes [missing] and tagged RemoteImageError failures from copyMediaDownloadImage", async () => {
+    const copyImage = vi.fn();
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { copyMediaDownloadImage: copyImage },
+    });
+    const copyOptions = {
+      clientId: "client-1",
+      mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+    };
+
+    copyImage.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-image': Error: [missing] Media download not found"),
+    );
+    let missingErr: unknown;
+    try {
+      await copyMediaDownloadImage(copyOptions);
+    } catch (error) {
+      missingErr = error;
+    }
+    expect(isMediaDownloadMissingError(missingErr)).toBe(true);
+    expect(missingErr).toBeInstanceOf(MediaDownloadMissingError);
+
+    copyImage.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-image': RemoteImageError: [clipboard_png_too_large] Clipboard image exceeds byte limit when encoded as PNG"),
+    );
+    let pngTooLargeErr: unknown;
+    try {
+      await copyMediaDownloadImage(copyOptions);
+    } catch (error) {
+      pngTooLargeErr = error;
+    }
+    expect(isClipboardImageError(pngTooLargeErr)).toBe(true);
+    expect(pngTooLargeErr).toBeInstanceOf(ClipboardImageError);
+    expect((pngTooLargeErr as ClipboardImageError).code).toBe("clipboard_png_too_large");
+
+    copyImage.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-image': RemoteImageError: [input_too_large] Image exceeds byte limit"),
+    );
+    let inputTooLargeErr: unknown;
+    try {
+      await copyMediaDownloadImage(copyOptions);
+    } catch (error) {
+      inputTooLargeErr = error;
+    }
+    expect(isClipboardImageError(inputTooLargeErr)).toBe(true);
+    expect((inputTooLargeErr as ClipboardImageError).code).toBe("input_too_large");
   });
 
   it("returns no-op subscriptions outside Electron", () => {

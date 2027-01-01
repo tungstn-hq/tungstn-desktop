@@ -3865,6 +3865,10 @@
         "cachedPreviewLabel": "Prévia em cache",
         "downloadName": "imagem",
         "errors": {
+          "copyDecodeFailed": "Não foi possível decodificar esta imagem para a área de transferência.",
+          "copyPngTooLarge": "A imagem é grande demais para copiar como PNG para a área de transferência. Baixe-a em vez disso.",
+          "copyTooLarge": "A imagem é grande demais para copiar para a área de transferência. Baixe-a em vez disso.",
+          "copyUnsupported": "Este formato ou tamanho de imagem não pode ser copiado para a área de transferência.",
           "tooLarge": "Imagem grande demais",
           "unavailable": "Indisponível"
         },

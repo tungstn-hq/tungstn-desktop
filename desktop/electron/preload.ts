@@ -814,6 +814,10 @@ const api: ElectronAPI = {
     return ipcRenderer.invoke("media-download-read", mediaKey);
   },
 
+  copyMediaDownloadImage(options) {
+    return ipcRenderer.invoke("media-download-copy-image", options);
+  },
+
   readSoundboardAudio(request) {
     return ipcRenderer.invoke("read-soundboard-audio", request);
   },

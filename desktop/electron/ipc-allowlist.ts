@@ -67,6 +67,7 @@ export const IPC_INVOKE_CHANNELS = [
   "media-download-status",
   "media-download-open",
   "media-download-read",
+  "media-download-copy-image",
   "read-soundboard-audio",
   "media-download-show",
   "get-system-theme-colors",

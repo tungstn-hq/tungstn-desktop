@@ -26,16 +26,31 @@ import {
   MEDIA_DOWNLOAD_SCHEME,
   MediaDownloadService,
 } from "./media-downloads";
+import {
+  isRemoteImageError,
+  MAX_CLIPBOARD_IMAGE_BYTES,
+  REMOTE_IMAGE_ERROR_MESSAGES,
+  RemoteImageError,
+} from "./remote-image-contract";
 import { APP_DOCUMENT_URL, APP_ORIGIN } from "./security";
 import { SidecarService } from "./sidecar-service";
 
 const mocks = vi.hoisted(() => {
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>();
   const protocolHandlers = new Map<string, (req: Request) => Promise<Response>>();
+  class MockElectronClipboardItem {
+    readonly items: Record<string, Blob | string>;
+    constructor(items: Record<string, Blob | string>) {
+      this.items = items;
+    }
+  }
   return {
+    ClipboardItem: MockElectronClipboardItem,
+    clipboardWrite: vi.fn(),
     getPath: vi.fn(),
     ipcHandlers,
     protocolHandlers,
+    runRemoteImage: vi.fn(),
     showSaveDialog: vi.fn(),
     spawn: vi.fn(),
   };
@@ -45,8 +60,14 @@ vi.mock("child_process", () => ({
   spawn: mocks.spawn,
 }));
 
+vi.mock("./remote-image-service", () => ({
+  runRemoteImage: mocks.runRemoteImage,
+}));
+
 vi.mock("electron", () => ({
+  ClipboardItem: mocks.ClipboardItem,
   app: { getPath: mocks.getPath },
+  clipboard: { write: mocks.clipboardWrite },
   dialog: { showMessageBox: vi.fn(), showSaveDialog: mocks.showSaveDialog },
   ipcMain: {
     handle: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
@@ -1104,5 +1125,315 @@ describe("MediaDownloadService streaming orchestration and safe publish", () => 
 
     expect(stagedSnapshotAtEmit).toEqual([[]]);
     expect(nlinkAtEmit).toEqual([1]);
+  });
+});
+
+describe("MediaDownloadService direct clipboard image copy (media-download-copy-image)", () => {
+  it("opens verified fd, runs isolated clipboard PNG conversion, writes ClipboardItem, and closes fd", async () => {
+    const filePath = path.join(downloadsDir, "photo.webp");
+    const sourceBytes = Buffer.from("RIFFxxxxWEBPraw-disk-image-bytes");
+    const cleanPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x42]);
+    await writeFile(filePath, sourceBytes);
+    const mediaKey = makeMediaKey("alice", "copy-direct-image");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "photo.webp",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(sourceBytes),
+      size: sourceBytes.byteLength,
+    });
+
+    mocks.runRemoteImage.mockResolvedValue(cleanPng);
+    mocks.clipboardWrite.mockResolvedValue(undefined);
+
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const closeSpy = vi.fn();
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      const origClose = handle.close.bind(handle);
+      handle.close = (async () => {
+        closeSpy();
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
+
+    await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    openSpy.mockRestore();
+
+    expect(closeSpy).toHaveBeenCalled();
+    expect(mocks.runRemoteImage).toHaveBeenCalledExactlyOnceWith(
+      { kind: "clipboard" },
+      sourceBytes,
+    );
+    expect(mocks.clipboardWrite).toHaveBeenCalledTimes(1);
+    const items = mocks.clipboardWrite.mock.calls[0]?.[0] as InstanceType<typeof mocks.ClipboardItem>[];
+    expect(items).toHaveLength(1);
+    const pngBlob = items[0]?.items["image/png"];
+    expect(pngBlob).toBeInstanceOf(Blob);
+    expect((pngBlob as Blob).type).toBe("image/png");
+    expect(Array.from(new Uint8Array(await (pngBlob as Blob).arrayBuffer()))).toEqual(Array.from(cleanPng));
+  });
+
+  it("enforces trust, request validation, account binding, and assertMayWrite before touching disk or clipboard", async () => {
+    const { win } = makeMockWindow();
+    let trusted = true;
+    let allowWrite = true;
+    const service = new MediaDownloadService({
+      assertMayWrite: () => {
+        if (!allowWrite) throw new Error("Account retirement in progress");
+      },
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => trusted,
+    });
+    service.registerIpc();
+    const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
+    const validKey = makeMediaKey("alice", "validation-check");
+
+    trusted = false;
+    await expect(copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: validKey }))
+      .rejects.toThrow("untrusted sender");
+    trusted = true;
+
+    await expect(copyHandler(makeIpcEvent(), null)).rejects.toThrow("Invalid media download copy request");
+    await expect(copyHandler(makeIpcEvent(), { clientId: "", mediaKey: validKey }))
+      .rejects.toThrow("Invalid client id");
+    await expect(copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: "bad-key" }))
+      .rejects.toThrow("Invalid media download key");
+    await expect(copyHandler(makeIpcEvent(), { clientId: "bob", mediaKey: validKey }))
+      .rejects.toThrow("does not match account");
+
+    allowWrite = false;
+    await expect(copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: validKey }))
+      .rejects.toThrow("Account retirement in progress");
+
+    expect(mocks.runRemoteImage).not.toHaveBeenCalled();
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing, tampered, and symlink downloads with [missing]", async () => {
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
+
+    await expect(
+      copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: makeMediaKey("alice", "never-downloaded") }),
+    ).rejects.toThrow("[missing]");
+
+    // Symlink target must be rejected via O_NOFOLLOW.
+    const realFile = path.join(downloadsDir, "real.png");
+    const linkFile = path.join(downloadsDir, "link.png");
+    const bytes = Buffer.from("png-bytes");
+    await writeFile(realFile, bytes);
+    await symlink(realFile, linkFile);
+    const symKey = makeMediaKey("alice", "symlink-copy");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: linkFile,
+      filename: "link.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: symKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    await expect(copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: symKey }))
+      .rejects.toThrow("[missing]");
+
+    // Externally tampered file must be rejected.
+    const tamperedPath = path.join(downloadsDir, "tampered.png");
+    await writeFile(tamperedPath, bytes);
+    const tamperedKey = makeMediaKey("alice", "tampered-copy");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: tamperedPath,
+      filename: "tampered.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: tamperedKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+    await writeFile(tamperedPath, Buffer.from("evil-byte"));
+    await expect(copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: tamperedKey }))
+      .rejects.toThrow("[missing]");
+
+    expect(mocks.runRemoteImage).not.toHaveBeenCalled();
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("rejects 0-byte and > 64 MiB downloads with [input_too_large] before reading bytes and closes fd", async () => {
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
+
+    // 0-byte file
+    const emptyPath = path.join(downloadsDir, "empty.png");
+    await writeFile(emptyPath, Buffer.alloc(0));
+    const emptyKey = makeMediaKey("alice", "empty-copy-image");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: emptyPath,
+      filename: "empty.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: emptyKey,
+      sha256: sha256Hex(Buffer.alloc(0)),
+      size: 0,
+    });
+    let emptyErr: unknown;
+    try {
+      await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: emptyKey });
+    } catch (error) {
+      emptyErr = error;
+    }
+    expect(isRemoteImageError(emptyErr)).toBe(true);
+    expect((emptyErr as RemoteImageError).code).toBe("input_too_large");
+    expect((emptyErr as RemoteImageError).message).toBe(
+      `[input_too_large] ${REMOTE_IMAGE_ERROR_MESSAGES.input_too_large}`,
+    );
+
+    // > 64 MiB file (verified in openVerifiedMediaDownload, then rejected before Buffer.alloc(oversizedSize)!)
+    const oversizedBytes = MAX_CLIPBOARD_IMAGE_BYTES + 1;
+    const hugePath = path.join(downloadsDir, "huge.png");
+    const sparseHandle = await fs.promises.open(hugePath, "w");
+    try {
+      await sparseHandle.truncate(oversizedBytes);
+    } finally {
+      await sparseHandle.close();
+    }
+    const zeroSha = crypto.createHash("sha256");
+    const chunk = Buffer.alloc(1024 * 1024);
+    let remaining = oversizedBytes;
+    while (remaining > 0) {
+      const len = Math.min(chunk.length, remaining);
+      zeroSha.update(chunk.subarray(0, len));
+      remaining -= len;
+    }
+    const hugeKey = makeMediaKey("alice", "huge-copy-image");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: hugePath,
+      filename: "huge.png",
+      generation: downloadGeneration("alice"),
+      mediaKey: hugeKey,
+      sha256: zeroSha.digest("hex"),
+      size: oversizedBytes,
+    });
+
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const closeSpy = vi.fn();
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      const origClose = handle.close.bind(handle);
+      handle.close = (async () => {
+        closeSpy();
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+    const allocSpy = vi.spyOn(Buffer, "alloc");
+
+    let hugeErr: unknown;
+    try {
+      await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey: hugeKey });
+    } catch (error) {
+      hugeErr = error;
+    }
+    openSpy.mockRestore();
+
+    expect(isRemoteImageError(hugeErr)).toBe(true);
+    expect((hugeErr as RemoteImageError).code).toBe("input_too_large");
+    expect((hugeErr as RemoteImageError).message).toBe(
+      `[input_too_large] ${REMOTE_IMAGE_ERROR_MESSAGES.input_too_large}`,
+    );
+    expect(allocSpy).not.toHaveBeenCalledWith(oversizedBytes);
+    expect(closeSpy).toHaveBeenCalled();
+    expect(mocks.runRemoteImage).not.toHaveBeenCalled();
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
+  });
+
+  it("propagates sanitized RemoteImageError codes and wraps unexpected worker errors", async () => {
+    const filePath = path.join(downloadsDir, "dense.jpg");
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02]);
+    await writeFile(filePath, bytes);
+    const mediaKey = makeMediaKey("alice", "dense-jpeg");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "dense.jpg",
+      generation: downloadGeneration("alice"),
+      mediaKey,
+      sha256: sha256Hex(bytes),
+      size: bytes.byteLength,
+    });
+
+    const { win } = makeMockWindow();
+    const service = new MediaDownloadService({
+      getDownloadsDir: () => downloadsDir,
+      getMainWindow: () => win,
+      getStagingDir: () => stagingDir,
+      isTrustedIpcSender: () => true,
+      platform: "linux",
+    });
+    service.registerIpc();
+    const copyHandler = mocks.ipcHandlers.get("media-download-copy-image")!;
+
+    mocks.runRemoteImage.mockRejectedValueOnce(
+      new RemoteImageError("clipboard_png_too_large", "leaked /home/alice/secret.jpg"),
+    );
+    let pngTooLargeErr: unknown;
+    try {
+      await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    } catch (error) {
+      pngTooLargeErr = error;
+    }
+    expect(isRemoteImageError(pngTooLargeErr)).toBe(true);
+    expect((pngTooLargeErr as RemoteImageError).code).toBe("clipboard_png_too_large");
+    expect((pngTooLargeErr as RemoteImageError).message).toBe(
+      `[clipboard_png_too_large] ${REMOTE_IMAGE_ERROR_MESSAGES.clipboard_png_too_large}`,
+    );
+    expect((pngTooLargeErr as RemoteImageError).message).not.toContain("secret.jpg");
+
+    mocks.runRemoteImage.mockRejectedValueOnce(new Error("raw crash /tmp/private"));
+    let workerErr: unknown;
+    try {
+      await copyHandler(makeIpcEvent(), { clientId: "alice", mediaKey });
+    } catch (error) {
+      workerErr = error;
+    }
+    expect(isRemoteImageError(workerErr)).toBe(true);
+    expect((workerErr as RemoteImageError).code).toBe("worker_failed");
+    expect((workerErr as RemoteImageError).message).toBe(
+      `[worker_failed] ${REMOTE_IMAGE_ERROR_MESSAGES.worker_failed}`,
+    );
+    expect((workerErr as RemoteImageError).message).not.toContain("/tmp/private");
+    expect(mocks.clipboardWrite).not.toHaveBeenCalled();
   });
 });

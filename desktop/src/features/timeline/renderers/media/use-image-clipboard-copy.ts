@@ -1,9 +1,27 @@
+import type { TFunction } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { downloadKeyClientId } from "../../../../../electron/download-key";
+import {
+  ClipboardImageError,
+  isClipboardImageError,
+  MAX_CLIPBOARD_IMAGE_BYTES,
+} from "@/core/platform/clipboard-image-error";
+import {
+  canCopyMediaDownloadImage,
+  copyMediaDownloadImage,
+  isMediaDownloadMissingError,
+} from "@/core/platform/media-downloads";
 import { writeClipboardImage } from "@/lib/clipboard";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
-import { fetchPlayableMediaBytes, mediaBlobType } from "./media-download-service";
+import {
+  base64ToArrayBuffer,
+  fetchMediaBytes,
+  fetchPlayableMediaBytes,
+  mediaBlobType,
+  MediaDownloadReadError,
+} from "./media-download-service";
 
 export interface OriginalImagePayload {
   bytes: Uint8Array;
@@ -21,6 +39,7 @@ interface UseImageClipboardCopyOptions {
   externalPreviewUrl?: string | null;
   feedbackMs?: number;
   loadOriginalImage?: () => Promise<OriginalImagePayload>;
+  loadedBlob?: Blob | null;
   localMediaKey: string | null;
   localUrl: string | null;
   mimeType?: string | null;
@@ -30,7 +49,7 @@ interface UseImageClipboardCopyOptions {
 
 const BASE64_DATA_IMAGE_RE = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i;
 
-function decodeDataImageUrl(
+export function decodeDataImageUrl(
   dataUrl: string,
   preferredMimeType?: string | null,
 ): OriginalImagePayload {
@@ -38,14 +57,74 @@ function decodeDataImageUrl(
   if (!match) {
     throw new Error("Unsupported image preview data URL");
   }
-  const binary = window.atob(match[2]!);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
+  const bytes = new Uint8Array(
+    base64ToArrayBuffer(match[2]!, {
+      maxBytes: MAX_CLIPBOARD_IMAGE_BYTES,
+      onTooLarge: () => new ClipboardImageError("input_too_large"),
+    }),
+  );
+  if (bytes.byteLength === 0) {
+    throw new Error("Unsupported image preview data URL");
   }
   return {
     bytes,
     mimeType: mediaBlobType(preferredMimeType, match[1]),
+  };
+}
+
+export function describeImageCopyError(error: unknown, t: TFunction): string {
+  if (isClipboardImageError(error)) {
+    switch (error.code) {
+      case "clipboard_png_too_large":
+        return t("timeline.media.image.errors.copyPngTooLarge", {
+          defaultValue: "Image is too large to copy to the clipboard as PNG. Download it instead.",
+        });
+      case "input_too_large":
+      case "output_too_large":
+        return t("timeline.media.image.errors.copyTooLarge", {
+          defaultValue: "Image is too large to copy to the clipboard. Download it instead.",
+        });
+      case "unsupported_image":
+      case "unsupported_format":
+      case "invalid_dimensions":
+        return t("timeline.media.image.errors.copyUnsupported", {
+          defaultValue: "This image format or size cannot be copied to the clipboard.",
+        });
+      case "decode_failed":
+        return t("timeline.media.image.errors.copyDecodeFailed", {
+          defaultValue: "Could not decode this image for the clipboard.",
+        });
+      case "queue_full":
+      case "worker_timeout":
+      case "worker_exited":
+      case "worker_failed":
+        break;
+    }
+  }
+  if (error instanceof MediaDownloadReadError && error.reason === "too_large") {
+    return t("timeline.media.image.errors.copyTooLarge", {
+      defaultValue: "Image is too large to copy to the clipboard. Download it instead.",
+    });
+  }
+  return t("common.errors.copyFailed", {
+    defaultValue: "Could not copy to clipboard. Please try again.",
+  });
+}
+
+async function readLoadedBlobPayload(
+  blob: Blob,
+  preferredMimeType?: string | null,
+): Promise<OriginalImagePayload> {
+  if (blob.size === 0) {
+    throw new Error("Could not copy image to the clipboard.");
+  }
+  if (blob.size > MAX_CLIPBOARD_IMAGE_BYTES) {
+    throw new ClipboardImageError("input_too_large");
+  }
+  const buffer = await blob.arrayBuffer();
+  return {
+    bytes: new Uint8Array(buffer),
+    mimeType: mediaBlobType(preferredMimeType, blob.type),
   };
 }
 
@@ -54,6 +133,7 @@ export function useImageClipboardCopy({
   externalPreviewUrl,
   feedbackMs = 1600,
   loadOriginalImage,
+  loadedBlob,
   localMediaKey,
   localUrl,
   mimeType,
@@ -106,29 +186,67 @@ export function useImageClipboardCopy({
 
     void (async () => {
       try {
-        let payload: OriginalImagePayload;
         if (loadOriginalImage) {
-          payload = await loadOriginalImage();
+          const payload = await loadOriginalImage();
+          if (requestRef.current !== currentRequest) return;
+          await writeClipboardImage(payload.bytes, payload.mimeType);
         } else if (hasMatrixSource) {
-          const response = await fetchPlayableMediaBytes({
-            clientId,
-            localMediaKey,
-            localUrl,
-            sourceJson,
-            url,
-          });
-          payload = {
-            bytes: new Uint8Array(response.bytes),
-            mimeType: mediaBlobType(mimeType, response.mimeType),
-          };
+          let copiedDirectly = false;
+          let localDownloadMissing = false;
+          if (
+            canCopyMediaDownloadImage()
+            && clientId
+            && localMediaKey
+            && localUrl
+            && downloadKeyClientId(localMediaKey) === clientId
+          ) {
+            try {
+              await copyMediaDownloadImage({ clientId, mediaKey: localMediaKey });
+              copiedDirectly = true;
+            } catch (error) {
+              if (!isMediaDownloadMissingError(error)) {
+                throw error;
+              }
+              localDownloadMissing = true;
+            }
+          }
+
+          if (!copiedDirectly) {
+            if (requestRef.current !== currentRequest) return;
+            let payload: OriginalImagePayload;
+            if (loadedBlob) {
+              payload = await readLoadedBlobPayload(loadedBlob, mimeType);
+            } else if (localDownloadMissing) {
+              const response = await fetchMediaBytes({ clientId, sourceJson, url });
+              payload = {
+                bytes: new Uint8Array(response.bytes),
+                mimeType: mediaBlobType(mimeType, response.mimeType),
+              };
+            } else {
+              const response = await fetchPlayableMediaBytes({
+                clientId,
+                localMediaKey,
+                localUrl,
+                sourceJson,
+                url,
+              });
+              payload = {
+                bytes: new Uint8Array(response.bytes),
+                mimeType: mediaBlobType(mimeType, response.mimeType),
+              };
+            }
+
+            if (requestRef.current !== currentRequest) return;
+            await writeClipboardImage(payload.bytes, payload.mimeType);
+          }
         } else if (hasDataImagePreview && externalPreviewUrl) {
-          payload = decodeDataImageUrl(externalPreviewUrl, mimeType);
+          const payload = decodeDataImageUrl(externalPreviewUrl, mimeType);
+          if (requestRef.current !== currentRequest) return;
+          await writeClipboardImage(payload.bytes, payload.mimeType);
         } else {
           throw new Error("Original image source is unavailable");
         }
 
-        if (requestRef.current !== currentRequest) return;
-        await writeClipboardImage(payload.bytes, payload.mimeType);
         if (requestRef.current !== currentRequest) return;
 
         setState({ scopeKey, isCopying: false, copied: true });
@@ -137,12 +255,10 @@ export function useImageClipboardCopy({
           setState({ scopeKey, isCopying: false, copied: false });
           timerRef.current = null;
         }, feedbackMs);
-      } catch {
+      } catch (error) {
         if (requestRef.current !== currentRequest) return;
         setState({ scopeKey, isCopying: false, copied: false });
-        toast.error(t("common.errors.copyFailed", {
-          defaultValue: "Could not copy to clipboard. Please try again.",
-        }));
+        toast.error(describeImageCopyError(error, t));
       } finally {
         if (requestRef.current === currentRequest) {
           inFlightRef.current = false;
@@ -157,6 +273,7 @@ export function useImageClipboardCopy({
     hasDataImagePreview,
     hasMatrixSource,
     loadOriginalImage,
+    loadedBlob,
     localMediaKey,
     localUrl,
     mimeType,

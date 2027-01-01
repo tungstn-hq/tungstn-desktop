@@ -496,6 +496,32 @@ describe("sandboxed preload", () => {
 
     expect(clipboardLimitValue).toBe(MAX_CLIPBOARD_IMAGE_BYTES);
 
+    const rendererClipboardPath = resolve(
+      process.cwd(),
+      "src/core/platform/clipboard-image-error.ts",
+    );
+    const rendererSource = ts.createSourceFile(
+      rendererClipboardPath,
+      readFileSync(rendererClipboardPath, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    let rendererLimitValue: number | null = null;
+    const visitRenderer = (node: ts.Node) => {
+      if (
+        ts.isVariableDeclaration(node)
+        && ts.isIdentifier(node.name)
+        && node.name.text === "MAX_CLIPBOARD_IMAGE_BYTES"
+        && node.initializer
+      ) {
+        rendererLimitValue = evalNumericExpression(node.initializer);
+      }
+      ts.forEachChild(node, visitRenderer);
+    };
+    ts.forEachChild(rendererSource, visitRenderer);
+    expect(rendererLimitValue).toBe(MAX_CLIPBOARD_IMAGE_BYTES);
+
     await loadPreloadModule();
     const api = electronMock.exposedApi;
     expect(api).not.toBeNull();
@@ -516,5 +542,12 @@ describe("sandboxed preload", () => {
       "Clipboard image must be a non-empty bounded byte buffer",
     );
     expect(electronMock.ipcRenderer.invoke).not.toHaveBeenCalled();
+
+    const copyReq = { clientId: "alice", mediaKey: `alice~sha256:${"a".repeat(64)}` };
+    await expect(api!.copyMediaDownloadImage(copyReq)).resolves.toBeUndefined();
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(
+      "media-download-copy-image",
+      copyReq,
+    );
   });
 });

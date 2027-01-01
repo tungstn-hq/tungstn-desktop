@@ -15,6 +15,7 @@ import {
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockOpenMediaDownload,
+  mockReadMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
   resetMediaRendererMocks,
@@ -25,6 +26,7 @@ import {
   type ObjectUrlMockState,
 } from "./media-message-test-harness";
 import { AudioMessage } from "./media/audio-message";
+import { fetchPlayableMediaBytes } from "./media/media-download-service";
 import { normalizeTrackerPlaybackPosition } from "./media/tracker-audio-playback";
 
 describe("AudioMessage", () => {
@@ -357,6 +359,30 @@ describe("AudioMessage", () => {
     expect(normalizeTrackerPlaybackPosition(72, 30)).toBe(12);
     expect(normalizeTrackerPlaybackPosition(90, 30)).toBe(0);
     expect(normalizeTrackerPlaybackPosition(Number.NaN, 30)).toBe(0);
+  });
+
+  it("reads downloaded tracker audio bytes directly as Uint8Array without base64 decoding or network fetch", async () => {
+    const trackerBytes = new Uint8Array([0x45, 0x78, 0x74, 0x65, 0x6e, 0x64, 0x65, 0x64, 0x00, 0xfe]);
+    mockReadMediaDownload.mockResolvedValue({
+      ok: true,
+      bytes: trackerBytes,
+      mimeType: "application/octet-stream",
+    });
+    const atobSpy = vi.spyOn(window, "atob");
+
+    const mediaKey = `client-1~sha256:${"b".repeat(64)}`;
+    const result = await fetchPlayableMediaBytes({
+      clientId: "client-1",
+      localMediaKey: mediaKey,
+      localUrl: "tungstn-media-download://local/chip-xm",
+      url: "mxc://example/chip",
+    });
+
+    expect(mockReadMediaDownload).toHaveBeenCalledExactlyOnceWith(mediaKey);
+    expect(mockFetchMedia).not.toHaveBeenCalled();
+    expect(mockFetchMediaSource).not.toHaveBeenCalled();
+    expect(atobSpy).not.toHaveBeenCalled();
+    expect(new Uint8Array(result.bytes)).toEqual(trackerBytes);
   });
 
   it("falls back to the file renderer for unsupported audio files", async () => {

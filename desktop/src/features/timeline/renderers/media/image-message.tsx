@@ -194,16 +194,6 @@ export function ImageMessage({
   const allowedExternalPreviewUrl = isAllowedExternalPreviewUrl(externalPreviewData)
     ? externalPreviewData ?? null
     : null;
-  const copy = useImageClipboardCopy({
-    clientId,
-    externalPreviewUrl: allowedExternalPreviewUrl,
-    loadOriginalImage,
-    localMediaKey: download.mediaKey,
-    localUrl: localImageUrl && !localImageFailed ? localImageUrl : null,
-    mimeType,
-    sourceJson,
-    url,
-  });
   const canUseMessageSource = !previewMedia || (download.statusReady && (!localImageUrl || localImageFailed));
   const encryptedThumbnailCacheEligible = Boolean(
     previewMedia
@@ -268,6 +258,17 @@ export function ImageMessage({
       : null,
     mimeType,
   );
+  const copy = useImageClipboardCopy({
+    clientId,
+    externalPreviewUrl: allowedExternalPreviewUrl,
+    loadOriginalImage,
+    loadedBlob: canUseMessageSource && sourceJson ? encryptedMedia.blob : null,
+    localMediaKey: download.mediaKey,
+    localUrl: localImageUrl && !localImageFailed ? localImageUrl : null,
+    mimeType,
+    sourceJson,
+    url,
+  });
   let messageSourceUrl: string | null = null;
   if (canUseMessageSource) {
     if (sourceJson) messageSourceUrl = encryptedMedia.url;

@@ -1,12 +1,10 @@
-import { ClipboardItem, clipboard, ipcMain } from "electron";
+import { clipboard, ipcMain } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
+import { writeSanitizedClipboardImage } from "./clipboard-image";
 import {
-  isRemoteImageError,
   MAX_CLIPBOARD_IMAGE_BYTES,
-  REMOTE_IMAGE_ERROR_MESSAGES,
   RemoteImageError,
 } from "./remote-image-contract";
-import { runRemoteImage } from "./remote-image-service";
 import {
   formatCoreInvokeFailure,
   hasSensitiveCoreInvokeArgs,
@@ -100,30 +98,7 @@ export function registerCoreCommandIpc(options: CoreCommandIpcOptions): void {
           "Clipboard image must be a non-empty bounded byte buffer",
         );
       }
-      let png: Buffer;
-      try {
-        png = await runRemoteImage({ kind: "clipboard" }, Buffer.from(bytes));
-      } catch (error) {
-        if (isRemoteImageError(error)) {
-          const message = REMOTE_IMAGE_ERROR_MESSAGES[error.code];
-          throw new RemoteImageError(error.code, `[${error.code}] ${message}`);
-        }
-        throw new RemoteImageError(
-          "worker_failed",
-          `[worker_failed] ${REMOTE_IMAGE_ERROR_MESSAGES.worker_failed}`,
-        );
-      }
-      if (png.length === 0) {
-        throw new RemoteImageError(
-          "decode_failed",
-          "[decode_failed] Could not decode image for clipboard",
-        );
-      }
-      const pngView: Uint8Array<ArrayBuffer> = png.buffer instanceof ArrayBuffer
-        ? new Uint8Array(png.buffer, png.byteOffset, png.byteLength)
-        : new Uint8Array(png);
-      const blob = new Blob([pngView], { type: "image/png" });
-      await clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      await writeSanitizedClipboardImage(Buffer.from(bytes));
     },
   );
 

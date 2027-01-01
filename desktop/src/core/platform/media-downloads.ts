@@ -11,6 +11,7 @@ import type {
   MediaDownloadStartResult,
   MediaDownloadStatus,
 } from "../../../electron/preload-api";
+import { normalizeElectronClipboardImageError } from "./clipboard-image-error";
 import { getElectronApi, missingPlatformApiResult } from "./electron-api";
 export {
   downloadFilenameExtension,
@@ -33,6 +34,22 @@ export type {
 };
 
 const noopUnlisten = () => {};
+const IPC_MISSING_MEDIA_DOWNLOAD_RE = /(?:^|:\s*)\[missing\](?:\s|$)/;
+
+export class MediaDownloadMissingError extends Error {
+  readonly reason = "missing" as const;
+
+  constructor(message = "Media download not found") {
+    super(message);
+    this.name = "MediaDownloadMissingError";
+  }
+}
+
+export function isMediaDownloadMissingError(
+  value: unknown,
+): value is MediaDownloadMissingError {
+  return value instanceof MediaDownloadMissingError;
+}
 
 export function emptyMediaDownloadStatus(): MediaDownloadStatus {
   return {
@@ -108,6 +125,28 @@ export async function readMediaDownload(
 ): Promise<MediaDownloadReadResult> {
   return getElectronApi()?.readMediaDownload?.(mediaKey)
     ?? missingPlatformApiResult("Media download read");
+}
+
+export function canCopyMediaDownloadImage(): boolean {
+  return typeof getElectronApi()?.copyMediaDownloadImage === "function";
+}
+
+export async function copyMediaDownloadImage(options: {
+  clientId: string;
+  mediaKey: string;
+}): Promise<void> {
+  const api = getElectronApi();
+  if (typeof api?.copyMediaDownloadImage !== "function") {
+    throw new Error("Media download image copy is unavailable outside Electron.");
+  }
+  try {
+    await api.copyMediaDownloadImage(options);
+  } catch (error) {
+    if (error instanceof Error && IPC_MISSING_MEDIA_DOWNLOAD_RE.test(error.message)) {
+      throw new MediaDownloadMissingError();
+    }
+    throw normalizeElectronClipboardImageError(error);
+  }
 }
 
 export function onMediaDownloadProgress(

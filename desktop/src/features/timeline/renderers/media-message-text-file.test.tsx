@@ -100,7 +100,7 @@ describe("text file attachment previews", () => {
             downloaded: true, downloadedAt: 1, filename: "saved.txt", size: 12,
             localUrl: "tungstn-media-download://saved-text",
         });
-        mockReadMediaDownload.mockResolvedValue({ ok: true, data: window.btoa(text), mimeType: "text/plain" });
+        mockReadMediaDownload.mockResolvedValue({ ok: true, bytes: new TextEncoder().encode(text), mimeType: "text/plain" });
         await renderFile({ body: "saved.txt", url: `mxc://example/saved-text-${text.length}` });
         const container = await waitForPreview();
         expect(mockReadMediaDownload).toHaveBeenCalled();
@@ -119,7 +119,7 @@ describe("text file attachment previews", () => {
             downloaded: true, downloadedAt: 1, filename, size: text.length,
             localUrl: "tungstn-media-download://reveal-only-text",
         });
-        mockReadMediaDownload.mockResolvedValue({ ok: true, data: window.btoa(text), mimeType });
+        mockReadMediaDownload.mockResolvedValue({ ok: true, bytes: new TextEncoder().encode(text), mimeType });
         await renderFile({ body: filename, url: `mxc://example/${mediaId}`, mimeType });
         const container = await waitForPreview();
         expect(container.querySelector("code")?.textContent).toBe(text);

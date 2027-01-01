@@ -14,14 +14,53 @@ export class MediaDownloadReadError extends Error {
   }
 }
 
-function base64ToArrayBuffer(data: string): ArrayBuffer {
-  const binary = window.atob(data);
+export function maxBase64LengthForBytes(maxBytes: number): number {
+  return 4 * Math.ceil(maxBytes / 3);
+}
+
+function estimatedDecodedBase64Bytes(compact: string): number {
+  if (compact.length === 0) return 0;
+  const padding = compact.endsWith("==") ? 2 : compact.endsWith("=") ? 1 : 0;
+  return Math.floor((compact.length * 3) / 4) - padding;
+}
+
+export function base64ToArrayBuffer(
+  data: string,
+  options?: { maxBytes?: number; onTooLarge?: () => Error },
+): ArrayBuffer {
+  const compact = /\s/.test(data) ? data.replace(/\s+/g, "") : data;
+  const maxBytes = options?.maxBytes;
+  if (maxBytes !== undefined) {
+    if (
+      compact.length > maxBase64LengthForBytes(maxBytes)
+      || estimatedDecodedBase64Bytes(compact) > maxBytes
+    ) {
+      throw options?.onTooLarge?.() ?? new Error("Decoded data exceeds byte limit");
+    }
+  }
+  const binary = window.atob(compact);
+  if (maxBytes !== undefined && binary.length > maxBytes) {
+    throw options?.onTooLarge?.() ?? new Error("Decoded data exceeds byte limit");
+  }
   const buffer = new ArrayBuffer(binary.length);
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
   return buffer;
+}
+
+function uint8ArrayToExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (
+    bytes.byteOffset === 0
+    && bytes.byteLength === bytes.buffer.byteLength
+    && bytes.buffer instanceof ArrayBuffer
+  ) {
+    return bytes.buffer;
+  }
+  const copy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(copy).set(bytes);
+  return copy;
 }
 
 export async function fetchMediaBytes({
@@ -50,14 +89,14 @@ async function readMediaDownloadBytes(
   mediaKey: string,
 ): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
   const response = await readMediaDownload(mediaKey);
-  if (!response.ok || typeof response.data !== "string") {
+  if (!response.ok || !(response.bytes instanceof Uint8Array)) {
     throw new MediaDownloadReadError(
       response.reason || "missing",
       response.reason || "Media download preview failed",
     );
   }
   return {
-    bytes: base64ToArrayBuffer(response.data),
+    bytes: uint8ArrayToExactArrayBuffer(response.bytes),
     mimeType: response.mimeType || "application/octet-stream",
   };
 }

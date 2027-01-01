@@ -3715,6 +3715,10 @@
         "cachedPreviewLabel": "キャッシュ済みプレビュー",
         "downloadName": "image",
         "errors": {
+          "copyDecodeFailed": "この画像をクリップボード用にデコードできませんでした。",
+          "copyPngTooLarge": "PNGとしてクリップボードにコピーするには画像が大きすぎます。代わりにダウンロードしてください。",
+          "copyTooLarge": "クリップボードにコピーするには画像が大きすぎます。代わりにダウンロードしてください。",
+          "copyUnsupported": "この画像形式またはサイズはクリップボードにコピーできません。",
           "tooLarge": "画像が大きすぎます",
           "unavailable": "利用不可"
         },

@@ -12,7 +12,9 @@ import {
 import { nativeI18n } from "./native-i18n";
 
 export const MAX_VERIFIED_FINGERPRINTS = 512;
-export const MAX_READ_MEDIA_DOWNLOAD_BYTES = 32 * 1024 * 1024;
+// Clipboard image copy uses media-download-copy-image in main; media-download-read
+// now serves only text previews (<= 1 MiB) and tracker audio modules via structured-clone Uint8Array.
+export const MAX_READ_MEDIA_DOWNLOAD_BYTES = 16 * 1024 * 1024;
 const HASH_CHUNK_BYTES = 64 * 1024;
 
 export interface MediaDownloadRecord {
@@ -65,7 +67,7 @@ export interface MediaDownloadOpenResult {
 }
 
 export interface MediaDownloadReadResult {
-  data?: string;
+  bytes?: Uint8Array<ArrayBuffer>;
   mimeType?: string;
   ok: boolean;
   reason?: string;
@@ -746,7 +748,8 @@ export async function readMediaDownload(
     }
 
     const byteSize = Number(stats.size);
-    const bytes = Buffer.alloc(byteSize);
+    const arrayBuffer = new ArrayBuffer(byteSize);
+    const bytes = new Uint8Array(arrayBuffer);
     let offset = 0;
     while (offset < byteSize) {
       const { bytesRead } = await handle.read(bytes, offset, byteSize - offset, offset);
@@ -781,7 +784,7 @@ export async function readMediaDownload(
     }
 
     return {
-      data: bytes.toString("base64"),
+      bytes,
       mimeType: mediaDownloadContentType(record.filename),
       ok: true,
     };
