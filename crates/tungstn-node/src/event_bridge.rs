@@ -207,7 +207,7 @@ struct EventEnvelope<'a> {
     payload: &'a AppEvent,
 }
 
-fn serialize_event_line(event: &AppEvent) -> Result<String, serde_json::Error> {
+pub(crate) fn serialize_event_line(event: &AppEvent) -> Result<String, serde_json::Error> {
     crate::output_frame::serialize(
         &EventEnvelope {
             message_type: "event",

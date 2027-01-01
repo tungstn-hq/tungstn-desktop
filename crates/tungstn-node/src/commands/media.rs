@@ -68,6 +68,42 @@ fn project_media_fetch_error(error: MediaFetchError, public_message: &'static st
     }
 }
 
+fn is_canonical_lowercase_uuid(value: &str) -> bool {
+    uuid::Uuid::try_parse(value).is_ok_and(|parsed| parsed.hyphenated().to_string() == value)
+}
+
+fn start_media_download(
+    state: &AppState,
+    download_id: String,
+    client_id: String,
+    source_json: Zeroizing<String>,
+    max_bytes: Option<u64>,
+) -> Result<String> {
+    if !is_canonical_lowercase_uuid(&download_id) {
+        return Err(CommandError::invalid_arguments("Invalid download ID"));
+    }
+    let parsed_id = uuid::Uuid::try_parse(&download_id)
+        .map_err(|_| CommandError::invalid_arguments("Invalid download ID"))?;
+    let Some(staging_dir) = state.download_staging_dir.clone() else {
+        return Err(CommandError::new(
+            ErrorKind::Storage,
+            "Media download staging directory is unavailable",
+        ));
+    };
+    if source_json.len() > tungstn_core::media_download::MAX_SOURCE_JSON_BYTES {
+        return Err(CommandError::invalid_arguments("Invalid media source"));
+    }
+    let media = resolve_media_handle(state, &client_id)?;
+    state.start_media_download(
+        parsed_id,
+        client_id,
+        media,
+        source_json,
+        staging_dir,
+        max_bytes,
+    )
+}
+
 async fn fetch_media(state: &AppState, client_id: String, url: String) -> Result<MediaResponse> {
     let media = resolve_media_handle(state, &client_id)?;
     media

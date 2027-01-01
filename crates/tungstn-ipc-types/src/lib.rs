@@ -37,7 +37,10 @@ pub use emoticons::{
     EmoticonPack, EmoticonPackRef, EmoticonUsage, GlobalEmoticonPack, ImagePack, ImagePackImage,
     RoomEmoticonState, TungstnEmojiMeta, TungstnEmojiRepair, TungstnEmojiRepairRequest,
 };
-pub use events::{RoomJoinPhase, RoomJoinProgress};
+pub use events::{
+    MediaDownloadErrorCode, MediaDownloadFinished, MediaDownloadOutcome, MediaDownloadPhase,
+    MediaDownloadProgress, RoomJoinPhase, RoomJoinProgress,
+};
 pub use ignored_users::{IgnoredUserEntry, IgnoredUsersState};
 pub use media::{
     AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::desktop_integration::GlobalShortcutController;
 
+mod downloads;
 mod qr_logins;
 mod timeline_subscriptions;
 use timeline_subscriptions::{TimelineSubscriptionInstall, TimelineSubscriptionRegistry};
@@ -17,9 +18,11 @@ use timeline_subscriptions::{TimelineSubscriptionInstall, TimelineSubscriptionRe
 pub struct AppState {
     pub app: Arc<App>,
     pub(crate) image_staging_dir: Option<PathBuf>,
+    pub(crate) download_staging_dir: Option<PathBuf>,
     subscriptions: Mutex<TimelineSubscriptionRegistry<Subscription>>,
     global_shortcuts: Arc<GlobalShortcutController>,
     qr_logins: qr_logins::QrLoginRegistry,
+    downloads: downloads::MediaDownloadRegistry,
 }
 
 impl AppState {
@@ -35,8 +38,12 @@ impl AppState {
             image_staging_dir: std::env::var_os("TUNGSTN_IMAGE_STAGING_DIR")
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute()),
+            download_staging_dir: std::env::var_os("TUNGSTN_DOWNLOAD_STAGING_DIR")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute()),
             subscriptions: Mutex::new(TimelineSubscriptionRegistry::new()),
             qr_logins: qr_logins::QrLoginRegistry::default(),
+            downloads: downloads::MediaDownloadRegistry::default(),
         }
     }
 
@@ -51,6 +58,12 @@ impl AppState {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_download_staging_dir(mut self, dir: PathBuf) -> Self {
+        self.download_staging_dir = Some(dir);
+        self
+    }
+
     pub(crate) fn global_shortcuts(&self) -> &GlobalShortcutController {
         self.global_shortcuts.as_ref()
     }
@@ -60,6 +73,13 @@ impl AppState {
             return;
         };
         sweep_orphaned_uploads_in(root);
+    }
+
+    pub(crate) fn sweep_orphaned_downloads(&self) {
+        let Some(root) = self.download_staging_dir.as_deref() else {
+            return;
+        };
+        sweep_orphaned_downloads_in(root);
     }
 
     pub async fn install_timeline_subscription(
@@ -218,9 +238,53 @@ fn sweep_orphaned_uploads_in(root: &Path) {
     }
 }
 
+fn is_canonical_lowercase_uuid(value: &str) -> bool {
+    Uuid::try_parse(value).is_ok_and(|parsed| parsed.hyphenated().to_string() == value)
+}
+
+fn is_orphaned_download_filename(name: &str) -> bool {
+    if matches!(name, ".private-permissions-v1" | ".private-permissions-v2") {
+        return false;
+    }
+    if name.starts_with("tungstn-dl-") && name.ends_with(".part") {
+        return true;
+    }
+    name.strip_suffix(".verified")
+        .is_some_and(is_canonical_lowercase_uuid)
+}
+
+fn sweep_orphaned_downloads_in(root: &Path) {
+    let Ok(root_meta) = std::fs::symlink_metadata(root) else {
+        return;
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_orphaned_download_filename(name) {
+            continue;
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 #[cfg(test)]
 mod upload_sweep_tests {
-    use super::sweep_orphaned_uploads_in;
+    use super::{sweep_orphaned_downloads_in, sweep_orphaned_uploads_in};
     use std::fs;
     use std::io::Write;
     use std::path::PathBuf;
@@ -282,5 +346,102 @@ mod upload_sweep_tests {
         assert!(!empty_grant.exists());
         assert!(active_grant.join("source").exists());
         assert!(!active_grant.join("tungstn-prepared-upload-2").exists());
+    }
+
+    #[test]
+    fn download_orphan_sweep_removes_owned_artifacts_and_preserves_markers_and_symlinks() {
+        let root_path = std::env::temp_dir().join(format!(
+            "tungstn-download-sweep-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root_path).expect("create staging root");
+        let root = TempDirGuard(root_path);
+
+        let outside_path = std::env::temp_dir().join(format!(
+            "tungstn-download-sweep-outside-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_path).expect("create outside dir");
+        let outside = TempDirGuard(outside_path);
+        let outside_secret = outside.0.join("secret.txt");
+        fs::write(&outside_secret, b"must-not-be-touched").expect("write outside secret");
+
+        let owned_part = root
+            .0
+            .join("tungstn-dl-11111111-1111-4111-8111-111111111111-abc.part");
+        let owned_verified = root.0.join("22222222-2222-4222-8222-222222222222.verified");
+        let marker_v1 = root.0.join(".private-permissions-v1");
+        let marker_v2 = root.0.join(".private-permissions-v2");
+        let foreign_file = root.0.join("keep.bin");
+        let uppercase_verified = root.0.join("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA.verified");
+        let non_uuid_verified = root.0.join("not-a-uuid.verified");
+
+        fs::write(&owned_part, b"partial").expect("write owned part");
+        fs::write(&owned_verified, b"verified").expect("write owned verified");
+        fs::write(&marker_v1, b"1").expect("write v1 marker");
+        fs::write(&marker_v2, b"1").expect("write v2 marker");
+        fs::write(&foreign_file, b"keep").expect("write foreign file");
+        fs::write(&uppercase_verified, b"upper").expect("write upper");
+        fs::write(&non_uuid_verified, b"non-uuid").expect("write non-uuid");
+
+        #[cfg(unix)]
+        let (symlink_part, symlink_verified, symlink_root_guard) = {
+            use std::os::unix::fs::symlink;
+            let sp = root.0.join("tungstn-dl-symlink.part");
+            let sv = root.0.join("44444444-4444-4444-8444-444444444444.verified");
+            symlink(&outside_secret, &sp).expect("create part symlink");
+            symlink(&outside_secret, &sv).expect("create verified symlink");
+
+            // Also verify a symlinked staging root is completely skipped.
+            let link_root = std::env::temp_dir().join(format!(
+                "tungstn-download-sweep-linkroot-{}",
+                uuid::Uuid::new_v4()
+            ));
+            symlink(&outside.0, &link_root).expect("create symlinked root");
+            let outside_part = outside.0.join("tungstn-dl-outside.part");
+            fs::write(&outside_part, b"do-not-delete").expect("write outside part");
+            sweep_orphaned_downloads_in(&link_root);
+            assert!(
+                outside_part.exists(),
+                "symlinked staging root must not be swept"
+            );
+            let _ = fs::remove_file(&link_root);
+            (sp, sv, outside_part)
+        };
+
+        sweep_orphaned_downloads_in(&root.0);
+
+        assert!(!owned_part.exists(), "owned .part should be removed");
+        assert!(
+            !owned_verified.exists(),
+            "owned .verified should be removed"
+        );
+        assert!(marker_v1.exists(), ".private-permissions-v1 must be kept");
+        assert!(marker_v2.exists(), ".private-permissions-v2 must be kept");
+        assert!(foreign_file.exists(), "foreign files must be kept");
+        assert!(
+            uppercase_verified.exists(),
+            "non-canonical uppercase verified name must be kept"
+        );
+        assert!(
+            non_uuid_verified.exists(),
+            "non-UUID verified name must be kept"
+        );
+        assert_eq!(
+            fs::read(&outside_secret).expect("outside secret intact"),
+            b"must-not-be-touched"
+        );
+        #[cfg(unix)]
+        {
+            assert!(
+                fs::symlink_metadata(&symlink_part).is_ok(),
+                "symlink .part must be skipped"
+            );
+            assert!(
+                fs::symlink_metadata(&symlink_verified).is_ok(),
+                "symlink .verified must be skipped"
+            );
+            let _ = fs::remove_file(symlink_root_guard);
+        }
     }
 }

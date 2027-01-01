@@ -110,6 +110,77 @@ pub struct RoomJoinProgress {
     pub room_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaDownloadPhase {
+    Queued,
+    Connecting,
+    Downloading,
+    Verifying,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaDownloadErrorCode {
+    InvalidSource,
+    NotFound,
+    Forbidden,
+    SessionInvalidated,
+    RateLimited,
+    TooLarge,
+    Stalled,
+    Network,
+    IntegrityMismatch,
+    UnsupportedEncryption,
+    DiskFull,
+    Cancelled,
+    TooManyConcurrentDownloads,
+    Internal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaDownloadProgress {
+    pub download_id: String,
+    pub client_id: String,
+    pub phase: MediaDownloadPhase,
+    pub bytes_received: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum MediaDownloadOutcome {
+    #[serde(rename_all = "camelCase")]
+    Completed {
+        staged_filename: String,
+        size: u64,
+        sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        content_type: Option<String>,
+    },
+    Cancelled,
+    #[serde(rename_all = "camelCase")]
+    Failed {
+        code: MediaDownloadErrorCode,
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        retry_after_ms: Option<u64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaDownloadFinished {
+    pub download_id: String,
+    pub client_id: String,
+    pub outcome: MediaDownloadOutcome,
+}
+
 /// A typed event emitted by the core to the frontend.
 ///
 /// Every variant carries all data the frontend needs to update its
@@ -430,6 +501,10 @@ pub enum AppEvent {
         progress: AttachmentUploadProgress,
     },
 
+    // ── Media downloads (internal main-process only; intercepted in main.ts) ──
+    MediaDownloadProgress(MediaDownloadProgress),
+    MediaDownloadFinished(MediaDownloadFinished),
+
     // ── Room join ───────────────────────────────────────
     RoomJoinProgress {
         progress: RoomJoinProgress,
@@ -453,7 +528,10 @@ mod tests {
 
     use crate::RoomNotificationModeSetting;
 
-    use super::AppEvent;
+    use super::{
+        AppEvent, MediaDownloadErrorCode, MediaDownloadFinished, MediaDownloadOutcome,
+        MediaDownloadPhase, MediaDownloadProgress,
+    };
 
     #[test]
     fn space_notification_update_progress_round_trips_wire_contract() {
@@ -487,6 +565,183 @@ mod tests {
         assert_eq!(
             serde_json::to_value(decoded).expect("serialize progress event"),
             wire
+        );
+    }
+
+    #[test]
+    fn media_download_events_round_trip_frozen_wire_contract() {
+        let progress_wire = json!({
+            "domain": "MediaDownloadProgress",
+            "payload": {
+                "downloadId": "11111111-1111-4111-8111-111111111111",
+                "clientId": "client-1",
+                "phase": "downloading",
+                "bytesReceived": 131_072,
+                "totalBytes": 104_857_600
+            }
+        });
+        let progress_event: AppEvent =
+            serde_json::from_value(progress_wire.clone()).expect("decode progress");
+        assert!(matches!(
+            progress_event,
+            AppEvent::MediaDownloadProgress(MediaDownloadProgress {
+                phase: MediaDownloadPhase::Downloading,
+                bytes_received: 131_072,
+                total_bytes: Some(104_857_600),
+                ..
+            })
+        ));
+        assert_eq!(
+            serde_json::to_value(&progress_event).expect("encode progress"),
+            progress_wire
+        );
+
+        // Optional totalBytes omitted when None.
+        let progress_no_total = AppEvent::MediaDownloadProgress(MediaDownloadProgress {
+            download_id: "11111111-1111-4111-8111-111111111111".to_owned(),
+            client_id: "client-1".to_owned(),
+            phase: MediaDownloadPhase::Queued,
+            bytes_received: 0,
+            total_bytes: None,
+        });
+        let progress_no_total_wire =
+            serde_json::to_value(&progress_no_total).expect("encode progress without total");
+        assert_eq!(
+            progress_no_total_wire,
+            json!({
+                "domain": "MediaDownloadProgress",
+                "payload": {
+                    "downloadId": "11111111-1111-4111-8111-111111111111",
+                    "clientId": "client-1",
+                    "phase": "queued",
+                    "bytesReceived": 0
+                }
+            })
+        );
+        let decoded_no_total: AppEvent =
+            serde_json::from_value(progress_no_total_wire).expect("decode without total");
+        assert!(matches!(
+            decoded_no_total,
+            AppEvent::MediaDownloadProgress(MediaDownloadProgress {
+                total_bytes: None,
+                phase: MediaDownloadPhase::Queued,
+                ..
+            })
+        ));
+
+        let completed_wire = json!({
+            "domain": "MediaDownloadFinished",
+            "payload": {
+                "downloadId": "11111111-1111-4111-8111-111111111111",
+                "clientId": "client-1",
+                "outcome": {
+                    "status": "completed",
+                    "stagedFilename": "11111111-1111-4111-8111-111111111111.verified",
+                    "size": 104_857_600,
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "contentType": "video/mp4"
+                }
+            }
+        });
+        let completed_event: AppEvent =
+            serde_json::from_value(completed_wire.clone()).expect("decode completed");
+        assert!(matches!(
+            completed_event,
+            AppEvent::MediaDownloadFinished(MediaDownloadFinished {
+                outcome: MediaDownloadOutcome::Completed {
+                    size: 104_857_600,
+                    content_type: Some(_),
+                    ..
+                },
+                ..
+            })
+        ));
+        assert_eq!(
+            serde_json::to_value(&completed_event).expect("encode completed"),
+            completed_wire
+        );
+
+        let cancelled_wire = json!({
+            "domain": "MediaDownloadFinished",
+            "payload": {
+                "downloadId": "11111111-1111-4111-8111-111111111111",
+                "clientId": "client-1",
+                "outcome": {
+                    "status": "cancelled"
+                }
+            }
+        });
+        let cancelled_event: AppEvent =
+            serde_json::from_value(cancelled_wire.clone()).expect("decode cancelled");
+        assert!(matches!(
+            cancelled_event,
+            AppEvent::MediaDownloadFinished(MediaDownloadFinished {
+                outcome: MediaDownloadOutcome::Cancelled,
+                ..
+            })
+        ));
+        assert_eq!(
+            serde_json::to_value(&cancelled_event).expect("encode cancelled"),
+            cancelled_wire
+        );
+
+        let failed_wire = json!({
+            "domain": "MediaDownloadFinished",
+            "payload": {
+                "downloadId": "11111111-1111-4111-8111-111111111111",
+                "clientId": "client-1",
+                "outcome": {
+                    "status": "failed",
+                    "code": "disk_full",
+                    "message": "Not enough free disk space.",
+                    "retryAfterMs": 5000
+                }
+            }
+        });
+        let failed_event: AppEvent =
+            serde_json::from_value(failed_wire.clone()).expect("decode failed");
+        assert!(matches!(
+            failed_event,
+            AppEvent::MediaDownloadFinished(MediaDownloadFinished {
+                outcome: MediaDownloadOutcome::Failed {
+                    code: MediaDownloadErrorCode::DiskFull,
+                    retry_after_ms: Some(5000),
+                    ..
+                },
+                ..
+            })
+        ));
+        assert_eq!(
+            serde_json::to_value(&failed_event).expect("encode failed"),
+            failed_wire
+        );
+
+        // Optional retryAfterMs omitted when None.
+        let failed_no_retry = AppEvent::MediaDownloadFinished(MediaDownloadFinished {
+            download_id: "11111111-1111-4111-8111-111111111111".to_owned(),
+            client_id: "client-1".to_owned(),
+            outcome: MediaDownloadOutcome::Failed {
+                code: MediaDownloadErrorCode::TooManyConcurrentDownloads,
+                message: "Too many downloads in progress.".to_owned(),
+                retry_after_ms: None,
+            },
+        });
+        let failed_no_retry_wire =
+            serde_json::to_value(&failed_no_retry).expect("encode failed without retryAfterMs");
+        assert_eq!(
+            failed_no_retry_wire,
+            json!({
+                "domain": "MediaDownloadFinished",
+                "payload": {
+                    "downloadId": "11111111-1111-4111-8111-111111111111",
+                    "clientId": "client-1",
+                    "outcome": {
+                        "status": "failed",
+                        "code": "too_many_concurrent_downloads",
+                        "message": "Too many downloads in progress."
+                    }
+                }
+            })
         );
     }
 }

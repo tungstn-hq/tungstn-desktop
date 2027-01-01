@@ -1,18 +1,33 @@
 use std::{
     io,
     net::{IpAddr, SocketAddr},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
+use parking_lot::Mutex;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use url::{Host, Url};
+use url::{Host, Origin, Url};
 
 use crate::error::{CoreError, Result};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const MEDIA_STREAM_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const POOL_MAX_IDLE_PER_HOST: usize = 4;
+const MAX_CACHED_MEDIA_STREAM_CLIENTS: usize = 16;
+
+/// Minimum free disk space reserved on the download staging volume (1 GiB).
+pub(crate) const FREE_DISK_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
+/// Hard ceiling for streaming downloads when the server omits `Content-Length` (4 GiB).
+pub(crate) const MAX_UNKNOWN_LENGTH_DOWNLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+const MEDIA_DOWNLOAD_PREFIXES: &[&str] = &[
+    "/_matrix/client/v1/media/download/",
+    "/_matrix/client/unstable/org.matrix.msc3916/media/download/",
+    "/_matrix/media/v3/download/",
+    "/_matrix/media/r0/download/",
+];
 
 pub(crate) fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip.to_canonical() {
@@ -156,7 +171,7 @@ fn request_body_policy(url: &Url) -> Option<usize> {
     Some(limit)
 }
 
-pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
+fn base_public_client_builder() -> reqwest::ClientBuilder {
     #[expect(
         clippy::disallowed_methods,
         reason = "Centralized SSRF-hardened reqwest client constructor enforcing HTTPS, PublicResolver, no-proxy, and redirect::Policy::none()"
@@ -166,7 +181,6 @@ pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
     #[cfg(any(test, feature = "loopback-test-fixtures"))]
     let builder = builder.resolve("localhost", SocketAddr::from(([127, 0, 0, 1], 0)));
     builder
-        .request_body_policy(request_body_policy)
         .https_only(!cfg!(any(test, feature = "loopback-test-fixtures")))
         .tls_version_min(reqwest::tls::Version::TLS_1_2)
         .no_proxy()
@@ -174,8 +188,204 @@ pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
         .dns_resolver(Arc::new(PublicResolver))
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
         .pool_max_idle_per_host(POOL_MAX_IDLE_PER_HOST)
+}
+
+pub(crate) fn public_client_builder() -> reqwest::ClientBuilder {
+    base_public_client_builder()
+        .request_body_policy(request_body_policy)
+        .timeout(REQUEST_TIMEOUT)
+}
+
+fn is_allowed_public_or_fixture_url(url: &Url) -> bool {
+    #[cfg(any(test, feature = "loopback-test-fixtures"))]
+    let fixture = crate::testing::loopback_fixture::allows(url);
+    #[cfg(not(any(test, feature = "loopback-test-fixtures")))]
+    let fixture = false;
+    fixture || validate_public_url(url, "https").is_ok()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NormalizedHomeserver {
+    origin: Origin,
+    base_path: String,
+}
+
+fn normalize_homeserver(homeserver: &Url) -> Option<NormalizedHomeserver> {
+    if !homeserver.username().is_empty()
+        || homeserver.password().is_some()
+        || homeserver.query().is_some()
+        || homeserver.fragment().is_some()
+        || !is_allowed_public_or_fixture_url(homeserver)
+    {
+        return None;
+    }
+    let origin = homeserver.origin();
+    if !origin.is_tuple() {
+        return None;
+    }
+    let base_path = homeserver.path().trim_end_matches('/').to_owned();
+    Some(NormalizedHomeserver { origin, base_path })
+}
+
+fn decode_hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn is_safe_media_path_segment(segment: &str) -> bool {
+    if segment.is_empty() || segment == "." || segment == ".." {
+        return false;
+    }
+    let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let byte = bytes[idx];
+        if byte == b'/' || byte == b'\\' || byte <= 0x1f || byte == 0x7f {
+            return false;
+        }
+        if byte == b'%' {
+            let Some(&hi) = bytes.get(idx + 1) else {
+                return false;
+            };
+            let Some(&lo) = bytes.get(idx + 2) else {
+                return false;
+            };
+            let Some(hi) = decode_hex_nibble(hi) else {
+                return false;
+            };
+            let Some(lo) = decode_hex_nibble(lo) else {
+                return false;
+            };
+            let value = (hi << 4) | lo;
+            if value == b'/' || value == b'\\' || value <= 0x1f || value == 0x7f {
+                return false;
+            }
+            decoded.push(value);
+            idx += 3;
+        } else {
+            decoded.push(byte);
+            idx += 1;
+        }
+    }
+    !decoded.is_empty() && decoded.as_slice() != b"." && decoded.as_slice() != b".."
+}
+
+fn is_allowed_media_query(query: Option<&str>) -> bool {
+    let Some(query) = query else {
+        return true;
+    };
+    if query.is_empty() {
+        return false;
+    }
+    for pair in query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else {
+            return false;
+        };
+        if value.is_empty() || !matches!(key, "allow_remote" | "timeout_ms") {
+            return false;
+        }
+    }
+    true
+}
+
+fn media_stream_policy_matches(expected: &NormalizedHomeserver, url: &Url) -> bool {
+    if !is_allowed_public_or_fixture_url(url)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.origin() != expected.origin
+        || !is_allowed_media_query(url.query())
+    {
+        return false;
+    }
+    let rel_path = if expected.base_path.is_empty() {
+        url.path()
+    } else {
+        let Some(rest) = url.path().strip_prefix(expected.base_path.as_str()) else {
+            return false;
+        };
+        if !rest.starts_with('/') {
+            return false;
+        }
+        rest
+    };
+    let Some(remainder) = MEDIA_DOWNLOAD_PREFIXES
+        .iter()
+        .find_map(|prefix| rel_path.strip_prefix(prefix))
+    else {
+        return false;
+    };
+    let Some((server, media_id)) = remainder.split_once('/') else {
+        return false;
+    };
+    if media_id.contains('/') {
+        return false;
+    }
+    is_safe_media_path_segment(server) && is_safe_media_path_segment(media_id)
+}
+
+fn make_media_stream_body_policy(
+    homeserver: &Url,
+) -> impl Fn(&Url) -> Option<usize> + Send + Sync + 'static {
+    let expected = normalize_homeserver(homeserver);
+    move |url: &Url| {
+        let expected = expected.as_ref()?;
+        media_stream_policy_matches(expected, url).then_some(usize::MAX)
+    }
+}
+
+/// Build an SSRF-hardened streaming media HTTP client pinned strictly to `homeserver`'s
+/// origin, optional subpath prefix, and Matrix media download endpoints, with automatic
+/// decompression disabled, unpooled idle connections, and a per-frame resettable read timeout.
+pub(crate) fn media_stream_client_builder(homeserver: &Url) -> reqwest::ClientBuilder {
+    base_public_client_builder()
+        .request_body_policy(make_media_stream_body_policy(homeserver))
+        .pool_max_idle_per_host(0)
+        .no_gzip()
+        .no_brotli()
+        .no_zstd()
+        .no_deflate()
+        .read_timeout(MEDIA_STREAM_READ_TIMEOUT)
+}
+
+fn media_stream_client_cache() -> &'static Mutex<Vec<(NormalizedHomeserver, reqwest::Client)>> {
+    static CACHE: OnceLock<Mutex<Vec<(NormalizedHomeserver, reqwest::Client)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Return a cached streaming media client scoped to `homeserver`'s normalized origin + base path.
+pub(crate) fn media_stream_client(homeserver: &Url) -> Result<reqwest::Client> {
+    let key = normalize_homeserver(homeserver)
+        .ok_or_else(|| CoreError::Network("A public, secure endpoint is required".into()))?;
+    {
+        let mut cache = media_stream_client_cache().lock();
+        if let Some(pos) = cache.iter().position(|(cached_key, _)| *cached_key == key) {
+            let entry = cache.remove(pos);
+            let client = entry.1.clone();
+            cache.push(entry);
+            return Ok(client);
+        }
+    }
+
+    let built = media_stream_client_builder(homeserver).build()?;
+    let mut cache = media_stream_client_cache().lock();
+    if let Some(pos) = cache.iter().position(|(cached_key, _)| *cached_key == key) {
+        let entry = cache.remove(pos);
+        let client = entry.1.clone();
+        cache.push(entry);
+        return Ok(client);
+    }
+    if cache.len() >= MAX_CACHED_MEDIA_STREAM_CLIENTS {
+        cache.remove(0);
+    }
+    cache.push((key, built.clone()));
+    Ok(built)
 }
 
 pub(crate) fn public_client() -> Result<reqwest::Client> {
@@ -342,5 +552,134 @@ mod tests {
         ] {
             assert!(!blocked_name(host), "expected allowed: {host}");
         }
+    }
+
+    #[test]
+    fn media_stream_policy_allows_four_ruma_prefixes_and_subpaths_and_fails_closed() {
+        let root_hs = Url::parse("https://matrix.example.org/").expect("root homeserver");
+        let root_policy = make_media_stream_body_policy(&root_hs);
+
+        for allowed in [
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123",
+            "https://matrix.example.org/_matrix/client/unstable/org.matrix.msc3916/media/download/example.org/abc123",
+            "https://matrix.example.org/_matrix/media/v3/download/example.org/abc123",
+            "https://matrix.example.org/_matrix/media/r0/download/example.org/abc123",
+            "https://matrix.example.org:443/_matrix/client/v1/media/download/other.example:8448/file_1.bin?allow_remote=true&timeout_ms=20000",
+        ] {
+            let url = Url::parse(allowed).expect("valid URL");
+            assert_eq!(
+                root_policy(&url),
+                Some(usize::MAX),
+                "expected allowed: {allowed}"
+            );
+        }
+
+        for denied in [
+            "https://evil.example/_matrix/client/v1/media/download/example.org/abc123",
+            "https://evil.example/foo/_matrix/media/v3/download/example.org/abc123",
+            "https://matrix.example.org/foo/_matrix/media/v3/download/example.org/abc123",
+            "https://matrix.example.org/_matrix/client/v3/sync",
+            "https://matrix.example.org/_matrix/media/v3/upload",
+            "https://matrix.example.org/_matrix/client/v1/media/thumbnail/example.org/abc123",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/",
+            "https://matrix.example.org/_matrix/client/v1/media/download//abc123",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123/extra",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/%2e%2e",
+            "https://matrix.example.org/_matrix/client/v1/media/download/%2E/abc123",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/a%2Fb",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/a%5Cb",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/a%00b",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/bad%2",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123?token=secret",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123?",
+            "https://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123#frag",
+            "https://user@matrix.example.org/_matrix/client/v1/media/download/example.org/abc123",
+            "http://matrix.example.org/_matrix/client/v1/media/download/example.org/abc123",
+        ] {
+            let url = Url::parse(denied).expect("valid URL");
+            assert_eq!(root_policy(&url), None, "expected denied: {denied}");
+        }
+
+        // Subpath-hosted homeserver: requires exact subpath boundary.
+        let subpath_hs = Url::parse("https://api.example.org/matrix/").expect("subpath homeserver");
+        let subpath_policy = make_media_stream_body_policy(&subpath_hs);
+        for allowed in [
+            "https://api.example.org/matrix/_matrix/client/v1/media/download/example.org/id1",
+            "https://api.example.org/matrix/_matrix/client/unstable/org.matrix.msc3916/media/download/example.org/id2",
+            "https://api.example.org/matrix/_matrix/media/v3/download/example.org/id3",
+            "https://api.example.org/matrix/_matrix/media/r0/download/example.org/id4",
+        ] {
+            let url = Url::parse(allowed).expect("valid URL");
+            assert_eq!(
+                subpath_policy(&url),
+                Some(usize::MAX),
+                "expected subpath allowed: {allowed}"
+            );
+        }
+        for denied in [
+            "https://api.example.org/_matrix/client/v1/media/download/example.org/id1",
+            "https://api.example.org/matrix2/_matrix/client/v1/media/download/example.org/id1",
+            "https://evil.example/matrix/_matrix/client/v1/media/download/example.org/id1",
+            "https://api.example.org/matrix/extra/_matrix/media/v3/download/example.org/id1",
+        ] {
+            let url = Url::parse(denied).expect("valid URL");
+            assert_eq!(
+                subpath_policy(&url),
+                None,
+                "expected subpath denied: {denied}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn media_stream_client_allows_usize_max_and_disables_auto_gzip_decompression()
+    -> anyhow::Result<()> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let base_str = crate::testing::loopback_fixture::endpoint(listener.local_addr()?, false);
+        let homeserver = Url::parse(&format!("{base_str}/matrix/"))?;
+
+        let raw_payload = b"not-actually-gzip-bytes-must-not-decompress";
+        let server = tokio::spawn(async move {
+            let (mut peer, _) = listener.accept().await?;
+            let mut request = [0u8; 2048];
+            let _ = peer.read(&mut request).await?;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                raw_payload.len()
+            );
+            peer.write_all(header.as_bytes()).await?;
+            peer.write_all(raw_payload).await
+        });
+
+        let client = media_stream_client(&homeserver)?;
+        // Non-media URL on the same homeserver must be blocked before connect.
+        let blocked = client
+            .get(format!("{base_str}/matrix/_matrix/client/v3/sync"))
+            .send()
+            .await
+            .expect_err("non-media endpoint must be rejected");
+        assert!(blocked.is_builder());
+
+        // Matching media download URL succeeds with usize::MAX Limited wrapper and raw bytes.
+        let resp = client
+            .get(format!(
+                "{base_str}/matrix/_matrix/client/v1/media/download/example.org/test_gzip"
+            ))
+            .send()
+            .await?;
+        assert_eq!(
+            resp.headers()
+                .get(reqwest::header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("gzip")
+        );
+        let body = resp.bytes().await?;
+        assert_eq!(body.as_ref(), raw_payload);
+
+        server.await??;
+        Ok(())
     }
 }

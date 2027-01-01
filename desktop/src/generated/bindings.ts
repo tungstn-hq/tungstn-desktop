@@ -2515,6 +2515,8 @@ export type AppEvent =
 { domain: "Notification"; payload: NotificationDeliveryItem } |
 { domain: "VerificationSessionChanged"; payload: { session: VerificationSession } } |
 { domain: "AttachmentUploadProgress"; payload: { progress: AttachmentUploadProgress } } |
+{ domain: "MediaDownloadProgress"; payload: MediaDownloadProgress } |
+{ domain: "MediaDownloadFinished"; payload: MediaDownloadFinished } |
 { domain: "RoomJoinProgress"; payload: { progress: RoomJoinProgress } } |
 /**
  * A native shell integration requested execution of a frontend command.
@@ -2873,6 +2875,16 @@ export type LogoutLocalCleanup = "complete" | "incomplete" | "unknown"
 export type LogoutOutcome = { automatic_restore_blocked?: boolean; client_id: string; device_id: string; local_credentials?: LogoutLocalCleanup; local_store?: LogoutLocalCleanup; server_revocation?: LogoutServerRevocation; user_id: string }
 
 export type LogoutServerRevocation = "revoked" | "unconfirmed"
+
+export type MediaDownloadErrorCode = "invalid_source" | "not_found" | "forbidden" | "session_invalidated" | "rate_limited" | "too_large" | "stalled" | "network" | "integrity_mismatch" | "unsupported_encryption" | "disk_full" | "cancelled" | "too_many_concurrent_downloads" | "internal"
+
+export type MediaDownloadFinished = { clientId: string; downloadId: string; outcome: MediaDownloadOutcome }
+
+export type MediaDownloadOutcome = { contentType?: string | null; sha256: string; size: number; stagedFilename: string; status: "completed" } | { status: "cancelled" } | { code: MediaDownloadErrorCode; message: string; retryAfterMs?: number | null; status: "failed" }
+
+export type MediaDownloadPhase = "queued" | "connecting" | "downloading" | "verifying"
+
+export type MediaDownloadProgress = { bytesReceived: number; clientId: string; downloadId: string; phase: MediaDownloadPhase; totalBytes?: number | null }
 
 export type MediaUploadConfig = { maxUploadBytes: number }
 

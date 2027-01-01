@@ -151,7 +151,7 @@ impl AuthenticatedClient {
 
     /// Access media fetch operations for this exact client generation.
     pub fn media(&self) -> MediaHandle {
-        MediaHandle::new(self.runtime.session())
+        MediaHandle::new(self.runtime.session(), self.runtime.retired.clone())
     }
 
     /// Access space hierarchy and child operations for this exact generation.

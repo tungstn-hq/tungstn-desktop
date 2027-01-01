@@ -245,7 +245,7 @@ struct Config {
     hickory_dns: bool,
     error: Option<crate::Error>,
     https_only: bool,
-    request_body_policy: Option<fn(&Url) -> Option<usize>>,
+    request_body_policy: Option<Arc<dyn Fn(&Url) -> Option<usize> + Send + Sync>>,
     #[cfg(feature = "http3")]
     tls_enable_early_data: bool,
     #[cfg(feature = "http3")]
@@ -2276,8 +2276,11 @@ impl ClientBuilder {
     /// Validate every initial request and cap its decoded response body. Returning
     /// `None` rejects a URL before opening a connection. Install with redirects
     /// disabled so a redirect cannot bypass the policy.
-    pub fn request_body_policy(mut self, policy: fn(&Url) -> Option<usize>) -> ClientBuilder {
-        self.config.request_body_policy = Some(policy);
+    pub fn request_body_policy(
+        mut self,
+        policy: impl Fn(&Url) -> Option<usize> + Send + Sync + 'static,
+    ) -> ClientBuilder {
+        self.config.request_body_policy = Some(Arc::new(policy));
         self
     }
 
@@ -2645,7 +2648,7 @@ impl Client {
             return Pending::new_err(error::url_bad_scheme(url));
         }
 
-        let response_limit = if let Some(policy) = self.inner.request_body_policy {
+        let response_limit = if let Some(policy) = &self.inner.request_body_policy {
             match policy(&url) {
                 Some(limit) => Some(limit),
                 None => return Pending::new_err(error::builder("Endpoint is not allowed")),
@@ -3002,7 +3005,7 @@ struct ClientRef {
     proxies_maybe_http_auth: bool,
     proxies_maybe_http_custom_headers: bool,
     https_only: bool,
-    request_body_policy: Option<fn(&Url) -> Option<usize>>,
+    request_body_policy: Option<Arc<dyn Fn(&Url) -> Option<usize> + Send + Sync>>,
     redirect_policy_desc: Option<String>,
 }
 

@@ -314,6 +314,36 @@ fn handle_prefetch_soundboard_pack(
     super::prefetch_soundboard_pack(state, request.client_id, request.items)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StartMediaDownloadRequest {
+    pub download_id: String,
+    pub client_id: String,
+    pub source_json: zeroize::Zeroizing<String>,
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StartMediaDownloadResponse {
+    pub download_id: String,
+}
+
+fn handle_start_media_download(
+    state: &Arc<AppState>,
+    request: StartMediaDownloadRequest,
+) -> Result<StartMediaDownloadResponse> {
+    let download_id = super::start_media_download(
+        state,
+        request.download_id,
+        request.client_id,
+        request.source_json,
+        request.max_bytes,
+    )?;
+    Ok(StartMediaDownloadResponse { download_id })
+}
+
 async fn handle_read_cached_soundboard_audio(
     state: &Arc<AppState>,
     request: ReadCachedSoundboardAudioRequest,
@@ -433,6 +463,13 @@ crate::command_registry::declare_mixed_commands! {
         request: ReadCachedSoundboardAudioRequest,
         response: SoundboardAudioResponse,
         handler: Async(handle_read_cached_soundboard_audio)
+    },
+    START_MEDIA_DOWNLOAD {
+        visibility: Private,
+        id: "start_media_download",
+        request: StartMediaDownloadRequest,
+        response: StartMediaDownloadResponse,
+        handler: Sync(handle_start_media_download)
     },
 }
 

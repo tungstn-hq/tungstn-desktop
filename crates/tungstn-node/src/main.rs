@@ -110,10 +110,23 @@ struct Request {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CancelUploadRequest {
+    cancel_upload: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CancelDownloadRequest {
+    cancel_download: String,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum IncomingRequest {
     Command(Request),
-    CancelUpload { cancel_upload: String },
+    CancelUpload(CancelUploadRequest),
+    CancelDownload(CancelDownloadRequest),
 }
 
 #[tokio::main]
@@ -132,6 +145,7 @@ async fn main() -> anyhow::Result<()> {
             "local-drafts-v1",
             "notification-sounds",
             "image-preparation",
+            "download-staging",
         ] {
             protect_directory(&user_data.join(name))?;
         }
@@ -174,9 +188,11 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     state.sweep_orphaned_uploads();
+    state.sweep_orphaned_downloads();
 
     // Single-writer channel: all tasks send serialized lines here.
     let (tx, mut rx) = mpsc::channel::<String>(RESPONSE_QUEUE_CAPACITY);
+    state.attach_download_stdout(tx.clone());
 
     // Stdout writer task — the only writer to stdout.
     let stdout_writer = tokio::spawn(async move {
@@ -220,8 +236,12 @@ async fn main() -> anyhow::Result<()> {
 
         let req = match serde_json::from_slice::<IncomingRequest>(trimmed) {
             Ok(IncomingRequest::Command(req)) => req,
-            Ok(IncomingRequest::CancelUpload { cancel_upload }) => {
+            Ok(IncomingRequest::CancelUpload(CancelUploadRequest { cancel_upload })) => {
                 requests.cancel_upload(&cancel_upload);
+                continue;
+            }
+            Ok(IncomingRequest::CancelDownload(CancelDownloadRequest { cancel_download })) => {
+                state.cancel_download(&cancel_download);
                 continue;
             }
             Err(_) => {
@@ -325,6 +345,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     requests.shutdown().await;
+    state.shutdown_downloads().await;
     state.close_qr_logins();
     desktop.shutdown().await;
     let timeline_shutdown = state.shutdown_timeline_runtime().await;
@@ -3194,5 +3215,58 @@ export type Result<T, E> =
         let second = super::try_acquire_request_permits(&concurrency, &budget, large_frame_bytes)
             .expect("large frame succeeds once first upload finishes or is cancelled");
         drop(second);
+    }
+
+    #[test]
+    fn cancel_download_incoming_frame_parses_strictly_and_bypasses_request_permits() {
+        use std::sync::Arc;
+        use tokio::sync::Semaphore;
+
+        let cancel_frame = br#"{"cancel_download":"11111111-1111-4111-8111-111111111111"}"#;
+        let parsed = serde_json::from_slice::<super::IncomingRequest>(cancel_frame)
+            .expect("valid cancel_download frame");
+        assert!(matches!(
+            parsed,
+            super::IncomingRequest::CancelDownload(super::CancelDownloadRequest { ref cancel_download })
+                if cancel_download == "11111111-1111-4111-8111-111111111111"
+        ));
+
+        // Unknown fields on CancelDownload / CancelUpload must be rejected.
+        assert!(
+            serde_json::from_slice::<super::IncomingRequest>(
+                br#"{"cancel_download":"11111111-1111-4111-8111-111111111111","extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_slice::<super::IncomingRequest>(
+                br#"{"cancel_upload":"req-1","extra":true}"#
+            )
+            .is_err()
+        );
+
+        // Even when all 64 RPC concurrency permits AND the entire 160 MiB byte budget
+        // are saturated, CancelDownload is parsed and dispatched before permit acquisition.
+        let concurrency = Arc::new(Semaphore::new(super::MAX_CONCURRENT_REQUESTS));
+        let budget = Arc::new(Semaphore::new(super::MAX_INFLIGHT_REQUEST_UNITS));
+        let _exhausted_concurrency = concurrency
+            .clone()
+            .try_acquire_many_owned(super::MAX_CONCURRENT_REQUESTS as u32)
+            .expect("exhaust concurrency");
+        let _exhausted_budget = budget
+            .clone()
+            .try_acquire_many_owned(super::MAX_INFLIGHT_REQUEST_UNITS as u32)
+            .expect("exhaust byte budget");
+        assert!(
+            super::try_acquire_request_permits(&concurrency, &budget, 64).is_none(),
+            "normal RPC commands must be rejected while saturated"
+        );
+        // Parsing and dispatching CancelDownload does not require acquiring any permit.
+        let parsed_under_load = serde_json::from_slice::<super::IncomingRequest>(cancel_frame)
+            .expect("cancel_download parses under saturation");
+        assert!(matches!(
+            parsed_under_load,
+            super::IncomingRequest::CancelDownload(_)
+        ));
     }
 }

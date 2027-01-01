@@ -7,9 +7,11 @@ use matrix_sdk::{
         events::room::MediaSource,
     },
 };
+use tokio_util::sync::CancellationToken;
 
 use super::ClientSession;
 use crate::error::{CoreError, Result};
+use crate::media_download::{CompletedMediaDownload, MediaDownloadFailure, MediaDownloadRequest};
 
 /// Media request failures that callers project into their stable transport errors.
 #[derive(Debug, thiserror::Error)]
@@ -31,11 +33,27 @@ pub enum MediaFetchError {
 #[derive(Clone)]
 pub struct MediaHandle {
     session: Arc<ClientSession>,
+    retired: CancellationToken,
 }
 
 impl MediaHandle {
-    pub(super) fn new(session: Arc<ClientSession>) -> Self {
-        Self { session }
+    pub(super) fn new(session: Arc<ClientSession>, retired: CancellationToken) -> Self {
+        Self { session, retired }
+    }
+
+    /// Stream a plain or V2 E2EE Matrix media attachment to a verified file in
+    /// the private staging directory, cancelling automatically if either the
+    /// download token or this client generation's retirement token fires.
+    pub async fn download_to_staged_file(
+        &self,
+        request: MediaDownloadRequest,
+    ) -> std::result::Result<CompletedMediaDownload, MediaDownloadFailure> {
+        crate::media_download::download_to_staged_file(
+            &self.session.client,
+            self.retired.clone(),
+            request,
+        )
+        .await
     }
 
     /// Load the homeserver's current media upload limit.
@@ -361,7 +379,10 @@ mod tests {
             })
             .build()
             .await;
-        let handle = MediaHandle::new(Arc::new(ClientSession::new("test".into(), client, None)));
+        let handle = MediaHandle::new(
+            Arc::new(ClientSession::new("test".into(), client, None)),
+            CancellationToken::new(),
+        );
 
         Mock::given(method("GET"))
             .and(path(
@@ -427,11 +448,10 @@ mod tests {
             .server_versions(vec![MatrixVersion::V1_11])
             .build()
             .await;
-        let handle = MediaHandle::new(Arc::new(ClientSession::new(
-            "test".into(),
-            client.clone(),
-            None,
-        )));
+        let handle = MediaHandle::new(
+            Arc::new(ClientSession::new("test".into(), client.clone(), None)),
+            CancellationToken::new(),
+        );
 
         // Reject invalid MXC URIs (including bare strings without mxc:// or >255 media_id).
         for invalid in [
@@ -550,11 +570,10 @@ mod tests {
             .server_versions(vec![MatrixVersion::V1_11])
             .build()
             .await;
-        let handle = MediaHandle::new(Arc::new(ClientSession::new(
-            "test".into(),
-            client.clone(),
-            None,
-        )));
+        let handle = MediaHandle::new(
+            Arc::new(ClientSession::new("test".into(), client.clone(), None)),
+            CancellationToken::new(),
+        );
 
         // Reject invalid MXC, dimensions outside 1..=256, and unsupported resize methods.
         for (url, w, h, resize_method) in [
