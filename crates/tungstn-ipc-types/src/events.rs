@@ -170,6 +170,15 @@ pub enum MediaDownloadOutcome {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(extend("default" = null))]
         retry_after_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        resumable: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        bytes_received: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("default" = null))]
+        total_bytes: Option<u64>,
     },
 }
 
@@ -694,7 +703,10 @@ mod tests {
                     "status": "failed",
                     "code": "disk_full",
                     "message": "Not enough free disk space.",
-                    "retryAfterMs": 5000
+                    "retryAfterMs": 5000,
+                    "resumable": true,
+                    "bytesReceived": 524_288,
+                    "totalBytes": 1_048_576
                 }
             }
         });
@@ -706,6 +718,9 @@ mod tests {
                 outcome: MediaDownloadOutcome::Failed {
                     code: MediaDownloadErrorCode::DiskFull,
                     retry_after_ms: Some(5000),
+                    resumable: Some(true),
+                    bytes_received: Some(524_288),
+                    total_bytes: Some(1_048_576),
                     ..
                 },
                 ..
@@ -716,7 +731,7 @@ mod tests {
             failed_wire
         );
 
-        // Optional retryAfterMs omitted when None.
+        // Optional retryAfterMs, resumable, bytesReceived, totalBytes omitted when None.
         let failed_no_retry = AppEvent::MediaDownloadFinished(MediaDownloadFinished {
             download_id: "11111111-1111-4111-8111-111111111111".to_owned(),
             client_id: "client-1".to_owned(),
@@ -724,6 +739,9 @@ mod tests {
                 code: MediaDownloadErrorCode::TooManyConcurrentDownloads,
                 message: "Too many downloads in progress.".to_owned(),
                 retry_after_ms: None,
+                resumable: None,
+                bytes_received: None,
+                total_bytes: None,
             },
         });
         let failed_no_retry_wire =

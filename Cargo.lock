@@ -6279,6 +6279,7 @@ dependencies = [
 name = "tungstn-core"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "ammonia",
  "anyhow",
  "async-trait",
@@ -6286,6 +6287,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
+ "ctr",
  "directories",
  "eyeball-im",
  "futures-util",

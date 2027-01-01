@@ -74,3 +74,13 @@ pub enum AuthenticatedGifSearchResponse {
     /// The OpenID token exchange endpoint returned a non-2xx HTTP status code.
     AuthExchangeRejected { status: u16 },
 }
+
+/// Metadata summary for a resumable partial media download retained in staging.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumableMediaDownloadInfo {
+    pub resume_key: String,
+    pub bytes_received: u64,
+    pub total_bytes: Option<u64>,
+    pub updated_at_ms: u64,
+}

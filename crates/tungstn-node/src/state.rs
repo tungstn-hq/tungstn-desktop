@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::desktop_integration::GlobalShortcutController;
 
 mod downloads;
+pub(crate) use downloads::StartDownloadParams;
 mod qr_logins;
 mod timeline_subscriptions;
 use timeline_subscriptions::{TimelineSubscriptionInstall, TimelineSubscriptionRegistry};
@@ -254,6 +255,10 @@ fn is_orphaned_download_filename(name: &str) -> bool {
 }
 
 fn sweep_orphaned_downloads_in(root: &Path) {
+    sweep_orphaned_downloads_in_at(root, None);
+}
+
+fn sweep_orphaned_downloads_in_at(root: &Path, now_ms: Option<u64>) {
     let Ok(root_meta) = std::fs::symlink_metadata(root) else {
         return;
     };
@@ -280,11 +285,18 @@ fn sweep_orphaned_downloads_in(root: &Path) {
         }
         let _ = std::fs::remove_file(&path);
     }
+
+    match now_ms {
+        Some(ts) => tungstn_core::media_download::sweep_resumable_downloads_in_at(root, ts),
+        None => tungstn_core::media_download::sweep_resumable_downloads_in(root),
+    }
 }
 
 #[cfg(test)]
 mod upload_sweep_tests {
-    use super::{sweep_orphaned_downloads_in, sweep_orphaned_uploads_in};
+    use super::{
+        sweep_orphaned_downloads_in, sweep_orphaned_downloads_in_at, sweep_orphaned_uploads_in,
+    };
     use std::fs;
     use std::io::Write;
     use std::path::PathBuf;
@@ -442,6 +454,172 @@ mod upload_sweep_tests {
                 "symlink .verified must be skipped"
             );
             let _ = fs::remove_file(symlink_root_guard);
+        }
+    }
+
+    #[test]
+    fn download_orphan_sweep_preserves_valid_resumable_pairs_and_removes_invalid_or_expired() {
+        let root_path = std::env::temp_dir().join(format!(
+            "tungstn-resumable-sweep-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root_path).expect("create staging root");
+        let root = TempDirGuard(root_path);
+
+        let outside_path = std::env::temp_dir().join(format!(
+            "tungstn-resumable-sweep-outside-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_path).expect("create outside dir");
+        let outside = TempDirGuard(outside_path);
+        let outside_secret = outside.0.join("secret.bin");
+        fs::write(&outside_secret, b"must-not-be-touched").expect("write outside");
+
+        let now_ms: u64 = 1_800_000_000_000;
+        let ttl_ms = tungstn_core::media_download::RESUME_PARTIAL_TTL_MS;
+        let make_key = |byte: u8| format!("{byte:02x}").repeat(32);
+        let write_meta = |key: &str, bytes_written: u64, updated_at_ms: u64| {
+            let meta = serde_json::json!({
+                "version": 1,
+                "resumeKey": key,
+                "clientId": "client-1",
+                "sourceHash": "a".repeat(64),
+                "encrypted": true,
+                "bytesWritten": bytes_written,
+                "totalBytes": 1000,
+                "etag": "\"v1\"",
+                "lastModified": null,
+                "contentType": "video/mp4",
+                "updatedAtMs": updated_at_ms
+            });
+            fs::write(
+                root.0.join(format!("tungstn-res-{key}.meta.json")),
+                serde_json::to_vec(&meta).expect("encode meta"),
+            )
+            .expect("write meta");
+        };
+
+        // 1. Valid unexpired resumable pair -> MUST BE RETAINED.
+        let k_valid = make_key(0x01);
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_valid}.part")),
+            b"1234567890",
+        )
+        .expect("write valid part");
+        write_meta(&k_valid, 10, now_ms - (ttl_ms - 1000));
+
+        // 2. Expired resumable pair (> 7 days) -> MUST BE DELETED.
+        let k_expired = make_key(0x02);
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_expired}.part")),
+            b"1234567890",
+        )
+        .expect("write expired part");
+        write_meta(&k_expired, 10, now_ms - ttl_ms - 1);
+
+        // 3. Orphaned `.part` without `.meta.json` -> MUST BE DELETED.
+        let k_orphan_part = make_key(0x03);
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_orphan_part}.part")),
+            b"orphan-part",
+        )
+        .expect("write orphan part");
+
+        // 4. Orphaned `.meta.json` without `.part` -> MUST BE DELETED.
+        let k_orphan_meta = make_key(0x04);
+        write_meta(&k_orphan_meta, 10, now_ms);
+
+        // 5. Corrupt `.meta.json` -> BOTH DELETED.
+        let k_corrupt = make_key(0x05);
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_corrupt}.part")),
+            b"corrupt",
+        )
+        .expect("write corrupt part");
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_corrupt}.meta.json")),
+            b"{not valid json",
+        )
+        .expect("write corrupt meta");
+
+        // 6. Mismatched length (`part.len() != meta.bytesWritten`) -> BOTH DELETED.
+        let k_mismatch = make_key(0x06);
+        fs::write(
+            root.0.join(format!("tungstn-res-{k_mismatch}.part")),
+            b"12345",
+        )
+        .expect("write mismatch part");
+        write_meta(&k_mismatch, 99, now_ms);
+
+        // 7. Zero-length `.part` (`bytes_written == 0`) -> BOTH DELETED.
+        let k_zero = make_key(0x07);
+        fs::write(root.0.join(format!("tungstn-res-{k_zero}.part")), b"").expect("write zero part");
+        write_meta(&k_zero, 0, now_ms);
+
+        // 8. Orphaned `.meta.tmp` -> DELETED.
+        let tmp_meta = root
+            .0
+            .join(format!("tungstn-res-{k_valid}-abc123.meta.tmp"));
+        fs::write(&tmp_meta, b"temp").expect("write meta tmp");
+
+        // 9. Symlinked `.part` paired with regular `.meta.json` -> symlink skipped, regular meta deleted.
+        #[cfg(unix)]
+        let (k_sym, sym_part) = {
+            use std::os::unix::fs::symlink;
+            let k_sym = make_key(0x08);
+            let sym_part = root.0.join(format!("tungstn-res-{k_sym}.part"));
+            symlink(&outside_secret, &sym_part).expect("symlink part");
+            write_meta(&k_sym, 19, now_ms);
+            (k_sym, sym_part)
+        };
+
+        sweep_orphaned_downloads_in_at(&root.0, Some(now_ms));
+
+        assert!(root.0.join(format!("tungstn-res-{k_valid}.part")).exists());
+        assert!(
+            root.0
+                .join(format!("tungstn-res-{k_valid}.meta.json"))
+                .exists()
+        );
+
+        for deleted in [
+            k_expired,
+            k_orphan_part,
+            k_orphan_meta,
+            k_corrupt,
+            k_mismatch,
+            k_zero,
+        ] {
+            assert!(
+                !root.0.join(format!("tungstn-res-{deleted}.part")).exists(),
+                "part should be deleted for {deleted}"
+            );
+            assert!(
+                !root
+                    .0
+                    .join(format!("tungstn-res-{deleted}.meta.json"))
+                    .exists(),
+                "meta should be deleted for {deleted}"
+            );
+        }
+        assert!(!tmp_meta.exists(), "meta.tmp should be deleted");
+        assert_eq!(
+            fs::read(&outside_secret).expect("outside secret intact"),
+            b"must-not-be-touched"
+        );
+        #[cfg(unix)]
+        {
+            assert!(
+                fs::symlink_metadata(&sym_part).is_ok(),
+                "symlinked resumable .part must be skipped"
+            );
+            assert!(
+                !root
+                    .0
+                    .join(format!("tungstn-res-{k_sym}.meta.json"))
+                    .exists(),
+                "regular meta paired with symlinked part must be deleted"
+            );
         }
     }
 }

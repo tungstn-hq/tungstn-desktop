@@ -10,15 +10,17 @@ use base64::{Engine as _, engine::general_purpose};
 use serde::Serialize;
 use tungstn_core::client::{MediaFetchError, MediaHandle};
 use tungstn_core::gif_search::GifSearchError;
+use tungstn_core::media_range::{MediaRangeError, MediaRangeRequest};
 use tungstn_ipc_types::{
     AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
-    SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
+    ResumableMediaDownloadInfo, SoundboardAudioResponse, SoundboardPrefetchItem,
+    SoundboardPrefetchResult, UrlPreview,
 };
 use zeroize::Zeroizing;
 
 use super::error_projection::{map_soundboard_error, sanitize_err};
 use crate::error::{CommandError, ErrorKind, Result};
-use crate::state::AppState;
+use crate::state::{AppState, StartDownloadParams};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +28,20 @@ pub struct MediaResponse {
     /// Base64-encoded media bytes.
     pub data: String,
     pub mime_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchMediaRangeResponse {
+    pub status: u16,
+    pub data: String,
+    pub mime_type: String,
+    pub start: u64,
+    pub end: Option<u64>,
+    pub total_size: Option<u64>,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub range_unsupported: bool,
 }
 
 fn resolve_media_handle(state: &AppState, client_id: &str) -> Result<MediaHandle> {
@@ -78,12 +94,19 @@ fn start_media_download(
     client_id: String,
     source_json: Zeroizing<String>,
     max_bytes: Option<u64>,
+    resume_key: Option<String>,
+    discard_partial: bool,
 ) -> Result<String> {
     if !is_canonical_lowercase_uuid(&download_id) {
         return Err(CommandError::invalid_arguments("Invalid download ID"));
     }
     let parsed_id = uuid::Uuid::try_parse(&download_id)
         .map_err(|_| CommandError::invalid_arguments("Invalid download ID"))?;
+    if let Some(ref key) = resume_key
+        && !tungstn_core::media_download::is_canonical_resume_key(key)
+    {
+        return Err(CommandError::invalid_arguments("Invalid resume key"));
+    }
     let Some(staging_dir) = state.download_staging_dir.clone() else {
         return Err(CommandError::new(
             ErrorKind::Storage,
@@ -94,14 +117,193 @@ fn start_media_download(
         return Err(CommandError::invalid_arguments("Invalid media source"));
     }
     let media = resolve_media_handle(state, &client_id)?;
-    state.start_media_download(
-        parsed_id,
+    state.start_media_download(StartDownloadParams {
+        download_id: parsed_id,
         client_id,
         media,
         source_json,
         staging_dir,
         max_bytes,
-    )
+        resume_key,
+        discard_partial,
+    })
+}
+
+fn project_media_range_error(error: MediaRangeError) -> CommandError {
+    match error {
+        MediaRangeError::InvalidSource => CommandError::invalid_arguments("Invalid media source"),
+        MediaRangeError::InvalidIfRange => {
+            CommandError::invalid_arguments("Invalid If-Range header")
+        }
+        MediaRangeError::NotFound => CommandError {
+            kind: ErrorKind::MatrixApi,
+            code: None,
+            matrix_error_code: Some("M_NOT_FOUND".to_owned()),
+            http_status_code: Some(404),
+            message: "Media not found on server.".to_owned(),
+            retry_after_ms: None,
+        },
+        MediaRangeError::Forbidden => CommandError {
+            kind: ErrorKind::MatrixApi,
+            code: None,
+            matrix_error_code: Some("M_FORBIDDEN".to_owned()),
+            http_status_code: Some(403),
+            message: "Access to this media was denied.".to_owned(),
+            retry_after_ms: None,
+        },
+        MediaRangeError::SessionInvalidated => CommandError::new(
+            ErrorKind::SessionInvalidated,
+            "Session expired. Please sign in again.",
+        ),
+        MediaRangeError::RateLimited { retry_after_ms } => CommandError {
+            kind: ErrorKind::MatrixApi,
+            code: None,
+            matrix_error_code: Some("M_LIMIT_EXCEEDED".to_owned()),
+            http_status_code: Some(429),
+            message: "Server rate-limited the media request.".to_owned(),
+            retry_after_ms,
+        },
+        MediaRangeError::UpstreamServer { status } => CommandError {
+            kind: ErrorKind::Network,
+            code: None,
+            matrix_error_code: None,
+            http_status_code: Some(status),
+            message: "Homeserver error while fetching media range.".to_owned(),
+            retry_after_ms: None,
+        },
+        MediaRangeError::Timeout => {
+            CommandError::new(ErrorKind::Timeout, "Media range request timed out.")
+        }
+        MediaRangeError::Cancelled => {
+            CommandError::new(ErrorKind::Other, "Media range request cancelled.")
+        }
+        MediaRangeError::Network => CommandError::new(
+            ErrorKind::Network,
+            "Network error while fetching media range.",
+        ),
+    }
+}
+
+async fn fetch_media_range(
+    state: &AppState,
+    client_id: String,
+    url: String,
+    start: u64,
+    max_bytes: Option<u64>,
+    if_range: Option<String>,
+    head_only: bool,
+) -> Result<FetchMediaRangeResponse> {
+    let media = resolve_media_handle(state, &client_id)?;
+    let result = media
+        .fetch_range(MediaRangeRequest {
+            url,
+            start,
+            max_bytes,
+            if_range,
+            head_only,
+        })
+        .await
+        .map_err(project_media_range_error)?;
+    let data = if result.bytes.is_empty() {
+        String::new()
+    } else {
+        general_purpose::STANDARD.encode(result.bytes)
+    };
+    Ok(FetchMediaRangeResponse {
+        status: result.status,
+        data,
+        mime_type: result.mime_type,
+        start: result.start,
+        end: result.end,
+        total_size: result.total_size,
+        etag: result.etag,
+        last_modified: result.last_modified,
+        range_unsupported: result.range_unsupported,
+    })
+}
+
+async fn list_resumable_media_downloads(
+    state: &AppState,
+    client_id: String,
+) -> Result<Vec<ResumableMediaDownloadInfo>> {
+    if client_id.trim().is_empty() {
+        return Err(CommandError::invalid_arguments("Client ID is required"));
+    }
+    let Some(staging_dir) = state.download_staging_dir.clone() else {
+        return Err(CommandError::new(
+            ErrorKind::Storage,
+            "Media download staging directory is unavailable",
+        ));
+    };
+    tokio::task::spawn_blocking(move || {
+        tungstn_core::media_download::list_resumable_downloads(&staging_dir, &client_id)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorKind::Other, "Failed to list resumable media downloads"))?
+    .map_err(sanitize_err("Failed to list resumable media downloads"))
+}
+
+async fn discard_resumable_media_download(
+    state: &AppState,
+    client_id: String,
+    resume_key: String,
+) -> Result<bool> {
+    if client_id.trim().is_empty() {
+        return Err(CommandError::invalid_arguments("Client ID is required"));
+    }
+    if !tungstn_core::media_download::is_canonical_resume_key(&resume_key) {
+        return Err(CommandError::invalid_arguments("Invalid resume key"));
+    }
+    let Some(staging_dir) = state.download_staging_dir.clone() else {
+        return Err(CommandError::new(
+            ErrorKind::Storage,
+            "Media download staging directory is unavailable",
+        ));
+    };
+    state.cancel_downloads_for_resume_key(&client_id, &resume_key);
+    let _guard = tungstn_core::media_download::lock_resume_key(&resume_key).await;
+    tokio::task::spawn_blocking(move || {
+        tungstn_core::media_download::discard_resumable_download(
+            &staging_dir,
+            &client_id,
+            &resume_key,
+        )
+    })
+    .await
+    .map_err(|_| {
+        CommandError::new(
+            ErrorKind::Other,
+            "Failed to discard resumable media download",
+        )
+    })?
+    .map_err(sanitize_err("Failed to discard resumable media download"))
+}
+
+async fn purge_account_download_partials(state: &AppState, client_id: String) -> Result<u64> {
+    if client_id.trim().is_empty() {
+        return Err(CommandError::invalid_arguments("Client ID is required"));
+    }
+    let Some(staging_dir) = state.download_staging_dir.clone() else {
+        return Err(CommandError::new(
+            ErrorKind::Storage,
+            "Media download staging directory is unavailable",
+        ));
+    };
+    let active_keys = state.cancel_downloads_for_client(&client_id);
+    for key in &active_keys {
+        let _guard = tungstn_core::media_download::lock_resume_key(key).await;
+    }
+    tokio::task::spawn_blocking(move || {
+        tungstn_core::media_download::purge_account_download_partials(&staging_dir, &client_id)
+    })
+    .await
+    .map_err(|_| {
+        CommandError::new(
+            ErrorKind::Other,
+            "Failed to purge account download partials",
+        )
+    })?
+    .map_err(sanitize_err("Failed to purge account download partials"))
 }
 
 async fn fetch_media(state: &AppState, client_id: String, url: String) -> Result<MediaResponse> {

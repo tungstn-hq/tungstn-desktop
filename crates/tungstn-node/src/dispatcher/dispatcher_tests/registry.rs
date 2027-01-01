@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 317);
+    assert_eq!(declared.len(), 321);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -110,6 +110,10 @@ fn command_ids_preserve_the_public_and_private_contract() {
             "fetch_remote_animated_image",
             "read_cached_soundboard_audio",
             "start_media_download",
+            "fetch_media_range",
+            "list_resumable_media_downloads",
+            "discard_resumable_media_download",
+            "purge_account_download_partials",
             "get_native_screen_audio_candidates",
         ]
     );
@@ -196,6 +200,10 @@ fn command_ids_preserve_the_public_and_private_contract() {
             public("prefetch_soundboard_pack"),
             private("read_cached_soundboard_audio"),
             private("start_media_download"),
+            private("fetch_media_range"),
+            private("list_resumable_media_downloads"),
+            private("discard_resumable_media_download"),
+            private("purge_account_download_partials"),
         ]
     );
     assert_eq!(

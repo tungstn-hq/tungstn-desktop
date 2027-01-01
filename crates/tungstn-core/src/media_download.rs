@@ -2,23 +2,31 @@
 //!
 //! Supports both plain (`mxc://`) and V2 E2EE (`MediaSource::Encrypted`) downloads
 //! of arbitrary size (>64 MiB) without buffering the payload in RAM or passing
-//! media bytes across the JSON-RPC stdio pipe.
+//! media bytes across the JSON-RPC stdio pipe, plus resumable HTTP `Range`/`If-Range`
+//! downloads with 1×-peak-disk single-pass V2 E2EE resume.
 
 #[cfg(windows)]
 mod disk_space_windows;
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, VecDeque},
+    cmp::Reverse,
+    collections::{BTreeSet, HashMap, VecDeque},
     fmt::Write as _,
     fs,
-    io::{self, BufWriter, Read, Write},
+    io::{self, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock, Weak},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use bytes::{Buf, Bytes};
+use aes::{
+    Aes256,
+    cipher::{KeyIvInit, StreamCipher},
+};
+#[cfg(test)]
+use bytes::Buf;
+use bytes::Bytes;
 use matrix_sdk::ruma::{
     MxcUri,
     api::{
@@ -26,20 +34,31 @@ use matrix_sdk::ruma::{
         auth_scheme::SendAccessToken,
         client::{authenticated_media::get_content, media},
     },
-    events::room::{EncryptedFile, EncryptedFileHashAlgorithm, EncryptedFileInfo, MediaSource},
+    events::room::{
+        EncryptedFile, EncryptedFileHash, EncryptedFileHashAlgorithm, EncryptedFileInfo,
+        MediaSource,
+    },
 };
+#[cfg(test)]
 use matrix_sdk_base::crypto::AttachmentDecryptor;
 use parking_lot::Mutex;
-use serde::Deserialize;
+use reqwest::{
+    Method, StatusCode,
+    header::{ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
+};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use tungstn_ipc_types::events::{MediaDownloadErrorCode, MediaDownloadPhase};
+use tungstn_ipc_types::{
+    ResumableMediaDownloadInfo,
+    events::{MediaDownloadErrorCode, MediaDownloadPhase},
+};
 use url::Url;
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::CoreError;
 use crate::net::ssrf::{
@@ -52,20 +71,28 @@ pub const MAX_SOURCE_JSON_BYTES: usize = 16 * 1024;
 /// Maximum active + queued streaming media downloads allowed simultaneously.
 pub const MAX_TOTAL_DOWNLOADS: usize = 16;
 
+/// Retention TTL for resumable partial downloads in staging (7 days).
+pub const RESUME_PARTIAL_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+const RESUME_META_VERSION: u32 = 1;
+const MAX_META_JSON_BYTES: u64 = 16 * 1024;
 const MAX_GLOBAL_ACTIVE_DOWNLOADS: usize = 4;
 const MAX_ORIGIN_ACTIVE_DOWNLOADS: usize = 2;
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 const CHANNEL_CAPACITY: usize = 8;
-const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 const DISK_SPACE_RECHECK_INTERVAL_BYTES: u64 = 32 * 1024 * 1024;
-const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
-const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 const STALL_WINDOW: Duration = Duration::from_secs(60);
 const MIN_THROUGHPUT_BYTES_PER_SEC: u64 = 1024;
 const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(100);
 const PROGRESS_MIN_DELTA_BYTES: u64 = 64 * 1024;
 const PROGRESS_FORCE_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_CONTENT_TYPE_LEN: usize = 255;
+const MAX_HEADER_VALUE_LEN: usize = 512;
+
+type Aes256Ctr = ctr::Ctr128BE<Aes256>;
 
 /// Throttled progress callback invoked during streaming media downloads.
 pub type DownloadProgressCallback = Arc<dyn Fn(MediaDownloadPhase, u64, Option<u64>) + Send + Sync>;
@@ -73,10 +100,14 @@ pub type DownloadProgressCallback = Arc<dyn Fn(MediaDownloadPhase, u64, Option<u
 /// Parameters for streaming a Matrix media attachment to the private staging directory.
 pub struct MediaDownloadRequest {
     pub download_id: Uuid,
+    pub client_id: String,
     pub source_json: Zeroizing<String>,
     pub staging_dir: PathBuf,
     pub max_bytes: Option<u64>,
+    pub resume_key: Option<String>,
+    pub discard_partial: bool,
     pub cancel: CancellationToken,
+    pub shutdown: CancellationToken,
     pub progress: Option<DownloadProgressCallback>,
 }
 
@@ -98,76 +129,118 @@ pub struct MediaDownloadFailure {
     pub code: MediaDownloadErrorCode,
     pub message: String,
     pub retry_after_ms: Option<u64>,
+    pub resumable: Option<bool>,
+    pub bytes_received: Option<u64>,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DownloadFailureDetail {
+    error: DownloadError,
+    resumable_progress: Option<(u64, Option<u64>)>,
+}
+
+impl DownloadFailureDetail {
+    fn non_resumable(error: DownloadError) -> Self {
+        Self {
+            error,
+            resumable_progress: None,
+        }
+    }
+
+    fn resumable(error: DownloadError, bytes_received: u64, total_bytes: Option<u64>) -> Self {
+        Self {
+            error,
+            resumable_progress: Some((bytes_received, total_bytes)),
+        }
+    }
 }
 
 impl MediaDownloadFailure {
-    fn from_error(error: DownloadError) -> Self {
-        match error {
-            DownloadError::InvalidSource => Self {
-                code: MediaDownloadErrorCode::InvalidSource,
-                message: "Invalid media source.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::NotFound => Self {
-                code: MediaDownloadErrorCode::NotFound,
-                message: "Media not found on server.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::Forbidden => Self {
-                code: MediaDownloadErrorCode::Forbidden,
-                message: "Access to this media was denied.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::SessionInvalidated => Self {
-                code: MediaDownloadErrorCode::SessionInvalidated,
-                message: "Session expired. Please sign in again.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::RateLimited { retry_after_ms } => Self {
-                code: MediaDownloadErrorCode::RateLimited,
-                message: "Server rate-limited the download. Please retry.".to_owned(),
+    fn from_detail(detail: DownloadFailureDetail) -> Self {
+        let (resumable, bytes_received, total_bytes) = match detail.resumable_progress {
+            Some((bytes, total)) => (Some(true), Some(bytes), total),
+            None => (None, None, None),
+        };
+        let (code, message, retry_after_ms) = match detail.error {
+            DownloadError::InvalidSource => (
+                MediaDownloadErrorCode::InvalidSource,
+                "Invalid media source.",
+                None,
+            ),
+            DownloadError::NotFound => (
+                MediaDownloadErrorCode::NotFound,
+                "Media not found on server.",
+                None,
+            ),
+            DownloadError::Forbidden => (
+                MediaDownloadErrorCode::Forbidden,
+                "Access to this media was denied.",
+                None,
+            ),
+            DownloadError::SessionInvalidated => (
+                MediaDownloadErrorCode::SessionInvalidated,
+                "Session expired. Please sign in again.",
+                None,
+            ),
+            DownloadError::RateLimited { retry_after_ms } => (
+                MediaDownloadErrorCode::RateLimited,
+                "Server rate-limited the download. Please retry.",
                 retry_after_ms,
-            },
-            DownloadError::TooLarge => Self {
-                code: MediaDownloadErrorCode::TooLarge,
-                message: "Media exceeds the maximum download size.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::Stalled => Self {
-                code: MediaDownloadErrorCode::Stalled,
-                message: "Download timed out or stalled.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::Network | DownloadError::ServerError => Self {
-                code: MediaDownloadErrorCode::Network,
-                message: "Network error while downloading media.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::IntegrityMismatch => Self {
-                code: MediaDownloadErrorCode::IntegrityMismatch,
-                message: "Downloaded media failed integrity verification.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::UnsupportedEncryption => Self {
-                code: MediaDownloadErrorCode::UnsupportedEncryption,
-                message: "Unsupported media encryption format.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::DiskFull => Self {
-                code: MediaDownloadErrorCode::DiskFull,
-                message: "Not enough free disk space.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::Cancelled => Self {
-                code: MediaDownloadErrorCode::Cancelled,
-                message: "Download cancelled.".to_owned(),
-                retry_after_ms: None,
-            },
-            DownloadError::Internal => Self {
-                code: MediaDownloadErrorCode::Internal,
-                message: "Internal download error.".to_owned(),
-                retry_after_ms: None,
-            },
+            ),
+            DownloadError::TooLarge => (
+                MediaDownloadErrorCode::TooLarge,
+                "Media exceeds the maximum download size.",
+                None,
+            ),
+            DownloadError::Stalled => (
+                MediaDownloadErrorCode::Stalled,
+                "Download timed out or stalled.",
+                None,
+            ),
+            DownloadError::Network | DownloadError::ServerError => (
+                MediaDownloadErrorCode::Network,
+                "Network error while downloading media.",
+                None,
+            ),
+            DownloadError::ShutdownInterrupted => (
+                MediaDownloadErrorCode::Network,
+                "Download interrupted during shutdown.",
+                None,
+            ),
+            DownloadError::IntegrityMismatch => (
+                MediaDownloadErrorCode::IntegrityMismatch,
+                "Downloaded media failed integrity verification.",
+                None,
+            ),
+            DownloadError::UnsupportedEncryption => (
+                MediaDownloadErrorCode::UnsupportedEncryption,
+                "Unsupported media encryption format.",
+                None,
+            ),
+            DownloadError::DiskFull => (
+                MediaDownloadErrorCode::DiskFull,
+                "Not enough free disk space.",
+                None,
+            ),
+            DownloadError::Cancelled => (
+                MediaDownloadErrorCode::Cancelled,
+                "Download cancelled.",
+                None,
+            ),
+            DownloadError::Internal => (
+                MediaDownloadErrorCode::Internal,
+                "Internal download error.",
+                None,
+            ),
+        };
+        Self {
+            code,
+            message: message.to_owned(),
+            retry_after_ms,
+            resumable,
+            bytes_received,
+            total_bytes,
         }
     }
 }
@@ -183,11 +256,503 @@ enum DownloadError {
     Stalled,
     Network,
     ServerError,
+    ShutdownInterrupted,
     IntegrityMismatch,
     UnsupportedEncryption,
     DiskFull,
     Cancelled,
     Internal,
+}
+
+fn is_recoverable_error(error: &DownloadError) -> bool {
+    matches!(
+        error,
+        DownloadError::Network
+            | DownloadError::ServerError
+            | DownloadError::Stalled
+            | DownloadError::RateLimited { .. }
+            | DownloadError::DiskFull
+            | DownloadError::ShutdownInterrupted
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CancelKind {
+    None,
+    Explicit,
+    Shutdown,
+}
+
+#[derive(Clone)]
+struct CancelSignals {
+    merged: CancellationToken,
+    user: CancellationToken,
+    retired: CancellationToken,
+    shutdown: CancellationToken,
+}
+
+impl CancelSignals {
+    fn is_cancelled(&self) -> bool {
+        self.merged.is_cancelled()
+    }
+
+    fn kind(&self) -> CancelKind {
+        if self.user.is_cancelled() || self.retired.is_cancelled() {
+            CancelKind::Explicit
+        } else if self.shutdown.is_cancelled() {
+            CancelKind::Shutdown
+        } else {
+            CancelKind::None
+        }
+    }
+}
+
+/// Returns `true` iff `value` is a canonical 64-character lowercase hexadecimal string.
+pub fn is_canonical_resume_key(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn resumable_part_filename(resume_key: &str) -> String {
+    format!("tungstn-res-{resume_key}.part")
+}
+
+fn resumable_meta_filename(resume_key: &str) -> String {
+    format!("tungstn-res-{resume_key}.meta.json")
+}
+
+fn parse_resumable_part_filename(name: &str) -> Option<&str> {
+    let key = name.strip_prefix("tungstn-res-")?.strip_suffix(".part")?;
+    is_canonical_resume_key(key).then_some(key)
+}
+
+fn parse_resumable_meta_filename(name: &str) -> Option<&str> {
+    let key = name
+        .strip_prefix("tungstn-res-")?
+        .strip_suffix(".meta.json")?;
+    is_canonical_resume_key(key).then_some(key)
+}
+
+fn is_resumable_meta_temp_filename(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix("tungstn-res-")
+        .and_then(|s| s.strip_suffix(".meta.tmp"))
+    else {
+        return false;
+    };
+    rest.get(..64).is_some_and(is_canonical_resume_key) && rest.as_bytes().get(64) == Some(&b'-')
+}
+
+/// Persisted metadata for a resumable partial download.
+///
+/// Security invariant: NEVER stores `source_json`, encryption keys, IVs, or MXC URLs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResumablePartialMeta {
+    version: u32,
+    resume_key: String,
+    client_id: String,
+    source_hash: String,
+    encrypted: bool,
+    bytes_written: u64,
+    total_bytes: Option<u64>,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    content_type: Option<String>,
+    updated_at_ms: u64,
+}
+
+fn now_epoch_ms() -> u64 {
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+    )
+    .unwrap_or(u64::MAX)
+}
+
+fn open_regular_nofollow_read(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn open_regular_nofollow_read_write(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn create_or_truncate_part_nofollow(path: &Path) -> io::Result<fs::File> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refusing to overwrite symlink or non-regular file",
+        ));
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn is_symlink_or_non_file(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => meta.file_type().is_symlink() || !meta.file_type().is_file(),
+        Err(_) => false,
+    }
+}
+
+fn remove_regular_file_if_exists(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    fs::remove_file(path).is_ok()
+}
+
+fn read_resumable_meta(meta_path: &Path) -> Option<ResumablePartialMeta> {
+    let file = open_regular_nofollow_read(meta_path).ok()?;
+    if file.metadata().ok()?.len() > MAX_META_JSON_BYTES {
+        return None;
+    }
+    let mut limited = file.take(MAX_META_JSON_BYTES + 1);
+    let mut bytes = Vec::new();
+    limited.read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_META_JSON_BYTES {
+        return None;
+    }
+    serde_json::from_slice::<ResumablePartialMeta>(&bytes).ok()
+}
+
+fn atomic_write_resumable_meta(
+    staging_dir: &Path,
+    meta_path: &Path,
+    meta: &ResumablePartialMeta,
+) -> io::Result<()> {
+    if is_symlink_or_non_file(meta_path) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refusing to overwrite symlink metadata file",
+        ));
+    }
+    let encoded = serde_json::to_vec(meta)
+        .map_err(|_| io::Error::other("failed to serialize partial metadata"))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(&format!("tungstn-res-{}-", meta.resume_key))
+        .suffix(".meta.tmp")
+        .tempfile_in(staging_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temp.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    temp.write_all(&encoded)?;
+    temp.as_file().sync_all()?;
+    temp.persist(meta_path).map_err(|err| err.error)?;
+    #[cfg(unix)]
+    {
+        let _ = fs::File::open(staging_dir).and_then(|dir| dir.sync_all());
+    }
+    Ok(())
+}
+
+fn inspect_valid_resumable_pair(
+    staging_dir: &Path,
+    resume_key: &str,
+    now_ms: u64,
+) -> Option<ResumablePartialMeta> {
+    if !is_canonical_resume_key(resume_key) {
+        return None;
+    }
+    let part_path = staging_dir.join(resumable_part_filename(resume_key));
+    let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+    let part_meta = fs::symlink_metadata(&part_path).ok()?;
+    if part_meta.file_type().is_symlink() || !part_meta.file_type().is_file() {
+        return None;
+    }
+    let meta = read_resumable_meta(&meta_path)?;
+    if meta.version != RESUME_META_VERSION
+        || meta.resume_key != resume_key
+        || meta.client_id.trim().is_empty()
+        || meta.bytes_written == 0
+        || part_meta.len() != meta.bytes_written
+        || meta
+            .total_bytes
+            .is_some_and(|total| meta.bytes_written > total)
+        || select_if_range_validator(meta.etag.as_deref(), meta.last_modified.as_deref()).is_none()
+        || now_ms.saturating_sub(meta.updated_at_ms) > RESUME_PARTIAL_TTL_MS
+    {
+        return None;
+    }
+    Some(meta)
+}
+
+/// Acquire the global per-`resume_key` async mutex so discard/purge operations
+/// never race with an in-flight download touching the same partial files.
+pub async fn lock_resume_key(resume_key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    MediaDownloadCoordinator::global()
+        .resume_key_mutex(resume_key)
+        .lock_owned()
+        .await
+}
+
+/// List all valid, unexpired resumable partial downloads belonging to `client_id`.
+pub fn list_resumable_downloads(
+    staging_dir: &Path,
+    client_id: &str,
+) -> crate::error::Result<Vec<ResumableMediaDownloadInfo>> {
+    list_resumable_downloads_at(staging_dir, client_id, now_epoch_ms())
+}
+
+fn list_resumable_downloads_at(
+    staging_dir: &Path,
+    client_id: &str,
+    now_ms: u64,
+) -> crate::error::Result<Vec<ResumableMediaDownloadInfo>> {
+    if client_id.trim().is_empty() {
+        return Err(CoreError::InvalidInput("Client ID is required".to_owned()));
+    }
+    let root_meta = match fs::symlink_metadata(staging_dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(CoreError::Io(error)),
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(CoreError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid download staging directory",
+        )));
+    }
+
+    let mut results = Vec::new();
+    for entry in fs::read_dir(staging_dir)?.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(resume_key) = parse_resumable_meta_filename(name_str) else {
+            continue;
+        };
+        let Some(meta) = inspect_valid_resumable_pair(staging_dir, resume_key, now_ms) else {
+            continue;
+        };
+        if meta.client_id != client_id {
+            continue;
+        }
+        results.push(ResumableMediaDownloadInfo {
+            resume_key: meta.resume_key,
+            bytes_received: meta.bytes_written,
+            total_bytes: meta.total_bytes,
+            updated_at_ms: meta.updated_at_ms,
+        });
+    }
+    results.sort_by(|a, b| {
+        Reverse(a.updated_at_ms)
+            .cmp(&Reverse(b.updated_at_ms))
+            .then_with(|| a.resume_key.cmp(&b.resume_key))
+    });
+    Ok(results)
+}
+
+/// Discard a single resumable partial download if and only if its metadata belongs to `client_id`.
+pub fn discard_resumable_download(
+    staging_dir: &Path,
+    client_id: &str,
+    resume_key: &str,
+) -> crate::error::Result<bool> {
+    if client_id.trim().is_empty() {
+        return Err(CoreError::InvalidInput("Client ID is required".to_owned()));
+    }
+    if !is_canonical_resume_key(resume_key) {
+        return Err(CoreError::InvalidInput("Invalid resume key".to_owned()));
+    }
+    let root_meta = match fs::symlink_metadata(staging_dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(CoreError::Io(error)),
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(CoreError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid download staging directory",
+        )));
+    }
+
+    let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+    let Some(meta) = read_resumable_meta(&meta_path) else {
+        return Ok(false);
+    };
+    if meta.client_id != client_id {
+        return Ok(false);
+    }
+
+    let part_path = staging_dir.join(resumable_part_filename(resume_key));
+    let removed_part = remove_regular_file_if_exists(&part_path);
+    let removed_meta = remove_regular_file_if_exists(&meta_path);
+    Ok(removed_part || removed_meta)
+}
+
+/// Purge all resumable partial downloads owned by `client_id`.
+///
+/// Returns the number of resumable download entries removed.
+pub fn purge_account_download_partials(
+    staging_dir: &Path,
+    client_id: &str,
+) -> crate::error::Result<u64> {
+    if client_id.trim().is_empty() {
+        return Err(CoreError::InvalidInput("Client ID is required".to_owned()));
+    }
+    let root_meta = match fs::symlink_metadata(staging_dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(CoreError::Io(error)),
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(CoreError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid download staging directory",
+        )));
+    }
+
+    let mut removed_count: u64 = 0;
+    for entry in fs::read_dir(staging_dir)?.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(resume_key) = parse_resumable_meta_filename(name_str) else {
+            continue;
+        };
+        let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+        let Some(meta) = read_resumable_meta(&meta_path) else {
+            continue;
+        };
+        if meta.client_id != client_id {
+            continue;
+        }
+        let part_path = staging_dir.join(resumable_part_filename(resume_key));
+        let removed_part = remove_regular_file_if_exists(&part_path);
+        let removed_meta = remove_regular_file_if_exists(&meta_path);
+        if removed_part || removed_meta {
+            removed_count = removed_count.saturating_add(1);
+        }
+    }
+    Ok(removed_count)
+}
+
+/// Sweep orphaned, corrupt, mismatched-length, or expired resumable partial files in `root`.
+///
+/// Retains valid unexpired `tungstn-res-<64-hex>.part` + `.meta.json` pairs (`<= 7 days` old,
+/// regular non-symlink files, valid JSON, `part.len() == meta.bytes_written > 0`), and skips
+/// all symlinks.
+pub fn sweep_resumable_downloads_in(root: &Path) {
+    sweep_resumable_downloads_in_at(root, now_epoch_ms());
+}
+
+/// Deterministic timestamp variant of [`sweep_resumable_downloads_in`] for startup sweep and tests.
+pub fn sweep_resumable_downloads_in_at(root: &Path, now_ms: u64) {
+    let Ok(root_meta) = fs::symlink_metadata(root) else {
+        return;
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+
+    let mut candidate_keys = BTreeSet::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if is_resumable_meta_temp_filename(name_str) {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        if let Some(key) = parse_resumable_part_filename(name_str)
+            .or_else(|| parse_resumable_meta_filename(name_str))
+        {
+            candidate_keys.insert(key.to_owned());
+        }
+    }
+
+    for key in candidate_keys {
+        if inspect_valid_resumable_pair(root, &key, now_ms).is_some() {
+            continue;
+        }
+        remove_regular_file_if_exists(&root.join(resumable_part_filename(&key)));
+        remove_regular_file_if_exists(&root.join(resumable_meta_filename(&key)));
+    }
 }
 
 type DiskSpaceFn = Arc<dyn Fn(&Path) -> io::Result<u64> + Send + Sync>;
@@ -296,6 +861,7 @@ struct MediaDownloadCoordinator {
     global_semaphore: Arc<Semaphore>,
     max_per_origin: usize,
     per_origin: Mutex<HashMap<String, Weak<Semaphore>>>,
+    per_resume_key: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     disk_reservations: Arc<DiskReservationTracker>,
     config: DownloadConfig,
 }
@@ -306,6 +872,7 @@ impl MediaDownloadCoordinator {
             global_semaphore: Arc::new(Semaphore::new(MAX_GLOBAL_ACTIVE_DOWNLOADS)),
             max_per_origin: MAX_ORIGIN_ACTIVE_DOWNLOADS,
             per_origin: Mutex::new(HashMap::new()),
+            per_resume_key: Mutex::new(HashMap::new()),
             disk_reservations: Arc::new(DiskReservationTracker::default()),
             config,
         }
@@ -325,6 +892,30 @@ impl MediaDownloadCoordinator {
         let sem = Arc::new(Semaphore::new(self.max_per_origin));
         map.insert(origin.to_owned(), Arc::downgrade(&sem));
         sem
+    }
+
+    fn resume_key_mutex(&self, resume_key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.per_resume_key.lock();
+        map.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(existing) = map.get(resume_key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        map.insert(resume_key.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
+    async fn acquire_resume_key_lock(
+        &self,
+        resume_key: &str,
+        cancel: &CancellationToken,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, DownloadError> {
+        let mutex = self.resume_key_mutex(resume_key);
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(DownloadError::Cancelled),
+            guard = mutex.lock_owned() => Ok(guard),
+        }
     }
 
     async fn acquire_permits(
@@ -370,24 +961,39 @@ impl Drop for CancelLinkGuard {
     }
 }
 
-fn link_cancellation(
-    primary: CancellationToken,
+fn link_cancellations(
+    user: CancellationToken,
     retired: CancellationToken,
-) -> (CancellationToken, CancelLinkGuard) {
+    shutdown: CancellationToken,
+) -> (CancelSignals, CancelLinkGuard) {
     let merged = CancellationToken::new();
-    if primary.is_cancelled() || retired.is_cancelled() {
+    if user.is_cancelled() || retired.is_cancelled() || shutdown.is_cancelled() {
         merged.cancel();
-        return (merged, CancelLinkGuard { task: None });
+        return (
+            CancelSignals {
+                merged,
+                user,
+                retired,
+                shutdown,
+            },
+            CancelLinkGuard { task: None },
+        );
     }
-    let merged_clone = merged.clone();
+    let signals = CancelSignals {
+        merged: merged.clone(),
+        user: user.clone(),
+        retired: retired.clone(),
+        shutdown: shutdown.clone(),
+    };
     let task = tokio::spawn(async move {
         tokio::select! {
-            () = primary.cancelled() => merged_clone.cancel(),
-            () = retired.cancelled() => merged_clone.cancel(),
-            () = merged_clone.cancelled() => {}
+            () = user.cancelled() => merged.cancel(),
+            () = retired.cancelled() => merged.cancel(),
+            () = shutdown.cancelled() => merged.cancel(),
+            () = merged.cancelled() => {}
         }
     });
-    (merged, CancelLinkGuard { task: Some(task) })
+    (signals, CancelLinkGuard { task: Some(task) })
 }
 
 #[derive(Clone)]
@@ -499,6 +1105,156 @@ impl ThroughputWindow {
         }
         Ok(())
     }
+}
+
+/// Parsed RFC 9110 `Content-Range` response header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParsedContentRange {
+    Range {
+        start: u64,
+        end: u64,
+        total: Option<u64>,
+    },
+    Unsatisfied {
+        total: u64,
+    },
+}
+
+fn parse_strict_u64(raw: &str) -> Option<u64> {
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>().ok()
+}
+
+fn parse_content_range_str(raw: &str) -> Option<ParsedContentRange> {
+    let (unit, rest) = raw.split_once(' ')?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let rest = rest.trim();
+    let (range_part, total_part) = rest.split_once('/')?;
+    if range_part == "*" {
+        let total = parse_strict_u64(total_part)?;
+        return Some(ParsedContentRange::Unsatisfied { total });
+    }
+    let (start_str, end_str) = range_part.split_once('-')?;
+    let start = parse_strict_u64(start_str)?;
+    let end = parse_strict_u64(end_str)?;
+    if end < start {
+        return None;
+    }
+    let total = if total_part == "*" {
+        None
+    } else {
+        let parsed = parse_strict_u64(total_part)?;
+        if end >= parsed {
+            return None;
+        }
+        Some(parsed)
+    };
+    Some(ParsedContentRange::Range { start, end, total })
+}
+
+pub(crate) fn parse_content_range_header(
+    headers: &reqwest::header::HeaderMap,
+) -> Result<Option<ParsedContentRange>, ()> {
+    let mut iter = headers.get_all(reqwest::header::CONTENT_RANGE).iter();
+    let Some(first) = iter.next() else {
+        return Ok(None);
+    };
+    if iter.next().is_some() {
+        return Err(());
+    }
+    let raw = first.to_str().map_err(|_| ())?.trim();
+    parse_content_range_str(raw).map(Some).ok_or(())
+}
+
+pub(crate) fn parse_content_length_header(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let mut parsed: Option<u64> = None;
+    for value in headers.get_all(reqwest::header::CONTENT_LENGTH) {
+        let raw = value.to_str().ok()?.trim();
+        let len = parse_strict_u64(raw)?;
+        if let Some(prev) = parsed {
+            if prev != len {
+                return None;
+            }
+        } else {
+            parsed = Some(len);
+        }
+    }
+    parsed
+}
+
+pub(crate) fn has_valid_identity_content_encoding(headers: &reqwest::header::HeaderMap) -> bool {
+    for value in headers.get_all(reqwest::header::CONTENT_ENCODING) {
+        let Ok(raw) = value.to_str() else {
+            return false;
+        };
+        if !raw.trim().eq_ignore_ascii_case("identity") {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn extract_advisory_content_type(
+    headers: &reqwest::header::HeaderMap,
+) -> Option<String> {
+    let raw = headers.get(reqwest::header::CONTENT_TYPE)?.to_str().ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_CONTENT_TYPE_LEN
+        || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+pub(crate) fn extract_sanitized_header_value(
+    headers: &reqwest::header::HeaderMap,
+    name: reqwest::header::HeaderName,
+) -> Option<String> {
+    let raw = headers.get(name)?.to_str().ok()?;
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return None;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_HEADER_VALUE_LEN {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+pub(crate) fn sanitize_if_range_value(raw: &str) -> Option<reqwest::header::HeaderValue> {
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return None;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_HEADER_VALUE_LEN {
+        return None;
+    }
+    reqwest::header::HeaderValue::from_str(trimmed).ok()
+}
+
+pub(crate) fn select_if_range_validator<'a>(
+    etag: Option<&'a str>,
+    last_modified: Option<&'a str>,
+) -> Option<&'a str> {
+    if let Some(tag) = etag
+        && !tag.starts_with("W/")
+        && !tag.starts_with("w/")
+        && sanitize_if_range_value(tag).is_some()
+    {
+        return Some(tag);
+    }
+    if let Some(lm) = last_modified
+        && sanitize_if_range_value(lm).is_some()
+    {
+        return Some(lm);
+    }
+    None
 }
 
 #[derive(Deserialize)]
@@ -629,7 +1385,7 @@ fn validate_staging_dir(staging_dir: &Path) -> Result<(), DownloadError> {
         return Err(DownloadError::Internal);
     }
     let meta = fs::symlink_metadata(staging_dir).map_err(|_| DownloadError::Internal)?;
-    if !meta.file_type().is_dir() {
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
         return Err(DownloadError::Internal);
     }
     Ok(())
@@ -655,12 +1411,12 @@ fn verify_request_matches_homeserver(request_url: &Url, homeserver: &Url) -> boo
 }
 
 #[derive(Deserialize)]
-struct MatrixErrorBody {
-    errcode: Option<String>,
-    retry_after_ms: Option<u64>,
+pub(crate) struct MatrixErrorBody {
+    pub(crate) errcode: Option<String>,
+    pub(crate) retry_after_ms: Option<u64>,
 }
 
-fn parse_retry_after_header_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+pub(crate) fn parse_retry_after_header_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
     let raw = headers
         .get(reqwest::header::RETRY_AFTER)?
         .to_str()
@@ -672,27 +1428,11 @@ fn parse_retry_after_header_ms(headers: &reqwest::header::HeaderMap) -> Option<u
 }
 
 fn validate_content_encoding(headers: &reqwest::header::HeaderMap) -> Result<(), DownloadError> {
-    for value in headers.get_all(reqwest::header::CONTENT_ENCODING) {
-        let Ok(raw) = value.to_str() else {
-            return Err(DownloadError::Network);
-        };
-        if !raw.trim().eq_ignore_ascii_case("identity") {
-            return Err(DownloadError::Network);
-        }
+    if has_valid_identity_content_encoding(headers) {
+        Ok(())
+    } else {
+        Err(DownloadError::Network)
     }
-    Ok(())
-}
-
-fn extract_advisory_content_type(headers: &reqwest::header::HeaderMap) -> Option<String> {
-    let raw = headers.get(reqwest::header::CONTENT_TYPE)?.to_str().ok()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > MAX_CONTENT_TYPE_LEN
-        || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-    {
-        return None;
-    }
-    Some(trimmed.to_owned())
 }
 
 #[cfg(unix)]
@@ -748,6 +1488,60 @@ fn format_sha256_hex(digest: &[u8]) -> String {
     hex
 }
 
+/// Single-pass V2 Matrix attachment stream decryptor matching
+/// `matrix-sdk-crypto/src/file_encryption/attachments.rs` verbatim, with
+/// 1×-peak-disk plaintext prefix replay for resumable downloads.
+struct V2StreamDecryptor {
+    expected_hash: [u8; 32],
+    ciphertext_sha: Sha256,
+    aes: Aes256Ctr,
+}
+
+impl V2StreamDecryptor {
+    fn new(file: &EncryptedFile) -> Result<Self, DownloadError> {
+        let EncryptedFileInfo::V2(info) = &file.info else {
+            return Err(DownloadError::UnsupportedEncryption);
+        };
+        let Some(EncryptedFileHash::Sha256(hash)) =
+            file.hashes.get(&EncryptedFileHashAlgorithm::Sha256)
+        else {
+            return Err(DownloadError::UnsupportedEncryption);
+        };
+        let expected_hash = hash.clone().into_inner();
+        let key = info.k.as_inner();
+        let iv = info.iv.as_inner();
+        let aes = Aes256Ctr::new(key.into(), iv.into());
+        Ok(Self {
+            expected_hash,
+            ciphertext_sha: Sha256::new(),
+            aes,
+        })
+    }
+
+    /// Replay decrypted `plaintext[0..N]` in-place (`P XOR K == C`) to recover exact
+    /// ciphertext bytes for `ciphertext_sha` and advance the CTR stream to exact byte offset `N`.
+    fn replay_plaintext_prefix(&mut self, buf: &mut [u8]) {
+        self.aes.apply_keystream(buf);
+        self.ciphertext_sha.update(&*buf);
+    }
+
+    /// Hash incoming ciphertext bytes and decrypt them in-place to plaintext.
+    fn decrypt_ciphertext_in_place(&mut self, buf: &mut [u8]) {
+        self.ciphertext_sha.update(&*buf);
+        self.aes.apply_keystream(buf);
+    }
+
+    fn verify(self) -> Result<(), DownloadError> {
+        let actual = self.ciphertext_sha.finalize();
+        if actual.as_slice() == self.expected_hash.as_slice() {
+            Ok(())
+        } else {
+            Err(DownloadError::IntegrityMismatch)
+        }
+    }
+}
+
+#[cfg(test)]
 struct ChannelReader {
     rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
     current: Bytes,
@@ -756,6 +1550,7 @@ struct ChannelReader {
     recorded_error: Arc<Mutex<Option<DownloadError>>>,
 }
 
+#[cfg(test)]
 impl ChannelReader {
     fn new(
         rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
@@ -780,6 +1575,7 @@ impl ChannelReader {
     }
 }
 
+#[cfg(test)]
 impl Read for ChannelReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() {
@@ -827,20 +1623,105 @@ impl Read for ChannelReader {
     }
 }
 
+#[derive(Clone)]
+struct ResumablePlan {
+    resume_key: String,
+    client_id: String,
+    source_hash: String,
+    encrypted: bool,
+    part_path: PathBuf,
+    meta_path: PathBuf,
+}
+
+impl ResumablePlan {
+    fn cleanup_files(&self) {
+        remove_regular_file_if_exists(&self.part_path);
+        remove_regular_file_if_exists(&self.meta_path);
+    }
+}
+
+#[derive(Clone)]
+struct ExistingPartial {
+    offset: u64,
+    total_bytes: Option<u64>,
+    validator: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    content_type: Option<String>,
+}
+
+#[derive(Clone)]
+struct ResumableMetaSnapshot {
+    plan: ResumablePlan,
+    total_bytes: Option<u64>,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    content_type: Option<String>,
+}
+
+impl ResumableMetaSnapshot {
+    fn has_validator(&self) -> bool {
+        select_if_range_validator(self.etag.as_deref(), self.last_modified.as_deref()).is_some()
+    }
+
+    fn persist_metadata(&self, staging_dir: &Path, bytes_written: u64) -> io::Result<()> {
+        let meta = ResumablePartialMeta {
+            version: RESUME_META_VERSION,
+            resume_key: self.plan.resume_key.clone(),
+            client_id: self.plan.client_id.clone(),
+            source_hash: self.plan.source_hash.clone(),
+            encrypted: self.plan.encrypted,
+            bytes_written,
+            total_bytes: self.total_bytes,
+            etag: self.etag.clone(),
+            last_modified: self.last_modified.clone(),
+            content_type: self.content_type.clone(),
+            updated_at_ms: now_epoch_ms(),
+        };
+        atomic_write_resumable_meta(staging_dir, &self.plan.meta_path, &meta)
+    }
+}
+
+enum SinkFile {
+    Ephemeral(NamedTempFile),
+    Resumable {
+        file: fs::File,
+        meta: ResumableMetaSnapshot,
+    },
+}
+
+impl Write for SinkFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Ephemeral(temp) => temp.write(buf),
+            Self::Resumable { file, .. } => file.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Ephemeral(temp) => temp.flush(),
+            Self::Resumable { file, .. } => file.flush(),
+        }
+    }
+}
+
 struct BlockingWriterArgs {
     download_id: Uuid,
     staging_dir: PathBuf,
     rx: mpsc::Receiver<Result<Bytes, DownloadError>>,
-    cancel: CancellationToken,
+    signals: CancelSignals,
     network_error: Arc<Mutex<Option<DownloadError>>>,
     encrypted: Option<EncryptedFile>,
     reservation: DiskReservationGuard,
     config: DownloadConfig,
     content_type: Option<String>,
+    resumable: Option<ResumableMetaSnapshot>,
+    resume_offset: u64,
 }
 
 struct PlaintextSink {
-    writer: BufWriter<NamedTempFile>,
+    writer: BufWriter<SinkFile>,
     hasher: Sha256,
     written_bytes: u64,
     bytes_since_disk_check: u64,
@@ -850,21 +1731,75 @@ struct PlaintextSink {
 }
 
 impl PlaintextSink {
-    fn new(
+    fn open_fresh(
         download_id: Uuid,
         staging_dir: PathBuf,
         reservation: DiskReservationGuard,
         config: DownloadConfig,
+        resumable: Option<ResumableMetaSnapshot>,
     ) -> Result<Self, DownloadError> {
-        let temp_file = tempfile::Builder::new()
-            .prefix(&format!("tungstn-dl-{download_id}-"))
-            .suffix(".part")
-            .tempfile_in(&staging_dir)
-            .map_err(map_io_error)?;
+        let sink_file = match resumable {
+            Some(meta) => {
+                // Remove any stale metadata before truncating the partial file so an abrupt
+                // crash never leaves a stale `.meta.json` claiming a longer `bytes_written`.
+                remove_regular_file_if_exists(&meta.plan.meta_path);
+                let file =
+                    create_or_truncate_part_nofollow(&meta.plan.part_path).map_err(map_io_error)?;
+                SinkFile::Resumable { file, meta }
+            }
+            None => {
+                let temp_file = tempfile::Builder::new()
+                    .prefix(&format!("tungstn-dl-{download_id}-"))
+                    .suffix(".part")
+                    .tempfile_in(&staging_dir)
+                    .map_err(map_io_error)?;
+                SinkFile::Ephemeral(temp_file)
+            }
+        };
         Ok(Self {
-            writer: BufWriter::with_capacity(STREAM_CHUNK_BYTES, temp_file),
+            writer: BufWriter::with_capacity(STREAM_CHUNK_BYTES, sink_file),
             hasher: Sha256::new(),
             written_bytes: 0,
+            bytes_since_disk_check: 0,
+            reservation,
+            staging_dir,
+            config,
+        })
+    }
+
+    fn open_resumed(
+        staging_dir: PathBuf,
+        reservation: DiskReservationGuard,
+        config: DownloadConfig,
+        meta: ResumableMetaSnapshot,
+        resume_offset: u64,
+        decryptor: &mut Option<V2StreamDecryptor>,
+        signals: &CancelSignals,
+    ) -> Result<Self, DownloadError> {
+        let mut file =
+            open_regular_nofollow_read_write(&meta.plan.part_path).map_err(map_io_error)?;
+        let actual_len = file.metadata().map_err(map_io_error)?.len();
+        if actual_len != resume_offset {
+            return Err(DownloadError::Internal);
+        }
+        let mut hasher = Sha256::new();
+        replay_file_prefix(
+            &mut file,
+            resume_offset,
+            &mut hasher,
+            decryptor.as_mut(),
+            signals,
+        )?;
+        file.seek(SeekFrom::Start(resume_offset))
+            .map_err(map_io_error)?;
+
+        Ok(Self {
+            writer: BufWriter::with_capacity(
+                STREAM_CHUNK_BYTES,
+                SinkFile::Resumable { file, meta },
+            ),
+            hasher,
+            written_bytes: resume_offset,
             bytes_since_disk_check: 0,
             reservation,
             staging_dir,
@@ -899,27 +1834,77 @@ impl PlaintextSink {
     fn finalize(
         mut self,
         download_id: Uuid,
-        cancel: &CancellationToken,
+        signals: &CancelSignals,
         content_type: Option<String>,
-    ) -> Result<CompletedMediaDownload, DownloadError> {
-        if cancel.is_cancelled() {
-            return Err(DownloadError::Cancelled);
+    ) -> Result<CompletedMediaDownload, DownloadFailureDetail> {
+        if signals.kind() == CancelKind::Explicit {
+            self.discard_on_error();
+            return Err(DownloadFailureDetail::non_resumable(
+                DownloadError::Cancelled,
+            ));
         }
-        self.writer.flush().map_err(map_io_error)?;
-        let temp_file = self
-            .writer
-            .into_inner()
-            .map_err(|error| map_io_error(error.into_error()))?;
-        temp_file.as_file().sync_all().map_err(map_io_error)?;
-        if cancel.is_cancelled() {
-            return Err(DownloadError::Cancelled);
+        if let Err(err) = self.writer.flush().map_err(map_io_error) {
+            return Err(self.handle_writer_failure(err, signals));
         }
+        let sink_file = match self.writer.into_inner() {
+            Ok(inner) => inner,
+            Err(error) => {
+                let err = map_io_error(error.into_error());
+                return Err(DownloadFailureDetail::non_resumable(err));
+            }
+        };
+
         let staged_filename = format!("{download_id}.verified");
         let verified_path = self.staging_dir.join(&staged_filename);
-        temp_file
-            .persist(&verified_path)
-            .map_err(|error| map_io_error(error.error))?;
         let sha256 = format_sha256_hex(&self.hasher.finalize());
+
+        match sink_file {
+            SinkFile::Ephemeral(temp_file) => {
+                if let Err(err) = temp_file.as_file().sync_all().map_err(map_io_error) {
+                    return Err(DownloadFailureDetail::non_resumable(err));
+                }
+                if signals.is_cancelled() {
+                    return Err(DownloadFailureDetail::non_resumable(
+                        DownloadError::Cancelled,
+                    ));
+                }
+                temp_file.persist(&verified_path).map_err(|error| {
+                    DownloadFailureDetail::non_resumable(map_io_error(error.error))
+                })?;
+            }
+            SinkFile::Resumable { file, meta } => {
+                if let Err(err) = file.sync_all().map_err(map_io_error) {
+                    drop(file);
+                    return Err(finalize_resumable_failure(
+                        err,
+                        &self.staging_dir,
+                        &meta,
+                        signals,
+                    ));
+                }
+                if signals.kind() == CancelKind::Explicit {
+                    drop(file);
+                    meta.plan.cleanup_files();
+                    return Err(DownloadFailureDetail::non_resumable(
+                        DownloadError::Cancelled,
+                    ));
+                }
+                // Drop open handle before atomic rename (required on Windows).
+                drop(file);
+                if let Err(err) =
+                    fs::rename(&meta.plan.part_path, &verified_path).map_err(map_io_error)
+                {
+                    meta.plan.cleanup_files();
+                    return Err(DownloadFailureDetail::non_resumable(err));
+                }
+                #[cfg(unix)]
+                {
+                    let _ = fs::File::open(&self.staging_dir).and_then(|dir| dir.sync_all());
+                }
+                remove_regular_file_if_exists(&meta.plan.meta_path);
+            }
+        }
+
         Ok(CompletedMediaDownload {
             staged_filename,
             size: self.written_bytes,
@@ -927,97 +1912,387 @@ impl PlaintextSink {
             content_type,
         })
     }
+
+    fn discard_on_error(self) {
+        if let Ok(SinkFile::Resumable { file, meta }) = self.writer.into_inner() {
+            drop(file);
+            meta.plan.cleanup_files();
+        }
+    }
+
+    fn handle_writer_failure(
+        mut self,
+        error: DownloadError,
+        signals: &CancelSignals,
+    ) -> DownloadFailureDetail {
+        let cancel_kind = signals.kind();
+        let effective_error = match cancel_kind {
+            CancelKind::Explicit => DownloadError::Cancelled,
+            CancelKind::Shutdown
+                if matches!(
+                    error,
+                    DownloadError::Cancelled | DownloadError::ShutdownInterrupted
+                ) =>
+            {
+                DownloadError::ShutdownInterrupted
+            }
+            _ => error,
+        };
+
+        let _ = self.writer.flush();
+        let sink_file = match self.writer.into_inner() {
+            Ok(inner) => inner,
+            Err(into_err) => into_err.into_parts().1.into_parts().0,
+        };
+
+        match sink_file {
+            SinkFile::Ephemeral(temp_file) => {
+                drop(temp_file);
+                let final_err = if effective_error == DownloadError::ShutdownInterrupted {
+                    DownloadError::Cancelled
+                } else {
+                    effective_error
+                };
+                DownloadFailureDetail::non_resumable(final_err)
+            }
+            SinkFile::Resumable { file, meta } => {
+                let _ = file.sync_all();
+                let actual_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+                drop(file);
+
+                let retain = cancel_kind != CancelKind::Explicit
+                    && is_recoverable_error(&effective_error)
+                    && actual_len > 0
+                    && meta.has_validator()
+                    && meta.total_bytes.is_none_or(|total| actual_len <= total);
+
+                if retain && meta.persist_metadata(&self.staging_dir, actual_len).is_ok() {
+                    return DownloadFailureDetail::resumable(
+                        effective_error,
+                        actual_len,
+                        meta.total_bytes,
+                    );
+                }
+
+                meta.plan.cleanup_files();
+                let final_err = if effective_error == DownloadError::ShutdownInterrupted {
+                    DownloadError::Cancelled
+                } else {
+                    effective_error
+                };
+                DownloadFailureDetail::non_resumable(final_err)
+            }
+        }
+    }
 }
 
-fn run_blocking_writer(args: BlockingWriterArgs) -> Result<CompletedMediaDownload, DownloadError> {
+fn finalize_resumable_failure(
+    error: DownloadError,
+    staging_dir: &Path,
+    meta: &ResumableMetaSnapshot,
+    signals: &CancelSignals,
+) -> DownloadFailureDetail {
+    let cancel_kind = signals.kind();
+    if cancel_kind == CancelKind::Explicit || !is_recoverable_error(&error) {
+        meta.plan.cleanup_files();
+        return DownloadFailureDetail::non_resumable(if cancel_kind == CancelKind::Explicit {
+            DownloadError::Cancelled
+        } else {
+            error
+        });
+    }
+    let actual_len = fs::symlink_metadata(&meta.plan.part_path)
+        .ok()
+        .filter(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        .map_or(0, |m| m.len());
+    if actual_len > 0
+        && meta.has_validator()
+        && meta.total_bytes.is_none_or(|total| actual_len <= total)
+        && meta.persist_metadata(staging_dir, actual_len).is_ok()
+    {
+        return DownloadFailureDetail::resumable(error, actual_len, meta.total_bytes);
+    }
+    meta.plan.cleanup_files();
+    DownloadFailureDetail::non_resumable(if error == DownloadError::ShutdownInterrupted {
+        DownloadError::Cancelled
+    } else {
+        error
+    })
+}
+
+fn replay_file_prefix(
+    file: &mut fs::File,
+    expected_len: u64,
+    plaintext_sha: &mut Sha256,
+    mut decryptor: Option<&mut V2StreamDecryptor>,
+    signals: &CancelSignals,
+) -> Result<(), DownloadError> {
+    file.seek(SeekFrom::Start(0)).map_err(map_io_error)?;
+    let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+    let mut replayed: u64 = 0;
+    let res = loop {
+        if signals.is_cancelled() {
+            break Err(match signals.kind() {
+                CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                _ => DownloadError::Cancelled,
+            });
+        }
+        let read = match file.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            Ok(n) => n,
+            Err(err) => break Err(map_io_error(err)),
+        };
+        let slice = &mut buf[..read];
+        plaintext_sha.update(&*slice);
+        if let Some(ref mut dec) = decryptor {
+            dec.replay_plaintext_prefix(slice);
+        }
+        replayed = replayed.saturating_add(read as u64);
+        if replayed > expected_len {
+            break Err(DownloadError::Internal);
+        }
+    };
+    buf.zeroize();
+    res?;
+    if replayed != expected_len {
+        return Err(DownloadError::Internal);
+    }
+    Ok(())
+}
+
+fn run_blocking_writer(
+    args: BlockingWriterArgs,
+) -> Result<CompletedMediaDownload, DownloadFailureDetail> {
     let BlockingWriterArgs {
         download_id,
         staging_dir,
         mut rx,
-        cancel,
+        signals,
         network_error,
         encrypted,
         reservation,
         config,
         content_type,
+        resumable,
+        resume_offset,
     } = args;
 
-    let mut sink = PlaintextSink::new(download_id, staging_dir, reservation, config)?;
-
-    match encrypted {
-        None => loop {
-            if cancel.is_cancelled() {
-                return Err(DownloadError::Cancelled);
-            }
-            match rx.blocking_recv() {
-                Some(Ok(chunk)) => {
-                    if chunk.is_empty() {
-                        continue;
-                    }
-                    sink.write_chunk(&chunk)?;
+    let mut decryptor = match encrypted {
+        Some(ref file) => match V2StreamDecryptor::new(file) {
+            Ok(dec) => Some(dec),
+            Err(err) => {
+                if let Some(meta) = resumable {
+                    meta.plan.cleanup_files();
                 }
-                Some(Err(err)) => return Err(err),
-                None => {
-                    if let Some(err) = network_error.lock().take() {
-                        return Err(err);
-                    }
-                    if cancel.is_cancelled() {
-                        return Err(DownloadError::Cancelled);
-                    }
-                    break;
-                }
+                return Err(DownloadFailureDetail::non_resumable(err));
             }
         },
-        Some(encrypted_file) => {
-            let recorded_error = Arc::new(Mutex::new(None));
-            let mut reader = ChannelReader::new(
-                rx,
-                cancel.clone(),
-                Arc::clone(&network_error),
-                Arc::clone(&recorded_error),
-            );
-            let mut decryptor = AttachmentDecryptor::new(&mut reader, encrypted_file.into())
-                .map_err(|_| DownloadError::UnsupportedEncryption)?;
-            let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
-            loop {
-                if cancel.is_cancelled() {
-                    return Err(DownloadError::Cancelled);
-                }
-                match decryptor.read(&mut buf) {
-                    Ok(0) => {
-                        // Break immediately on the first Ok(0) after AttachmentDecryptor
-                        // verifies the ciphertext hash and calls finalize_reset().
-                        break;
-                    }
-                    Ok(n) => {
-                        sink.write_chunk(&buf[..n])?;
-                    }
-                    Err(_) => {
-                        if let Some(err) = recorded_error.lock().take() {
-                            return Err(err);
-                        }
-                        if let Some(err) = network_error.lock().take() {
-                            return Err(err);
-                        }
-                        if cancel.is_cancelled() {
-                            return Err(DownloadError::Cancelled);
-                        }
-                        return Err(DownloadError::IntegrityMismatch);
-                    }
-                }
+        None => None,
+    };
+
+    let mut sink = if resume_offset > 0 {
+        let Some(meta) = resumable else {
+            return Err(DownloadFailureDetail::non_resumable(
+                DownloadError::Internal,
+            ));
+        };
+        match PlaintextSink::open_resumed(
+            staging_dir.clone(),
+            reservation,
+            config,
+            meta.clone(),
+            resume_offset,
+            &mut decryptor,
+            &signals,
+        ) {
+            Ok(sink) => sink,
+            Err(err) => {
+                return Err(finalize_resumable_failure(
+                    err,
+                    &staging_dir,
+                    &meta,
+                    &signals,
+                ));
             }
         }
+    } else {
+        match PlaintextSink::open_fresh(download_id, staging_dir, reservation, config, resumable) {
+            Ok(sink) => sink,
+            Err(err) => return Err(DownloadFailureDetail::non_resumable(err)),
+        }
+    };
+
+    let mut scratch = Vec::new();
+    let stream_res: Result<(), DownloadError> = loop {
+        if signals.is_cancelled() {
+            break Err(match signals.kind() {
+                CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                _ => DownloadError::Cancelled,
+            });
+        }
+        match rx.blocking_recv() {
+            Some(Ok(chunk)) => {
+                if chunk.is_empty() {
+                    continue;
+                }
+                let write_res = match decryptor.as_mut() {
+                    None => sink.write_chunk(&chunk),
+                    Some(dec) => {
+                        scratch.clear();
+                        scratch.extend_from_slice(&chunk);
+                        dec.decrypt_ciphertext_in_place(&mut scratch);
+                        let res = sink.write_chunk(&scratch);
+                        scratch.zeroize();
+                        res
+                    }
+                };
+                if let Err(err) = write_res {
+                    break Err(err);
+                }
+            }
+            Some(Err(err)) => break Err(err),
+            None => {
+                if let Some(err) = network_error.lock().take() {
+                    break Err(err);
+                }
+                if signals.is_cancelled() {
+                    break Err(match signals.kind() {
+                        CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                        _ => DownloadError::Cancelled,
+                    });
+                }
+                break Ok(());
+            }
+        }
+    };
+    scratch.zeroize();
+
+    if let Err(err) = stream_res {
+        return Err(sink.handle_writer_failure(err, &signals));
     }
 
-    sink.finalize(download_id, &cancel, content_type)
+    if let Some(dec) = decryptor
+        && let Err(err) = dec.verify()
+    {
+        return Err(sink.handle_writer_failure(err, &signals));
+    }
+
+    sink.finalize(download_id, &signals, content_type)
+}
+
+fn finalize_complete_partial_on_disk(
+    download_id: Uuid,
+    staging_dir: PathBuf,
+    meta: ResumableMetaSnapshot,
+    expected_len: u64,
+    encrypted: Option<EncryptedFile>,
+    signals: CancelSignals,
+) -> Result<CompletedMediaDownload, DownloadFailureDetail> {
+    let mut decryptor = match encrypted {
+        Some(ref file) => match V2StreamDecryptor::new(file) {
+            Ok(dec) => Some(dec),
+            Err(err) => {
+                meta.plan.cleanup_files();
+                return Err(DownloadFailureDetail::non_resumable(err));
+            }
+        },
+        None => None,
+    };
+
+    let mut file = match open_regular_nofollow_read(&meta.plan.part_path).map_err(map_io_error) {
+        Ok(file) => file,
+        Err(err) => {
+            meta.plan.cleanup_files();
+            return Err(DownloadFailureDetail::non_resumable(err));
+        }
+    };
+    let actual_len = match file.metadata().map_err(map_io_error) {
+        Ok(m) => m.len(),
+        Err(err) => {
+            drop(file);
+            meta.plan.cleanup_files();
+            return Err(DownloadFailureDetail::non_resumable(err));
+        }
+    };
+    if actual_len != expected_len {
+        drop(file);
+        meta.plan.cleanup_files();
+        return Err(DownloadFailureDetail::non_resumable(
+            DownloadError::IntegrityMismatch,
+        ));
+    }
+
+    let mut plaintext_sha = Sha256::new();
+    if let Err(err) = replay_file_prefix(
+        &mut file,
+        expected_len,
+        &mut plaintext_sha,
+        decryptor.as_mut(),
+        &signals,
+    ) {
+        drop(file);
+        return Err(finalize_resumable_failure(
+            err,
+            &staging_dir,
+            &meta,
+            &signals,
+        ));
+    }
+
+    if let Some(dec) = decryptor
+        && let Err(err) = dec.verify()
+    {
+        drop(file);
+        meta.plan.cleanup_files();
+        return Err(DownloadFailureDetail::non_resumable(err));
+    }
+
+    if let Err(err) = file.sync_all().map_err(map_io_error) {
+        drop(file);
+        return Err(finalize_resumable_failure(
+            err,
+            &staging_dir,
+            &meta,
+            &signals,
+        ));
+    }
+    drop(file);
+
+    if signals.kind() == CancelKind::Explicit {
+        meta.plan.cleanup_files();
+        return Err(DownloadFailureDetail::non_resumable(
+            DownloadError::Cancelled,
+        ));
+    }
+
+    let staged_filename = format!("{download_id}.verified");
+    let verified_path = staging_dir.join(&staged_filename);
+    if let Err(err) = fs::rename(&meta.plan.part_path, &verified_path).map_err(map_io_error) {
+        meta.plan.cleanup_files();
+        return Err(DownloadFailureDetail::non_resumable(err));
+    }
+    #[cfg(unix)]
+    {
+        let _ = fs::File::open(&staging_dir).and_then(|dir| dir.sync_all());
+    }
+    remove_regular_file_if_exists(&meta.plan.meta_path);
+
+    Ok(CompletedMediaDownload {
+        staged_filename,
+        size: expected_len,
+        sha256: format_sha256_hex(&plaintext_sha.finalize()),
+        content_type: meta.content_type,
+    })
 }
 
 struct PumpResponseArgs<'a> {
     response: reqwest::Response,
     tx: mpsc::Sender<Result<Bytes, DownloadError>>,
-    cancel: CancellationToken,
+    signals: CancelSignals,
     network_error: Arc<Mutex<Option<DownloadError>>>,
-    expected_content_length: Option<u64>,
+    start_offset: u64,
+    expected_from_response: Option<u64>,
+    reported_total_bytes: Option<u64>,
     effective_limit: Option<u64>,
     config: &'a DownloadConfig,
     reporter: &'a ProgressReporter,
@@ -1027,37 +2302,48 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
     let PumpResponseArgs {
         mut response,
         tx,
-        cancel,
+        signals,
         network_error,
-        expected_content_length,
+        start_offset,
+        expected_from_response,
+        reported_total_bytes,
         effective_limit,
         config,
         reporter,
     } = args;
-    let mut bytes_received: u64 = 0;
+    let mut bytes_from_response: u64 = 0;
     let mut throughput =
         ThroughputWindow::new(config.stall_window, config.min_throughput_bytes_per_sec);
-    reporter.report(MediaDownloadPhase::Downloading, 0, expected_content_length);
+    reporter.report(
+        MediaDownloadPhase::Downloading,
+        start_offset,
+        reported_total_bytes,
+    );
 
     let result: Result<(), DownloadError> = loop {
         let next = tokio::select! {
             biased;
-            () = cancel.cancelled() => break Err(DownloadError::Cancelled),
+            () = signals.merged.cancelled() => {
+                break Err(match signals.kind() {
+                    CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                    _ => DownloadError::Cancelled,
+                });
+            }
             chunk = tokio::time::timeout(config.chunk_timeout, response.chunk()) => chunk,
         };
 
         let chunk = match next {
             Ok(Ok(Some(chunk))) => chunk,
             Ok(Ok(None)) => {
-                if let Some(expected) = expected_content_length
-                    && bytes_received != expected
+                if let Some(expected) = expected_from_response
+                    && bytes_from_response != expected
                 {
                     break Err(DownloadError::Network);
                 }
                 reporter.report(
                     MediaDownloadPhase::Verifying,
-                    bytes_received,
-                    expected_content_length,
+                    start_offset.saturating_add(bytes_from_response),
+                    reported_total_bytes,
                 );
                 break Ok(());
             }
@@ -1074,7 +2360,15 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
             continue;
         }
 
-        let Some(next_total) = bytes_received.checked_add(chunk.len() as u64) else {
+        let Some(next_from_response) = bytes_from_response.checked_add(chunk.len() as u64) else {
+            break Err(DownloadError::TooLarge);
+        };
+        if let Some(expected) = expected_from_response
+            && next_from_response > expected
+        {
+            break Err(DownloadError::Network);
+        }
+        let Some(next_total) = start_offset.checked_add(next_from_response) else {
             break Err(DownloadError::TooLarge);
         };
         if effective_limit.is_some_and(|limit| next_total > limit) {
@@ -1090,7 +2384,10 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
             let piece = remaining.split_to(piece_len);
             let send_outcome = tokio::select! {
                 biased;
-                () = cancel.cancelled() => Err(DownloadError::Cancelled),
+                () = signals.merged.cancelled() => Err(match signals.kind() {
+                    CancelKind::Shutdown => DownloadError::ShutdownInterrupted,
+                    _ => DownloadError::Cancelled,
+                }),
                 res = tx.send(Ok(piece)) => match res {
                     Ok(()) => Ok(()),
                     // Receiver was dropped by the writer (e.g. DiskFull); exit cleanly
@@ -1107,11 +2404,11 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
             }
         }
 
-        bytes_received = next_total;
+        bytes_from_response = next_from_response;
         reporter.report(
             MediaDownloadPhase::Downloading,
-            bytes_received,
-            expected_content_length,
+            next_total,
+            reported_total_bytes,
         );
     };
 
@@ -1125,24 +2422,47 @@ async fn pump_response_to_channel(args: PumpResponseArgs<'_>) -> Result<(), Down
     result
 }
 
-async fn build_download_request(
+pub(crate) enum BuildMediaRequestError {
+    InvalidSource,
+    SessionInvalidated,
+    Network,
+    Stalled,
+    Cancelled,
+}
+
+impl From<BuildMediaRequestError> for DownloadError {
+    fn from(error: BuildMediaRequestError) -> Self {
+        match error {
+            BuildMediaRequestError::InvalidSource => Self::InvalidSource,
+            BuildMediaRequestError::SessionInvalidated => Self::SessionInvalidated,
+            BuildMediaRequestError::Network => Self::Network,
+            BuildMediaRequestError::Stalled => Self::Stalled,
+            BuildMediaRequestError::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+/// Build a Matrix MSC3916 (`v1`) or legacy (`v3`) media download HTTP request pinned
+/// to `client.homeserver()` with `Accept-Encoding: identity`.
+pub(crate) async fn build_media_http_request(
     client: &matrix_sdk::Client,
     mxc_uri: &str,
+    method: Method,
     cancel: &CancellationToken,
     header_timeout: Duration,
-) -> Result<(reqwest::Request, bool), DownloadError> {
+) -> Result<(reqwest::Request, bool), BuildMediaRequestError> {
     let versions = tokio::select! {
         biased;
-        () = cancel.cancelled() => return Err(DownloadError::Cancelled),
+        () = cancel.cancelled() => return Err(BuildMediaRequestError::Cancelled),
         res = tokio::time::timeout(header_timeout, client.supported_versions()) => match res {
             Ok(Ok(versions)) => versions,
             Ok(Err(error)) => {
                 return Err(match CoreError::from(error) {
-                    CoreError::SessionInvalidated { .. } => DownloadError::SessionInvalidated,
-                    _ => DownloadError::Network,
+                    CoreError::SessionInvalidated { .. } => BuildMediaRequestError::SessionInvalidated,
+                    _ => BuildMediaRequestError::Network,
                 });
             }
-            Err(_) => return Err(DownloadError::Stalled),
+            Err(_) => return Err(BuildMediaRequestError::Stalled),
         },
     };
 
@@ -1153,15 +2473,15 @@ async fn build_download_request(
     let http_request = if is_v1 {
         let token = client
             .access_token()
-            .ok_or(DownloadError::SessionInvalidated)?;
-        let req =
-            get_content::v1::Request::from_uri(mxc).map_err(|_| DownloadError::InvalidSource)?;
+            .ok_or(BuildMediaRequestError::SessionInvalidated)?;
+        let req = get_content::v1::Request::from_uri(mxc)
+            .map_err(|_| BuildMediaRequestError::InvalidSource)?;
         req.try_into_http_request::<Vec<u8>>(
             homeserver.as_str(),
             SendAccessToken::IfRequired(&token),
             Cow::Borrowed(&versions),
         )
-        .map_err(|_| DownloadError::InvalidSource)?
+        .map_err(|_| BuildMediaRequestError::InvalidSource)?
     } else {
         #[expect(
             deprecated,
@@ -1169,22 +2489,23 @@ async fn build_download_request(
         )]
         {
             let req = media::get_content::v3::Request::from_url(mxc)
-                .map_err(|_| DownloadError::InvalidSource)?;
+                .map_err(|_| BuildMediaRequestError::InvalidSource)?;
             req.try_into_http_request::<Vec<u8>>(
                 homeserver.as_str(),
                 SendAccessToken::None,
                 Cow::Borrowed(&versions),
             )
-            .map_err(|_| DownloadError::InvalidSource)?
+            .map_err(|_| BuildMediaRequestError::InvalidSource)?
         }
     };
 
     let mut request: reqwest::Request = http_request
         .try_into()
-        .map_err(|_| DownloadError::InvalidSource)?;
+        .map_err(|_| BuildMediaRequestError::InvalidSource)?;
     if !verify_request_matches_homeserver(request.url(), &homeserver) {
-        return Err(DownloadError::InvalidSource);
+        return Err(BuildMediaRequestError::InvalidSource);
     }
+    *request.method_mut() = method;
     request.headers_mut().insert(
         reqwest::header::ACCEPT_ENCODING,
         reqwest::header::HeaderValue::from_static("identity"),
@@ -1220,7 +2541,7 @@ async fn map_non_success_response(
     let parsed = serde_json::from_slice::<MatrixErrorBody>(&body).ok();
     let errcode = parsed.as_ref().and_then(|b| b.errcode.as_deref());
 
-    if status == reqwest::StatusCode::UNAUTHORIZED {
+    if status == StatusCode::UNAUTHORIZED {
         if is_v1 && attempt == 0 && errcode == Some("M_UNKNOWN_TOKEN") {
             let refreshed = tokio::select! {
                 biased;
@@ -1233,20 +2554,20 @@ async fn map_non_success_response(
         }
         return Err(DownloadError::SessionInvalidated);
     }
-    if status == reqwest::StatusCode::NOT_FOUND {
+    if status == StatusCode::NOT_FOUND {
         return Err(DownloadError::NotFound);
     }
-    if status == reqwest::StatusCode::FORBIDDEN {
+    if status == StatusCode::FORBIDDEN {
         return Err(DownloadError::Forbidden);
     }
-    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+    if status == StatusCode::TOO_MANY_REQUESTS {
         let retry_after_ms = parsed
             .as_ref()
             .and_then(|b| b.retry_after_ms)
             .or(header_retry_after);
         return Err(DownloadError::RateLimited { retry_after_ms });
     }
-    if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
         return Err(DownloadError::TooLarge);
     }
     if status.is_server_error() {
@@ -1259,15 +2580,34 @@ async fn send_with_single_refresh(
     client: &matrix_sdk::Client,
     http_client: &reqwest::Client,
     mxc_uri: &str,
+    range: Option<(u64, &str)>,
     cancel: &CancellationToken,
     config: &DownloadConfig,
 ) -> Result<reqwest::Response, DownloadError> {
+    let range_headers = match range {
+        Some((offset, validator)) => {
+            let range_val = reqwest::header::HeaderValue::from_str(&format!("bytes={offset}-"))
+                .map_err(|_| DownloadError::InvalidSource)?;
+            let if_range_val =
+                sanitize_if_range_value(validator).ok_or(DownloadError::InvalidSource)?;
+            Some((range_val, if_range_val))
+        }
+        None => None,
+    };
+
     for attempt in 0..2u8 {
         if cancel.is_cancelled() {
             return Err(DownloadError::Cancelled);
         }
-        let (request, is_v1) =
-            build_download_request(client, mxc_uri, cancel, config.header_timeout).await?;
+        let (mut request, is_v1) =
+            build_media_http_request(client, mxc_uri, Method::GET, cancel, config.header_timeout)
+                .await
+                .map_err(DownloadError::from)?;
+
+        if let Some((ref range_val, ref if_range_val)) = range_headers {
+            request.headers_mut().insert(RANGE, range_val.clone());
+            request.headers_mut().insert(IF_RANGE, if_range_val.clone());
+        }
 
         let response = tokio::select! {
             biased;
@@ -1286,7 +2626,10 @@ async fn send_with_single_refresh(
             }
         };
 
-        if response.status().is_success() {
+        let status = response.status();
+        if status.is_success()
+            || (range_headers.is_some() && status == StatusCode::RANGE_NOT_SATISFIABLE)
+        {
             return Ok(response);
         }
 
@@ -1306,128 +2649,600 @@ async fn send_with_single_refresh(
     Err(DownloadError::SessionInvalidated)
 }
 
-async fn download_with_coordinator(
-    client: &matrix_sdk::Client,
-    retired: CancellationToken,
-    request: MediaDownloadRequest,
-    coordinator: &Arc<MediaDownloadCoordinator>,
-) -> Result<CompletedMediaDownload, DownloadError> {
-    let (cancel, _cancel_guard) = link_cancellation(request.cancel, retired);
-    if cancel.is_cancelled() {
-        return Err(DownloadError::Cancelled);
+fn prepare_resumable_plan(
+    staging_dir: &Path,
+    resume_key: &str,
+    client_id: &str,
+    source_hash: &str,
+    encrypted: bool,
+    discard_partial: bool,
+    max_bytes: Option<u64>,
+) -> Result<(Option<ResumablePlan>, Option<ExistingPartial>), DownloadError> {
+    let part_path = staging_dir.join(resumable_part_filename(resume_key));
+    let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+
+    // Never follow or overwrite symlinks, and never clobber another account's partial.
+    if is_symlink_or_non_file(&part_path) || is_symlink_or_non_file(&meta_path) {
+        return Ok((None, None));
+    }
+    if let Some(existing_meta) = read_resumable_meta(&meta_path)
+        && existing_meta.client_id != client_id
+    {
+        return Ok((None, None));
     }
 
-    let validated = validate_source_json(&request.source_json)?;
-    validate_staging_dir(&request.staging_dir)?;
-    coordinator
-        .disk_reservations
-        .check_preflight(&request.staging_dir, &coordinator.config)?;
+    let plan = ResumablePlan {
+        resume_key: resume_key.to_owned(),
+        client_id: client_id.to_owned(),
+        source_hash: source_hash.to_owned(),
+        encrypted,
+        part_path,
+        meta_path,
+    };
 
-    let reporter = ProgressReporter::new(request.progress);
-    reporter.report(MediaDownloadPhase::Queued, 0, None);
+    if discard_partial {
+        plan.cleanup_files();
+        return Ok((Some(plan), None));
+    }
 
-    let (_origin_permit, _global_permit) = coordinator
-        .acquire_permits(&validated.mxc_server, &cancel)
-        .await?;
+    let now_ms = now_epoch_ms();
+    if let Some(meta) = inspect_valid_resumable_pair(staging_dir, resume_key, now_ms)
+        && meta.client_id == client_id
+        && meta.source_hash == source_hash
+        && meta.encrypted == encrypted
+        && let Some(validator) =
+            select_if_range_validator(meta.etag.as_deref(), meta.last_modified.as_deref())
+                .map(str::to_owned)
+    {
+        if max_bytes.is_some_and(|limit| meta.bytes_written > limit) {
+            plan.cleanup_files();
+            return Err(DownloadError::TooLarge);
+        }
+        let existing = ExistingPartial {
+            offset: meta.bytes_written,
+            total_bytes: meta.total_bytes,
+            validator,
+            etag: meta.etag,
+            last_modified: meta.last_modified,
+            content_type: meta.content_type,
+        };
+        return Ok((Some(plan), Some(existing)));
+    }
 
-    reporter.report(MediaDownloadPhase::Connecting, 0, None);
+    plan.cleanup_files();
+    Ok((Some(plan), None))
+}
 
-    let homeserver = client.homeserver();
-    let http_client = media_stream_client(&homeserver).map_err(|_| DownloadError::Network)?;
+fn handle_pre_stream_error(
+    error: DownloadError,
+    plan: Option<&ResumablePlan>,
+    existing: Option<&ExistingPartial>,
+    signals: &CancelSignals,
+) -> DownloadFailureDetail {
+    let cancel_kind = signals.kind();
+    if cancel_kind == CancelKind::Explicit {
+        if let Some(plan) = plan {
+            plan.cleanup_files();
+        }
+        return DownloadFailureDetail::non_resumable(DownloadError::Cancelled);
+    }
+    if cancel_kind == CancelKind::Shutdown {
+        if let Some(existing) = existing {
+            return DownloadFailureDetail::resumable(
+                DownloadError::ShutdownInterrupted,
+                existing.offset,
+                existing.total_bytes,
+            );
+        }
+        if let Some(plan) = plan {
+            plan.cleanup_files();
+        }
+        return DownloadFailureDetail::non_resumable(DownloadError::Cancelled);
+    }
+    if is_recoverable_error(&error) {
+        if let Some(existing) = existing {
+            return DownloadFailureDetail::resumable(error, existing.offset, existing.total_bytes);
+        }
+        return DownloadFailureDetail::non_resumable(error);
+    }
+    if let Some(plan) = plan {
+        plan.cleanup_files();
+    }
+    DownloadFailureDetail::non_resumable(error)
+}
 
-    let response = send_with_single_refresh(
-        client,
-        &http_client,
-        &validated.mxc_uri,
-        &cancel,
-        &coordinator.config,
-    )
-    .await?;
+struct PreparedStreamPlan {
+    response: reqwest::Response,
+    start_offset: u64,
+    expected_from_response: Option<u64>,
+    reported_total_bytes: Option<u64>,
+    effective_limit: Option<u64>,
+    reservation: DiskReservationGuard,
+    content_type: Option<String>,
+    resumable_snapshot: Option<ResumableMetaSnapshot>,
+}
 
+fn prepare_stream_from_206(
+    response: reqwest::Response,
+    existing: &ExistingPartial,
+    plan: &ResumablePlan,
+    staging_dir: &Path,
+    max_bytes: Option<u64>,
+    coordinator: &Arc<MediaDownloadCoordinator>,
+) -> Result<PreparedStreamPlan, DownloadError> {
     validate_content_encoding(response.headers())?;
+    let Ok(Some(ParsedContentRange::Range { start, end, total })) =
+        parse_content_range_header(response.headers())
+    else {
+        return Err(DownloadError::Network);
+    };
+    if start != existing.offset {
+        return Err(DownloadError::Network);
+    }
+    let remaining_len = end
+        .checked_sub(start)
+        .and_then(|diff| diff.checked_add(1))
+        .ok_or(DownloadError::Network)?;
+    if let Some(t) = total
+        && end.checked_add(1) != Some(t)
+    {
+        return Err(DownloadError::Network);
+    }
+    if let Some(cl) = parse_content_length_header(response.headers())
+        && cl != remaining_len
+    {
+        return Err(DownloadError::Network);
+    }
+    let total_bytes = total.or_else(|| start.checked_add(remaining_len));
+    if let (Some(prev), Some(curr)) = (existing.total_bytes, total_bytes)
+        && prev != curr
+    {
+        plan.cleanup_files();
+        return Err(DownloadError::Network);
+    }
+    if let (Some(limit), Some(total)) = (max_bytes, total_bytes)
+        && total > limit
+    {
+        plan.cleanup_files();
+        return Err(DownloadError::TooLarge);
+    }
+    let effective_limit = max_bytes.or_else(|| {
+        total_bytes
+            .is_none()
+            .then_some(coordinator.config.unknown_length_limit_bytes)
+    });
 
-    let content_length = response.content_length();
-    if let (Some(limit), Some(len)) = (request.max_bytes, content_length)
+    // Reserve ONLY the remaining `T - N` bytes on resume!
+    let reservation = coordinator.disk_reservations.reserve(
+        staging_dir,
+        Some(remaining_len),
+        &coordinator.config,
+    )?;
+
+    let etag =
+        extract_sanitized_header_value(response.headers(), ETAG).or_else(|| existing.etag.clone());
+    let last_modified = extract_sanitized_header_value(response.headers(), LAST_MODIFIED)
+        .or_else(|| existing.last_modified.clone());
+    let content_type =
+        extract_advisory_content_type(response.headers()).or_else(|| existing.content_type.clone());
+    let resumable_snapshot = Some(ResumableMetaSnapshot {
+        plan: plan.clone(),
+        total_bytes,
+        etag,
+        last_modified,
+        content_type: content_type.clone(),
+    });
+
+    Ok(PreparedStreamPlan {
+        response,
+        start_offset: existing.offset,
+        expected_from_response: Some(remaining_len),
+        reported_total_bytes: total_bytes,
+        effective_limit,
+        reservation,
+        content_type,
+        resumable_snapshot,
+    })
+}
+
+fn prepare_stream_from_200(
+    response: reqwest::Response,
+    plan: Option<&ResumablePlan>,
+    staging_dir: &Path,
+    max_bytes: Option<u64>,
+    coordinator: &Arc<MediaDownloadCoordinator>,
+) -> Result<PreparedStreamPlan, DownloadError> {
+    validate_content_encoding(response.headers())?;
+    let content_length =
+        parse_content_length_header(response.headers()).or_else(|| response.content_length());
+    if let (Some(limit), Some(len)) = (max_bytes, content_length)
         && len > limit
     {
         return Err(DownloadError::TooLarge);
     }
-    let effective_limit = request.max_bytes.or_else(|| {
+    let effective_limit = max_bytes.or_else(|| {
         content_length
             .is_none()
             .then_some(coordinator.config.unknown_length_limit_bytes)
     });
 
-    let reservation = coordinator.disk_reservations.reserve(
-        &request.staging_dir,
-        content_length,
-        &coordinator.config,
-    )?;
+    let reservation =
+        coordinator
+            .disk_reservations
+            .reserve(staging_dir, content_length, &coordinator.config)?;
 
+    let etag = extract_sanitized_header_value(response.headers(), ETAG);
+    let last_modified = extract_sanitized_header_value(response.headers(), LAST_MODIFIED);
     let content_type = extract_advisory_content_type(response.headers());
+    let resumable_snapshot = plan.map(|p| ResumableMetaSnapshot {
+        plan: p.clone(),
+        total_bytes: content_length,
+        etag,
+        last_modified,
+        content_type: content_type.clone(),
+    });
+
+    Ok(PreparedStreamPlan {
+        response,
+        start_offset: 0,
+        expected_from_response: content_length,
+        reported_total_bytes: content_length,
+        effective_limit,
+        reservation,
+        content_type,
+        resumable_snapshot,
+    })
+}
+
+async fn download_with_coordinator_detail(
+    client: &matrix_sdk::Client,
+    retired: CancellationToken,
+    request: MediaDownloadRequest,
+    coordinator: &Arc<MediaDownloadCoordinator>,
+) -> Result<CompletedMediaDownload, DownloadFailureDetail> {
+    let (signals, _cancel_guard) = link_cancellations(request.cancel, retired, request.shutdown);
+    if signals.is_cancelled() {
+        return Err(DownloadFailureDetail::non_resumable(
+            DownloadError::Cancelled,
+        ));
+    }
+
+    if let Some(ref key) = request.resume_key
+        && !is_canonical_resume_key(key)
+    {
+        return Err(DownloadFailureDetail::non_resumable(
+            DownloadError::InvalidSource,
+        ));
+    }
+    if let Err(err) = validate_staging_dir(&request.staging_dir) {
+        return Err(DownloadFailureDetail::non_resumable(err));
+    }
+
+    let _resume_guard = match request.resume_key.as_deref() {
+        Some(key) => match coordinator
+            .acquire_resume_key_lock(key, &signals.merged)
+            .await
+        {
+            Ok(guard) => Some(guard),
+            Err(err) => return Err(DownloadFailureDetail::non_resumable(err)),
+        },
+        None => None,
+    };
+
+    let validated = match validate_source_json(&request.source_json) {
+        Ok(valid) => valid,
+        Err(err) => {
+            if let Some(ref key) = request.resume_key {
+                let _ = discard_resumable_download(&request.staging_dir, &request.client_id, key);
+            }
+            return Err(DownloadFailureDetail::non_resumable(err));
+        }
+    };
+    let source_hash = format_sha256_hex(&Sha256::digest(request.source_json.as_bytes()));
+
+    let (plan, mut existing) = match request.resume_key.as_deref() {
+        Some(key) => match prepare_resumable_plan(
+            &request.staging_dir,
+            key,
+            &request.client_id,
+            &source_hash,
+            validated.encrypted.is_some(),
+            request.discard_partial,
+            request.max_bytes,
+        ) {
+            Ok(pair) => pair,
+            Err(err) => return Err(DownloadFailureDetail::non_resumable(err)),
+        },
+        None => (None, None),
+    };
+
+    if let Err(err) = coordinator
+        .disk_reservations
+        .check_preflight(&request.staging_dir, &coordinator.config)
+    {
+        return Err(handle_pre_stream_error(
+            err,
+            plan.as_ref(),
+            existing.as_ref(),
+            &signals,
+        ));
+    }
+
+    let reporter = ProgressReporter::new(request.progress);
+    reporter.report(
+        MediaDownloadPhase::Queued,
+        existing.as_ref().map_or(0, |e| e.offset),
+        existing.as_ref().and_then(|e| e.total_bytes),
+    );
+
+    let (_origin_permit, _global_permit) = match coordinator
+        .acquire_permits(&validated.mxc_server, &signals.merged)
+        .await
+    {
+        Ok(permits) => permits,
+        Err(err) => {
+            return Err(handle_pre_stream_error(
+                err,
+                plan.as_ref(),
+                existing.as_ref(),
+                &signals,
+            ));
+        }
+    };
+
+    reporter.report(
+        MediaDownloadPhase::Connecting,
+        existing.as_ref().map_or(0, |e| e.offset),
+        existing.as_ref().and_then(|e| e.total_bytes),
+    );
+
+    let homeserver = client.homeserver();
+    let http_client = match media_stream_client(&homeserver) {
+        Ok(c) => c,
+        Err(_) => {
+            return Err(handle_pre_stream_error(
+                DownloadError::Network,
+                plan.as_ref(),
+                existing.as_ref(),
+                &signals,
+            ));
+        }
+    };
+
+    let mut response = match send_with_single_refresh(
+        client,
+        &http_client,
+        &validated.mxc_uri,
+        existing.as_ref().map(|e| (e.offset, e.validator.as_str())),
+        &signals.merged,
+        &coordinator.config,
+    )
+    .await
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(handle_pre_stream_error(
+                err,
+                plan.as_ref(),
+                existing.as_ref(),
+                &signals,
+            ));
+        }
+    };
+
+    if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        if let (Some(ex), Some(p)) = (existing.as_ref(), plan.as_ref())
+            && let Ok(Some(ParsedContentRange::Unsatisfied { total })) =
+                parse_content_range_header(response.headers())
+            && total == ex.offset
+        {
+            drop(response);
+            reporter.report(MediaDownloadPhase::Verifying, ex.offset, Some(total));
+            let snapshot = ResumableMetaSnapshot {
+                plan: p.clone(),
+                total_bytes: Some(total),
+                etag: ex.etag.clone(),
+                last_modified: ex.last_modified.clone(),
+                content_type: ex.content_type.clone(),
+            };
+            let download_id = request.download_id;
+            let staging_dir = request.staging_dir.clone();
+            let encrypted = validated.encrypted;
+            let signals_clone = signals.clone();
+            let expected_len = ex.offset;
+            return tokio::task::spawn_blocking(move || {
+                finalize_complete_partial_on_disk(
+                    download_id,
+                    staging_dir,
+                    snapshot,
+                    expected_len,
+                    encrypted,
+                    signals_clone,
+                )
+            })
+            .await
+            .map_err(|_| DownloadFailureDetail::non_resumable(DownloadError::Internal))?;
+        }
+
+        // Unsatisfied range did not match complete length: truncate and restart cleanly from 0.
+        drop(response);
+        if let Some(ref p) = plan {
+            p.cleanup_files();
+        }
+        existing = None;
+        response = match send_with_single_refresh(
+            client,
+            &http_client,
+            &validated.mxc_uri,
+            None,
+            &signals.merged,
+            &coordinator.config,
+        )
+        .await
+        {
+            Ok(resp) => resp,
+            Err(err) => {
+                return Err(handle_pre_stream_error(err, plan.as_ref(), None, &signals));
+            }
+        };
+    }
+
+    let prepared = match response.status() {
+        StatusCode::PARTIAL_CONTENT => {
+            let (Some(ex), Some(p)) = (existing.as_ref(), plan.as_ref()) else {
+                return Err(handle_pre_stream_error(
+                    DownloadError::Network,
+                    plan.as_ref(),
+                    existing.as_ref(),
+                    &signals,
+                ));
+            };
+            match prepare_stream_from_206(
+                response,
+                ex,
+                p,
+                &request.staging_dir,
+                request.max_bytes,
+                coordinator,
+            ) {
+                Ok(prepared) => prepared,
+                Err(err) => {
+                    return Err(handle_pre_stream_error(
+                        err,
+                        plan.as_ref(),
+                        existing.as_ref(),
+                        &signals,
+                    ));
+                }
+            }
+        }
+        StatusCode::OK => match prepare_stream_from_200(
+            response,
+            plan.as_ref(),
+            &request.staging_dir,
+            request.max_bytes,
+            coordinator,
+        ) {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                return Err(handle_pre_stream_error(
+                    err,
+                    plan.as_ref(),
+                    existing.as_ref(),
+                    &signals,
+                ));
+            }
+        },
+        _ => {
+            return Err(handle_pre_stream_error(
+                DownloadError::Network,
+                plan.as_ref(),
+                existing.as_ref(),
+                &signals,
+            ));
+        }
+    };
+
     let (tx, rx) = mpsc::channel::<Result<Bytes, DownloadError>>(CHANNEL_CAPACITY);
     let network_error = Arc::new(Mutex::new(None));
 
     let writer_handle = tokio::task::spawn_blocking({
         let download_id = request.download_id;
         let staging_dir = request.staging_dir.clone();
-        let cancel = cancel.clone();
+        let signals = signals.clone();
         let network_error = Arc::clone(&network_error);
         let config = coordinator.config.clone();
+        let content_type = prepared.content_type;
+        let resumable = prepared.resumable_snapshot;
+        let resume_offset = prepared.start_offset;
+        let reservation = prepared.reservation;
         move || {
             run_blocking_writer(BlockingWriterArgs {
                 download_id,
                 staging_dir,
                 rx,
-                cancel,
+                signals,
                 network_error,
                 encrypted: validated.encrypted,
                 reservation,
                 config,
                 content_type,
+                resumable,
+                resume_offset,
             })
         }
     });
 
     let net_fut = pump_response_to_channel(PumpResponseArgs {
-        response,
+        response: prepared.response,
         tx,
-        cancel: cancel.clone(),
+        signals: signals.clone(),
         network_error: Arc::clone(&network_error),
-        expected_content_length: content_length,
-        effective_limit,
+        start_offset: prepared.start_offset,
+        expected_from_response: prepared.expected_from_response,
+        reported_total_bytes: prepared.reported_total_bytes,
+        effective_limit: prepared.effective_limit,
         config: &coordinator.config,
         reporter: &reporter,
     });
 
     let (net_res, writer_join) = tokio::join!(net_fut, writer_handle);
-    let writer_res = writer_join.map_err(|_| DownloadError::Internal)?;
+    let writer_res =
+        writer_join.map_err(|_| DownloadFailureDetail::non_resumable(DownloadError::Internal))?;
 
     match writer_res {
         Ok(completed) => {
-            if cancel.is_cancelled() {
+            if signals.kind() == CancelKind::Explicit {
                 let _ = fs::remove_file(request.staging_dir.join(&completed.staged_filename));
-                return Err(DownloadError::Cancelled);
+                return Err(DownloadFailureDetail::non_resumable(
+                    DownloadError::Cancelled,
+                ));
             }
             if let Err(err) = net_res {
                 let _ = fs::remove_file(request.staging_dir.join(&completed.staged_filename));
-                return Err(err);
+                return Err(DownloadFailureDetail::non_resumable(err));
             }
             Ok(completed)
         }
-        Err(writer_err) => {
-            if cancel.is_cancelled() {
-                return Err(DownloadError::Cancelled);
+        Err(writer_detail) => {
+            if signals.kind() == CancelKind::Explicit {
+                return Err(DownloadFailureDetail::non_resumable(
+                    DownloadError::Cancelled,
+                ));
             }
-            match writer_err {
-                DownloadError::DiskFull | DownloadError::IntegrityMismatch => Err(writer_err),
-                other => match net_res {
-                    Err(net_err) => Err(net_err),
-                    Ok(()) => Err(other),
+            match writer_detail.error {
+                DownloadError::DiskFull
+                | DownloadError::IntegrityMismatch
+                | DownloadError::ShutdownInterrupted
+                | DownloadError::Cancelled => Err(writer_detail),
+                _ => match net_res {
+                    Err(net_err) => Err(DownloadFailureDetail {
+                        error: if net_err == DownloadError::ShutdownInterrupted
+                            && writer_detail.resumable_progress.is_none()
+                        {
+                            DownloadError::Cancelled
+                        } else {
+                            net_err
+                        },
+                        resumable_progress: writer_detail.resumable_progress,
+                    }),
+                    Ok(()) => Err(writer_detail),
                 },
             }
         }
     }
+}
+
+#[cfg(test)]
+async fn download_with_coordinator(
+    client: &matrix_sdk::Client,
+    retired: CancellationToken,
+    request: MediaDownloadRequest,
+    coordinator: &Arc<MediaDownloadCoordinator>,
+) -> Result<CompletedMediaDownload, DownloadError> {
+    download_with_coordinator_detail(client, retired, request, coordinator)
+        .await
+        .map_err(|detail| detail.error)
 }
 
 /// Stream a Matrix media download (plain or V2 E2EE) to a verified file in `request.staging_dir`.
@@ -1436,9 +3251,9 @@ pub(crate) async fn download_to_staged_file(
     retired: CancellationToken,
     request: MediaDownloadRequest,
 ) -> Result<CompletedMediaDownload, MediaDownloadFailure> {
-    download_with_coordinator(client, retired, request, MediaDownloadCoordinator::global())
+    download_with_coordinator_detail(client, retired, request, MediaDownloadCoordinator::global())
         .await
-        .map_err(MediaDownloadFailure::from_error)
+        .map_err(MediaDownloadFailure::from_detail)
 }
 
 #[cfg(test)]
@@ -1606,7 +3421,11 @@ mod tests {
                 download_id,
                 source_json: Zeroizing::new("\"mxc://example.org/huge65mb\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: Some(Arc::new(move |phase, _, _| {
                     phases_cb.lock().push(phase);
@@ -1719,7 +3538,11 @@ mod tests {
                 download_id,
                 source_json: Zeroizing::new(source_json),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -1766,7 +3589,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new(source_json),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -1833,7 +3660,11 @@ mod tests {
                     download_id: Uuid::new_v4(),
                     source_json: Zeroizing::new(stall_source_json),
                     staging_dir: staging.path().to_path_buf(),
+                    client_id: "test-client".to_owned(),
                     max_bytes: None,
+                    resume_key: None,
+                    discard_partial: false,
+                    shutdown: CancellationToken::new(),
                     cancel,
                     progress: Some(Arc::new(move |phase, _, _| {
                         if phase == MediaDownloadPhase::Downloading
@@ -1890,7 +3721,11 @@ mod tests {
                     download_id: Uuid::new_v4(),
                     source_json: Zeroizing::new(big_source_json),
                     staging_dir: staging.path().to_path_buf(),
+                    client_id: "test-client".to_owned(),
                     max_bytes: None,
+                    resume_key: None,
+                    discard_partial: false,
+                    shutdown: CancellationToken::new(),
                     cancel: CancellationToken::new(),
                     progress: None,
                 },
@@ -1922,7 +3757,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new(huge_source),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -1940,7 +3779,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"https://example.org/file.bin\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -1974,7 +3817,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new(v1_source),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2007,7 +3854,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new(missing_sha256),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2031,7 +3882,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new(bare_v1),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2099,7 +3954,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/subpath_ok\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2118,7 +3977,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/gzipped\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2183,7 +4046,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/chunked\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2269,7 +4136,11 @@ mod tests {
                     download_id: Uuid::new_v4(),
                     source_json: Zeroizing::new("\"mxc://origin-a.example/first\"".to_owned()),
                     staging_dir: first_staging,
+                    client_id: "test-client".to_owned(),
                     max_bytes: None,
+                    resume_key: None,
+                    discard_partial: false,
+                    shutdown: CancellationToken::new(),
                     cancel: CancellationToken::new(),
                     progress: Some(Arc::new(move |phase, _, _| {
                         if phase == MediaDownloadPhase::Downloading
@@ -2299,7 +4170,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://origin-b.example/second\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2325,7 +4200,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://origin-b.example/second\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2444,7 +4323,11 @@ mod tests {
                         download_id: Uuid::new_v4(),
                         source_json: Zeroizing::new(mxc.to_owned()),
                         staging_dir: staging.path().to_path_buf(),
+                        client_id: "test-client".to_owned(),
                         max_bytes: None,
+                        resume_key: None,
+                        discard_partial: false,
+                        shutdown: CancellationToken::new(),
                         cancel: CancellationToken::new(),
                         progress: None,
                     },
@@ -2505,7 +4388,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/refresh_ok\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2594,7 +4481,11 @@ mod tests {
                     download_id: Uuid::new_v4(),
                     source_json: Zeroizing::new(format!("\"mxc://example.org/{id}\"")),
                     staging_dir: staging.path().to_path_buf(),
+                    client_id: "test-client".to_owned(),
                     max_bytes: None,
+                    resume_key: None,
+                    discard_partial: false,
+                    shutdown: CancellationToken::new(),
                     cancel: CancellationToken::new(),
                     progress: None,
                 },
@@ -2637,7 +4528,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/v3_401\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2677,7 +4572,11 @@ mod tests {
                 download_id: Uuid::new_v4(),
                 source_json: Zeroizing::new("\"mxc://example.org/redir\"".to_owned()),
                 staging_dir: staging.path().to_path_buf(),
+                client_id: "test-client".to_owned(),
                 max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                shutdown: CancellationToken::new(),
                 cancel: CancellationToken::new(),
                 progress: None,
             },
@@ -2751,7 +4650,11 @@ mod tests {
                         download_id: Uuid::new_v4(),
                         source_json: Zeroizing::new(mxc.to_owned()),
                         staging_dir,
+                        client_id: "test-client".to_owned(),
                         max_bytes: None,
+                        resume_key: None,
+                        discard_partial: false,
+                        shutdown: CancellationToken::new(),
                         cancel: CancellationToken::new(),
                         progress: None,
                     },
@@ -2850,7 +4753,11 @@ mod tests {
                         download_id: Uuid::new_v4(),
                         source_json: Zeroizing::new("\"mxc://example.org/retire_me\"".to_owned()),
                         staging_dir,
+                        client_id: "test-client".to_owned(),
                         max_bytes: None,
+                        resume_key: None,
+                        discard_partial: false,
+                        shutdown: CancellationToken::new(),
                         cancel: CancellationToken::new(),
                         progress: Some(Arc::new(move |phase, _, _| {
                             if phase == MediaDownloadPhase::Downloading
@@ -2881,5 +4788,1120 @@ mod tests {
         assert!(staging_entries(staging.path()).is_empty());
 
         server.abort();
+    }
+
+    fn test_resume_key(tag: u8) -> String {
+        format!("{tag:02x}").repeat(32)
+    }
+
+    #[tokio::test]
+    async fn plain_resume_across_disconnect_with_206_if_range_and_remaining_disk_reservation() {
+        const TOTAL_BYTES: usize = 256 * 1024;
+        const SPLIT_AT: usize = 100_000;
+        let payload: Vec<u8> = (0..TOTAL_BYTES)
+            .map(|i| ((i * 29 + 7) % 251) as u8)
+            .collect();
+        let expected_sha256 = format_sha256_hex(&Sha256::digest(&payload));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let client = mock_client_for_url(&base_url, None).await;
+
+        let seen_range = Arc::new(Mutex::new(None::<String>));
+        let seen_if_range = Arc::new(Mutex::new(None::<String>));
+        let seen_range_srv = Arc::clone(&seen_range);
+        let seen_if_range_srv = Arc::clone(&seen_if_range);
+        let payload_srv = payload.clone();
+        let attempt_counter = Arc::new(AtomicUsize::new(0));
+        let attempt_srv = Arc::clone(&attempt_counter);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut req_buf = [0u8; 4096];
+                let Ok(n) = peer.read(&mut req_buf).await else {
+                    continue;
+                };
+                if n == 0 {
+                    continue;
+                }
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                if req.contains("/_matrix/client/versions") {
+                    let body = r#"{"versions":["v1.11"]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = peer.write_all(resp.as_bytes()).await;
+                    continue;
+                }
+                if !req.contains("/media/download/") {
+                    continue;
+                }
+                let attempt = attempt_srv.fetch_add(1, Ordering::AcqRel);
+                if attempt == 0 {
+                    // Send headers + first SPLIT_AT bytes, then abruptly close TCP!
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {TOTAL_BYTES}\r\nETag: \"plain-v1\"\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = peer.write_all(hdr.as_bytes()).await;
+                    let _ = peer.write_all(&payload_srv[..SPLIT_AT]).await;
+                    let _ = peer.shutdown().await;
+                } else {
+                    for line in req.lines() {
+                        let lower = line.to_ascii_lowercase();
+                        if let Some(val) = lower.strip_prefix("range:") {
+                            *seen_range_srv.lock() = Some(val.trim().to_owned());
+                        } else if line.to_ascii_lowercase().starts_with("if-range:") {
+                            let (_, val) = line.split_once(':').expect("colon");
+                            *seen_if_range_srv.lock() = Some(val.trim().to_owned());
+                        }
+                    }
+                    let remaining = &payload_srv[SPLIT_AT..];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {SPLIT_AT}-{}/{TOTAL_BYTES}\r\nContent-Length: {}\r\nETag: \"plain-v1\"\r\nConnection: close\r\n\r\n",
+                        TOTAL_BYTES - 1,
+                        remaining.len()
+                    );
+                    let _ = peer.write_all(hdr.as_bytes()).await;
+                    let _ = peer.write_all(remaining).await;
+                    let _ = peer.shutdown().await;
+                }
+            }
+        });
+
+        let staging = tempfile::tempdir().expect("staging");
+        let resume_key = test_resume_key(0xaa);
+        let source_json = "\"mxc://example.org/plain_resume\"".to_owned();
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        let err = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-a".to_owned(),
+                source_json: Zeroizing::new(source_json.clone()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(resume_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("truncated attempt 1 must fail");
+
+        assert_eq!(err.error, DownloadError::Network);
+        assert_eq!(
+            err.resumable_progress,
+            Some((SPLIT_AT as u64, Some(TOTAL_BYTES as u64)))
+        );
+
+        let part_path = staging.path().join(resumable_part_filename(&resume_key));
+        let meta_path = staging.path().join(resumable_meta_filename(&resume_key));
+        assert_eq!(
+            fs::metadata(&part_path).expect("part").len(),
+            SPLIT_AT as u64
+        );
+        let raw_meta = fs::read_to_string(&meta_path).expect("read meta");
+        assert!(!raw_meta.contains("mxc://"), "meta must never contain URL");
+        assert!(
+            !raw_meta.contains("source_json") && !raw_meta.contains("sourceJson"),
+            "meta must never contain sourceJson"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&meta_path)
+                    .expect("meta perm")
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+
+        // list_resumable_downloads enforces account scoping.
+        let listed = list_resumable_downloads(staging.path(), "acct-a").expect("list for acct-a");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].resume_key, resume_key);
+        assert_eq!(listed[0].bytes_received, SPLIT_AT as u64);
+        assert_eq!(listed[0].total_bytes, Some(TOTAL_BYTES as u64));
+        assert!(
+            list_resumable_downloads(staging.path(), "acct-b")
+                .expect("list for acct-b")
+                .is_empty()
+        );
+
+        // Resume with tight disk space that fits ONLY remaining `T - N` bytes (NOT full `T`)!
+        let reserve = 1024 * 1024;
+        let remaining_bytes = (TOTAL_BYTES - SPLIT_AT) as u64;
+        let tight_available = reserve + remaining_bytes + 4096;
+        assert!(
+            tight_available < reserve + TOTAL_BYTES as u64,
+            "tight space must be less than reserve + full file size"
+        );
+        let tight_coord = Arc::new(MediaDownloadCoordinator::new(DownloadConfig {
+            free_disk_reserve_bytes: reserve,
+            disk_space_fn: Arc::new(move |_| Ok(tight_available)),
+            ..DownloadConfig::default()
+        }));
+
+        let observed_downloading_starts = Arc::new(Mutex::new(Vec::<u64>::new()));
+        let observed_cb = Arc::clone(&observed_downloading_starts);
+        let completed = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-a".to_owned(),
+                source_json: Zeroizing::new(source_json),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(resume_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: Some(Arc::new(move |phase, bytes, _| {
+                    if phase == MediaDownloadPhase::Downloading {
+                        observed_cb.lock().push(bytes);
+                    }
+                })),
+            },
+            &tight_coord,
+        )
+        .await
+        .expect("resume should succeed within remaining T - N reservation");
+
+        assert_eq!(
+            seen_range.lock().as_deref(),
+            Some(format!("bytes={SPLIT_AT}-").as_str())
+        );
+        assert_eq!(seen_if_range.lock().as_deref(), Some("\"plain-v1\""));
+        assert_eq!(
+            observed_downloading_starts.lock().first().copied(),
+            Some(SPLIT_AT as u64)
+        );
+        assert_eq!(completed.size, TOTAL_BYTES as u64);
+        assert_eq!(completed.sha256, expected_sha256);
+        assert_eq!(
+            fs::read(staging.path().join(&completed.staged_filename)).expect("read verified"),
+            payload
+        );
+        assert!(!part_path.exists());
+        assert!(!meta_path.exists());
+        assert_eq!(
+            staging_entries(staging.path()),
+            vec![completed.staged_filename]
+        );
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn e2ee_v2_1x_disk_resume_at_non_16_byte_aligned_offset_and_tampered_part_fails_at_eof() {
+        // 1. Direct V2StreamDecryptor parity with AttachmentEncryptor across non-aligned split offsets.
+        let sample_plain: Vec<u8> = (0..131_093).map(|i| ((i * 53 + 11) % 253) as u8).collect();
+        let (sample_ct, sample_src) = encrypt_blob(&sample_plain, "mxc://example.org/direct_v2");
+        let MediaSource::Encrypted(sample_enc) =
+            serde_json::from_str::<MediaSource>(&sample_src).expect("parse enc")
+        else {
+            panic!("expected encrypted");
+        };
+
+        for split in [1usize, 15, 16, 17, 65_537, 100_013] {
+            let mut dec = V2StreamDecryptor::new(&sample_enc).expect("new decryptor");
+            let mut prefix_copy = sample_plain[..split].to_vec();
+            dec.replay_plaintext_prefix(&mut prefix_copy);
+            assert_eq!(
+                prefix_copy.as_slice(),
+                &sample_ct[..split],
+                "replayed prefix must recover exact ciphertext at split={split}"
+            );
+            let mut tail = sample_ct[split..].to_vec();
+            dec.decrypt_ciphertext_in_place(&mut tail);
+            assert_eq!(
+                tail.as_slice(),
+                &sample_plain[split..],
+                "decrypted tail must match plaintext at split={split}"
+            );
+            dec.verify().expect("ciphertext sha256 must match");
+        }
+
+        // 2. Full HTTP E2EE resume at non-16-byte-aligned offset N = 100_013 (N % 16 == 13).
+        let plaintext: Vec<u8> = (0..300_037).map(|i| ((i * 41 + 3) % 251) as u8).collect();
+        let expected_sha256 = format_sha256_hex(&Sha256::digest(&plaintext));
+        let (ciphertext, source_json) = encrypt_blob(&plaintext, "mxc://example.org/e2ee_resume");
+        let total_len = ciphertext.len();
+        const NON_ALIGNED_SPLIT: usize = 100_013;
+        assert_ne!(NON_ALIGNED_SPLIT % 16, 0);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base_url =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let client = mock_client_for_url(&base_url, None).await;
+        let ct_srv = ciphertext.clone();
+        let attempt = Arc::new(AtomicUsize::new(0));
+        let attempt_srv = Arc::clone(&attempt);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                let ct = ct_srv.clone();
+                let att = Arc::clone(&attempt_srv);
+                tokio::spawn(async move {
+                    let mut req_buf = [0u8; 4096];
+                    let Ok(n) = peer.read(&mut req_buf).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    let req = String::from_utf8_lossy(&req_buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+                    if !req.contains("/media/download/") {
+                        return;
+                    }
+                    let has_range = req.to_ascii_lowercase().contains("range:");
+                    let _ = att.fetch_add(1, Ordering::AcqRel);
+                    if !has_range {
+                        // Drop after NON_ALIGNED_SPLIT ciphertext bytes.
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"enc-v1\"\r\nConnection: close\r\n\r\n",
+                            ct.len()
+                        );
+                        let _ = peer.write_all(hdr.as_bytes()).await;
+                        let _ = peer.write_all(&ct[..NON_ALIGNED_SPLIT]).await;
+                        let _ = peer.shutdown().await;
+                    } else {
+                        // Serve remaining tail via 206.
+                        let rem = &ct[NON_ALIGNED_SPLIT..];
+                        let hdr = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {NON_ALIGNED_SPLIT}-{}/{}\r\nContent-Length: {}\r\nETag: \"enc-v1\"\r\nConnection: close\r\n\r\n",
+                            ct.len() - 1,
+                            ct.len(),
+                            rem.len()
+                        );
+                        let _ = peer.write_all(hdr.as_bytes()).await;
+                        let _ = peer.write_all(rem).await;
+                        let _ = peer.shutdown().await;
+                    }
+                });
+            }
+        });
+
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+        let resume_key = test_resume_key(0xbb);
+
+        // Attempt 1 disconnects at NON_ALIGNED_SPLIT.
+        let err1 = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-e2ee".to_owned(),
+                source_json: Zeroizing::new(source_json.clone()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(resume_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("attempt 1 must disconnect");
+        assert_eq!(err1.error, DownloadError::Network);
+        assert_eq!(
+            err1.resumable_progress,
+            Some((NON_ALIGNED_SPLIT as u64, Some(total_len as u64)))
+        );
+
+        // Verify .meta.json stores ZERO key material and staging has only 1x .part + .meta.json.
+        let meta_raw =
+            fs::read_to_string(staging.path().join(resumable_meta_filename(&resume_key)))
+                .expect("read meta");
+        assert!(!meta_raw.contains("\"k\""));
+        assert!(!meta_raw.contains("\"iv\""));
+        assert!(!meta_raw.contains("A256CTR"));
+        assert!(!meta_raw.contains("mxc://"));
+        let entries = staging_entries(staging.path());
+        assert_eq!(entries.len(), 2);
+
+        // Attempt 2 resumes cleanly and produces byte-exact plaintext + SHA-256.
+        let completed = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-e2ee".to_owned(),
+                source_json: Zeroizing::new(source_json.clone()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(resume_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("E2EE resume at non-16-byte-aligned offset should succeed");
+        assert_eq!(completed.size, plaintext.len() as u64);
+        assert_eq!(completed.sha256, expected_sha256);
+        assert_eq!(
+            fs::read(staging.path().join(&completed.staged_filename)).expect("read verified"),
+            plaintext
+        );
+        let _ = fs::remove_file(staging.path().join(&completed.staged_filename));
+
+        // 3. Tampered `.part` in prefix 0..N is detected at EOF as IntegrityMismatch and deleted!
+        let tamper_key = test_resume_key(0xcc);
+        let err_disc = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-e2ee".to_owned(),
+                source_json: Zeroizing::new(source_json.clone()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(tamper_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("first attempt disconnects");
+        assert_eq!(err_disc.error, DownloadError::Network);
+
+        // Corrupt 1 byte inside `0..N` on disk while preserving exact length.
+        let tamper_part = staging.path().join(resumable_part_filename(&tamper_key));
+        let mut bytes_on_disk = fs::read(&tamper_part).expect("read part");
+        bytes_on_disk[4099] ^= 0x01;
+        fs::write(&tamper_part, &bytes_on_disk).expect("write tampered part");
+
+        let tamper_err = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-e2ee".to_owned(),
+                source_json: Zeroizing::new(source_json),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(tamper_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("tampered prefix must fail at EOF");
+        assert_eq!(tamper_err.error, DownloadError::IntegrityMismatch);
+        assert_eq!(tamper_err.resumable_progress, None);
+        assert!(
+            staging_entries(staging.path()).is_empty(),
+            "tampered partial and meta must be deleted immediately"
+        );
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn resumable_200_server_changed_fallback_and_missing_validator_handling() {
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        // Seed an existing E2EE partial with old ETag `"v1"`, then have the server respond 200 OK
+        // (simulating If-Range mismatch / resource changed) with a brand-new encrypted payload.
+        let new_plain = b"brand-new-file-after-resource-changed-on-server".to_vec();
+        let (new_ct, source_json) = encrypt_blob(&new_plain, "mxc://example.org/changed_res");
+        let source_hash = format_sha256_hex(&Sha256::digest(source_json.as_bytes()));
+        let resume_key = test_resume_key(0xdd);
+
+        fs::write(
+            staging.path().join(resumable_part_filename(&resume_key)),
+            b"stale-prefix-bytes",
+        )
+        .expect("seed stale part");
+        let stale_meta = ResumablePartialMeta {
+            version: RESUME_META_VERSION,
+            resume_key: resume_key.clone(),
+            client_id: "acct-1".to_owned(),
+            source_hash,
+            encrypted: true,
+            bytes_written: 18,
+            total_bytes: Some(1000),
+            etag: Some("\"v1\"".to_owned()),
+            last_modified: None,
+            content_type: Some("application/octet-stream".to_owned()),
+            updated_at_ms: now_epoch_ms(),
+        };
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&resume_key)),
+            &stale_meta,
+        )
+        .expect("seed stale meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/changed_res",
+            ))
+            .and(header("range", "bytes=18-"))
+            .and(header("if-range", "\"v1\""))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("etag", "\"v2\"")
+                    .set_body_bytes(new_ct),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let completed = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-1".to_owned(),
+                source_json: Zeroizing::new(source_json),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(resume_key.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("200 fallback should truncate .part, reset decryptor, and succeed");
+        assert_eq!(
+            fs::read(staging.path().join(&completed.staged_filename)).expect("read verified"),
+            new_plain
+        );
+        assert_eq!(
+            completed.sha256,
+            format_sha256_hex(&Sha256::digest(&new_plain))
+        );
+        let _ = fs::remove_file(staging.path().join(&completed.staged_filename));
+
+        // Verify weak ETag prefers Last-Modified, and missing both returns None.
+        assert_eq!(
+            select_if_range_validator(Some("W/\"weak\""), Some("Wed, 21 Oct 2026 07:28:00 GMT")),
+            Some("Wed, 21 Oct 2026 07:28:00 GMT")
+        );
+        assert_eq!(select_if_range_validator(Some("W/\"weak\""), None), None);
+        assert_eq!(
+            select_if_range_validator(Some("\"strong\""), Some("Wed, 21 Oct 2026 07:28:00 GMT")),
+            Some("\"strong\"")
+        );
+    }
+
+    #[tokio::test]
+    async fn resumable_416_complete_on_disk_and_mismatched_416_restart() {
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        // 1. E2EE complete-on-disk: server returns 416 with `bytes */N` where `N == part.len()`.
+        let plaintext = b"already-completely-decrypted-on-disk-e2ee-payload!".to_vec();
+        let (_ciphertext, source_json) = encrypt_blob(&plaintext, "mxc://example.org/done_416");
+        let source_hash = format_sha256_hex(&Sha256::digest(source_json.as_bytes()));
+        let key_ok = test_resume_key(0x11);
+
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_ok)),
+            &plaintext,
+        )
+        .expect("write full part");
+        let meta_ok = ResumablePartialMeta {
+            version: RESUME_META_VERSION,
+            resume_key: key_ok.clone(),
+            client_id: "acct-1".to_owned(),
+            source_hash: source_hash.clone(),
+            encrypted: true,
+            bytes_written: plaintext.len() as u64,
+            total_bytes: Some(plaintext.len() as u64),
+            etag: Some("\"done-etag\"".to_owned()),
+            last_modified: None,
+            content_type: Some("video/mp4".to_owned()),
+            updated_at_ms: now_epoch_ms(),
+        };
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_ok)),
+            &meta_ok,
+        )
+        .expect("write meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/done_416",
+            ))
+            .and(header(
+                "range",
+                format!("bytes={}-", plaintext.len()).as_str(),
+            ))
+            .respond_with(
+                ResponseTemplate::new(416)
+                    .insert_header("content-range", format!("bytes */{}", plaintext.len())),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let completed = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-1".to_owned(),
+                source_json: Zeroizing::new(source_json),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(key_ok.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("416 with T == N should verify E2EE hash and promote to .verified");
+        assert_eq!(completed.size, plaintext.len() as u64);
+        assert_eq!(
+            completed.sha256,
+            format_sha256_hex(&Sha256::digest(&plaintext))
+        );
+        assert_eq!(completed.content_type.as_deref(), Some("video/mp4"));
+        assert_eq!(
+            fs::read(staging.path().join(&completed.staged_filename)).expect("read"),
+            plaintext
+        );
+        let _ = fs::remove_file(staging.path().join(&completed.staged_filename));
+        assert!(staging_entries(staging.path()).is_empty());
+
+        // 2. Mismatched 416 (`T != N`) truncates and restarts cleanly from 0.
+        let fresh_payload = b"fresh-after-416-mismatch".to_vec();
+        let src_plain = "\"mxc://example.org/mismatch_416\"".to_owned();
+        let key_mismatch = test_resume_key(0x22);
+        fs::write(
+            staging.path().join(resumable_part_filename(&key_mismatch)),
+            vec![0x99u8; 500],
+        )
+        .expect("write oversized part");
+        let meta_mismatch = ResumablePartialMeta {
+            version: RESUME_META_VERSION,
+            resume_key: key_mismatch.clone(),
+            client_id: "acct-1".to_owned(),
+            source_hash: format_sha256_hex(&Sha256::digest(src_plain.as_bytes())),
+            encrypted: false,
+            bytes_written: 500,
+            total_bytes: Some(1000),
+            etag: Some("\"old-etag\"".to_owned()),
+            last_modified: None,
+            content_type: None,
+            updated_at_ms: now_epoch_ms(),
+        };
+        atomic_write_resumable_meta(
+            staging.path(),
+            &staging.path().join(resumable_meta_filename(&key_mismatch)),
+            &meta_mismatch,
+        )
+        .expect("write mismatch meta");
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/mismatch_416",
+            ))
+            .and(header("range", "bytes=500-"))
+            .respond_with(
+                ResponseTemplate::new(416)
+                    .insert_header("content-range", format!("bytes */{}", fresh_payload.len())),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/mismatch_416",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(fresh_payload.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let restarted = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-1".to_owned(),
+                source_json: Zeroizing::new(src_plain),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(key_mismatch),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("mismatched 416 must restart cleanly from 0");
+        assert_eq!(restarted.size, fresh_payload.len() as u64);
+        assert_eq!(
+            fs::read(staging.path().join(&restarted.staged_filename)).expect("read"),
+            fresh_payload
+        );
+    }
+
+    #[tokio::test]
+    async fn resumable_retention_vs_deletion_and_list_discard_purge_helpers() {
+        let (server, client) = mock_v1_server_and_client(None).await;
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = test_coordinator_with_space(10 * 1024 * 1024 * 1024);
+
+        let seed_partial = |key: &str, client_id: &str, src: &str, updated_at_ms: u64| {
+            let data = b"partial-data-1234";
+            fs::write(staging.path().join(resumable_part_filename(key)), data).expect("write part");
+            let meta = ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: key.to_owned(),
+                client_id: client_id.to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(src.as_bytes())),
+                encrypted: false,
+                bytes_written: data.len() as u64,
+                total_bytes: Some(1000),
+                etag: Some("\"etag-keep\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms,
+            };
+            atomic_write_resumable_meta(
+                staging.path(),
+                &staging.path().join(resumable_meta_filename(key)),
+                &meta,
+            )
+            .expect("write meta");
+        };
+
+        // 1. Recoverable 429 on resume keeps existing partial and reports resumable=true + retry_after_ms.
+        let k_rate = test_resume_key(0x31);
+        let src_rate = "\"mxc://example.org/rate_429\"";
+        seed_partial(&k_rate, "acct-a", src_rate, now_epoch_ms());
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/rate_429",
+            ))
+            .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+                "errcode": "M_LIMIT_EXCEEDED",
+                "retry_after_ms": 2500
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let rate_err = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-a".to_owned(),
+                source_json: Zeroizing::new(src_rate.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_rate.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("429 must fail");
+        assert_eq!(
+            rate_err.error,
+            DownloadError::RateLimited {
+                retry_after_ms: Some(2500)
+            }
+        );
+        assert_eq!(rate_err.resumable_progress, Some((17, Some(1000))));
+        assert!(
+            staging
+                .path()
+                .join(resumable_part_filename(&k_rate))
+                .exists()
+        );
+
+        // 2. Permanent 404 on resume deletes partial immediately.
+        let k_404 = test_resume_key(0x32);
+        let src_404 = "\"mxc://example.org/gone_404\"";
+        seed_partial(&k_404, "acct-a", src_404, now_epoch_ms());
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/gone_404",
+            ))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err_404 = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-a".to_owned(),
+                source_json: Zeroizing::new(src_404.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_404.clone()),
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect_err("404 must fail");
+        assert_eq!(err_404.error, DownloadError::NotFound);
+        assert_eq!(err_404.resumable_progress, None);
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_404))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_404))
+                .exists()
+        );
+
+        // 3. discard_partial=true wipes existing partial and downloads fresh without Range.
+        let k_disc = test_resume_key(0x33);
+        let src_disc = "\"mxc://example.org/discard_me\"";
+        seed_partial(&k_disc, "acct-a", src_disc, now_epoch_ms());
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/discard_me",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"fresh-full".to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let done = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-a".to_owned(),
+                source_json: Zeroizing::new(src_disc.to_owned()),
+                staging_dir: staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: Some(k_disc),
+                discard_partial: true,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &coordinator,
+        )
+        .await
+        .expect("discard_partial fresh download succeeds");
+        assert_eq!(done.size, 10);
+        let _ = fs::remove_file(staging.path().join(&done.staged_filename));
+
+        // 4. list / discard / purge enforce strict multi-account isolation.
+        let k_a2 = test_resume_key(0x34);
+        let k_b1 = test_resume_key(0x35);
+        seed_partial(&k_a2, "acct-a", "\"mxc://example.org/a2\"", now_epoch_ms());
+        seed_partial(&k_b1, "acct-b", "\"mxc://example.org/b1\"", now_epoch_ms());
+
+        assert_eq!(
+            list_resumable_downloads(staging.path(), "acct-a")
+                .expect("list a")
+                .len(),
+            2
+        );
+        assert_eq!(
+            list_resumable_downloads(staging.path(), "acct-b")
+                .expect("list b")
+                .len(),
+            1
+        );
+        // acct-a cannot discard acct-b's partial.
+        assert!(
+            !discard_resumable_download(staging.path(), "acct-a", &k_b1).expect("cross discard")
+        );
+        assert!(staging.path().join(resumable_part_filename(&k_b1)).exists());
+        // acct-a discards its own k_a2.
+        assert!(discard_resumable_download(staging.path(), "acct-a", &k_a2).expect("own discard"));
+        assert!(!discard_resumable_download(staging.path(), "acct-a", &k_a2).expect("idempotent"));
+        // Purge remaining acct-a partial (k_rate) without touching acct-b.
+        assert_eq!(
+            purge_account_download_partials(staging.path(), "acct-a").expect("purge a"),
+            1
+        );
+        assert!(
+            list_resumable_downloads(staging.path(), "acct-a")
+                .expect("list a empty")
+                .is_empty()
+        );
+        assert_eq!(
+            list_resumable_downloads(staging.path(), "acct-b")
+                .expect("list b intact")
+                .len(),
+            1
+        );
+
+        // 5. Sidecar shutdown retains resumable partial while explicit cancel & retired delete it.
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let stall_base =
+            crate::testing::loopback_fixture::endpoint(listener.local_addr().expect("addr"), false);
+        let stall_client = mock_client_for_url(&stall_base, None).await;
+        let stall_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut peer, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = peer.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.contains("/_matrix/client/versions") {
+                        let body = r#"{"versions":["v1.11"]}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = peer.write_all(resp.as_bytes()).await;
+                    } else {
+                        let _ = peer
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nETag: \"stall-v1\"\r\n\r\n",
+                            )
+                            .await;
+                        let _ = peer.write_all(&vec![0x55u8; 8192]).await;
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                    }
+                });
+            }
+        });
+
+        let shutdown_key = test_resume_key(0x36);
+        let shutdown_tok = CancellationToken::new();
+        let shutdown_trigger = shutdown_tok.clone();
+        let (dl_tx, dl_rx) = tokio::sync::oneshot::channel::<()>();
+        let dl_tx = Arc::new(Mutex::new(Some(dl_tx)));
+        tokio::spawn(async move {
+            if dl_rx.await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                shutdown_trigger.cancel();
+            }
+        });
+        let shutdown_err = timeout(
+            Duration::from_secs(5),
+            download_with_coordinator_detail(
+                &stall_client,
+                CancellationToken::new(),
+                MediaDownloadRequest {
+                    download_id: Uuid::new_v4(),
+                    client_id: "acct-s".to_owned(),
+                    source_json: Zeroizing::new("\"mxc://example.org/stall_shutdown\"".to_owned()),
+                    staging_dir: staging.path().to_path_buf(),
+                    max_bytes: None,
+                    resume_key: Some(shutdown_key.clone()),
+                    discard_partial: false,
+                    cancel: CancellationToken::new(),
+                    shutdown: shutdown_tok,
+                    progress: Some(Arc::new(move |phase, _, _| {
+                        if phase == MediaDownloadPhase::Downloading
+                            && let Some(tx) = dl_tx.lock().take()
+                        {
+                            let _ = tx.send(());
+                        }
+                    })),
+                },
+                &coordinator,
+            ),
+        )
+        .await
+        .expect("shutdown prompt")
+        .expect_err("shutdown interrupts");
+        assert_eq!(shutdown_err.error, DownloadError::ShutdownInterrupted);
+        assert_eq!(
+            shutdown_err.resumable_progress,
+            Some((8192, Some(1_048_576)))
+        );
+        assert!(
+            staging
+                .path()
+                .join(resumable_part_filename(&shutdown_key))
+                .exists()
+        );
+        assert!(
+            staging
+                .path()
+                .join(resumable_meta_filename(&shutdown_key))
+                .exists()
+        );
+
+        // Explicit cancel deletes the partial immediately.
+        let cancel_tok = CancellationToken::new();
+        let cancel_trigger = cancel_tok.clone();
+        let (dl2_tx, dl2_rx) = tokio::sync::oneshot::channel::<()>();
+        let dl2_tx = Arc::new(Mutex::new(Some(dl2_tx)));
+        tokio::spawn(async move {
+            if dl2_rx.await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                cancel_trigger.cancel();
+            }
+        });
+        let cancel_key = test_resume_key(0x37);
+        let cancel_err = timeout(
+            Duration::from_secs(5),
+            download_with_coordinator_detail(
+                &stall_client,
+                CancellationToken::new(),
+                MediaDownloadRequest {
+                    download_id: Uuid::new_v4(),
+                    client_id: "acct-s".to_owned(),
+                    source_json: Zeroizing::new("\"mxc://example.org/stall_cancel\"".to_owned()),
+                    staging_dir: staging.path().to_path_buf(),
+                    max_bytes: None,
+                    resume_key: Some(cancel_key.clone()),
+                    discard_partial: false,
+                    cancel: cancel_tok,
+                    shutdown: CancellationToken::new(),
+                    progress: Some(Arc::new(move |phase, _, _| {
+                        if phase == MediaDownloadPhase::Downloading
+                            && let Some(tx) = dl2_tx.lock().take()
+                        {
+                            let _ = tx.send(());
+                        }
+                    })),
+                },
+                &coordinator,
+            ),
+        )
+        .await
+        .expect("cancel prompt")
+        .expect_err("explicit cancel");
+        assert_eq!(cancel_err.error, DownloadError::Cancelled);
+        assert_eq!(cancel_err.resumable_progress, None);
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&cancel_key))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&cancel_key))
+                .exists()
+        );
+
+        // Retired token also deletes the partial immediately.
+        let retired_tok = CancellationToken::new();
+        let retired_trigger = retired_tok.clone();
+        let (dl3_tx, dl3_rx) = tokio::sync::oneshot::channel::<()>();
+        let dl3_tx = Arc::new(Mutex::new(Some(dl3_tx)));
+        tokio::spawn(async move {
+            if dl3_rx.await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                retired_trigger.cancel();
+            }
+        });
+        let retired_key = test_resume_key(0x38);
+        let retired_err = timeout(
+            Duration::from_secs(5),
+            download_with_coordinator_detail(
+                &stall_client,
+                retired_tok,
+                MediaDownloadRequest {
+                    download_id: Uuid::new_v4(),
+                    client_id: "acct-s".to_owned(),
+                    source_json: Zeroizing::new("\"mxc://example.org/stall_retire\"".to_owned()),
+                    staging_dir: staging.path().to_path_buf(),
+                    max_bytes: None,
+                    resume_key: Some(retired_key.clone()),
+                    discard_partial: false,
+                    cancel: CancellationToken::new(),
+                    shutdown: CancellationToken::new(),
+                    progress: Some(Arc::new(move |phase, _, _| {
+                        if phase == MediaDownloadPhase::Downloading
+                            && let Some(tx) = dl3_tx.lock().take()
+                        {
+                            let _ = tx.send(());
+                        }
+                    })),
+                },
+                &coordinator,
+            ),
+        )
+        .await
+        .expect("retire prompt")
+        .expect_err("retire cancels");
+        assert_eq!(retired_err.error, DownloadError::Cancelled);
+        assert_eq!(retired_err.resumable_progress, None);
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&retired_key))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&retired_key))
+                .exists()
+        );
+
+        stall_server.abort();
     }
 }

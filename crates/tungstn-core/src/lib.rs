@@ -43,6 +43,7 @@ pub mod gif_search;
 pub mod matrix_ops;
 pub mod media;
 pub mod media_download;
+pub mod media_range;
 pub mod models;
 pub(crate) mod net;
 pub mod notifications;

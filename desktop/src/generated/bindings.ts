@@ -2880,7 +2880,7 @@ export type MediaDownloadErrorCode = "invalid_source" | "not_found" | "forbidden
 
 export type MediaDownloadFinished = { clientId: string; downloadId: string; outcome: MediaDownloadOutcome }
 
-export type MediaDownloadOutcome = { contentType?: string | null; sha256: string; size: number; stagedFilename: string; status: "completed" } | { status: "cancelled" } | { code: MediaDownloadErrorCode; message: string; retryAfterMs?: number | null; status: "failed" }
+export type MediaDownloadOutcome = { contentType?: string | null; sha256: string; size: number; stagedFilename: string; status: "completed" } | { status: "cancelled" } | { bytesReceived?: number | null; code: MediaDownloadErrorCode; message: string; resumable?: boolean | null; retryAfterMs?: number | null; status: "failed"; totalBytes?: number | null }
 
 export type MediaDownloadPhase = "queued" | "connecting" | "downloading" | "verifying"
 

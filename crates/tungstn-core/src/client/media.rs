@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::ClientSession;
 use crate::error::{CoreError, Result};
 use crate::media_download::{CompletedMediaDownload, MediaDownloadFailure, MediaDownloadRequest};
+use crate::media_range::{MediaRangeError, MediaRangeRequest, MediaRangeResult};
 
 /// Media request failures that callers project into their stable transport errors.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +55,17 @@ impl MediaHandle {
             request,
         )
         .await
+    }
+
+    /// Fetch a bounded HTTP byte range (or `HEAD` probe) for an unencrypted
+    /// `mxc://` resource, cancelling automatically if this client generation's
+    /// retirement token fires.
+    pub async fn fetch_range(
+        &self,
+        request: MediaRangeRequest,
+    ) -> std::result::Result<MediaRangeResult, MediaRangeError> {
+        crate::media_range::fetch_media_range(&self.session.client, self.retired.clone(), request)
+            .await
     }
 
     /// Load the homeserver's current media upload limit.

@@ -28,7 +28,20 @@ use zeroize::Zeroizing;
 
 use crate::error::{CommandError, ErrorKind, Result};
 
+pub(crate) struct StartDownloadParams {
+    pub download_id: Uuid,
+    pub client_id: String,
+    pub media: MediaHandle,
+    pub source_json: Zeroizing<String>,
+    pub staging_dir: PathBuf,
+    pub max_bytes: Option<u64>,
+    pub resume_key: Option<String>,
+    pub discard_partial: bool,
+}
+
 struct DownloadEntry {
+    client_id: String,
+    resume_key: Option<String>,
     cancel: CancellationToken,
     join: JoinHandle<()>,
 }
@@ -37,6 +50,7 @@ struct DownloadEntry {
 struct RegistryInner {
     stdout_tx: Option<mpsc::Sender<String>>,
     closed: bool,
+    shutdown: CancellationToken,
     entries: HashMap<Uuid, DownloadEntry>,
 }
 
@@ -69,15 +83,17 @@ impl MediaDownloadRegistry {
         inner.stdout_tx = Some(tx);
     }
 
-    pub(super) fn start(
-        &self,
-        download_id: Uuid,
-        client_id: String,
-        media: MediaHandle,
-        source_json: Zeroizing<String>,
-        staging_dir: PathBuf,
-        max_bytes: Option<u64>,
-    ) -> Result<String> {
+    pub(super) fn start(&self, params: StartDownloadParams) -> Result<String> {
+        let StartDownloadParams {
+            download_id,
+            client_id,
+            media,
+            source_json,
+            staging_dir,
+            max_bytes,
+            resume_key,
+            discard_partial,
+        } = params;
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| CommandError::new(ErrorKind::Other, "Download runtime unavailable"))?;
 
@@ -112,11 +128,14 @@ impl MediaDownloadRegistry {
         let download_id_str = download_id.hyphenated().to_string();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
+        let task_shutdown = inner.shutdown.clone();
         let guard = DownloadEntryGuard {
             inner: Arc::clone(&self.inner),
             download_id,
         };
         let task_download_id = download_id_str.clone();
+        let entry_client_id = client_id.clone();
+        let entry_resume_key = resume_key.clone();
 
         let join = runtime.spawn(async move {
             let _guard = guard;
@@ -140,10 +159,14 @@ impl MediaDownloadRegistry {
 
             let request = MediaDownloadRequest {
                 download_id,
+                client_id: client_id.clone(),
                 source_json,
                 staging_dir,
                 max_bytes,
+                resume_key,
+                discard_partial,
                 cancel: task_cancel,
+                shutdown: task_shutdown,
                 progress: Some(progress),
             };
 
@@ -161,6 +184,9 @@ impl MediaDownloadRegistry {
                     code: failure.code,
                     message: failure.message,
                     retry_after_ms: failure.retry_after_ms,
+                    resumable: failure.resumable,
+                    bytes_received: failure.bytes_received,
+                    total_bytes: failure.total_bytes,
                 },
             };
 
@@ -174,9 +200,15 @@ impl MediaDownloadRegistry {
             }
         });
 
-        inner
-            .entries
-            .insert(download_id, DownloadEntry { cancel, join });
+        inner.entries.insert(
+            download_id,
+            DownloadEntry {
+                client_id: entry_client_id,
+                resume_key: entry_resume_key,
+                cancel,
+                join,
+            },
+        );
 
         Ok(download_id_str)
     }
@@ -197,26 +229,49 @@ impl MediaDownloadRegistry {
         }
     }
 
+    pub(super) fn cancel_for_resume_key(&self, client_id: &str, resume_key: &str) {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for entry in inner.entries.values() {
+            if entry.client_id == client_id && entry.resume_key.as_deref() == Some(resume_key) {
+                entry.cancel.cancel();
+            }
+        }
+    }
+
+    pub(super) fn cancel_for_client(&self, client_id: &str) -> Vec<String> {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut keys = Vec::new();
+        for entry in inner.entries.values() {
+            if entry.client_id == client_id {
+                entry.cancel.cancel();
+                if let Some(ref key) = entry.resume_key {
+                    keys.push(key.clone());
+                }
+            }
+        }
+        keys
+    }
+
     pub(super) async fn shutdown(&self) {
-        let (cancels, handles): (Vec<CancellationToken>, Vec<JoinHandle<()>>) = {
+        let (shutdown_token, handles): (CancellationToken, Vec<JoinHandle<()>>) = {
             let mut inner = self
                 .inner
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             inner.closed = true;
+            let shutdown_token = inner.shutdown.clone();
             let drained = std::mem::take(&mut inner.entries);
-            let mut cancels = Vec::with_capacity(drained.len());
-            let mut handles = Vec::with_capacity(drained.len());
-            for (_, entry) in drained {
-                cancels.push(entry.cancel);
-                handles.push(entry.join);
-            }
-            (cancels, handles)
+            let handles = drained.into_values().map(|entry| entry.join).collect();
+            (shutdown_token, handles)
         };
 
-        for cancel in cancels {
-            cancel.cancel();
-        }
+        shutdown_token.cancel();
         for handle in handles {
             let _ = handle.await;
         }
@@ -245,9 +300,7 @@ impl Drop for MediaDownloadRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         inner.closed = true;
-        for entry in inner.entries.values() {
-            entry.cancel.cancel();
-        }
+        inner.shutdown.cancel();
         inner.stdout_tx = None;
     }
 }
@@ -257,27 +310,20 @@ impl super::AppState {
         self.downloads.attach_stdout(tx);
     }
 
-    pub(crate) fn start_media_download(
-        &self,
-        download_id: Uuid,
-        client_id: String,
-        media: MediaHandle,
-        source_json: Zeroizing<String>,
-        staging_dir: PathBuf,
-        max_bytes: Option<u64>,
-    ) -> Result<String> {
-        self.downloads.start(
-            download_id,
-            client_id,
-            media,
-            source_json,
-            staging_dir,
-            max_bytes,
-        )
+    pub(crate) fn start_media_download(&self, params: StartDownloadParams) -> Result<String> {
+        self.downloads.start(params)
     }
 
     pub(crate) fn cancel_download(&self, download_id: &str) {
         self.downloads.cancel(download_id);
+    }
+
+    pub(crate) fn cancel_downloads_for_resume_key(&self, client_id: &str, resume_key: &str) {
+        self.downloads.cancel_for_resume_key(client_id, resume_key);
+    }
+
+    pub(crate) fn cancel_downloads_for_client(&self, client_id: &str) -> Vec<String> {
+        self.downloads.cancel_for_client(client_id)
     }
 
     pub(crate) async fn shutdown_downloads(&self) {
@@ -809,6 +855,474 @@ mod tests {
         server_task.abort();
         drop(state);
         let _ = std::fs::remove_dir_all(&staging_dir);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn resumable_download_commands_list_discard_purge_and_shutdown_retention() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        const TOTAL: usize = 64 * 1024;
+        const SPLIT: usize = 20_000;
+        let payload: Vec<u8> = (0..TOTAL).map(|i| ((i * 19 + 5) % 251) as u8).collect();
+        let payload_srv = payload.clone();
+        let resume_attempt = Arc::new(AtomicUsize::new(0));
+        let resume_attempt_srv = Arc::clone(&resume_attempt);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let homeserver = tungstn_core::testing::loopback_fixture::endpoint(
+            listener.local_addr().expect("addr"),
+            false,
+        );
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let data = payload_srv.clone();
+                let att = Arc::clone(&resume_attempt_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = socket.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if respond_matrix_auth_request(&mut socket, &req).await {
+                        return;
+                    }
+                    if req.contains("/resumable_item") {
+                        let idx = att.fetch_add(1, Ordering::AcqRel);
+                        if idx == 0 {
+                            let hdr = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {TOTAL}\r\nETag: \"node-v1\"\r\nConnection: close\r\n\r\n"
+                            );
+                            let _ = socket.write_all(hdr.as_bytes()).await;
+                            let _ = socket.write_all(&data[..SPLIT]).await;
+                            let _ = socket.shutdown().await;
+                        } else {
+                            let rem = &data[SPLIT..];
+                            let hdr = format!(
+                                "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes {SPLIT}-{}/{TOTAL}\r\nContent-Length: {}\r\nETag: \"node-v1\"\r\nConnection: close\r\n\r\n",
+                                TOTAL - 1,
+                                rem.len()
+                            );
+                            let _ = socket.write_all(hdr.as_bytes()).await;
+                            let _ = socket.write_all(rem).await;
+                            let _ = socket.shutdown().await;
+                        }
+                    } else if req.contains("/stall_for_shutdown") {
+                        let _ = socket
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nETag: \"shut-v1\"\r\n\r\n",
+                            )
+                            .await;
+                        let _ = socket.write_all(&vec![0x44u8; 4096]).await;
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                    }
+                });
+            }
+        });
+
+        let staging_dir = std::env::temp_dir().join(format!(
+            "tungstn-node-dl-resumable-staging-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&staging_dir).expect("create staging dir");
+        let (state, client_id, data_dir, mut rx) =
+            setup_state_with_login(&homeserver, Some(staging_dir.clone())).await;
+
+        // Invalid resumeKey is rejected with InvalidArguments.
+        for bad_key in ["", "short", &"A".repeat(64), &"g".repeat(64)] {
+            let err = dispatch(
+                &state,
+                "start_media_download",
+                json!({
+                    "downloadId": Uuid::new_v4().hyphenated().to_string(),
+                    "clientId": client_id,
+                    "sourceJson": "\"mxc://example.org/resumable_item\"",
+                    "resumeKey": bad_key
+                }),
+            )
+            .await
+            .expect_err("invalid resumeKey must be rejected");
+            assert!(matches!(
+                err.kind,
+                tungstn_ipc_types::ErrorKind::InvalidArguments
+            ));
+        }
+
+        let resume_key = "a".repeat(64);
+        let dl1 = Uuid::new_v4().hyphenated().to_string();
+        dispatch(
+            &state,
+            "start_media_download",
+            json!({
+                "downloadId": dl1,
+                "clientId": client_id,
+                "sourceJson": "\"mxc://example.org/resumable_item\"",
+                "resumeKey": resume_key
+            }),
+        )
+        .await
+        .expect("start resumable attempt 1");
+
+        let finished1 = loop {
+            let line = timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .expect("receive attempt 1 event")
+                .expect("stdout open");
+            let val: Value = serde_json::from_str(&line).expect("parse line");
+            if val["payload"]["domain"] == "MediaDownloadFinished" {
+                break val;
+            }
+        };
+        assert_eq!(finished1["payload"]["payload"]["downloadId"], dl1);
+        assert_eq!(
+            finished1["payload"]["payload"]["outcome"]["status"],
+            "failed"
+        );
+        assert_eq!(
+            finished1["payload"]["payload"]["outcome"]["code"],
+            "network"
+        );
+        assert_eq!(
+            finished1["payload"]["payload"]["outcome"]["resumable"],
+            true
+        );
+        assert_eq!(
+            finished1["payload"]["payload"]["outcome"]["bytesReceived"],
+            SPLIT as u64
+        );
+        assert_eq!(
+            finished1["payload"]["payload"]["outcome"]["totalBytes"],
+            TOTAL as u64
+        );
+
+        // list_resumable_media_downloads returns the saved partial.
+        let listed = dispatch(
+            &state,
+            "list_resumable_media_downloads",
+            json!({ "clientId": client_id }),
+        )
+        .await
+        .expect("list_resumable_media_downloads");
+        let list_arr = listed.as_array().expect("array");
+        assert_eq!(list_arr.len(), 1);
+        assert_eq!(list_arr[0]["resumeKey"], resume_key);
+        assert_eq!(list_arr[0]["bytesReceived"], SPLIT as u64);
+        assert_eq!(list_arr[0]["totalBytes"], TOTAL as u64);
+        assert!(list_arr[0]["updatedAtMs"].as_u64().is_some());
+
+        // Attempt 2 resumes and completes!
+        let dl2 = Uuid::new_v4().hyphenated().to_string();
+        dispatch(
+            &state,
+            "start_media_download",
+            json!({
+                "downloadId": dl2,
+                "clientId": client_id,
+                "sourceJson": "\"mxc://example.org/resumable_item\"",
+                "resumeKey": resume_key
+            }),
+        )
+        .await
+        .expect("start resumable attempt 2");
+
+        let finished2 = loop {
+            let line = timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .expect("receive attempt 2 event")
+                .expect("stdout open");
+            let val: Value = serde_json::from_str(&line).expect("parse line");
+            if val["payload"]["domain"] == "MediaDownloadFinished" {
+                break val;
+            }
+        };
+        assert_eq!(
+            finished2["payload"]["payload"]["outcome"]["status"],
+            "completed"
+        );
+        assert_eq!(
+            finished2["payload"]["payload"]["outcome"]["size"],
+            TOTAL as u64
+        );
+
+        // Seed two partials for client_id and one for another account to test discard & purge.
+        let seed = |key: &str, owner: &str| {
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.part")),
+                b"12345",
+            )
+            .expect("write part");
+            let meta = json!({
+                "version": 1,
+                "resumeKey": key,
+                "clientId": owner,
+                "sourceHash": "c".repeat(64),
+                "encrypted": false,
+                "bytesWritten": 5,
+                "totalBytes": 100,
+                "etag": "\"tag\"",
+                "lastModified": null,
+                "contentType": null,
+                "updatedAtMs": 4_000_000_000_000u64
+            });
+            std::fs::write(
+                staging_dir.join(format!("tungstn-res-{key}.meta.json")),
+                serde_json::to_vec(&meta).expect("encode"),
+            )
+            .expect("write meta");
+        };
+        let k1 = "1".repeat(64);
+        let k2 = "2".repeat(64);
+        let k_other = "3".repeat(64);
+        seed(&k1, &client_id);
+        seed(&k2, &client_id);
+        seed(&k_other, "other-account");
+
+        // Invalid resumeKey rejected by discard_resumable_media_download.
+        let bad_discard = dispatch(
+            &state,
+            "discard_resumable_media_download",
+            json!({ "clientId": client_id, "resumeKey": "not-hex" }),
+        )
+        .await
+        .expect_err("invalid key must fail");
+        assert!(matches!(
+            bad_discard.kind,
+            tungstn_ipc_types::ErrorKind::InvalidArguments
+        ));
+
+        // Cross-account discard returns removed: false without deleting.
+        let cross = dispatch(
+            &state,
+            "discard_resumable_media_download",
+            json!({ "clientId": client_id, "resumeKey": k_other }),
+        )
+        .await
+        .expect("cross discard");
+        assert_eq!(cross, json!({ "removed": false }));
+
+        // Own discard removes k1.
+        let disc = dispatch(
+            &state,
+            "discard_resumable_media_download",
+            json!({ "clientId": client_id, "resumeKey": k1 }),
+        )
+        .await
+        .expect("own discard");
+        assert_eq!(disc, json!({ "removed": true }));
+
+        // Purge removes remaining k2 for client_id and leaves other-account intact.
+        let purged = dispatch(
+            &state,
+            "purge_account_download_partials",
+            json!({ "clientId": client_id }),
+        )
+        .await
+        .expect("purge account partials");
+        assert_eq!(purged, json!({ "removedCount": 1 }));
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{k_other}.part"))
+                .exists()
+        );
+
+        // Resumable download active during shutdown_downloads() flushes & retains partial.
+        let shut_key = "4".repeat(64);
+        let dl_shut = Uuid::new_v4().hyphenated().to_string();
+        dispatch(
+            &state,
+            "start_media_download",
+            json!({
+                "downloadId": dl_shut,
+                "clientId": client_id,
+                "sourceJson": "\"mxc://example.org/stall_for_shutdown\"",
+                "resumeKey": shut_key
+            }),
+        )
+        .await
+        .expect("start stalled resumable download");
+
+        loop {
+            let line = timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .expect("wait for downloading progress")
+                .expect("stdout open");
+            let val: Value = serde_json::from_str(&line).expect("parse line");
+            if val["payload"]["domain"] == "MediaDownloadProgress"
+                && val["payload"]["payload"]["phase"] == "downloading"
+            {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let drain_task = tokio::spawn(async move {
+            let mut finished_ev = None;
+            while let Some(line) = rx.recv().await {
+                let val: Value = serde_json::from_str(&line).expect("parse line");
+                if val["payload"]["domain"] == "MediaDownloadFinished" {
+                    finished_ev = Some(val);
+                }
+            }
+            finished_ev
+        });
+
+        timeout(Duration::from_secs(5), state.shutdown_downloads())
+            .await
+            .expect("shutdown completes promptly");
+        let finished_shut = timeout(Duration::from_secs(5), drain_task)
+            .await
+            .expect("drain completes")
+            .expect("join")
+            .expect("must emit finished event");
+        assert_eq!(
+            finished_shut["payload"]["payload"]["outcome"]["status"],
+            "failed"
+        );
+        assert_eq!(
+            finished_shut["payload"]["payload"]["outcome"]["resumable"],
+            true
+        );
+        assert_eq!(
+            finished_shut["payload"]["payload"]["outcome"]["bytesReceived"],
+            4096
+        );
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{shut_key}.part"))
+                .exists()
+        );
+        assert!(
+            staging_dir
+                .join(format!("tungstn-res-{shut_key}.meta.json"))
+                .exists()
+        );
+
+        server_task.abort();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn fetch_media_range_command_matches_frozen_wire_contract_and_sanitizes_errors() {
+        use base64::{Engine as _, engine::general_purpose};
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{header, method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        server.mock_versions().ok().mount().await;
+        Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "user_id": "@alice:example.org",
+                "access_token": "test-token",
+                "device_id": "TESTDEV"
+            })))
+            .mount(server.server())
+            .await;
+        server.mock_upload_keys().ok().mount().await;
+        server.mock_query_keys().ok().mount().await;
+
+        let chunk = b"range-wire-bytes".to_vec();
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/stream1",
+            ))
+            .and(header("range", "bytes=10-25"))
+            .respond_with(
+                ResponseTemplate::new(206)
+                    .insert_header("content-type", "video/mp4")
+                    .insert_header("content-range", "bytes 10-25/1000")
+                    .insert_header("etag", "\"r-etag\"")
+                    .insert_header("last-modified", "Wed, 21 Oct 2026 07:28:00 GMT")
+                    .set_body_bytes(chunk.clone()),
+            )
+            .expect(1)
+            .mount(server.server())
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/missing1",
+            ))
+            .respond_with(ResponseTemplate::new(404).set_body_string("secret internal path"))
+            .expect(1)
+            .mount(server.server())
+            .await;
+
+        let homeserver =
+            tungstn_core::testing::loopback_fixture::endpoint(*server.server().address(), false);
+        let (state, client_id, data_dir, _rx) = setup_state_with_login(&homeserver, None).await;
+
+        let res = dispatch(
+            &state,
+            "fetch_media_range",
+            json!({
+                "clientId": client_id,
+                "url": "mxc://example.org/stream1",
+                "start": 10,
+                "maxBytes": 16
+            }),
+        )
+        .await
+        .expect("fetch_media_range should succeed");
+
+        assert_eq!(
+            res,
+            json!({
+                "status": 206,
+                "data": general_purpose::STANDARD.encode(&chunk),
+                "mimeType": "video/mp4",
+                "start": 10,
+                "end": 25,
+                "totalSize": 1000,
+                "etag": "\"r-etag\"",
+                "lastModified": "Wed, 21 Oct 2026 07:28:00 GMT",
+                "rangeUnsupported": false
+            })
+        );
+
+        let err_404 = dispatch(
+            &state,
+            "fetch_media_range",
+            json!({
+                "clientId": client_id,
+                "url": "mxc://example.org/missing1",
+                "start": 0
+            }),
+        )
+        .await
+        .expect_err("404 must map cleanly");
+        assert_eq!(err_404.http_status_code, Some(404));
+        assert!(!err_404.message.contains("secret internal path"));
+        assert!(!err_404.message.contains("mxc://"));
+
+        let err_bad_mxc = dispatch(
+            &state,
+            "fetch_media_range",
+            json!({
+                "clientId": client_id,
+                "url": "https://evil.example/a",
+                "start": 0
+            }),
+        )
+        .await
+        .expect_err("non-mxc must fail");
+        assert!(matches!(
+            err_bad_mxc.kind,
+            tungstn_ipc_types::ErrorKind::InvalidArguments
+        ));
+
+        state.shutdown_downloads().await;
+        drop(state);
         let _ = std::fs::remove_dir_all(&data_dir);
     }
 }

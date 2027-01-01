@@ -44,7 +44,7 @@ pub use events::{
 pub use ignored_users::{IgnoredUserEntry, IgnoredUsersState};
 pub use media::{
     AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
-    MediaUploadConfig, UrlPreview,
+    MediaUploadConfig, ResumableMediaDownloadInfo, UrlPreview,
 };
 pub use member::{MemberInfo, MemberPresence, MemberRole};
 pub use notifications::{

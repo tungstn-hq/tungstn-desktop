@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use tungstn_ipc_types::{
     AuthenticatedGifSearchResponse, GifSearchAuthMode, GifSearchAuthStatus, GifSearchEndpointKind,
-    SoundboardAudioResponse, SoundboardPrefetchItem, SoundboardPrefetchResult, UrlPreview,
+    ResumableMediaDownloadInfo, SoundboardAudioResponse, SoundboardPrefetchItem,
+    SoundboardPrefetchResult, UrlPreview,
 };
 
-use super::MediaResponse;
+use super::{FetchMediaRangeResponse, MediaResponse};
 use crate::error::Result;
 use crate::state::AppState;
 
@@ -322,6 +323,10 @@ pub(super) struct StartMediaDownloadRequest {
     pub source_json: zeroize::Zeroizing<String>,
     #[serde(default)]
     pub max_bytes: Option<u64>,
+    #[serde(default)]
+    pub resume_key: Option<String>,
+    #[serde(default)]
+    pub discard_partial: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -340,8 +345,96 @@ fn handle_start_media_download(
         request.client_id,
         request.source_json,
         request.max_bytes,
+        request.resume_key,
+        request.discard_partial,
     )?;
     Ok(StartMediaDownloadResponse { download_id })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FetchMediaRangeRequest {
+    pub client_id: String,
+    pub url: String,
+    pub start: u64,
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
+    #[serde(default)]
+    pub if_range: Option<String>,
+    #[serde(default)]
+    pub head_only: bool,
+}
+
+async fn handle_fetch_media_range(
+    state: &Arc<AppState>,
+    request: FetchMediaRangeRequest,
+) -> Result<FetchMediaRangeResponse> {
+    super::fetch_media_range(
+        state,
+        request.client_id,
+        request.url,
+        request.start,
+        request.max_bytes,
+        request.if_range,
+        request.head_only,
+    )
+    .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ListResumableMediaDownloadsRequest {
+    pub client_id: String,
+}
+
+async fn handle_list_resumable_media_downloads(
+    state: &Arc<AppState>,
+    request: ListResumableMediaDownloadsRequest,
+) -> Result<Vec<ResumableMediaDownloadInfo>> {
+    super::list_resumable_media_downloads(state, request.client_id).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DiscardResumableMediaDownloadRequest {
+    pub client_id: String,
+    pub resume_key: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DiscardResumableMediaDownloadResponse {
+    pub removed: bool,
+}
+
+async fn handle_discard_resumable_media_download(
+    state: &Arc<AppState>,
+    request: DiscardResumableMediaDownloadRequest,
+) -> Result<DiscardResumableMediaDownloadResponse> {
+    let removed =
+        super::discard_resumable_media_download(state, request.client_id, request.resume_key)
+            .await?;
+    Ok(DiscardResumableMediaDownloadResponse { removed })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PurgeAccountDownloadPartialsRequest {
+    pub client_id: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PurgeAccountDownloadPartialsResponse {
+    pub removed_count: u64,
+}
+
+async fn handle_purge_account_download_partials(
+    state: &Arc<AppState>,
+    request: PurgeAccountDownloadPartialsRequest,
+) -> Result<PurgeAccountDownloadPartialsResponse> {
+    let removed_count = super::purge_account_download_partials(state, request.client_id).await?;
+    Ok(PurgeAccountDownloadPartialsResponse { removed_count })
 }
 
 async fn handle_read_cached_soundboard_audio(
@@ -470,6 +563,34 @@ crate::command_registry::declare_mixed_commands! {
         request: StartMediaDownloadRequest,
         response: StartMediaDownloadResponse,
         handler: Sync(handle_start_media_download)
+    },
+    FETCH_MEDIA_RANGE {
+        visibility: Private,
+        id: "fetch_media_range",
+        request: FetchMediaRangeRequest,
+        response: FetchMediaRangeResponse,
+        handler: Async(handle_fetch_media_range)
+    },
+    LIST_RESUMABLE_MEDIA_DOWNLOADS {
+        visibility: Private,
+        id: "list_resumable_media_downloads",
+        request: ListResumableMediaDownloadsRequest,
+        response: Vec<ResumableMediaDownloadInfo>,
+        handler: Async(handle_list_resumable_media_downloads)
+    },
+    DISCARD_RESUMABLE_MEDIA_DOWNLOAD {
+        visibility: Private,
+        id: "discard_resumable_media_download",
+        request: DiscardResumableMediaDownloadRequest,
+        response: DiscardResumableMediaDownloadResponse,
+        handler: Async(handle_discard_resumable_media_download)
+    },
+    PURGE_ACCOUNT_DOWNLOAD_PARTIALS {
+        visibility: Private,
+        id: "purge_account_download_partials",
+        request: PurgeAccountDownloadPartialsRequest,
+        response: PurgeAccountDownloadPartialsResponse,
+        handler: Async(handle_purge_account_download_partials)
     },
 }
 
