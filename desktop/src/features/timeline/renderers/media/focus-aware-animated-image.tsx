@@ -52,6 +52,7 @@ import {
   getIntrinsicMediaFrameStyle,
 } from "./media-layout";
 import type { ImageClipboardCopyController } from "./use-image-clipboard-copy";
+import { useMediaDownloadFileCopy } from "./use-media-download-file-copy";
 import type { MediaDownloadController } from "./use-media-download";
 import { useWindowActive } from "@/hooks/use-window-active";
 import {
@@ -228,6 +229,22 @@ export function FocusAwareAnimatedImage({
   }
   const copyIconColorClassName = copy?.copied ? "text-emerald-500" : "";
   const copyIconSpinClassName = copy?.isCopying ? "animate-spin" : "";
+  const fileCopy = useMediaDownloadFileCopy({ clientId, download });
+  let copyFileLabel: string = t("downloads.actions.copyFile", { defaultValue: "Copy file" });
+  let CopyFileIcon = Copy;
+  if (fileCopy?.isCopying) {
+    copyFileLabel = t("downloads.actions.copyingFile", { defaultValue: "Copying file..." });
+    CopyFileIcon = Loader2;
+  } else if (fileCopy?.copied) {
+    copyFileLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+    CopyFileIcon = Check;
+  }
+  let copyFileIconClassName: string | undefined;
+  if (fileCopy?.isCopying) {
+    copyFileIconClassName = "animate-spin";
+  } else if (fileCopy?.copied) {
+    copyFileIconClassName = "text-emerald-500";
+  }
   const showGifBadge = animatedImage && !shouldShowAnimatedSource;
   const showPausedGifBadge = showGifBadge && !hoverOrFocus;
   const pausedGifBadgeLabel = imageType ?? "GIF";
@@ -459,6 +476,16 @@ export function FocusAwareAnimatedImage({
                 aria-hidden="true"
               />
               <span>{copyActionLabel}</span>
+            </ContextMenuItem>
+          )}
+          {fileCopy && !download.isDownloading && (
+            <ContextMenuItem
+              disabled={fileCopy.isCopying || download.isBusy}
+              onSelect={() => fileCopy.handleCopyFile()}
+              data-image-context-copy-file-action="true"
+            >
+              <CopyFileIcon className={copyFileIconClassName} aria-hidden="true" />
+              <span>{copyFileLabel}</span>
             </ContextMenuItem>
           )}
           <ContextMenuItem

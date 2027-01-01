@@ -73,6 +73,7 @@ function NativeAudioMessage({
           preload="none"
           onDurationChange={player.handleLoadedTime}
           onEnded={player.handleEnded}
+          onError={player.handlePlaybackError}
           onLoadedMetadata={player.handleLoadedTime}
           onPause={player.handlePause}
           onPlay={player.handlePlay}

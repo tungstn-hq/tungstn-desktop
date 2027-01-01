@@ -8,6 +8,7 @@ import {
   emitMediaDownloadProgress,
   flushPromises,
   mockCancelMediaDownload,
+  mockCopyMediaDownloadFile,
   mockCopyMediaDownloadImage,
   mockDiscardResumableMediaDownload,
   mockFetchMedia,
@@ -905,5 +906,53 @@ describe("StickerMessage E2EE, downloads, clipboard copy, and context menu", () 
     await openRenderedStickerContextMenu(container);
     expect(document.querySelector("[data-sticker-context-discard-action='true']")).toBeNull();
     expect(document.querySelector("[data-sticker-download-action='true']")?.textContent).toContain("Download");
+  });
+
+  it("exposes Copy file in the sticker context menu only when downloaded", async () => {
+    const url = "mxc://example/context-copy-file-sticker";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+
+    await act(async () => {
+      root.render(
+        createElement(StickerMessage, {
+          clientId: "client-1",
+          body: "wave sticker",
+          url,
+          mimeType: "image/webp",
+          size: 2048,
+          previewMedia: true,
+          autoplayGifs: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    await openRenderedStickerContextMenu(container);
+    expect(document.querySelector("[data-sticker-context-copy-file-action='true']")).toBeNull();
+
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "55555555-5555-4555-8555-555555555555",
+        filename: "wave sticker.webp",
+        localUrl: "tungstn-media-download://local/sticker-copy-file",
+        mediaKey: resolvedKey,
+        size: 2048,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await openRenderedStickerContextMenu(container);
+    const copyFileItem = document.querySelector<HTMLElement>("[data-sticker-context-copy-file-action='true']");
+    expect(copyFileItem?.textContent).toContain("Copy file");
+    await selectContextMenuItem("[data-sticker-context-copy-file-action='true']");
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
   });
 });

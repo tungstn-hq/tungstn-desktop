@@ -16,6 +16,7 @@ import {
   emitMediaDownloadProgress,
   flushPromises,
   mockCancelMediaDownload,
+  mockCopyMediaDownloadFile,
   mockCopyMediaDownloadImage,
   mockDiscardResumableMediaDownload,
   mockFetchMedia,
@@ -1608,6 +1609,56 @@ describe("ImageMessage downloads and previews", () => {
     await vi.waitFor(() => {
       expect(document.querySelector("[data-image-preview-discard-action='true']")).toBeNull();
       expect(document.querySelector("[data-image-preview-download-action='true']")?.textContent).toContain("Download");
+    });
+  });
+
+  it("exposes Copy file in the image context menu only when downloaded", async () => {
+    const url = "mxc://example/context-copy-file-image";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url,
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    await openRenderedImageContextMenu(container);
+    expect(document.querySelector("[data-image-context-copy-file-action='true']")).toBeNull();
+
+    // Mark downloaded and verify Copy file appears in the context menu and invokes copyMediaDownloadFile.
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "44444444-4444-4444-8444-444444444444",
+        filename: "photo.png",
+        localUrl: "tungstn-media-download://local/photo-copy-file",
+        mediaKey: resolvedKey,
+        size: 1024,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await openRenderedImageContextMenu(container);
+    const copyFileItem = document.querySelector<HTMLElement>("[data-image-context-copy-file-action='true']");
+    expect(copyFileItem?.textContent).toContain("Copy file");
+    await selectContextMenuItem("[data-image-context-copy-file-action='true']");
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
     });
   });
 });

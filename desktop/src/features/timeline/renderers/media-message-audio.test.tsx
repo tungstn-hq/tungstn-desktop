@@ -571,4 +571,69 @@ describe("AudioMessage", () => {
       expect(container.querySelector<HTMLButtonElement>(downloadSelector)?.getAttribute("aria-label")).toBe("Download");
     });
   });
+
+  it("handles <audio onError> on failed remote playback and recovers when downloaded locally", async () => {
+    const url = "mxc://example/large-unencrypted-audio";
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AudioMessage, {
+            clientId: "client-1",
+            body: "podcast.mp3",
+            url,
+            mimeType: "audio/mpeg",
+            size: 120 * 1024 * 1024,
+            previewMedia: true,
+          }),
+        );
+      });
+      await flushPromises();
+
+      const playButton = await vi.waitFor(() => {
+        const btn = container.querySelector<HTMLButtonElement>("button");
+        expect(btn).not.toBeNull();
+        expect(btn?.disabled).toBe(false);
+        return btn!;
+      });
+
+      await act(async () => {
+        playButton.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      const audio = container.querySelector<HTMLAudioElement>("audio[data-native-audio-preview='true']");
+      expect(audio?.getAttribute("src")).toContain("tungstn-media-playback://");
+
+      // Simulate HTTP 501 / media element load error firing onError on <audio>.
+      await act(async () => {
+        audio?.dispatchEvent(new Event("error"));
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("Audio failed to load.");
+
+      // Downloading locally switches <audio> to tungstn-media-download:// and clears the error.
+      const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+      await act(async () => {
+        emitMediaDownloadFinished({
+          downloadId: "33333333-3333-4333-8333-333333333333",
+          filename: "podcast.mp3",
+          localUrl: "tungstn-media-download://local/podcast-mp3",
+          mediaKey,
+          size: 120 * 1024 * 1024,
+          state: "completed",
+        });
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      await vi.waitFor(() => {
+        expect(audio?.getAttribute("src")).toBe("tungstn-media-download://local/podcast-mp3");
+        expect(container.textContent).not.toContain("Audio failed to load.");
+      });
+    } finally {
+      playSpy.mockRestore();
+    }
+  });
 });

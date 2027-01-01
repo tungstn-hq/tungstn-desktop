@@ -27,6 +27,7 @@ import {
   mockWriteClipboardImage,
   resetMediaRendererMocks,
   restoreObjectUrlMock,
+  selectContextMenuItem,
   type MediaRendererTestRoot,
   type ObjectUrlMockState,
 } from "./media-message-test-harness";
@@ -833,5 +834,91 @@ describe("VideoMessage", () => {
     expect(copyFrameBtn.disabled).toBe(false);
     expect(copyFrameBtn.getAttribute("aria-label")).toBe("Copied to clipboard");
     expect(toastInfoSpy).toHaveBeenCalledWith("Copied first frame as a static image.");
+  });
+
+  it("exposes Copy frame, Copy file, and download actions in the video context menu", async () => {
+    const url = "mxc://example.org/context-menu-video";
+    const resolvedKey = await createMediaDownloadKey("client-1", mediaDownloadIdentity({ url }));
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("video-thumb-bytes"),
+      mimeType: "image/jpeg",
+    });
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url,
+          mimeType: "video/mp4",
+          thumbnailUrl: "mxc://example.org/video-thumb",
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const video = await vi.waitFor(() => {
+      const element = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+
+    // Before download: Copy frame is available, Copy file is omitted.
+    await act(async () => {
+      video.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles: true,
+        button: 2,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }));
+      await Promise.resolve();
+    });
+    await flushPromises();
+    expect(document.querySelector("[data-video-context-copy-frame-action='true']")?.textContent).toContain("Copy frame");
+    expect(document.querySelector("[data-video-context-copy-file-action='true']")).toBeNull();
+
+    await selectContextMenuItem("[data-video-context-copy-frame-action='true']");
+    await flushPromises();
+    expect(mockFetchMedia).toHaveBeenCalledWith("client-1", "mxc://example.org/video-thumb");
+    expect(mockWriteClipboardImage).toHaveBeenCalledTimes(1);
+
+    // After download: Copy file and Show in folder appear in the context menu.
+    await act(async () => {
+      emitMediaDownloadFinished({
+        downloadId: "66666666-6666-4666-8666-666666666666",
+        filename: "clip.mp4",
+        localUrl: "tungstn-media-download://local/context-menu-video",
+        mediaKey: resolvedKey,
+        size: 4096,
+        state: "completed",
+      });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    await act(async () => {
+      video.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles: true,
+        button: 2,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }));
+      await Promise.resolve();
+    });
+    await flushPromises();
+    expect(document.querySelector("[data-video-context-copy-file-action='true']")?.textContent).toContain("Copy file");
+    expect(document.querySelector("[data-video-context-show-in-folder='true']")?.textContent).toContain("Show in folder");
+
+    await selectContextMenuItem("[data-video-context-copy-file-action='true']");
+    await flushPromises();
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey: resolvedKey,
+    });
   });
 });

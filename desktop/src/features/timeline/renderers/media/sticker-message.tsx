@@ -50,6 +50,7 @@ import {
 import { useEncryptedThumbnailSourceToken } from "./media-preview-urls";
 import { useEncryptedMediaObjectUrl } from "./use-encrypted-media-object-url";
 import { useImageClipboardCopy } from "./use-image-clipboard-copy";
+import { useMediaDownloadFileCopy } from "./use-media-download-file-copy";
 import { useMediaDownload } from "./use-media-download";
 
 const STICKER_STATIC_THUMBNAIL_DIMENSION = 256;
@@ -333,6 +334,7 @@ export function StickerMessage({
     sourceJson: normalizedSourceJson,
     url: localSendQueueUrl ? "" : url,
   });
+  const fileCopy = useMediaDownloadFileCopy({ clientId, download });
 
   if (!hasSource) return <span className="text-muted-foreground">{body}</span>;
   if (!previewMedia) {
@@ -442,6 +444,21 @@ export function StickerMessage({
   }
   const copyIconColorClassName = copy?.copied ? "text-emerald-500" : "";
   const copyIconSpinClassName = copy?.isCopying ? "animate-spin" : "";
+  let copyFileLabel: string = t("downloads.actions.copyFile", { defaultValue: "Copy file" });
+  let CopyFileIcon = Copy;
+  if (fileCopy?.isCopying) {
+    copyFileLabel = t("downloads.actions.copyingFile", { defaultValue: "Copying file..." });
+    CopyFileIcon = Loader2;
+  } else if (fileCopy?.copied) {
+    copyFileLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+    CopyFileIcon = Check;
+  }
+  let copyFileIconClassName: string | undefined;
+  if (fileCopy?.isCopying) {
+    copyFileIconClassName = "animate-spin";
+  } else if (fileCopy?.copied) {
+    copyFileIconClassName = "text-emerald-500";
+  }
 
   let mediaContent = (
     <span
@@ -555,6 +572,16 @@ export function StickerMessage({
                 aria-hidden="true"
               />
               <span>{copyActionLabel}</span>
+            </ContextMenuItem>
+          )}
+          {fileCopy && !download.isDownloading && (
+            <ContextMenuItem
+              disabled={fileCopy.isCopying || download.isBusy}
+              onSelect={() => fileCopy.handleCopyFile()}
+              data-sticker-context-copy-file-action="true"
+            >
+              <CopyFileIcon className={copyFileIconClassName} aria-hidden="true" />
+              <span>{copyFileLabel}</span>
             </ContextMenuItem>
           )}
           <ContextMenuItem

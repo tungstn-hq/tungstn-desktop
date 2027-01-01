@@ -29,6 +29,7 @@ export interface NativeAudioMessagePlayer {
   handleLoadedTime: () => void;
   handlePause: () => void;
   handlePlay: () => void;
+  handlePlaybackError: () => void;
   handleSeekChange: (values: number[]) => void;
   handleTogglePlayback: () => void;
   handleVolumeButtonClick: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -126,6 +127,25 @@ export function useNativeAudioMessagePlayer({
     setDuration(declaredDuration);
     setLoadFailed(false);
   }, [audioUrl, declaredDuration]);
+
+  useEffect(() => {
+    if (!localAudioUrl || isPlaying) return;
+    setStableAudioSource((current) => {
+      if (current.identity !== audioSourceIdentity || current.url === localAudioUrl) {
+        return current;
+      }
+      if (!current.url && !loadFailed) {
+        return current;
+      }
+      return { identity: audioSourceIdentity, url: localAudioUrl };
+    });
+  }, [audioSourceIdentity, isPlaying, loadFailed, localAudioUrl]);
+
+  const handlePlaybackError = useCallback(() => {
+    setIsPlaying(false);
+    setPendingPlayback(false);
+    setLoadFailed(true);
+  }, []);
 
   const prepareAudioSource = useCallback(async (): Promise<boolean> => {
     if (audioUrl) return true;
@@ -282,6 +302,7 @@ export function useNativeAudioMessagePlayer({
     handleLoadedTime,
     handlePause: () => setIsPlaying(false),
     handlePlay: () => setIsPlaying(true),
+    handlePlaybackError,
     handleSeekChange,
     handleTogglePlayback,
     handleVolumeButtonClick,
