@@ -3,8 +3,11 @@ import { protocol } from "electron";
 import { MEDIA_DOWNLOAD_SCHEME, MediaDownloadService } from "./media-downloads";
 import {
   MAX_CONCURRENT_EMOTICON_INFLIGHT,
+  MAX_CONCURRENT_RANGE_INFLIGHT,
+  MAX_CONCURRENT_RANGE_PER_CLIENT,
   MAX_EMOTICON_PLAYBACK_BYTES,
   MAX_MEDIA_RANGE_CHUNK_BYTES,
+  MAX_QUEUED_RANGE_WAITERS,
   MEDIA_PLAYBACK_SCHEME,
   MediaPlaybackProtocolService,
 } from "./media-playback-protocol";
@@ -761,7 +764,7 @@ describe("MediaPlaybackProtocolService hardening", () => {
     expect(firstRes.headers.get("Content-Range")).toBe(`bytes 0-${mp4Header.byteLength - 1}/${bigTotal}`);
     expect(firstRes.headers.get("Accept-Ranges")).toBe("bytes");
     expect(firstRes.headers.get("Content-Length")).toBe(String(mp4Header.byteLength));
-    expect(firstRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(firstRes.headers.get("Content-Type")).toBe("video/mp4");
     expect(firstRes.headers.get("ETag")).toBe('"etag-200m"');
     expect(firstRes.headers.get("Last-Modified")).toBe("Wed, 21 Oct 2015 07:28:00 GMT");
     expect(firstRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
@@ -787,7 +790,7 @@ describe("MediaPlaybackProtocolService hardening", () => {
     expect(seekRes.headers.get("Content-Range")).toBe(
       `bytes ${bigOffset}-${bigOffset + seekChunk.byteLength - 1}/${bigTotal}`,
     );
-    expect(seekRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(seekRes.headers.get("Content-Type")).toBe("video/mp4");
     expect(Buffer.from(await seekRes.arrayBuffer())).toEqual(seekChunk);
     expect(sidecarInvoke).toHaveBeenLastCalledWith("fetch_media_range", {
       clientId: "alice",
@@ -803,7 +806,7 @@ describe("MediaPlaybackProtocolService hardening", () => {
     );
     expect(suffixRes.status).toBe(206);
     expect(suffixRes.headers.get("Content-Range")).toBe(`bytes ${bigTotal - 512}-${bigTotal - 1}/${bigTotal}`);
-    expect(suffixRes.headers.get("Content-Type")).toBe("audio/mp4");
+    expect(suffixRes.headers.get("Content-Type")).toBe("video/mp4");
     expect(Buffer.from(await suffixRes.arrayBuffer())).toEqual(suffixChunk);
 
     // 4. Upstream 200 full small file response returns 200 with full bytes.
@@ -1099,5 +1102,123 @@ describe("MediaPlaybackProtocolService hardening", () => {
     );
     expect(unsafeRes.status).toBe(206);
     expect(unsafeRes.headers.get("Content-Type")).toBe("application/octet-stream");
+  });
+
+  it("bounds fetch_media_range concurrency globally and per client, returns 503 on queue overflow, and honors request.signal aborts without leaking slots", async () => {
+    expect(MAX_CONCURRENT_RANGE_INFLIGHT).toBe(8);
+    expect(MAX_CONCURRENT_RANGE_PER_CLIENT).toBe(4);
+    expect(MAX_QUEUED_RANGE_WAITERS).toBe(32);
+
+    const chunk = Buffer.from("0123456789abcdef");
+    const pendingRpc = new Map<string, () => void>();
+    const sidecarInvoke = vi.fn((command: string, rawArgs: unknown) => {
+      expect(command).toBe("fetch_media_range");
+      const args = rawArgs as { clientId: string; headOnly?: boolean; start: number; url: string };
+      const key = `${args.clientId}:${args.url}:${args.start}:${args.headOnly ? "H" : "G"}`;
+      return new Promise((resolve) => {
+        pendingRpc.set(key, () => {
+          resolve({
+            data: args.headOnly ? "" : chunk.toString("base64"),
+            end: args.headOnly ? null : args.start + chunk.byteLength - 1,
+            etag: null,
+            lastModified: null,
+            mimeType: "video/mp4",
+            rangeUnsupported: false,
+            start: args.start,
+            status: args.headOnly ? 200 : 206,
+            totalSize: 100_000,
+          });
+        });
+      });
+    });
+
+    const playback = new MediaPlaybackProtocolService({
+      maxConcurrentRangeInFlight: 3,
+      maxConcurrentRangePerClient: 2,
+      maxQueuedRangeWaiters: 2,
+      policy: { isDev: false },
+      sidecarInvoke,
+    });
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: APP_ORIGIN };
+    const makeRangeReq = (clientId: string, id: string, start: number, signal?: AbortSignal) =>
+      new Request(
+        `tungstn-media-playback://media?clientId=${encodeURIComponent(clientId)}&source=${encodeURIComponent(`mxc://example.org/${id}`)}&mimeType=video%2Fmp4`,
+        {
+          headers: { ...headers, Range: `bytes=${start}-${start + chunk.byteLength - 1}` },
+          ...(signal ? { signal } : {}),
+        },
+      );
+
+    // 1. Pre-aborted signal returns 499 immediately with 0 sidecar calls.
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const preAbortRes = await playback.handlePlaybackRequest(
+      makeRangeReq("alice", "pre", 0, preAborted.signal),
+    );
+    expect(preAbortRes.status).toBe(499);
+    expect(sidecarInvoke).not.toHaveBeenCalled();
+
+    // 2. Per-client cap (2): Alice's 3rd distinct range queues, while identical range coalesces without consuming a slot.
+    const a1 = playback.handlePlaybackRequest(makeRangeReq("alice", "v1", 0));
+    const a1Coalesced = playback.handlePlaybackRequest(makeRangeReq("alice", "v1", 0));
+    const a2 = playback.handlePlaybackRequest(makeRangeReq("alice", "v1", 100));
+    const a3Abort = new AbortController();
+    const a3Queued = playback.handlePlaybackRequest(makeRangeReq("alice", "v1", 200, a3Abort.signal));
+    expect(sidecarInvoke).toHaveBeenCalledTimes(2);
+
+    // 3. Global cap (3): Bob takes the 3rd global slot; Charlie takes the 2nd waiter queue slot (queue now full: 2/2).
+    const b1 = playback.handlePlaybackRequest(makeRangeReq("bob", "v2", 0));
+    expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+    const c1Queued = playback.handlePlaybackRequest(makeRangeReq("charlie", "v3", 0));
+    expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+
+    // 4. Queue full (2/2) -> 503 Service Unavailable with Retry-After and security headers.
+    const overflowRes = await playback.handlePlaybackRequest(makeRangeReq("dave", "v4", 0));
+    expect(overflowRes.status).toBe(503);
+    expect(overflowRes.headers.get("Retry-After")).toBe("1");
+    expect(overflowRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+
+    // 5. Aborting queued waiter a3 promptly returns 499, frees its waiter slot, and never dispatches to sidecar!
+    a3Abort.abort();
+    const a3Res = await a3Queued;
+    expect(a3Res.status).toBe(499);
+    expect(pendingRpc.has("alice:mxc://example.org/v1:200:G")).toBe(false);
+
+    // Queue now has room again (1/2): Dave can queue cleanly.
+    const d1Queued = playback.handlePlaybackRequest(makeRangeReq("dave", "v4", 0));
+    expect(sidecarInvoke).toHaveBeenCalledTimes(3);
+
+    // 6. Completing Bob's active slot dispatches Charlie next (fair scheduling even when Alice is at per-client cap).
+    pendingRpc.get("bob:mxc://example.org/v2:0:G")!();
+    expect((await b1).status).toBe(206);
+    await vi.waitFor(() => expect(pendingRpc.has("charlie:mxc://example.org/v3:0:G")).toBe(true));
+
+    // Finish remaining active & queued fetches cleanly.
+    pendingRpc.get("alice:mxc://example.org/v1:0:G")!();
+    pendingRpc.get("alice:mxc://example.org/v1:100:G")!();
+    await vi.waitFor(() => expect(pendingRpc.has("dave:mxc://example.org/v4:0:G")).toBe(true));
+    pendingRpc.get("charlie:mxc://example.org/v3:0:G")!();
+    pendingRpc.get("dave:mxc://example.org/v4:0:G")!();
+
+    const settled = await Promise.all([a1, a1Coalesced, a2, c1Queued, d1Queued]);
+    expect(settled.every((res) => res.status === 206)).toBe(true);
+
+    // 7. Suffix range aborted between HEAD and GET returns 499 without issuing GET.
+    const suffixAbort = new AbortController();
+    const suffixReq = new Request(
+      "tungstn-media-playback://media?clientId=alice&source=mxc%3A%2F%2Fexample.org%2Fsuffix-abort",
+      {
+        headers: { ...headers, Range: "bytes=-16" },
+        signal: suffixAbort.signal,
+      },
+    );
+    const suffixPromise = playback.handlePlaybackRequest(suffixReq);
+    await vi.waitFor(() => expect(pendingRpc.has("alice:mxc://example.org/suffix-abort:0:H")).toBe(true));
+    suffixAbort.abort();
+    pendingRpc.get("alice:mxc://example.org/suffix-abort:0:H")!();
+    const suffixRes = await suffixPromise;
+    expect(suffixRes.status).toBe(499);
+    expect(pendingRpc.has("alice:mxc://example.org/suffix-abort:99984:G")).toBe(false);
   });
 });

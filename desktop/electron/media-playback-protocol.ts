@@ -20,6 +20,9 @@ export const MEDIA_PLAYBACK_SCHEME = "tungstn-media-playback";
 export const MAX_EMOTICON_PLAYBACK_BYTES = MAX_EMOTICON_BYTES;
 export const MAX_MEDIA_RANGE_CHUNK_BYTES = 2 * 1024 * 1024;
 export const MAX_CONCURRENT_EMOTICON_INFLIGHT = 16;
+export const MAX_CONCURRENT_RANGE_INFLIGHT = 8;
+export const MAX_CONCURRENT_RANGE_PER_CLIENT = 4;
+export const MAX_QUEUED_RANGE_WAITERS = 32;
 
 const MAX_ANIMATION_STATUS_ENTRIES = 4_096;
 const MAX_SNIFFED_MIME_ENTRIES = 4_096;
@@ -80,12 +83,62 @@ interface MediaPlaybackRequest {
 
 interface MediaPlaybackProtocolServiceOptions {
   maxConcurrentEmoticonInFlight?: number;
+  maxConcurrentRangeInFlight?: number;
+  maxConcurrentRangePerClient?: number;
+  maxQueuedRangeWaiters?: number;
   now?: () => number;
   policy?: AppDocumentPolicy;
   sidecarInvoke: (
     command: MediaPlaybackSidecarCommand,
     args: unknown,
   ) => Promise<unknown>;
+}
+
+class RangeQueueFullError extends Error {
+  constructor() {
+    super("Range fetch queue full");
+    this.name = "RangeQueueFullError";
+  }
+}
+
+class RangeRequestAbortedError extends Error {
+  constructor() {
+    super("Range request aborted");
+    this.name = "RangeRequestAbortedError";
+  }
+}
+
+interface RangeSlotWaiter {
+  clientId: string;
+  cleanup: () => void;
+  reject: (error: Error) => void;
+  resolve: () => void;
+}
+
+function awaitWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new RangeRequestAbortedError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new RangeRequestAbortedError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function parseMediaPlaybackRequest(rawUrl: string): MediaPlaybackRequest | null {
@@ -209,6 +262,9 @@ function resolveRangeDeclaredMimeType(
 
 export class MediaPlaybackProtocolService {
   private readonly maxConcurrentEmoticonInFlight: number;
+  private readonly maxConcurrentRangeInFlight: number;
+  private readonly maxConcurrentRangePerClient: number;
+  private readonly maxQueuedRangeWaiters: number;
   private readonly now: () => number;
   private readonly policy: AppDocumentPolicy;
   private readonly sidecarInvoke: (
@@ -227,11 +283,20 @@ export class MediaPlaybackProtocolService {
     { token: symbol; promise: Promise<FetchMediaRangeResult> }
   >();
   private readonly clientGenerations = new Map<string, number>();
+  private readonly activeRangeByClient = new Map<string, number>();
+  private readonly rangeWaiters: RangeSlotWaiter[] = [];
   private activeEmoticonFetches = 0;
+  private activeRangeFetches = 0;
 
   constructor(options: MediaPlaybackProtocolServiceOptions) {
     this.maxConcurrentEmoticonInFlight =
       options.maxConcurrentEmoticonInFlight ?? MAX_CONCURRENT_EMOTICON_INFLIGHT;
+    this.maxConcurrentRangeInFlight =
+      options.maxConcurrentRangeInFlight ?? MAX_CONCURRENT_RANGE_INFLIGHT;
+    this.maxConcurrentRangePerClient =
+      options.maxConcurrentRangePerClient ?? MAX_CONCURRENT_RANGE_PER_CLIENT;
+    this.maxQueuedRangeWaiters =
+      options.maxQueuedRangeWaiters ?? MAX_QUEUED_RANGE_WAITERS;
     this.now = options.now ?? Date.now;
     this.policy = options.policy ?? { isDev: false };
     this.sidecarInvoke = options.sidecarInvoke;
@@ -295,6 +360,14 @@ export class MediaPlaybackProtocolService {
     }
     for (const key of [...this.inFlightRange.keys()]) {
       if (key.startsWith(prefix)) this.inFlightRange.delete(key);
+    }
+    for (let index = this.rangeWaiters.length - 1; index >= 0; index -= 1) {
+      const waiter = this.rangeWaiters[index]!;
+      if (waiter.clientId === clientId) {
+        this.rangeWaiters.splice(index, 1);
+        waiter.cleanup();
+        waiter.reject(new RangeRequestAbortedError());
+      }
     }
   }
 
@@ -434,25 +507,91 @@ export class MediaPlaybackProtocolService {
     return promise;
   }
 
-  private invokeMediaRange(
+  private tryAcquireRangeSlot(clientId: string): boolean {
+    const clientActive = this.activeRangeByClient.get(clientId) ?? 0;
+    if (
+      this.activeRangeFetches >= this.maxConcurrentRangeInFlight
+      || clientActive >= this.maxConcurrentRangePerClient
+    ) {
+      return false;
+    }
+    this.activeRangeFetches += 1;
+    this.activeRangeByClient.set(clientId, clientActive + 1);
+    return true;
+  }
+
+  private enqueueRangeWaiter(
+    clientId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(new RangeRequestAbortedError());
+    }
+    if (this.rangeWaiters.length >= this.maxQueuedRangeWaiters) {
+      return Promise.reject(new RangeQueueFullError());
+    }
+    return new Promise<void>((resolve, reject) => {
+      const waiter: RangeSlotWaiter = {
+        cleanup: () => {},
+        clientId,
+        reject,
+        resolve,
+      };
+      if (signal) {
+        const onAbort = () => {
+          const idx = this.rangeWaiters.indexOf(waiter);
+          if (idx >= 0) {
+            this.rangeWaiters.splice(idx, 1);
+          }
+          reject(new RangeRequestAbortedError());
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        waiter.cleanup = () => {
+          signal.removeEventListener("abort", onAbort);
+        };
+      }
+      this.rangeWaiters.push(waiter);
+    });
+  }
+
+  private dispatchNextRangeWaiter(): void {
+    while (this.activeRangeFetches < this.maxConcurrentRangeInFlight) {
+      const nextIndex = this.rangeWaiters.findIndex(
+        (waiter) =>
+          (this.activeRangeByClient.get(waiter.clientId) ?? 0)
+          < this.maxConcurrentRangePerClient,
+      );
+      if (nextIndex < 0) return;
+      const waiter = this.rangeWaiters.splice(nextIndex, 1)[0]!;
+      waiter.cleanup();
+      const clientActive = this.activeRangeByClient.get(waiter.clientId) ?? 0;
+      this.activeRangeFetches += 1;
+      this.activeRangeByClient.set(waiter.clientId, clientActive + 1);
+      waiter.resolve();
+    }
+  }
+
+  private releaseRangeSlot(clientId: string): void {
+    this.activeRangeFetches = Math.max(0, this.activeRangeFetches - 1);
+    const remaining = (this.activeRangeByClient.get(clientId) ?? 1) - 1;
+    if (remaining <= 0) {
+      this.activeRangeByClient.delete(clientId);
+    } else {
+      this.activeRangeByClient.set(clientId, remaining);
+    }
+    this.dispatchNextRangeWaiter();
+  }
+
+  private startMediaRangeFetch(
+    flightKey: string,
     clientId: string,
     source: string,
     start: number,
     maxBytes: number,
     headOnly: boolean,
     ifRange: string | undefined,
+    signal: AbortSignal | undefined,
   ): Promise<FetchMediaRangeResult> {
-    const flightKey = this.rangeFlightKey(
-      clientId,
-      source,
-      start,
-      maxBytes,
-      headOnly,
-      ifRange,
-    );
-    const existing = this.inFlightRange.get(flightKey);
-    if (existing) return existing.promise;
-
     const token = Symbol("media-playback-range-in-flight");
     const args: FetchMediaRangeArgs = {
       clientId,
@@ -480,11 +619,105 @@ export class MediaPlaybackProtocolService {
         if (this.inFlightRange.get(flightKey)?.token === token) {
           this.inFlightRange.delete(flightKey);
         }
+        this.releaseRangeSlot(clientId);
       }
     })();
 
     this.inFlightRange.set(flightKey, { token, promise });
-    return promise;
+    return awaitWithAbort(promise, signal);
+  }
+
+  private async waitAndInvokeMediaRange(
+    flightKey: string,
+    clientId: string,
+    source: string,
+    start: number,
+    maxBytes: number,
+    headOnly: boolean,
+    ifRange: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<FetchMediaRangeResult> {
+    await this.enqueueRangeWaiter(clientId, signal);
+    if (signal?.aborted) {
+      this.releaseRangeSlot(clientId);
+      throw new RangeRequestAbortedError();
+    }
+    const coalesced = this.inFlightRange.get(flightKey);
+    if (coalesced) {
+      this.releaseRangeSlot(clientId);
+      return awaitWithAbort(coalesced.promise, signal);
+    }
+    return this.startMediaRangeFetch(
+      flightKey,
+      clientId,
+      source,
+      start,
+      maxBytes,
+      headOnly,
+      ifRange,
+      signal,
+    );
+  }
+
+  private invokeMediaRange(
+    clientId: string,
+    source: string,
+    start: number,
+    maxBytes: number,
+    headOnly: boolean,
+    ifRange: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<FetchMediaRangeResult> {
+    if (signal?.aborted) {
+      return Promise.reject(new RangeRequestAbortedError());
+    }
+    const flightKey = this.rangeFlightKey(
+      clientId,
+      source,
+      start,
+      maxBytes,
+      headOnly,
+      ifRange,
+    );
+    const existing = this.inFlightRange.get(flightKey);
+    if (existing) return awaitWithAbort(existing.promise, signal);
+
+    if (this.tryAcquireRangeSlot(clientId)) {
+      return this.startMediaRangeFetch(
+        flightKey,
+        clientId,
+        source,
+        start,
+        maxBytes,
+        headOnly,
+        ifRange,
+        signal,
+      );
+    }
+
+    return this.waitAndInvokeMediaRange(
+      flightKey,
+      clientId,
+      source,
+      start,
+      maxBytes,
+      headOnly,
+      ifRange,
+      signal,
+    );
+  }
+
+  private mapRangeInvokeError(error: unknown): Response {
+    if (error instanceof RangeRequestAbortedError) {
+      return mediaResponse("Client Closed Request", { status: 499 });
+    }
+    if (error instanceof RangeQueueFullError) {
+      return mediaResponse("Service Unavailable", {
+        status: 503,
+        headers: { "Retry-After": "1" },
+      });
+    }
+    return mediaResponse("Media playback fetch failed", { status: 502 });
   }
 
   private async handleRangePlaybackRequest(
@@ -492,6 +725,10 @@ export class MediaPlaybackProtocolService {
     playbackRequest: MediaPlaybackRequest,
     method: "GET" | "HEAD",
   ): Promise<Response> {
+    const signal = request.signal;
+    if (signal?.aborted) {
+      return mediaResponse("Client Closed Request", { status: 499 });
+    }
     const rangeHeader = request.headers.get("range");
     const ifRange = request.headers.get("if-range") ?? undefined;
     const isHead = method === "HEAD";
@@ -529,9 +766,10 @@ export class MediaPlaybackProtocolService {
             1,
             true,
             undefined,
+            signal,
           );
-        } catch {
-          return mediaResponse("Media playback fetch failed", { status: 502 });
+        } catch (error) {
+          return this.mapRangeInvokeError(error);
         }
 
         if (headRes.rangeUnsupported === true) {
@@ -590,6 +828,10 @@ export class MediaPlaybackProtocolService {
       return mediaResponse(null, { status: 206, headers });
     }
 
+    if (signal?.aborted) {
+      return mediaResponse("Client Closed Request", { status: 499 });
+    }
+
     let res: FetchMediaRangeResult;
     try {
       res = await this.invokeMediaRange(
@@ -599,9 +841,10 @@ export class MediaPlaybackProtocolService {
         maxBytes,
         isHead,
         ifRange,
+        signal,
       );
-    } catch {
-      return mediaResponse("Media playback fetch failed", { status: 502 });
+    } catch (error) {
+      return this.mapRangeInvokeError(error);
     }
 
     if (res.rangeUnsupported === true) {

@@ -9,8 +9,13 @@ import {
 } from "./remote-image-contract";
 import { runRemoteImage } from "./remote-image-service";
 
+export interface WriteSanitizedClipboardImageOptions {
+  beforeWrite?: () => void;
+}
+
 export async function writeSanitizedClipboardImage(
   bytes: Buffer,
+  options?: WriteSanitizedClipboardImageOptions,
 ): Promise<ClipboardImageResult> {
   if (bytes.length === 0 || bytes.length > MAX_CLIPBOARD_IMAGE_BYTES) {
     throw new RemoteImageError(
@@ -48,6 +53,7 @@ export async function writeSanitizedClipboardImage(
     ? new Uint8Array(png.buffer, png.byteOffset, png.byteLength)
     : new Uint8Array(png);
   const blob = new Blob([pngView], { type: "image/png" });
+  options?.beforeWrite?.();
   await electron.clipboard.write([new electron.ClipboardItem({ "image/png": blob })]);
   return { animatedFrameOnly };
 }

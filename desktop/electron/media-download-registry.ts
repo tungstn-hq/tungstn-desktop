@@ -16,6 +16,20 @@ export const MAX_VERIFIED_FINGERPRINTS = 512;
 // now serves only text previews (<= 1 MiB) and tracker audio modules via structured-clone Uint8Array.
 export const MAX_READ_MEDIA_DOWNLOAD_BYTES = 16 * 1024 * 1024;
 const HASH_CHUNK_BYTES = 64 * 1024;
+const MAX_RESUMABLE_META_BYTES = 16 * 1024;
+const RESUME_KEY_RE = /^[a-f0-9]{64}$/;
+const ABANDONED_RESUMABLE_TMP_RE = /^resumable-downloads\.json\.[0-9a-f-]{36}$/;
+const RESUMABLE_META_FILENAME_RE = /^tungstn-res-([a-f0-9]{64})\.meta\.json$/;
+const PRIVATE_PERMISSION_MARKERS = new Set([
+  ".private-permissions-v1",
+  ".private-permissions-v2",
+]);
+
+export interface ResumableDownloadIndexEntry {
+  clientId: string;
+  mediaKey: string;
+  filename: string;
+}
 
 export interface MediaDownloadRecord {
   clientId: string;
@@ -80,6 +94,20 @@ let mediaDownloadRegistryLoaded = false;
 let mediaDownloadRegistryLoadPromise: Promise<void> | null = null;
 let mediaDownloadRegistrySavePromise: Promise<void> = Promise.resolve();
 
+const resumableDownloadIndex = new Map<string, ResumableDownloadIndexEntry>();
+let resumableDownloadIndexLoaded = false;
+let resumableDownloadIndexLoadedPath: string | null = null;
+let resumableDownloadIndexDirtyOnLoad = false;
+let resumableDownloadIndexQueue: Promise<unknown> = Promise.resolve();
+
+export function hashDownloadAccountOwner(clientId: string): string {
+  return crypto.createHash("sha256").update(clientId).digest("hex");
+}
+
+export function mediaDownloadResumeKey(mediaKey: string): string {
+  return crypto.createHash("sha256").update(mediaKey, "utf8").digest("hex");
+}
+
 export function isValidMediaDownloadKey(value: unknown): value is string {
   return downloadKeyClientId(value) !== null;
 }
@@ -100,6 +128,10 @@ function getMediaDownloadRegistryPath(): string {
 
 function getResumableDownloadIndexPath(): string {
   return path.join(app.getPath("userData"), "account-storage", "resumable-downloads.json");
+}
+
+function getDownloadStagingDir(): string {
+  return path.join(app.getPath("userData"), "download-staging");
 }
 
 function isMediaDownloadRecord(value: unknown): value is MediaDownloadRecord {
@@ -409,49 +441,105 @@ export async function clearAccountDownloads(clientId: string): Promise<void> {
   await saveMediaDownloadRegistry();
 }
 
-async function removeRetiredAccountResumableIndexEntries(
-  hashes: ReadonlySet<string>,
-): Promise<void> {
-  const filePath = getResumableDownloadIndexPath();
-  let raw: string;
+export function clearResumableDownloadIndexCache(): void {
+  resumableDownloadIndex.clear();
+  resumableDownloadIndexLoaded = false;
+  resumableDownloadIndexLoadedPath = null;
+  resumableDownloadIndexDirtyOnLoad = false;
+}
+
+export async function pruneAbandonedResumableDownloadWrites(): Promise<void> {
+  const directory = path.dirname(getResumableDownloadIndexPath());
+  let names: string[];
   try {
-    raw = await fs.promises.readFile(filePath, "utf8");
+    names = await fs.promises.readdir(directory);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  for (const name of names) {
+    if (ABANDONED_RESUMABLE_TMP_RE.test(name)) {
+      await fs.promises.rm(path.join(directory, name), { force: true });
+    }
+  }
+}
+
+async function ensureResumableDownloadIndexLoaded(): Promise<void> {
+  const filePath = getResumableDownloadIndexPath();
+  if (resumableDownloadIndexLoaded && resumableDownloadIndexLoadedPath === filePath) {
+    return;
+  }
+  resumableDownloadIndex.clear();
+  resumableDownloadIndexDirtyOnLoad = false;
+  try {
+    const raw = await fs.promises.readFile(filePath, "utf8");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      resumableDownloadIndexDirtyOnLoad = true;
+      console.warn("[downloads] Resumable index unreadable; starting fresh");
+      resumableDownloadIndexLoaded = true;
+      resumableDownloadIndexLoadedPath = filePath;
+      return;
+    }
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      for (const [resumeKey, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!RESUME_KEY_RE.test(resumeKey) || typeof value !== "object" || value === null) {
+          resumableDownloadIndexDirtyOnLoad = true;
+          continue;
+        }
+        const entry = value as Partial<ResumableDownloadIndexEntry>;
+        if (
+          typeof entry.clientId !== "string"
+          || !isValidMediaDownloadKey(entry.mediaKey)
+          || !isValidSha256MediaDownloadKey(entry.mediaKey)
+          || downloadKeyClientId(entry.mediaKey) !== entry.clientId
+          || mediaDownloadResumeKey(entry.mediaKey) !== resumeKey
+          || typeof entry.filename !== "string"
+        ) {
+          resumableDownloadIndexDirtyOnLoad = true;
+          continue;
+        }
+        resumableDownloadIndex.set(resumeKey, {
+          clientId: entry.clientId,
+          filename: sanitizeDownloadFilename(entry.filename),
+          mediaKey: entry.mediaKey,
+        });
+      }
+    } else {
+      resumableDownloadIndexDirtyOnLoad = true;
+      console.warn("[downloads] Resumable index unreadable; starting fresh");
+    }
+    resumableDownloadIndexLoaded = true;
+    resumableDownloadIndexLoadedPath = filePath;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      resumableDownloadIndexLoaded = true;
+      resumableDownloadIndexLoadedPath = filePath;
+      return;
+    }
     throw error;
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return;
-  }
-  const hashClientId = (clientId: string) =>
-    crypto.createHash("sha256").update(clientId).digest("hex");
-  const kept: Record<string, unknown> = {};
-  let changed = false;
-  for (const [resumeKey, value] of Object.entries(parsed as Record<string, unknown>)) {
-    const clientId =
-      typeof value === "object" && value !== null && "clientId" in value
-        ? (value as { clientId?: unknown }).clientId
-        : null;
-    if (typeof clientId === "string" && hashes.has(hashClientId(clientId))) {
-      changed = true;
-      continue;
-    }
-    kept[resumeKey] = value;
-  }
-  if (!changed) return;
+}
 
+async function writeResumableDownloadIndexToDisk(): Promise<void> {
+  const filePath = getResumableDownloadIndexPath();
   await fs.promises.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  await pruneAbandonedResumableDownloadWrites();
+  const serialized: Record<string, ResumableDownloadIndexEntry> = {};
+  for (const [resumeKey, entry] of resumableDownloadIndex) {
+    serialized[resumeKey] = {
+      clientId: entry.clientId,
+      filename: sanitizeDownloadFilename(entry.filename),
+      mediaKey: entry.mediaKey,
+    };
+  }
   const temporary = filePath + "." + randomUUID();
   try {
     const file = await fs.promises.open(temporary, "wx", 0o600);
     try {
-      await file.writeFile(JSON.stringify(kept));
+      await file.writeFile(JSON.stringify(serialized));
       await file.sync();
     } finally {
       await file.close();
@@ -465,19 +553,272 @@ async function removeRetiredAccountResumableIndexEntries(
         await dir.close();
       }
     }
+    resumableDownloadIndexDirtyOnLoad = false;
   } finally {
     await fs.promises.rm(temporary, { force: true });
   }
 }
 
-export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>): Promise<void> {
+function enqueueResumableDownloadIndexOp<T>(op: () => Promise<T>): Promise<T> {
+  const run = resumableDownloadIndexQueue
+    .catch(() => undefined)
+    .then(async () => {
+      await ensureResumableDownloadIndexLoaded();
+      return op();
+    });
+  resumableDownloadIndexQueue = run.catch(() => undefined);
+  return run;
+}
+
+export function hasResumableDownloadEntry(resumeKey: string): Promise<boolean> {
+  return enqueueResumableDownloadIndexOp(async () => resumableDownloadIndex.has(resumeKey));
+}
+
+export function recordResumableDownloadEntry(
+  resumeKey: string,
+  entry: ResumableDownloadIndexEntry,
+): Promise<boolean> {
+  return enqueueResumableDownloadIndexOp(async () => {
+    const existed = resumableDownloadIndex.has(resumeKey);
+    resumableDownloadIndex.set(resumeKey, {
+      clientId: entry.clientId,
+      filename: sanitizeDownloadFilename(entry.filename),
+      mediaKey: entry.mediaKey,
+    });
+    await writeResumableDownloadIndexToDisk();
+    return existed;
+  });
+}
+
+export function removeResumableDownloadEntry(resumeKey: string): Promise<void> {
+  return enqueueResumableDownloadIndexOp(async () => {
+    if (!resumableDownloadIndex.delete(resumeKey)) return;
+    await writeResumableDownloadIndexToDisk();
+  });
+}
+
+export function removeAccountResumableDownloadEntries(clientId: string): Promise<void> {
+  return enqueueResumableDownloadIndexOp(async () => {
+    let changed = false;
+    for (const [resumeKey, entry] of resumableDownloadIndex) {
+      if (entry.clientId === clientId) {
+        resumableDownloadIndex.delete(resumeKey);
+        changed = true;
+      }
+    }
+    if (changed || resumableDownloadIndexDirtyOnLoad) {
+      await writeResumableDownloadIndexToDisk();
+    }
+  });
+}
+
+export function removeRetiredAccountResumableDownloadEntries(
+  hashes: ReadonlySet<string>,
+): Promise<void> {
+  return enqueueResumableDownloadIndexOp(async () => {
+    let changed = false;
+    for (const [resumeKey, entry] of resumableDownloadIndex) {
+      if (hashes.has(hashDownloadAccountOwner(entry.clientId))) {
+        resumableDownloadIndex.delete(resumeKey);
+        changed = true;
+      }
+    }
+    if (changed || resumableDownloadIndexDirtyOnLoad) {
+      await writeResumableDownloadIndexToDisk();
+    }
+  });
+}
+
+export function reconcileAccountResumableDownloadEntries<T>(options: {
+  clientId: string;
+  getActiveResumeKeys: () => ReadonlySet<string>;
+  returnedResumeKeys: ReadonlySet<string>;
+  shouldAbort?: () => boolean;
+  mapEntries: (entries: ReadonlyMap<string, ResumableDownloadIndexEntry>) => T;
+}): Promise<T | null> {
+  return enqueueResumableDownloadIndexOp(async () => {
+    if (options.shouldAbort?.()) {
+      return null;
+    }
+    const activeResumeKeys = options.getActiveResumeKeys();
+    let indexChanged = false;
+    for (const [resumeKey, entry] of [...resumableDownloadIndex.entries()]) {
+      if (
+        entry.clientId === options.clientId
+        && !options.returnedResumeKeys.has(resumeKey)
+        && !activeResumeKeys.has(resumeKey)
+      ) {
+        resumableDownloadIndex.delete(resumeKey);
+        indexChanged = true;
+      }
+    }
+    if (indexChanged) {
+      await writeResumableDownloadIndexToDisk();
+    }
+    if (options.shouldAbort?.()) {
+      return null;
+    }
+    return options.mapEntries(resumableDownloadIndex);
+  });
+}
+
+async function unlinkRegularFileIfExists(filePath: string): Promise<boolean> {
+  let stats: fs.BigIntStats;
+  try {
+    stats = await fs.promises.lstat(filePath, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    return false;
+  }
+  try {
+    await fs.promises.unlink(filePath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function purgeStagingDownloadPartialsByClientHashes(
+  stagingDir: string,
+  hashes: ReadonlySet<string>,
+  options?: { platform?: NodeJS.Platform },
+): Promise<number> {
+  if (hashes.size === 0) return 0;
+
+  let rootStats: fs.BigIntStats;
+  try {
+    rootStats = await fs.promises.lstat(stagingDir, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
+    throw new Error("Invalid download staging directory");
+  }
+
+  const platform = options?.platform ?? process.platform;
+  const names = await fs.promises.readdir(stagingDir);
+  let removedCount = 0;
+
+  for (const name of names) {
+    if (PRIVATE_PERMISSION_MARKERS.has(name)) continue;
+    const match = RESUMABLE_META_FILENAME_RE.exec(name);
+    if (!match) continue;
+    const resumeKey = match[1]!;
+    const metaPath = path.join(stagingDir, name);
+
+    let metaLstat: fs.BigIntStats;
+    try {
+      metaLstat = await fs.promises.lstat(metaPath, { bigint: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    if (
+      metaLstat.isSymbolicLink()
+      || !metaLstat.isFile()
+      || metaLstat.size > BigInt(MAX_RESUMABLE_META_BYTES)
+    ) {
+      continue;
+    }
+
+    let opened: { handle: fs.promises.FileHandle; stats: fs.BigIntStats };
+    try {
+      opened = await openRegularFileReadOnly(metaPath, platform);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      if (
+        code === "ENOENT"
+        || code === "ELOOP"
+        || code === "ENOTDIR"
+        || code === "EISDIR"
+        || (error instanceof Error
+          && (error.message === "Path is not a regular file"
+            || error.message === "File identity changed during open"))
+      ) {
+        continue;
+      }
+      throw error;
+    }
+
+    let rawMeta: string | null = null;
+    try {
+      if (!opened.stats.isFile() || opened.stats.size > BigInt(MAX_RESUMABLE_META_BYTES)) {
+        continue;
+      }
+      const maxRead = MAX_RESUMABLE_META_BYTES + 1;
+      const buffer = Buffer.allocUnsafe(maxRead);
+      let totalRead = 0;
+      while (totalRead < maxRead) {
+        const { bytesRead } = await opened.handle.read(
+          buffer,
+          totalRead,
+          maxRead - totalRead,
+          totalRead,
+        );
+        if (bytesRead <= 0) break;
+        totalRead += bytesRead;
+      }
+      if (totalRead <= MAX_RESUMABLE_META_BYTES) {
+        rawMeta = buffer.subarray(0, totalRead).toString("utf8");
+      }
+    } finally {
+      await opened.handle.close().catch(() => {});
+    }
+
+    if (rawMeta === null) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawMeta);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      continue;
+    }
+    const clientId = (parsed as Record<string, unknown>).clientId;
+    if (typeof clientId !== "string" || clientId.length === 0) {
+      continue;
+    }
+    if (!hashes.has(hashDownloadAccountOwner(clientId))) {
+      continue;
+    }
+
+    // Unlink decrypted .part BEFORE .meta.json so a crash or error mid-purge
+    // leaves .meta.json behind to identify and retry deleting .part on the next pass.
+    const partPath = path.join(stagingDir, `tungstn-res-${resumeKey}.part`);
+    const removedPart = await unlinkRegularFileIfExists(partPath);
+    const removedMeta = await unlinkRegularFileIfExists(metaPath);
+    if (removedPart || removedMeta) {
+      removedCount += 1;
+    }
+  }
+
+  if (removedCount > 0 && platform !== "win32") {
+    const dir = await fs.promises.open(stagingDir, "r");
+    try {
+      await dir.sync();
+    } finally {
+      await dir.close();
+    }
+  }
+
+  return removedCount;
+}
+
+export async function removeRetiredAccountDownloads(
+  hashes: ReadonlySet<string>,
+  options?: { platform?: NodeJS.Platform; stagingDir?: string },
+): Promise<void> {
   await loadMediaDownloadRegistry();
   const retiredClientIds = new Set<string>();
-  const hashClientId = (clientId: string) =>
-    crypto.createHash("sha256").update(clientId).digest("hex");
 
   for (const [key, record] of mediaDownloadRegistry) {
-    if (hashes.has(hashClientId(record.clientId))) {
+    if (hashes.has(hashDownloadAccountOwner(record.clientId))) {
       mediaDownloadRegistry.delete(key);
       verifiedFingerprints.delete(key);
       inflightVerifications.delete(key);
@@ -486,14 +827,14 @@ export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>)
   }
   for (const key of verifiedFingerprints.keys()) {
     const clientId = downloadKeyClientId(key);
-    if (clientId && hashes.has(hashClientId(clientId))) {
+    if (clientId && hashes.has(hashDownloadAccountOwner(clientId))) {
       verifiedFingerprints.delete(key);
       inflightVerifications.delete(key);
       retiredClientIds.add(clientId);
     }
   }
   for (const clientId of generations.keys()) {
-    if (hashes.has(hashClientId(clientId))) {
+    if (hashes.has(hashDownloadAccountOwner(clientId))) {
       retiredClientIds.add(clientId);
     }
   }
@@ -501,7 +842,11 @@ export async function removeRetiredAccountDownloads(hashes: ReadonlySet<string>)
     generations.set(clientId, downloadGeneration(clientId) + 1);
   }
   await saveMediaDownloadRegistry();
-  await removeRetiredAccountResumableIndexEntries(hashes);
+  await removeRetiredAccountResumableDownloadEntries(hashes);
+  const stagingDir = options?.stagingDir ?? getDownloadStagingDir();
+  await purgeStagingDownloadPartialsByClientHashes(stagingDir, hashes, {
+    platform: options?.platform,
+  });
 }
 
 export function invalidateMediaDownloadRecord(mediaKey: string): void {
@@ -695,6 +1040,18 @@ export async function getMediaDownloadStatus(
   const generation = downloadGeneration(clientId);
   const legacyVerified = await openVerifiedMediaDownload(legacyMediaKey);
   if (!legacyVerified) {
+    if (
+      downloadGeneration(clientId) === generation
+      && mediaDownloadRegistry.has(mediaKey)
+    ) {
+      const concurrent = await openVerifiedMediaDownload(mediaKey);
+      if (concurrent) {
+        await concurrent.handle.close().catch(() => {});
+        if (downloadGeneration(clientId) === generation) {
+          return mediaDownloadStatusFromRecord(concurrent.record);
+        }
+      }
+    }
     return emptyMediaDownloadStatus();
   }
   await legacyVerified.handle.close().catch(() => {});
@@ -707,10 +1064,25 @@ export async function getMediaDownloadStatus(
     const concurrent = await openVerifiedMediaDownload(mediaKey);
     if (!concurrent) return emptyMediaDownloadStatus();
     await concurrent.handle.close().catch(() => {});
+    if (downloadGeneration(clientId) !== generation) {
+      return emptyMediaDownloadStatus();
+    }
     return mediaDownloadStatusFromRecord(concurrent.record);
   }
 
   if (mediaDownloadRegistry.get(legacyMediaKey) !== legacyVerified.record) {
+    if (
+      downloadGeneration(clientId) === generation
+      && mediaDownloadRegistry.has(mediaKey)
+    ) {
+      const concurrent = await openVerifiedMediaDownload(mediaKey);
+      if (concurrent) {
+        await concurrent.handle.close().catch(() => {});
+        if (downloadGeneration(clientId) === generation) {
+          return mediaDownloadStatusFromRecord(concurrent.record);
+        }
+      }
+    }
     return emptyMediaDownloadStatus();
   }
 
@@ -909,7 +1281,7 @@ export async function openMediaDownload(
     return { ok: false, reason: "missing" };
   }
   const error = await shell.openPath(record.path);
-  return error ? { ok: false, reason: error } : { ok: true };
+  return error ? { ok: false, reason: "open_failed" } : { ok: true };
 }
 
 export async function readMediaDownload(

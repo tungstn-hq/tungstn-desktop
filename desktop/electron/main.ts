@@ -552,7 +552,7 @@ const preparation = new QuitPreparation({
   },
   stopCore: async () => {
     signingInClosed = true;
-    mediaDownloads.cancelAllForShutdown();
+    await mediaDownloads.prepareForShutdown();
     windowsScreenSharePicker?.cancelActive();
     qrLoginService.shutdown();
     oauthService.cancelPendingLogin();

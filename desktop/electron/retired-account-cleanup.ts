@@ -139,7 +139,9 @@ async function cleanProfile(userData: string, hash: string, coreDirectory: strin
   const drafts = path.join(userData, "local-drafts-v1");
   await rm(path.join(drafts, hash), { recursive: true, force: true });
   try { await syncDirectory(drafts); } catch (err) { if (!missing(err)) throw err; }
-  await removeRetiredAccountDownloads(new Set([hash]));
+  await removeRetiredAccountDownloads(new Set([hash]), {
+    stagingDir: path.join(userData, "download-staging"),
+  });
   await pruneOrphanedNotificationSounds(userData, coreDirectory);
 }
 

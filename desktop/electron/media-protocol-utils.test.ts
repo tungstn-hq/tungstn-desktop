@@ -203,6 +203,59 @@ describe("sniffMediaContentType", () => {
     expect(sniffMediaContentType(Buffer.from([1, 2, 3]), "Image/JPEG; charset=binary")).toBe("image/jpeg");
     expect(sniffMediaContentType(Buffer.from([1, 2, 3]), "not a mime")).toBe("application/octet-stream");
   });
+
+  it("preserves compatible video/* MIME fallbacks for MP4, WebM, and Ogg containers without trusting unsafe or mismatched fallbacks", () => {
+    const mp4Isom = makeFtypBox("isom", ["iso2", "mp41"]);
+    const mp4Qt = makeFtypBox("qt  ");
+    const webmBytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]);
+    const oggBytes = Buffer.from("OggS\x00\x02\x00\x00", "latin1");
+    const mp3Bytes = makeId3Header(0x03);
+    const wavBytes = Buffer.from("RIFFxxxxWAVEfmt ", "latin1");
+    const flacBytes = Buffer.from("fLaC\x00\x00\x00\x22", "latin1");
+
+    // Compatible video containers are preserved.
+    expect(sniffMediaContentType(mp4Isom, "video/mp4")).toBe("video/mp4");
+    expect(sniffMediaContentType(mp4Isom, "Video/MP4; codecs=avc1")).toBe("video/mp4");
+    expect(sniffMediaContentType(mp4Qt, "video/quicktime")).toBe("video/quicktime");
+    expect(sniffMediaContentType(webmBytes, "video/webm")).toBe("video/webm");
+    expect(sniffMediaContentType(webmBytes, "video/webm; codecs=vp9,opus")).toBe("video/webm");
+    expect(sniffMediaContentType(oggBytes, "video/ogg")).toBe("video/ogg");
+
+    // Mismatched, audio-only, unsafe, or absent fallbacks remain audio/*.
+    expect(sniffMediaContentType(mp4Isom, "video/webm")).toBe("audio/mp4");
+    expect(sniffMediaContentType(mp4Isom, "video/ogg")).toBe("audio/mp4");
+    expect(sniffMediaContentType(mp4Isom, "text/html")).toBe("audio/mp4");
+    expect(sniffMediaContentType(mp4Isom, "image/svg+xml")).toBe("audio/mp4");
+    expect(sniffMediaContentType(mp4Isom, "audio/mp4")).toBe("audio/mp4");
+    expect(sniffMediaContentType(mp4Isom, null)).toBe("audio/mp4");
+
+    expect(sniffMediaContentType(webmBytes, "video/mp4")).toBe("audio/webm");
+    expect(sniffMediaContentType(webmBytes, "video/quicktime")).toBe("audio/webm");
+    expect(sniffMediaContentType(webmBytes, "text/html")).toBe("audio/webm");
+    expect(sniffMediaContentType(webmBytes, null)).toBe("audio/webm");
+
+    expect(sniffMediaContentType(oggBytes, "video/mp4")).toBe("audio/ogg");
+    expect(sniffMediaContentType(oggBytes, "video/webm")).toBe("audio/ogg");
+    expect(sniffMediaContentType(oggBytes, "text/html")).toBe("audio/ogg");
+    expect(sniffMediaContentType(oggBytes, null)).toBe("audio/ogg");
+
+    // Audio-only formats never upgrade to video/*.
+    expect(sniffMediaContentType(mp3Bytes, "video/mp4")).toBe("audio/mpeg");
+    expect(sniffMediaContentType(mp3Bytes, "video/mpeg")).toBe("audio/mpeg");
+    expect(sniffMediaContentType(wavBytes, "video/mp4")).toBe("audio/wav");
+    expect(sniffMediaContentType(flacBytes, "video/ogg")).toBe("audio/flac");
+
+    // Leading markup and raster images never upgrade to video/*.
+    expect(sniffMediaContentType(Buffer.from("<html><body>x</body></html>"), "video/mp4")).toBe(
+      "application/octet-stream",
+    );
+    expect(
+      sniffMediaContentType(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        "video/mp4",
+      ),
+    ).toBe("image/png");
+  });
 });
 
 describe("custom media response headers", () => {

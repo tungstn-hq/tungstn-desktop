@@ -29,18 +29,27 @@ import {
   downloadGeneration,
   getMediaDownloadStatus,
   getVerifiedCachedMediaDownloadForDrag,
+  hashDownloadAccountOwner,
+  hasResumableDownloadEntry,
   invalidateMediaDownloadRecord,
   isValidMediaDownloadKey,
   isValidMediaDownloadSha256,
   isValidSha256MediaDownloadKey,
   mediaDownloadContentType,
   mediaDownloadPreviewUrl,
+  mediaDownloadResumeKey,
   openMediaDownload,
   openRegularFileReadOnly,
   openVerifiedMediaDownload,
   pruneAbandonedDownloadWrites,
+  pruneAbandonedResumableDownloadWrites,
+  purgeStagingDownloadPartialsByClientHashes,
   readMediaDownload,
+  reconcileAccountResumableDownloadEntries,
   recordCompletedMediaDownload,
+  recordResumableDownloadEntry,
+  removeAccountResumableDownloadEntries,
+  removeResumableDownloadEntry,
   warmVerifiedMediaDownloadFingerprint,
 } from "./media-download-registry";
 import {
@@ -73,11 +82,16 @@ import {
 } from "./security";
 
 export { MEDIA_DOWNLOAD_SCHEME } from "./media-download-constants";
+export {
+  mediaDownloadResumeKey,
+  pruneAbandonedResumableDownloadWrites,
+} from "./media-download-registry";
 
 const MAX_SOURCE_JSON_BYTES = 16 * 1024;
 const MAX_COLLISION_RETRIES = 1000;
 const COPY_CHUNK_BYTES = 64 * 1024;
 const SAVING_PROGRESS_THROTTLE_MS = 100;
+const SHUTDOWN_PUBLISH_WAIT_MS = 5_000;
 export const FREE_DISK_RESERVE_BYTES = 1024n * 1024n * 1024n;
 
 // Guaranteed non-empty 16x16 PNG document icon required by Electron webContents.startDrag.
@@ -91,37 +105,6 @@ interface PublishedDownloadTarget {
 
 const STAGED_FILENAME_RE = /^[a-f0-9-]{36}\.verified$/;
 const RESUME_KEY_RE = /^[a-f0-9]{64}$/;
-const ABANDONED_RESUMABLE_TMP_RE = /^resumable-downloads\.json\.[0-9a-f-]{36}$/;
-
-export function mediaDownloadResumeKey(mediaKey: string): string {
-  return createHash("sha256").update(mediaKey, "utf8").digest("hex");
-}
-
-function getResumableDownloadIndexPath(): string {
-  return path.join(app.getPath("userData"), "account-storage", "resumable-downloads.json");
-}
-
-export async function pruneAbandonedResumableDownloadWrites(): Promise<void> {
-  const directory = path.dirname(getResumableDownloadIndexPath());
-  let names: string[];
-  try {
-    names = await fs.promises.readdir(directory);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw err;
-  }
-  for (const name of names) {
-    if (ABANDONED_RESUMABLE_TMP_RE.test(name)) {
-      await fs.promises.rm(path.join(directory, name), { force: true });
-    }
-  }
-}
-
-interface ResumableDownloadIndexEntry {
-  clientId: string;
-  mediaKey: string;
-  filename: string;
-}
 
 interface SidecarResumableMediaDownload {
   resumeKey: string;
@@ -249,6 +232,7 @@ interface ActiveDownloadJob {
   totalBytes: number | null;
   awaitingDialog: boolean;
   cancelled: boolean;
+  shutdownAborted: boolean;
   sidecarFinished: boolean;
   sidecarStopped: boolean;
   abortController: AbortController;
@@ -436,9 +420,6 @@ export class MediaDownloadService {
   private readonly activeJobs = new Map<string, ActiveDownloadJob>();
   private readonly activeByMediaKey = new Map<string, string>();
   private readonly inflightFinishTasks = new Set<Promise<void>>();
-  private readonly resumableIndex = new Map<string, ResumableDownloadIndexEntry>();
-  private resumableIndexLoaded = false;
-  private resumableIndexQueue: Promise<unknown> = Promise.resolve();
   private cachedDragIcon: NativeImage | null = null;
 
   constructor(options: MediaDownloadServiceOptions) {
@@ -465,145 +446,37 @@ export class MediaDownloadService {
     await pruneAbandonedResumableDownloadWrites();
   }
 
-  private async ensureResumableIndexLoaded(): Promise<void> {
-    if (this.resumableIndexLoaded) return;
-    const filePath = getResumableDownloadIndexPath();
-    try {
-      const raw = await fs.promises.readFile(filePath, "utf8");
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        for (const [resumeKey, value] of Object.entries(parsed as Record<string, unknown>)) {
-          if (!RESUME_KEY_RE.test(resumeKey) || typeof value !== "object" || value === null) {
-            continue;
-          }
-          const entry = value as Partial<ResumableDownloadIndexEntry>;
-          if (
-            typeof entry.clientId !== "string"
-            || !isValidMediaDownloadKey(entry.mediaKey)
-            || !isValidSha256MediaDownloadKey(entry.mediaKey)
-            || downloadKeyClientId(entry.mediaKey) !== entry.clientId
-            || mediaDownloadResumeKey(entry.mediaKey) !== resumeKey
-            || typeof entry.filename !== "string"
-          ) {
-            continue;
-          }
-          this.resumableIndex.set(resumeKey, {
-            clientId: entry.clientId,
-            filename: sanitizeDownloadFilename(entry.filename),
-            mediaKey: entry.mediaKey,
-          });
-        }
+  async waitForPendingPublishes(timeoutMs?: number): Promise<boolean> {
+    if (this.inflightFinishTasks.size === 0) return true;
+    if (timeoutMs === undefined) {
+      while (this.inflightFinishTasks.size > 0) {
+        await Promise.allSettled([...this.inflightFinishTasks]);
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        console.warn("[downloads] Resumable index unreadable; starting fresh");
-      }
-    } finally {
-      this.resumableIndexLoaded = true;
+      return true;
     }
-  }
-
-  private async writeResumableIndexToDisk(): Promise<void> {
-    const filePath = getResumableDownloadIndexPath();
-    await fs.promises.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
-    await pruneAbandonedResumableDownloadWrites();
-    const serialized: Record<string, ResumableDownloadIndexEntry> = {};
-    for (const [resumeKey, entry] of this.resumableIndex) {
-      serialized[resumeKey] = {
-        clientId: entry.clientId,
-        filename: sanitizeDownloadFilename(entry.filename),
-        mediaKey: entry.mediaKey,
-      };
-    }
-    const temporary = filePath + "." + randomUUID();
-    try {
-      const file = await fs.promises.open(temporary, "wx", 0o600);
-      try {
-        await file.writeFile(JSON.stringify(serialized));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await fs.promises.rename(temporary, filePath);
-      if (process.platform !== "win32") {
-        const dir = await fs.promises.open(path.dirname(filePath), "r");
-        try {
-          await dir.sync();
-        } finally {
-          await dir.close();
-        }
-      }
-    } finally {
-      await fs.promises.rm(temporary, { force: true });
-    }
-  }
-
-  private enqueueResumableOp<T>(op: () => Promise<T>): Promise<T> {
-    const run = this.resumableIndexQueue
-      .catch(() => undefined)
-      .then(async () => {
-        await this.ensureResumableIndexLoaded();
-        return op();
-      });
-    this.resumableIndexQueue = run.catch(() => undefined);
-    return run;
-  }
-
-  private hasResumableEntry(resumeKey: string): Promise<boolean> {
-    return this.enqueueResumableOp(async () => this.resumableIndex.has(resumeKey));
-  }
-
-  private recordResumableEntry(
-    resumeKey: string,
-    entry: ResumableDownloadIndexEntry,
-  ): Promise<boolean> {
-    return this.enqueueResumableOp(async () => {
-      const existed = this.resumableIndex.has(resumeKey);
-      this.resumableIndex.set(resumeKey, {
-        clientId: entry.clientId,
-        filename: sanitizeDownloadFilename(entry.filename),
-        mediaKey: entry.mediaKey,
-      });
-      await this.writeResumableIndexToDisk();
-      return existed;
-    });
-  }
-
-  private removeResumableEntry(resumeKey: string): Promise<void> {
-    return this.enqueueResumableOp(async () => {
-      if (!this.resumableIndex.delete(resumeKey)) return;
-      await this.writeResumableIndexToDisk();
-    });
-  }
-
-  private removeAccountResumableEntries(clientId: string): Promise<void> {
-    return this.enqueueResumableOp(async () => {
-      let changed = false;
-      for (const [resumeKey, entry] of this.resumableIndex) {
-        if (entry.clientId === clientId) {
-          this.resumableIndex.delete(resumeKey);
-          changed = true;
-        }
-      }
-      if (changed) {
-        await this.writeResumableIndexToDisk();
-      }
-    });
-  }
-
-  async waitForPendingPublishes(): Promise<void> {
+    const deadline = Date.now() + Math.max(0, timeoutMs);
     while (this.inflightFinishTasks.size > 0) {
-      await Promise.allSettled([...this.inflightFinishTasks]);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = await Promise.race([
+        Promise.allSettled([...this.inflightFinishTasks]).then(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(true), remaining);
+        }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      if (timedOut) return false;
     }
+    return true;
   }
 
-  cancelAllForShutdown(): void {
-    for (const [downloadId, job] of [...this.activeJobs.entries()]) {
+  async prepareForShutdown(publishWaitMs = SHUTDOWN_PUBLISH_WAIT_MS): Promise<void> {
+    for (const job of [...this.activeJobs.values()]) {
+      if (!job.awaitingDialog) continue;
       job.cancelled = true;
+      job.shutdownAborted = true;
       job.abortController.abort();
-      if (!job.sidecarFinished && !job.awaitingDialog) {
-        this.cancelSidecarDownload?.(downloadId);
-      }
       this.releaseJob(job);
       this.emitFinished({
         downloadId: job.downloadId,
@@ -612,22 +485,51 @@ export class MediaDownloadService {
         state: "cancelled",
       });
     }
+    await this.waitForPendingPublishes(publishWaitMs);
+    this.cancelAllForShutdown();
   }
 
-  handleSidecarStopped(): void {
+  cancelAllForShutdown(): void {
     for (const job of [...this.activeJobs.values()]) {
+      if (job.awaitingDialog || job.sidecarFinished) {
+        job.cancelled = true;
+        job.shutdownAborted = true;
+        job.abortController.abort();
+        this.releaseJob(job);
+        this.emitFinished({
+          downloadId: job.downloadId,
+          filename: job.filename,
+          mediaKey: job.mediaKey,
+          state: "cancelled",
+        });
+        continue;
+      }
+      // Do NOT send cancel_download to sidecar stdin: closing stdin via
+      // sidecarService.dispose() triggers Rust's shutdown token so resumable
+      // .part + .meta.json files persist cleanly across quit/update/relaunch.
       job.sidecarStopped = true;
       job.cancelled = true;
       job.abortController.abort();
       this.releaseJob(job);
       this.emitFinished({
-        ...(job.bytesReceived > 0
-          ? {
-              bytesReceived: job.bytesReceived,
-              resumable: true,
-              totalBytes: job.totalBytes,
-            }
-          : {}),
+        code: "sidecar_restarted",
+        downloadId: job.downloadId,
+        filename: job.filename,
+        mediaKey: job.mediaKey,
+        message: staticErrorMessageForCode("sidecar_restarted"),
+        state: "failed",
+      });
+    }
+  }
+
+  handleSidecarStopped(): void {
+    for (const job of [...this.activeJobs.values()]) {
+      if (job.sidecarFinished) continue;
+      job.sidecarStopped = true;
+      job.cancelled = true;
+      job.abortController.abort();
+      this.releaseJob(job);
+      this.emitFinished({
         code: "sidecar_restarted",
         downloadId: job.downloadId,
         filename: job.filename,
@@ -654,12 +556,20 @@ export class MediaDownloadService {
         state: "cancelled",
       });
     }
+    const accountHash = hashDownloadAccountOwner(clientId);
+    const sidecarPurge = Promise.resolve()
+      .then(() => this.invokeSidecar?.("purge_account_download_partials", { clientId }))
+      .catch(() => {});
     await Promise.all([
       clearAccountDownloads(clientId),
-      this.removeAccountResumableEntries(clientId),
-      Promise.resolve()
-        .then(() => this.invokeSidecar?.("purge_account_download_partials", { clientId }))
-        .catch(() => {}),
+      removeAccountResumableDownloadEntries(clientId),
+      sidecarPurge.then(() =>
+        purgeStagingDownloadPartialsByClientHashes(
+          this.getStagingDir(),
+          new Set([accountHash]),
+          { platform: this.platform },
+        ),
+      ),
     ]);
   }
 
@@ -1029,6 +939,7 @@ export class MediaDownloadService {
       phase: "queued",
       saveAs,
       savePath: null,
+      shutdownAborted: false,
       sidecarFinished: false,
       sidecarStopped: false,
       totalBytes: null,
@@ -1042,6 +953,15 @@ export class MediaDownloadService {
     try {
       if (!saveAs && !forceRedownload) {
         const status = await getMediaDownloadStatus(mediaKey);
+        if (job.sidecarStopped) {
+          this.releaseJob(job);
+          return {
+            code: "sidecar_restarted",
+            downloadId,
+            message: staticErrorMessageForCode("sidecar_restarted"),
+            state: "failed",
+          };
+        }
         if (job.cancelled || job.generation !== downloadGeneration(clientId)) {
           this.releaseJob(job);
           return { state: "cancelled" };
@@ -1114,6 +1034,15 @@ export class MediaDownloadService {
         job.awaitingDialog = false;
       }
 
+      if (job.sidecarStopped) {
+        this.releaseJob(job);
+        return {
+          code: "sidecar_restarted",
+          downloadId,
+          message: staticErrorMessageForCode("sidecar_restarted"),
+          state: "failed",
+        };
+      }
       if (job.cancelled || job.generation !== downloadGeneration(clientId)) {
         this.releaseJob(job);
         return { state: "cancelled" };
@@ -1128,7 +1057,7 @@ export class MediaDownloadService {
       if (!this.invokeSidecar) {
         this.releaseJob(job);
         const hadPriorResumable = !effectiveDiscardPartial
-          && (await this.hasResumableEntry(resumeKey).catch(() => false));
+          && (await hasResumableDownloadEntry(resumeKey).catch(() => false));
         const message = staticErrorMessageForCode("internal");
         this.emitFinished({
           ...(hadPriorResumable ? { resumable: true } : {}),
@@ -1142,7 +1071,7 @@ export class MediaDownloadService {
         return { code: "internal", downloadId, message, state: "failed" };
       }
 
-      const persistResumable = this.recordResumableEntry(resumeKey, {
+      const persistResumable = recordResumableDownloadEntry(resumeKey, {
         clientId,
         filename: job.filename,
         mediaKey,
@@ -1164,7 +1093,7 @@ export class MediaDownloadService {
           this.releaseJob(job);
           const hadPriorResumable = !effectiveDiscardPartial && (await persistResumable);
           if (!hadPriorResumable) {
-            await this.removeResumableEntry(resumeKey).catch(() => {});
+            await removeResumableDownloadEntry(resumeKey).catch(() => {});
           }
           const classified = classifyStartSidecarError(startError);
           console.warn(`[downloads] Failed to start media download (code=${classified.code})`);
@@ -1335,7 +1264,14 @@ export class MediaDownloadService {
     }
     this.assertMayWrite?.(clientId);
 
-    return writeSanitizedClipboardImage(bytes);
+    return writeSanitizedClipboardImage(bytes, {
+      beforeWrite: () => {
+        if (downloadGeneration(clientId) !== generation) {
+          throw new Error("[missing] Media download not found");
+        }
+        this.assertMayWrite?.(clientId);
+      },
+    });
   }
 
   private async handleCopyFileRequest(
@@ -1563,55 +1499,49 @@ export class MediaDownloadService {
       }
     }
 
-    return this.enqueueResumableOp(async () => {
-      if (downloadGeneration(clientId) !== generation) {
-        return [];
-      }
-      if (this.assertMayWrite) {
-        try {
-          this.assertMayWrite(clientId);
-        } catch {
-          return [];
+    const returnedKeys = new Set(partials.map((partial) => partial.resumeKey));
+    const reconciled = await reconcileAccountResumableDownloadEntries({
+      clientId,
+      getActiveResumeKeys: () => {
+        const activeResumeKeys = new Set<string>();
+        for (const job of this.activeJobs.values()) {
+          if (job.clientId === clientId) {
+            activeResumeKeys.add(mediaDownloadResumeKey(job.mediaKey));
+          }
         }
-      }
-
-      const returnedKeys = new Set(partials.map((partial) => partial.resumeKey));
-      const activeResumeKeys = new Set<string>();
-      for (const job of this.activeJobs.values()) {
-        if (job.clientId === clientId) {
-          activeResumeKeys.add(mediaDownloadResumeKey(job.mediaKey));
+        return activeResumeKeys;
+      },
+      mapEntries: (entries) => {
+        const joined: ResumableMediaDownloadInfo[] = [];
+        for (const partial of partials) {
+          const entry = entries.get(partial.resumeKey);
+          if (!entry || entry.clientId !== clientId) continue;
+          joined.push({
+            bytesReceived: partial.bytesReceived,
+            filename: entry.filename,
+            mediaKey: entry.mediaKey,
+            totalBytes: partial.totalBytes,
+            updatedAtMs: partial.updatedAtMs,
+          });
         }
-      }
-
-      let indexChanged = false;
-      for (const [resumeKey, entry] of [...this.resumableIndex.entries()]) {
-        if (
-          entry.clientId === clientId
-          && !returnedKeys.has(resumeKey)
-          && !activeResumeKeys.has(resumeKey)
-        ) {
-          this.resumableIndex.delete(resumeKey);
-          indexChanged = true;
+        return joined;
+      },
+      returnedResumeKeys: returnedKeys,
+      shouldAbort: () => {
+        if (downloadGeneration(clientId) !== generation) {
+          return true;
         }
-      }
-      if (indexChanged) {
-        await this.writeResumableIndexToDisk();
-      }
-
-      const joined: ResumableMediaDownloadInfo[] = [];
-      for (const partial of partials) {
-        const entry = this.resumableIndex.get(partial.resumeKey);
-        if (!entry || entry.clientId !== clientId) continue;
-        joined.push({
-          bytesReceived: partial.bytesReceived,
-          filename: entry.filename,
-          mediaKey: entry.mediaKey,
-          totalBytes: partial.totalBytes,
-          updatedAtMs: partial.updatedAtMs,
-        });
-      }
-      return joined;
+        if (this.assertMayWrite) {
+          try {
+            this.assertMayWrite(clientId);
+          } catch {
+            return true;
+          }
+        }
+        return false;
+      },
     });
+    return reconciled ?? [];
   }
 
   private async handleDiscardRequest(
@@ -1634,16 +1564,15 @@ export class MediaDownloadService {
     }
     this.assertMayWrite?.(clientId);
 
-    const resumeKey = mediaDownloadResumeKey(mediaKey);
-    await this.removeResumableEntry(resumeKey);
-
     if (!this.invokeSidecar) {
       return { ok: false };
     }
+    const resumeKey = mediaDownloadResumeKey(mediaKey);
     const result = await this.invokeSidecar("discard_resumable_media_download", {
       clientId,
       resumeKey,
     });
+    await removeResumableDownloadEntry(resumeKey);
     const removed =
       typeof result === "object"
       && result !== null
@@ -1722,7 +1651,7 @@ export class MediaDownloadService {
 
     if (status === "cancelled") {
       this.releaseJob(job);
-      await this.removeResumableEntry(resumeKey).catch(() => {});
+      await removeResumableDownloadEntry(resumeKey).catch(() => {});
       this.emitFinished({
         downloadId: job.downloadId,
         filename: job.filename,
@@ -1735,7 +1664,7 @@ export class MediaDownloadService {
     if (status === "failed") {
       this.releaseJob(job);
       if (job.cancelled) {
-        await this.removeResumableEntry(resumeKey).catch(() => {});
+        await removeResumableDownloadEntry(resumeKey).catch(() => {});
         this.emitFinished({
           downloadId: job.downloadId,
           filename: job.filename,
@@ -1758,7 +1687,7 @@ export class MediaDownloadService {
           : null;
       const resumable = outcome.resumable === true;
       if (!resumable) {
-        await this.removeResumableEntry(resumeKey).catch(() => {});
+        await removeResumableDownloadEntry(resumeKey).catch(() => {});
       }
       const eventPayload: MediaDownloadFinishedEvent = {
         code,
@@ -1794,7 +1723,7 @@ export class MediaDownloadService {
 
     if (status !== "completed") {
       this.releaseJob(job);
-      await this.removeResumableEntry(resumeKey).catch(() => {});
+      await removeResumableDownloadEntry(resumeKey).catch(() => {});
       this.emitFinished({
         code: "internal",
         downloadId: job.downloadId,
@@ -1806,7 +1735,7 @@ export class MediaDownloadService {
       return;
     }
 
-    await this.removeResumableEntry(resumeKey).catch(() => {});
+    await removeResumableDownloadEntry(resumeKey).catch(() => {});
 
     const stagedFilename = outcome.stagedFilename;
     const size = outcome.size;
@@ -1977,7 +1906,7 @@ export class MediaDownloadService {
         state: "completed",
       });
     } catch (error) {
-      if (job.sidecarStopped) {
+      if (job.sidecarStopped || job.shutdownAborted) {
         return;
       }
       this.releaseJob(job);
@@ -2093,10 +2022,14 @@ export class MediaDownloadService {
     try {
       partHandle = await this.fsOps.openExclusiveWrite(tempPart);
       const copiedSha256 = await this.copyHandleContents(job, stagedHandle, partHandle, size);
+      if (copiedSha256 !== expectedSha256) {
+        throw new PublishError(
+          "integrity_mismatch",
+          staticErrorMessageForCode("integrity_mismatch"),
+        );
+      }
       await partHandle.sync();
-      const partStats = copiedSha256 === expectedSha256
-        ? await partHandle.stat({ bigint: true })
-        : null;
+      const partStats = await partHandle.stat({ bigint: true });
       await partHandle.close();
       partHandle = null;
 
@@ -2214,10 +2147,14 @@ export class MediaDownloadService {
       try {
         partHandle = await this.fsOps.openExclusiveWrite(tempPart);
         const copiedSha256 = await this.copyHandleContents(job, stagedHandle, partHandle, size);
+        if (copiedSha256 !== expectedSha256) {
+          throw new PublishError(
+            "integrity_mismatch",
+            staticErrorMessageForCode("integrity_mismatch"),
+          );
+        }
         await partHandle.sync();
-        const partStats = copiedSha256 === expectedSha256
-          ? await partHandle.stat({ bigint: true })
-          : null;
+        const partStats = await partHandle.stat({ bigint: true });
         await partHandle.close();
         partHandle = null;
 
@@ -2258,10 +2195,14 @@ export class MediaDownloadService {
     let committed = false;
     try {
       const copiedSha256 = await this.copyHandleContents(job, stagedHandle, targetHandle, size);
+      if (copiedSha256 !== expectedSha256) {
+        throw new PublishError(
+          "integrity_mismatch",
+          staticErrorMessageForCode("integrity_mismatch"),
+        );
+      }
       await targetHandle.sync();
-      const targetStats = copiedSha256 === expectedSha256
-        ? await targetHandle.stat({ bigint: true })
-        : null;
+      const targetStats = await targetHandle.stat({ bigint: true });
       await targetHandle.close();
       targetHandle = null;
 

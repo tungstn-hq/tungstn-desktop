@@ -335,6 +335,12 @@ export function sniffAudioContentType(bytes: Buffer): string | null {
   return null;
 }
 
+const compatibleVideoFallbacks = new Map<string, ReadonlySet<string>>([
+  ["audio/mp4", new Set(["video/mp4", "video/quicktime"])],
+  ["audio/webm", new Set(["video/webm"])],
+  ["audio/ogg", new Set(["video/ogg"])],
+]);
+
 export function sniffMediaContentType(bytes: Buffer, fallback?: string | null): string {
   if (
     bytes.length >= 8
@@ -354,7 +360,13 @@ export function sniffMediaContentType(bytes: Buffer, fallback?: string | null): 
   ) return "image/avif";
   if (hasLeadingMarkup(bytes)) return "application/octet-stream";
   const audioType = sniffAudioContentType(bytes);
-  if (audioType) return audioType;
+  if (audioType) {
+    const normalizedFallback = protocolContentType(fallback);
+    if (compatibleVideoFallbacks.get(audioType)?.has(normalizedFallback)) {
+      return normalizedFallback;
+    }
+    return audioType;
+  }
   return protocolContentType(fallback);
 }
 

@@ -126,6 +126,17 @@ describe("download opening", () => {
     expect(await openMediaDownload("alice~fnv1a:00000002", "open", parent)).toEqual({ ok: true });
     expect(openPath).toHaveBeenCalledWith(file);
   });
+
+  it("sanitizes raw shell.openPath OS error strings into a static open_failed reason without leaking local paths", async () => {
+    const file = await recordDownload("alice~fnv1a:0000000b", "private-report.pdf");
+    showMessageBox.mockResolvedValueOnce({ response: 1 });
+    openPath.mockResolvedValueOnce(`Failed to open ${file}: No default handler registered`);
+
+    const result = await openMediaDownload("alice~fnv1a:0000000b", "open", parent);
+    expect(result).toEqual({ ok: false, reason: "open_failed" });
+    expect(JSON.stringify(result)).not.toContain(file);
+    expect(JSON.stringify(result)).not.toContain("private-report.pdf");
+  });
   it("forgets only the revoked account and rejects its late download completion", async () => {
     const alice = "revoked~fnv1a:00000003";
     const bob = "retained~fnv1a:00000003";

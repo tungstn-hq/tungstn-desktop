@@ -14,19 +14,25 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearAccountDownloads,
+  clearResumableDownloadIndexCache,
   clearVerifiedMediaDownloadCache,
   downloadGeneration,
   getExistingMediaDownloadRecord,
   getMediaDownloadStatus,
   getVerifiedCachedMediaDownloadForDrag,
   getVerifiedFingerprintCacheSize,
+  hashDownloadAccountOwner,
+  hasResumableDownloadEntry,
   MAX_READ_MEDIA_DOWNLOAD_BYTES,
   MAX_VERIFIED_FINGERPRINTS,
   mediaDownloadContentType,
   mediaDownloadPreviewUrl,
+  mediaDownloadResumeKey,
   openVerifiedMediaDownload,
+  purgeStagingDownloadPartialsByClientHashes,
   readMediaDownload,
   recordCompletedMediaDownload,
+  recordResumableDownloadEntry,
   removeRetiredAccountDownloads,
   warmVerifiedMediaDownloadFingerprint,
 } from "./media-download-registry";
@@ -69,6 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getPath.mockReturnValue(tempDir);
   clearVerifiedMediaDownloadCache();
+  clearResumableDownloadIndexCache();
 });
 
 describe("media-download-registry hardening and verification cache", () => {
@@ -764,5 +771,243 @@ describe("media-download-registry hardening and verification cache", () => {
       filename: "b.bin",
       mediaKey: bobKey,
     });
+  });
+
+  it("handles concurrent getMediaDownloadStatus(mediaKey, legacyMediaKey) migration races without false negatives", async () => {
+    const filePath = path.join(tempDir, "concurrent-legacy-migration.mp4");
+    const content = Buffer.from("concurrent-migration-video-payload");
+    await writeFile(filePath, content);
+    const legacyKey = makeKey("alice", "concurrent-legacy-old");
+    const newKey = makeKey("alice", "concurrent-legacy-new");
+
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath,
+      filename: "concurrent-legacy-migration.mp4",
+      generation: downloadGeneration("alice"),
+      mediaKey: legacyKey,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+
+    // Pause the follower inside handle.read while the leader finishes migrating and deletes legacyKey.
+    let followerReadPaused!: () => void;
+    let releaseFollowerRead!: () => void;
+    const followerPausedPromise = new Promise<void>((resolve) => {
+      followerReadPaused = resolve;
+    });
+    const origOpen = fs.promises.open.bind(fs.promises);
+    let openCalls = 0;
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (targetPath, ...rest) => {
+      const handle = await origOpen(targetPath, ...rest);
+      if (targetPath === filePath) {
+        openCalls += 1;
+        if (openCalls === 2) {
+          const origStat = handle.stat.bind(handle);
+          let paused = false;
+          handle.stat = (async (opts?: unknown) => {
+            const st = await origStat(opts as { bigint: true });
+            if (!paused) {
+              paused = true;
+              followerReadPaused();
+              await new Promise<void>((resolve) => {
+                releaseFollowerRead = resolve;
+              });
+            }
+            return st;
+          }) as typeof handle.stat;
+        }
+      }
+      return handle;
+    });
+
+    const leaderPromise = getMediaDownloadStatus(newKey, legacyKey);
+    const followerPromise = getMediaDownloadStatus(newKey, legacyKey);
+    await followerPausedPromise;
+
+    const leaderStatus = await leaderPromise;
+    expect(leaderStatus).toMatchObject({
+      downloaded: true,
+      filename: "concurrent-legacy-migration.mp4",
+      localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
+    });
+
+    releaseFollowerRead();
+    const followerStatus = await followerPromise;
+    openSpy.mockRestore();
+
+    // Follower MUST return the migrated newKey status instead of a false negative!
+    expect(followerStatus).toMatchObject({
+      downloaded: true,
+      filename: "concurrent-legacy-migration.mp4",
+      localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
+    });
+
+    // Parallel fan-out of 8 concurrent callers all resolve downloaded: true cleanly.
+    const fanoutPath = path.join(tempDir, "concurrent-fanout.mp4");
+    await writeFile(fanoutPath, content);
+    const fanoutLegacy = makeKey("alice", "fanout-legacy");
+    const fanoutNew = makeKey("alice", "fanout-new");
+    await recordCompletedMediaDownload({
+      clientId: "alice",
+      filePath: fanoutPath,
+      filename: "concurrent-fanout.mp4",
+      generation: downloadGeneration("alice"),
+      mediaKey: fanoutLegacy,
+      sha256: sha256Hex(content),
+      size: content.byteLength,
+    });
+    const fanoutResults = await Promise.all(
+      Array.from({ length: 8 }, () => getMediaDownloadStatus(fanoutNew, fanoutLegacy)),
+    );
+    expect(fanoutResults.every((status) => status.downloaded)).toBe(true);
+    expect(
+      fanoutResults.every(
+        (status) => status.localUrl === `tungstn-media-download://local/${encodeURIComponent(fanoutNew)}`,
+      ),
+    ).toBe(true);
+  });
+
+  it("uses a single serialized in-memory owner for resumable-downloads.json so retired accounts are never resurrected", async () => {
+    const resumablePath = path.join(tempDir, "account-storage", "resumable-downloads.json");
+    await rm(resumablePath, { force: true });
+
+    const aliceKey = makeKey("alice-single-owner", "a1");
+    const bobKey1 = makeKey("bob-single-owner", "b1");
+    const bobKey2 = makeKey("bob-single-owner", "b2");
+    const aliceResume = mediaDownloadResumeKey(aliceKey);
+    const bobResume1 = mediaDownloadResumeKey(bobKey1);
+    const bobResume2 = mediaDownloadResumeKey(bobKey2);
+
+    await recordResumableDownloadEntry(aliceResume, {
+      clientId: "alice-single-owner",
+      filename: "a1.mp4",
+      mediaKey: aliceKey,
+    });
+    await recordResumableDownloadEntry(bobResume1, {
+      clientId: "bob-single-owner",
+      filename: "b1.mp4",
+      mediaKey: bobKey1,
+    });
+
+    // Interleave retirement removal with a concurrent write for another account.
+    const aliceHash = hashDownloadAccountOwner("alice-single-owner");
+    await Promise.all([
+      removeRetiredAccountDownloads(new Set([aliceHash])),
+      recordResumableDownloadEntry(bobResume2, {
+        clientId: "bob-single-owner",
+        filename: "b2.mp4",
+        mediaKey: bobKey2,
+      }),
+    ]);
+
+    expect(await hasResumableDownloadEntry(aliceResume)).toBe(false);
+    expect(await hasResumableDownloadEntry(bobResume1)).toBe(true);
+    expect(await hasResumableDownloadEntry(bobResume2)).toBe(true);
+
+    const onDisk = JSON.parse(await fs.promises.readFile(resumablePath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(onDisk[aliceResume]).toBeUndefined();
+    expect(onDisk[bobResume1]).toBeDefined();
+    expect(onDisk[bobResume2]).toBeDefined();
+  });
+
+  it("purges decrypted staging .part and .meta.json safely by client hash while ignoring symlinks, markers, oversized meta, and FIFOs", async () => {
+    const stagingDir = path.join(tempDir, "direct-purge-staging");
+    await mkdir(stagingDir, { recursive: true });
+
+    const aliceKey = sha256Hex("alice-stage-1");
+    const bobKey = sha256Hex("bob-stage-1");
+    const symMetaKey = sha256Hex("sym-meta-key");
+    const symPartKey = sha256Hex("sym-part-key");
+    const hugeMetaKey = sha256Hex("huge-meta-key");
+
+    const alicePart = path.join(stagingDir, `tungstn-res-${aliceKey}.part`);
+    const aliceMeta = path.join(stagingDir, `tungstn-res-${aliceKey}.meta.json`);
+    const bobPart = path.join(stagingDir, `tungstn-res-${bobKey}.part`);
+    const bobMeta = path.join(stagingDir, `tungstn-res-${bobKey}.meta.json`);
+    const permV1 = path.join(stagingDir, ".private-permissions-v1");
+    const permV2 = path.join(stagingDir, ".private-permissions-v2");
+
+    await writeFile(alicePart, "alice-decrypted-e2ee-bytes");
+    await writeFile(aliceMeta, JSON.stringify({ clientId: "alice-purge", resumeKey: aliceKey }));
+    await writeFile(bobPart, "bob-decrypted-e2ee-bytes");
+    await writeFile(bobMeta, JSON.stringify({ clientId: "bob-keep", resumeKey: bobKey }));
+    await writeFile(permV1, "");
+    await writeFile(permV2, "");
+
+    // Symlinked .meta.json pointing outside stagingDir MUST NOT be followed or unlinked.
+    const outsideTarget = path.join(tempDir, "outside-secret.json");
+    await writeFile(outsideTarget, JSON.stringify({ clientId: "alice-purge" }));
+    const symMetaPath = path.join(stagingDir, `tungstn-res-${symMetaKey}.meta.json`);
+    await symlink(outsideTarget, symMetaPath);
+
+    // Regular .meta.json matching retired account whose .part is a symlink -> symlink NOT touched, regular meta removed.
+    const outsidePartTarget = path.join(tempDir, "outside-target.bin");
+    await writeFile(outsidePartTarget, "precious-outside-data");
+    const symPartPath = path.join(stagingDir, `tungstn-res-${symPartKey}.part`);
+    const symPartMetaPath = path.join(stagingDir, `tungstn-res-${symPartKey}.meta.json`);
+    await symlink(outsidePartTarget, symPartPath);
+    await writeFile(symPartMetaPath, JSON.stringify({ clientId: "alice-purge", resumeKey: symPartKey }));
+
+    // Oversized .meta.json (> 16 KiB) is skipped without reading past limit.
+    const hugeMetaPath = path.join(stagingDir, `tungstn-res-${hugeMetaKey}.meta.json`);
+    await writeFile(hugeMetaPath, " ".repeat(17 * 1024));
+
+    // FIFO (Unix) named like a meta file must not block.
+    if (process.platform !== "win32") {
+      const fifoKey = sha256Hex("fifo-meta-key");
+      const fifoMetaPath = path.join(stagingDir, `tungstn-res-${fifoKey}.meta.json`);
+      await promisify(execFile)("mkfifo", [fifoMetaPath]);
+    }
+
+    const removed = await purgeStagingDownloadPartialsByClientHashes(
+      stagingDir,
+      new Set([hashDownloadAccountOwner("alice-purge")]),
+    );
+    expect(removed).toBe(2);
+
+    await expect(fs.promises.access(alicePart)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.promises.access(aliceMeta)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.promises.access(bobPart)).resolves.toBeUndefined();
+    await expect(fs.promises.access(bobMeta)).resolves.toBeUndefined();
+    await expect(fs.promises.access(permV1)).resolves.toBeUndefined();
+    await expect(fs.promises.access(permV2)).resolves.toBeUndefined();
+    expect(await fs.promises.readFile(outsideTarget, "utf8")).toContain("alice-purge");
+    expect((await fs.promises.lstat(symMetaPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.promises.readFile(outsidePartTarget, "utf8")).toBe("precious-outside-data");
+    expect((await fs.promises.lstat(symPartPath)).isSymbolicLink()).toBe(true);
+    await expect(fs.promises.access(symPartMetaPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.promises.access(hugeMetaPath)).resolves.toBeUndefined();
+
+    // If unlinking .part fails, error propagates AND .meta.json stays intact for crash-recovery retry.
+    const retryKey = sha256Hex("alice-retry-purge");
+    const retryPart = path.join(stagingDir, `tungstn-res-${retryKey}.part`);
+    const retryMeta = path.join(stagingDir, `tungstn-res-${retryKey}.meta.json`);
+    await writeFile(retryPart, "must-retry-delete");
+    await writeFile(retryMeta, JSON.stringify({ clientId: "alice-purge", resumeKey: retryKey }));
+    const unlinkSpy = vi.spyOn(fs.promises, "unlink").mockRejectedValueOnce(
+      Object.assign(new Error("EBUSY"), { code: "EBUSY" }),
+    );
+    await expect(
+      purgeStagingDownloadPartialsByClientHashes(
+        stagingDir,
+        new Set([hashDownloadAccountOwner("alice-purge")]),
+      ),
+    ).rejects.toThrow("EBUSY");
+    unlinkSpy.mockRestore();
+    await expect(fs.promises.access(retryPart)).resolves.toBeUndefined();
+    await expect(fs.promises.access(retryMeta)).resolves.toBeUndefined();
+
+    // Retry succeeds cleanly.
+    const retryRemoved = await purgeStagingDownloadPartialsByClientHashes(
+      stagingDir,
+      new Set([hashDownloadAccountOwner("alice-purge")]),
+    );
+    expect(retryRemoved).toBe(1);
+    await expect(fs.promises.access(retryPart)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.promises.access(retryMeta)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
