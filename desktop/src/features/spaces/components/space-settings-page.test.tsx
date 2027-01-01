@@ -88,6 +88,10 @@ vi.mock("../tabs/soundboard/space-soundboard-settings-tab", () => ({
   SpaceSoundboardSettingsTab: () => <div data-testid="space-soundboard-panel">Space soundboard panel</div>,
 }));
 
+vi.mock("../tabs/emoticons/space-emoticons-settings-tab", () => ({
+  SpaceEmoticonsSettingsTab: () => <div data-testid="space-emoticons-panel">Space emoticons panel</div>,
+}));
+
 describe("SpaceSettingsPage", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -172,6 +176,7 @@ describe("SpaceSettingsPage", () => {
     expect(getButton("Access")).not.toBeNull();
     expect(getButton("Contents")).not.toBeNull();
     expect(getButton("Soundboard")).not.toBeNull();
+    expect(getButton("Emoticons")).not.toBeNull();
     expect(getButton("Members")).not.toBeNull();
     expect(getButton("Access Requests")).toBeNull();
     expect(getButton("Roles")).not.toBeNull();
@@ -225,7 +230,7 @@ describe("SpaceSettingsPage", () => {
       Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section-id]")).map(
         (section) => section.dataset.settingsSectionId,
       ),
-    ).toEqual(["general", "visibility", "contents", "soundboard", "members", "roles", "advanced"]);
+    ).toEqual(["general", "visibility", "contents", "soundboard", "emoticons", "members", "roles", "advanced"]);
 
     const scrollTo = vi.fn();
     if (scroller) {
@@ -291,6 +296,7 @@ describe("SpaceSettingsPage", () => {
       "visibility",
       "contents",
       "soundboard",
+      "emoticons",
       "members",
       "access-requests",
       "roles",

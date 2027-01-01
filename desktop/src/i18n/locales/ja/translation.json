@@ -3263,6 +3263,10 @@
         "description": "このスペースで公開されているルームを確認・整理します。",
         "title": "ルームとサブスペース"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "スペース名、トピック、アバター、バナーを変更します。",
         "title": "スペースプロフィール"
@@ -3304,6 +3308,27 @@
       "subspaces": "サブスペース",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3356,6 +3381,7 @@
       "accessRequests": "参加リクエスト",
       "advanced": "詳細",
       "contents": "内容",
+      "emoticons": "",
       "general": "一般",
       "members": "メンバー",
       "roles": "ロール",

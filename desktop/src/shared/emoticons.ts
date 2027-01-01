@@ -6,7 +6,9 @@ export interface EffectiveEmoticonEntry {
   pack: EmoticonPack;
   emoticon: Emoticon;
   usage: EmoticonUsage;
-  source: "room" | "account";
+  source: "room" | "space" | "account";
+  /** Originating Matrix room/space ID when inherited from a space or global pack. */
+  sourceRoomId?: string;
 }
 
 export function resolveEmoticonUsage(packUsage: EmoticonUsage, emoticonUsage: EmoticonUsage): EmoticonUsage {
@@ -26,32 +28,63 @@ export function supportsStickerUsage(usage: EmoticonUsage): boolean {
     || usage === EmoticonUsage.Inherit;
 }
 
-export function buildEffectiveEmoticonEntries(
-  roomPacks: EmoticonPack[],
-  accountPacks: EmoticonPack[] = [],
-): EffectiveEmoticonEntry[] {
+export interface ScopedEmoticonPacksInput {
+  roomPacks?: EmoticonPack[];
+  spacePacks?: EmoticonPack[];
+  accountPacks?: EmoticonPack[];
+  /** Optional room IDs parallel to `spacePacks` for disambiguating distinct ancestor spaces. */
+  spacePackRoomIds?: readonly (string | undefined)[];
+  /** Optional room IDs parallel to `accountPacks` for disambiguating distinct global pack source rooms. */
+  accountPackRoomIds?: readonly (string | undefined)[];
+}
+
+export function buildScopedEmoticonEntries({
+  roomPacks = [],
+  spacePacks = [],
+  accountPacks = [],
+  spacePackRoomIds,
+  accountPackRoomIds,
+}: ScopedEmoticonPacksInput): EffectiveEmoticonEntry[] {
   const entries: EffectiveEmoticonEntry[] = [];
   const seenShortcodes = new Set<string>();
 
-  const appendEntries = (packs: EmoticonPack[], source: "room" | "account") => {
-    for (const pack of packs) {
+  const appendEntries = (
+    packs: EmoticonPack[],
+    source: EffectiveEmoticonEntry["source"],
+    sourceRoomIds?: readonly (string | undefined)[],
+  ) => {
+    for (let index = 0; index < packs.length; index += 1) {
+      const pack = packs[index]!;
+      const sourceRoomId = sourceRoomIds?.[index];
       for (const emoticon of pack.emoticons) {
         if (!emoticon.shortcode || seenShortcodes.has(emoticon.shortcode)) continue;
         seenShortcodes.add(emoticon.shortcode);
-        entries.push({
+        const entry: EffectiveEmoticonEntry = {
           pack,
           emoticon,
           usage: resolveEmoticonUsage(pack.usage, emoticon.usage),
           source,
-        });
+        };
+        if (sourceRoomId !== undefined) {
+          entry.sourceRoomId = sourceRoomId;
+        }
+        entries.push(entry);
       }
     }
   };
 
   appendEntries(roomPacks, "room");
-  appendEntries(accountPacks, "account");
+  appendEntries(spacePacks, "space", spacePackRoomIds);
+  appendEntries(accountPacks, "account", accountPackRoomIds);
 
   return entries;
+}
+
+export function buildEffectiveEmoticonEntries(
+  roomPacks: EmoticonPack[],
+  accountPacks: EmoticonPack[] = [],
+): EffectiveEmoticonEntry[] {
+  return buildScopedEmoticonEntries({ roomPacks, accountPacks });
 }
 
 export function filterEffectiveEmojiEntries(

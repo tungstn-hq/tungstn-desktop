@@ -37,6 +37,9 @@ import {
 import { useRoomPermissionsStore } from "@/features/permissions/room-permissions-store";
 import { useVerificationStore } from "@/features/verification";
 import { useJoinOperationStore } from "@/features/navigation";
+import { notifyEmoticonPacksChanged } from "@/shared/emoticons";
+
+const EMOTICONS_REFRESH_DEBOUNCE_MS = 250;
 
 export function useCoreEvents() {
   const activeClientId = useClientStore((state) => state.activeClientId);
@@ -108,6 +111,7 @@ export function useCoreEvents() {
   const clearRoomCall = useRtcCallStore((s) => s.clearRoomCall);
   const purgeExpired = usePresenceStore((state) => state.purgeExpired);
   const lastRepairRunByClientRef = useRef<Record<string, number>>({});
+  const emoticonsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const id = setInterval(purgeExpired, 30_000);
@@ -219,6 +223,20 @@ export function useCoreEvents() {
         return;
       }
 
+      const scheduleEmoticonPacksRefresh = () => {
+        if (emoticonsRefreshTimerRef.current !== null) {
+          clearTimeout(emoticonsRefreshTimerRef.current);
+        }
+        emoticonsRefreshTimerRef.current = setTimeout(() => {
+          emoticonsRefreshTimerRef.current = null;
+          if (generation !== workspaceGeneration()
+            || useClientStore.getState().activeClientId !== activeClientId) {
+            return;
+          }
+          notifyEmoticonPacksChanged();
+        }, EMOTICONS_REFRESH_DEBOUNCE_MS);
+      };
+
       const maybeRunRepairWorker = (clientId: string) => {
         if (!repairParticipationEnabled.value) return;
         const now = Date.now();
@@ -264,6 +282,10 @@ export function useCoreEvents() {
         case "RoomListEntryRemoved":
           clearRoomCall(event.payload.room_id);
           break;
+        case "EmoticonsChanged":
+          if (event.payload.client_id !== activeClientId) break;
+          scheduleEmoticonPacksRefresh();
+          return;
         default:
           break;
       }
@@ -372,7 +394,13 @@ export function useCoreEvents() {
       }
     });
 
-    return unlisten;
+    return () => {
+      if (emoticonsRefreshTimerRef.current !== null) {
+        clearTimeout(emoticonsRefreshTimerRef.current);
+        emoticonsRefreshTimerRef.current = null;
+      }
+      unlisten();
+    };
   }, [
     fetchRooms,
     upsertRoom,

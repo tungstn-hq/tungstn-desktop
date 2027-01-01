@@ -5,13 +5,17 @@ import { discardUploadGrant } from "@/core/platform/upload-files";
 import {
   EmoticonUsage,
   type RoomEmoticonState,
-  type RoomSummary,
   type TungstnEmojiMeta,
   type TungstnEmojiRepairRequest,
 } from "@/core/types";
 import { notifyEmoticonPacksChanged } from "@/shared/emoticons";
 import { buildRoomEmoticonHealthSummary } from "./room-emoticon-utils";
 import type { PACK_USAGE_OPTIONS } from "./room-emoticon-utils";
+
+export interface EmoticonTargetRoom {
+  client_id: string;
+  room_id: string;
+}
 
 export type RoomEmoticonPackUsage = typeof PACK_USAGE_OPTIONS[number];
 
@@ -54,7 +58,7 @@ function packRefKey(packRef: { room_id: string; pack_state_key: string; image_ke
   return `${packRef.room_id}\u0000${packRef.pack_state_key}\u0000${packRef.image_key}`;
 }
 
-export function useRoomEmoticonsSettings(room: RoomSummary) {
+export function useRoomEmoticonsSettings(room: EmoticonTargetRoom) {
   const [state, setState] = useState<RoomEmoticonState | null>(null);
   const [favoriteStateKeys, setFavoriteStateKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [isLoading, setIsLoading] = useState(true);

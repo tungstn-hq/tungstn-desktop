@@ -98,6 +98,11 @@ impl RoomHandle {
         self.inner.room_id().to_string()
     }
 
+    /// Get the cached display name of this room, if known.
+    pub fn name(&self) -> Option<String> {
+        self.inner.name()
+    }
+
     /// Whether this SDK-known room is a Matrix space.
     pub fn is_space(&self) -> bool {
         self.inner.is_space()

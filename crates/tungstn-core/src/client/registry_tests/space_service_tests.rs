@@ -1193,3 +1193,241 @@ async fn cached_member_count_clears_on_sdk_change_and_probes_when_lazy_state_has
     assert_eq!(back_to_one.space.num_joined_members, 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn joined_ancestor_spaces_orders_closest_first_handles_cycles_and_excludes_vaults()
+-> Result<()> {
+    use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
+    use matrix_sdk::ruma::owned_server_name;
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user").to_owned();
+    let events = EventFactory::new().sender(&user);
+
+    let root = room_id!("!root:example.org");
+    let sub = room_id!("!sub:example.org");
+    let vault_space = room_id!("!vault-space:example.org");
+    let child_room = room_id!("!child-room:example.org");
+
+    let child_event = |target: &matrix_sdk::ruma::RoomId| {
+        events
+            .event(SpaceChildEventContent::new(vec![owned_server_name!(
+                "example.org"
+            )]))
+            .state_key(target.as_str())
+    };
+
+    // root -> sub -> child_room, plus cycle sub -> root, plus vault_space -> child_room.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(root)
+                .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                .add_state_event(child_event(sub)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(sub)
+                .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                .add_state_event(child_event(child_room))
+                .add_state_event(child_event(root)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(vault_space)
+                .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                .add_state_event(child_event(child_room)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(child_room)
+                .add_state_event(events.create(&user, RoomVersionId::V11)),
+        )
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let session = context
+        .manager
+        .get_client(PRIMARY_CLIENT_ID)
+        .expect("primary client");
+    assert!(session.add_hidden_vault_room(vault_space.to_owned()));
+
+    let auth = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?;
+    let ancestors = auth
+        .joined_ancestor_spaces_for_room(child_room.as_str())
+        .await?;
+    let ancestor_ids: Vec<String> = ancestors.into_iter().map(|s| s.room_id()).collect();
+
+    assert_eq!(
+        ancestor_ids,
+        vec![sub.to_string(), root.to_string()],
+        "closest ancestor (sub) must come before root, cycle ignored, vault excluded"
+    );
+
+    // Asking for `sub`'s ancestors must never include `sub` itself.
+    let sub_ancestors: Vec<String> = auth
+        .joined_ancestor_spaces_for_room(sub.as_str())
+        .await?
+        .into_iter()
+        .map(|s| s.room_id())
+        .collect();
+    assert_eq!(sub_ancestors, vec![root.to_string()]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn direct_room_requires_reciprocal_space_parent_and_deep_chains_cap_at_16() -> Result<()> {
+    use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
+    use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
+    use matrix_sdk::ruma::{OwnedRoomId, owned_server_name};
+
+    let context = TestContext::new()?;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let user = client.user_id().expect("mock user").to_owned();
+    let events = EventFactory::new().sender(&user);
+
+    let dm_unendorsed = room_id!("!dm-unendorsed:example.org");
+    let dm_endorsed = room_id!("!dm-endorsed:example.org");
+    let attacker_space = room_id!("!attacker-space:example.org");
+    let legit_space = room_id!("!legit-space:example.org");
+
+    let child_event = |target: &matrix_sdk::ruma::RoomId| {
+        events
+            .event(SpaceChildEventContent::new(vec![owned_server_name!(
+                "example.org"
+            )]))
+            .state_key(target.as_str())
+    };
+    let parent_event = |parent: &matrix_sdk::ruma::RoomId| {
+        events
+            .event(SpaceParentEventContent::new(vec![owned_server_name!(
+                "example.org"
+            )]))
+            .state_key(parent.as_str())
+    };
+
+    // Mark both rooms as direct chats in `m.direct` global account data.
+    let direct_event = serde_json::from_value::<
+        matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnyGlobalAccountDataEvent>,
+    >(serde_json::json!({
+        "type": "m.direct",
+        "content": {
+            "@bob:example.org": [dm_unendorsed.as_str(), dm_endorsed.as_str()]
+        }
+    }))
+    .expect("valid m.direct global account data event");
+    server
+        .mock_sync()
+        .ok_and_run(&client, move |builder| {
+            builder.add_global_account_data(direct_event);
+        })
+        .await;
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(attacker_space)
+                .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                .add_state_event(child_event(dm_unendorsed))
+                .add_state_event(child_event(dm_endorsed)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(legit_space)
+                .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                .add_state_event(child_event(dm_endorsed)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(dm_unendorsed)
+                .add_state_event(events.create(&user, RoomVersionId::V11)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(dm_endorsed)
+                .add_state_event(events.create(&user, RoomVersionId::V11))
+                .add_state_event(parent_event(legit_space)),
+        )
+        .await;
+
+    // Deep chain: s0 -> s1 -> ... -> s19 -> leaf (20 ancestors, must cap at 16 closest-first).
+    let leaf = room_id!("!deep-leaf:example.org");
+    let chain: Vec<OwnedRoomId> = (0..20)
+        .map(|i| OwnedRoomId::try_from(format!("!deep-s{i}:example.org")).expect("valid space id"))
+        .collect();
+    for (idx, space_id) in chain.iter().enumerate() {
+        let target: &matrix_sdk::ruma::RoomId = if idx + 1 < chain.len() {
+            chain[idx + 1].as_ref()
+        } else {
+            leaf
+        };
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(space_id)
+                    .add_state_event(events.create(&user, RoomVersionId::V11).with_space_type())
+                    .add_state_event(child_event(target)),
+            )
+            .await;
+    }
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(leaf).add_state_event(events.create(&user, RoomVersionId::V11)),
+        )
+        .await;
+
+    context.register_client(PRIMARY_CLIENT_ID, client);
+    let auth = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?;
+
+    // Unilateral m.space.child pointing at a DM without m.space.parent must yield nothing.
+    assert!(
+        auth.joined_ancestor_spaces_for_room(dm_unendorsed.as_str())
+            .await?
+            .is_empty(),
+        "malicious space with unilateral m.space.child must not inject into a DM"
+    );
+
+    // DM with reciprocal m.space.parent allows ONLY the endorsed space.
+    let endorsed_ids: Vec<String> = auth
+        .joined_ancestor_spaces_for_room(dm_endorsed.as_str())
+        .await?
+        .into_iter()
+        .map(|s| s.room_id())
+        .collect();
+    assert_eq!(endorsed_ids, vec![legit_space.to_string()]);
+
+    // Deep chain of 20 ancestors is capped at 16, ordered closest-first (s19..=s4).
+    let deep_ids: Vec<String> = auth
+        .joined_ancestor_spaces_for_room(leaf.as_str())
+        .await?
+        .into_iter()
+        .map(|s| s.room_id())
+        .collect();
+    let expected: Vec<String> = (4..20)
+        .rev()
+        .map(|i| format!("!deep-s{i}:example.org"))
+        .collect();
+    assert_eq!(deep_ids, expected);
+
+    Ok(())
+}

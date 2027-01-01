@@ -5,6 +5,7 @@ import {
   Network,
   ShieldCheck,
   SlidersHorizontal,
+  Smile,
   UserRoundCheck,
   Users,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { SpaceAccessSettingsTab } from "./tabs/access/space-access-settings-tab"
 import { SpaceAccessRequestsTab } from "./tabs/access-requests/space-access-requests-tab";
 import { SpaceAdvancedSettingsTab } from "./tabs/advanced/space-advanced-settings-tab";
 import { SpaceContentsSettingsTab } from "./tabs/contents/space-contents-settings-tab";
+import { SpaceEmoticonsSettingsTab } from "./tabs/emoticons/space-emoticons-settings-tab";
 import { SpaceGeneralSettingsTab } from "./tabs/general/space-general-settings-tab";
 import { SpaceMembersSettingsTab } from "./tabs/members/space-members-settings-tab";
 import { SpaceRolesSettingsTab } from "./tabs/roles/space-roles-settings-tab";
@@ -25,6 +27,7 @@ export type SpaceSettingsTabId =
   | "visibility"
   | "contents"
   | "soundboard"
+  | "emoticons"
   | "members"
   | "access-requests"
   | "roles"
@@ -74,6 +77,18 @@ export const spaceSettingsTabs = [
     icon: Music2,
     order: 35,
     Component: SpaceSoundboardSettingsTab,
+  },
+  {
+    id: "emoticons",
+    description: {
+      key: "spaceSettings.cards.emoticons.description",
+      defaultValue: "Manage Space-wide emoji and sticker packs inherited by child rooms.",
+    },
+    labelKey: "spaceSettings.tabs.emoticons",
+    labelDefault: "Emoticons",
+    icon: Smile,
+    order: 36,
+    Component: SpaceEmoticonsSettingsTab,
   },
   {
     id: "members",

@@ -44,9 +44,9 @@ use crate::{
     },
 };
 
-const USER_EMOTES_EVENT_TYPE: &str = "im.ponies.user_emotes";
-const LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE: &str = "im.ponies.emote_rooms";
-const IMAGE_PACK_ROOMS_EVENT_TYPE: &str = "m.image_pack.rooms";
+pub(crate) const USER_EMOTES_EVENT_TYPE: &str = "im.ponies.user_emotes";
+pub(crate) const LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE: &str = "im.ponies.emote_rooms";
+pub(crate) const IMAGE_PACK_ROOMS_EVENT_TYPE: &str = "m.image_pack.rooms";
 const MAX_GLOBAL_PACK_SERVER_FALLBACKS: usize = 32;
 const REPAIR_WORKER_PUBLISH_SUPPRESSION_MS: i64 = 30 * 60 * 1000;
 const REPAIR_WORKER_FAILURE_BACKOFF_MS: i64 = 5 * 60 * 1000;

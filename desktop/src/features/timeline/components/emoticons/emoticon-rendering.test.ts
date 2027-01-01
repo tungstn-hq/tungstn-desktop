@@ -173,4 +173,23 @@ describe("emoticon-rendering", () => {
     expect(findRoomEmoticonByMxcUrl(fixtureMap, "mxc://example.org/wave")?.shortcode).toBe("wave");
     expect(findRoomEmoticonByMxcUrl(fixtureMap, "mxc://example.org/other")).toBeUndefined();
   });
+
+  it("renders merged room, space, and account emoji with Room > Space > Account precedence", () => {
+    const roomPack = makePack("room", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "shared", url: "https://room/shared.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+    const spacePack = makePack("space", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "shared", url: "https://space/shared.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "sp", url: "https://space/sp.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+    const accountPack = makePack("account", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "sp", url: "https://account/sp.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "acct", url: "https://account/acct.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+
+    const renderMap = buildEffectiveRoomEmoticonRenderMap([roomPack], [accountPack], [spacePack]);
+    expect(renderMap.get("shared")?.src).toBe("https://room/shared.webp");
+    expect(renderMap.get("sp")?.src).toBe("https://space/sp.webp");
+    expect(renderMap.get("acct")?.src).toBe("https://account/acct.webp");
+  });
 });

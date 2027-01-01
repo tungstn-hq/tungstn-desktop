@@ -107,6 +107,32 @@ impl AuthenticatedClient {
             .map(|room| RoomHandle::from_matrix_room(&session.id, room))
     }
 
+    /// Resolve a joined non-vault room or space visible in this generation.
+    ///
+    /// Invalid IDs intentionally resolve to `None`, matching room-list lookup
+    /// policy where malformed and unknown room references are indistinguishable.
+    pub fn visible_joined_room(&self, room_id: &str) -> Option<RoomHandle> {
+        let room_id: OwnedRoomId = room_id.parse().ok()?;
+        let session = self.runtime.session();
+        session
+            .visible_joined_room(&room_id)
+            .map(|room| RoomHandle::from_matrix_room(&session.id, room))
+    }
+
+    /// Resolve all joined non-vault ancestor Matrix Spaces containing `room_id`,
+    /// ordered closest-ancestor-first with cycles ignored and `room_id` excluded.
+    pub async fn joined_ancestor_spaces_for_room(&self, room_id: &str) -> Result<Vec<RoomHandle>> {
+        let session = self.runtime.session();
+        let spaces = self
+            .runtime
+            .joined_ancestor_spaces_closest_first(room_id)
+            .await?;
+        Ok(spaces
+            .into_iter()
+            .map(|space| RoomHandle::from_matrix_room(&session.id, space))
+            .collect())
+    }
+
     /// Subscribe this exact runtime generation to active-room updates.
     pub async fn subscribe_to_active_room(&self, room: &RoomHandle) -> bool {
         let Some(sync_service) = self.runtime.sync_service() else {

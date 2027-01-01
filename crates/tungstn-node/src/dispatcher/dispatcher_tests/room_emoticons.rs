@@ -60,7 +60,6 @@ pub(super) enum ExpectedOutcome {
         kind: &'static str,
         message: &'static str,
     },
-    Success(Value),
 }
 
 pub(super) struct CommandCase {
@@ -78,10 +77,6 @@ pub(super) const fn room_not_found() -> ExpectedOutcome {
         kind: "RoomNotFound",
         message: "Room not found",
     }
-}
-
-pub(super) fn unit_success() -> ExpectedOutcome {
-    ExpectedOutcome::Success(Value::Null)
 }
 
 fn serialized_error(error: crate::error::CommandError) -> Value {
@@ -114,12 +109,6 @@ pub(super) async fn assert_outcome(
                 expected_error(kind, message),
                 "{command}"
             );
-        }
-        ExpectedOutcome::Success(expected) => {
-            let value = dispatch(state, command, args)
-                .await
-                .expect("valid arguments should preserve the deterministic success");
-            assert_eq!(&value, expected, "{command}");
         }
     }
 }

@@ -88,6 +88,32 @@ describe("room-emoticon-utils", () => {
     ]);
   });
 
+  it("applies Room > Space > Account precedence across effective packs, map, and state", () => {
+    const roomPack = makePack("room", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "shared", url: "https://room/shared.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+    const spacePack = makePack("space", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "shared", url: "https://space/shared.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "space_only", url: "https://space/only.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+    const accountPack = makePack("account", EmoticonUsage.Emoji, [
+      makeEmoticon({ shortcode: "shared", url: "https://account/shared.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "space_only", url: "https://account/space.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+      makeEmoticon({ shortcode: "account_only", url: "https://account/only.webp", display_name: null, body: null, usage: EmoticonUsage.Inherit }),
+    ]);
+
+    const state = buildEffectiveRoomEmoticonState([roomPack], [accountPack], [spacePack]);
+
+    expect(state.map.get("shared")).toBe("https://room/shared.webp");
+    expect(state.map.get("space_only")).toBe("https://space/only.webp");
+    expect(state.map.get("account_only")).toBe("https://account/only.webp");
+    expect(state.entries.map((entry) => `${entry.source}:${entry.emoticon.shortcode}`)).toEqual([
+      "room:shared",
+      "space:space_only",
+      "account:account_only",
+    ]);
+  });
+
   it("resolves inherited usage from the pack", () => {
     expect(resolveEmoticonUsage(EmoticonUsage.Sticker, EmoticonUsage.Inherit)).toBe(EmoticonUsage.Sticker);
     expect(resolveEmoticonUsage(EmoticonUsage.Emoji, EmoticonUsage.All)).toBe(EmoticonUsage.Emoji);

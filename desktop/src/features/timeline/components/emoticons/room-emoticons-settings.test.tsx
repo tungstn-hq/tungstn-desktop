@@ -680,4 +680,73 @@ describe("RoomEmoticonsSettings", () => {
     );
     expect(roomBridgeMocks.createRoomEmoticon).not.toHaveBeenCalled();
   });
+
+  it("renders space-scoped heading, description, and empty copy when scope is space", async () => {
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(
+      makeState({
+        packs: [],
+        can_edit: true,
+        can_repair: false,
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <RoomEmoticonsSettings
+          room={{ client_id: "client-1", room_id: "!space:example.org" }}
+          scope="space"
+        />,
+      );
+    });
+
+    const subheading = container.querySelector<HTMLElement>("[data-settings-subheading]");
+    expect(subheading?.textContent).toBe("Space packs");
+    expect(container.textContent).toContain(
+      "Emoji and sticker packs stored in this Space are automatically inherited by all rooms inside it.",
+    );
+    expect(container.textContent).toContain("No space emoji packs yet.");
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenCalledWith(
+      "client-1",
+      "!space:example.org",
+    );
+  });
+
+  it("renders space-scoped diagnostic warning copy when scope is space", async () => {
+    const orphanMeta = {
+      emoji_id: "te_orphan",
+      pack_ref: { room_id: "!space:example.org", pack_state_key: "pack-1", image_key: "old_key" },
+      shortcode: "old_key",
+      deleted: false,
+      sha256: "sha256:abc",
+      mime: "image/png",
+      width: 64,
+      height: 64,
+      created_at: 1,
+      created_by: "@alice:example.org",
+      original_url: "mxc://example.org/orphan",
+    };
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(
+      makeState({
+        packs: [],
+        can_edit: false,
+        can_repair: true,
+        missing_sidecars: [{ room_id: "!space:example.org", pack_state_key: "pack-1", image_key: "wave" }],
+        orphaned_meta: [orphanMeta],
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <RoomEmoticonsSettings
+          room={{ client_id: "client-1", room_id: "!space:example.org" }}
+          scope="space"
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain("1 space emoji needs repair information.");
+    expect(container.textContent).toContain("using the space’s current packs.");
+    expect(container.textContent).toContain("1 repair record no longer matches an emoji in this space.");
+    expect(container.textContent).toContain("You have repair authority in this space");
+  });
 });

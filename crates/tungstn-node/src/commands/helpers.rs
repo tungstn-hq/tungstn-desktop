@@ -43,6 +43,58 @@ where
     action(handle).await
 }
 
+pub fn find_visible_joined_room_handle(
+    state: &AppState,
+    client_id: &str,
+    room_id: &str,
+) -> Result<RoomHandle> {
+    state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(client_id))
+        .ok()
+        .and_then(|client| client.visible_joined_room(room_id))
+        .ok_or_else(|| CommandError::new(ErrorKind::RoomNotFound, "Room not found"))
+}
+
+pub(super) async fn with_visible_joined_room_handle<T, F, Fut>(
+    state: &AppState,
+    client_id: &str,
+    room_id: &str,
+    action: F,
+) -> Result<T>
+where
+    F: FnOnce(RoomHandle) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let handle = find_visible_joined_room_handle(state, client_id, room_id)?;
+    action(handle).await
+}
+
+/// Resolve both the exact authenticated client generation and a joined non-vault
+/// room or space handle once, preventing cross-generation re-resolution.
+pub(super) async fn with_visible_joined_room_and_client<T, F, Fut>(
+    state: &AppState,
+    client_id: &str,
+    room_id: &str,
+    action: F,
+) -> Result<T>
+where
+    F: FnOnce(AuthenticatedClient, RoomHandle) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let client = state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(client_id))
+        .ok()
+        .ok_or_else(|| CommandError::new(ErrorKind::RoomNotFound, "Room not found"))?;
+    let handle = client
+        .visible_joined_room(room_id)
+        .ok_or_else(|| CommandError::new(ErrorKind::RoomNotFound, "Room not found"))?;
+    action(client, handle).await
+}
+
 pub fn find_known_room_handle(
     state: &AppState,
     client_id: &str,

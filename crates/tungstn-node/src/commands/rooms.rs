@@ -15,7 +15,9 @@ use super::error_projection::{
     log_command_error, map_command_error, sanitize_expected_remote_lookup_err,
 };
 use super::helpers::{
-    find_authenticated_client, with_known_room_handle, with_visible_non_space_room_handle,
+    find_authenticated_client, find_visible_joined_room_handle, with_known_room_handle,
+    with_visible_joined_room_and_client, with_visible_joined_room_handle,
+    with_visible_non_space_room_handle,
 };
 use crate::error::{CommandError, ErrorKind, Result, project_core_error};
 use crate::state::AppState;

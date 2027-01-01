@@ -20,7 +20,7 @@ pub use mutations::{
     update_emoticon, update_emoticon_pack, update_emoticon_pack_with_policy,
     update_emoticon_with_policy, upsert_emoticon_metadata, upsert_emoticon_repair,
 };
-pub use state::get_emoticon_state;
+pub use state::{get_emoticon_state, get_local_emoticon_packs};
 
 /// Focused room emoticon-pack API.
 ///
@@ -48,6 +48,12 @@ impl RoomEmoticons {
 
     pub async fn state(&self) -> Result<RoomEmoticonState> {
         get_emoticon_state(self).await
+    }
+
+    /// Read emoticon packs strictly from the local Matrix state store with no
+    /// homeserver `/state` HTTP request or power-level lookups.
+    pub async fn local_packs(&self) -> Result<Vec<crate::emoticons::EmoticonPack>> {
+        get_local_emoticon_packs(self).await
     }
 
     pub async fn create_pack(

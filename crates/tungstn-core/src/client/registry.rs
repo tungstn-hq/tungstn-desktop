@@ -39,6 +39,15 @@ impl ClientSession {
             matches!(room.state(), RoomState::Joined | RoomState::Invited) && !room.is_space()
         })
     }
+
+    /// Resolve a joined non-vault room or space visible in this session.
+    pub fn visible_joined_room(&self, room_id: &RoomId) -> Option<MatrixRoom> {
+        if self.is_hidden_vault_room(room_id) {
+            return None;
+        }
+        self.known_room(room_id)
+            .filter(|room| room.state() == RoomState::Joined)
+    }
 }
 
 impl ClientManager {

@@ -14,20 +14,20 @@ export function useTimelineEmoticonState({
   roomId,
   refreshKey,
 }: UseTimelineEmoticonStateArgs) {
-  const { roomPacks, accountPacks } = useEffectiveEmoticonPacks({
+  const { roomPacks, spacePacks, accountPacks } = useEffectiveEmoticonPacks({
     clientId,
     roomId,
     refreshKey,
   });
 
   const effectiveEmoticons = useMemo(
-    () => buildEffectiveRoomEmoticonState(roomPacks, accountPacks),
-    [roomPacks, accountPacks],
+    () => buildEffectiveRoomEmoticonState(roomPacks, accountPacks, spacePacks),
+    [roomPacks, spacePacks, accountPacks],
   );
 
   const renderEmoticonMap = useMemo(
-    () => buildEffectiveRoomEmoticonRenderMap(roomPacks, accountPacks),
-    [roomPacks, accountPacks],
+    () => buildEffectiveRoomEmoticonRenderMap(roomPacks, accountPacks, spacePacks),
+    [roomPacks, spacePacks, accountPacks],
   );
 
   return {

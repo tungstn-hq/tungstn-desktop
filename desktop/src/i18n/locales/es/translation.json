@@ -3397,6 +3397,10 @@
         "description": "Revisa y organiza las salas incluidas en este espacio.",
         "title": "Salas y subespacios"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "Cambia el nombre, el tema, el avatar y el banner del espacio.",
         "title": "Perfil del espacio"
@@ -3438,6 +3442,31 @@
       "subspaces": "Subespacios",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_one": "",
+          "title_many": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_one": "",
+          "title_many": "",
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3490,6 +3519,7 @@
       "accessRequests": "Solicitudes de acceso",
       "advanced": "Avanzado",
       "contents": "Contenido",
+      "emoticons": "",
       "general": "General",
       "members": "Miembros",
       "roles": "Roles",

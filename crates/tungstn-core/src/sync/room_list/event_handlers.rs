@@ -36,6 +36,8 @@ impl SyncEventHandlers {
             service.register_member_handler(),
             service.register_pins_handler(),
             service.register_call_member_handler(),
+            service.register_emoticon_state_handler(),
+            service.register_emoticon_account_data_handler(),
             service.register_message_handler(),
             service.register_redaction_handler(),
             service.register_personal_soundboard_rooms_handler(),
@@ -93,6 +95,58 @@ impl RoomListObserver {
 
     pub(in crate::sync) async fn stop_event_handlers(&self) {
         self.event_handlers.stop().await;
+    }
+
+    fn register_emoticon_state_handler(&self) -> EventHandlerDropGuard {
+        use matrix_sdk::ruma::events::AnySyncStateEvent;
+        let session = self.session.clone();
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        // Raw handler ensures updates wake the UI for both v1.19 and legacy image pack/sidecar types.
+        let handle = self.session.client.add_event_handler(
+            move |raw: matrix_sdk::ruma::serde::Raw<AnySyncStateEvent>, room: matrix_sdk::Room| {
+                let session = session.clone();
+                let client_id = client_id.clone();
+                let events = events.clone();
+                async move {
+                    let event_type = raw.get_field::<String>("type").ok().flatten();
+                    if should_emit_emoticon_state_event(
+                        session.is_hidden_vault_room(room.room_id()),
+                        room.state(),
+                        event_type.as_deref(),
+                    ) {
+                        events.emit(AppEvent::EmoticonsChanged {
+                            client_id,
+                            room_id: Some(room.room_id().to_string()),
+                        });
+                    }
+                }
+            },
+        );
+        self.event_handler_drop_guard(handle)
+    }
+
+    fn register_emoticon_account_data_handler(&self) -> EventHandlerDropGuard {
+        use matrix_sdk::ruma::{events::AnyGlobalAccountDataEvent, serde::Raw};
+        let client_id = self.client_id.clone();
+        let events = self.events.clone();
+        let handle =
+            self.session
+                .client
+                .add_event_handler(move |raw: Raw<AnyGlobalAccountDataEvent>| {
+                    let client_id = client_id.clone();
+                    let events = events.clone();
+                    async move {
+                        let event_type = raw.get_field::<String>("type").ok().flatten();
+                        if is_emoticon_account_data_event_type(event_type.as_deref()) {
+                            events.emit(AppEvent::EmoticonsChanged {
+                                client_id,
+                                room_id: None,
+                            });
+                        }
+                    }
+                });
+        self.event_handler_drop_guard(handle)
     }
 
     fn register_call_member_handler(&self) -> EventHandlerDropGuard {
@@ -530,6 +584,38 @@ impl RoomListObserver {
             }
         })
     }
+}
+
+const ACCOUNT_EMOTICON_EVENT_TYPES: [&str; 3] = [
+    crate::client::IMAGE_PACK_ROOMS_EVENT_TYPE,
+    crate::client::LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE,
+    crate::client::USER_EMOTES_EVENT_TYPE,
+];
+
+fn is_emoticon_state_event_type(event_type: &str) -> bool {
+    matches!(
+        event_type,
+        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE
+            | crate::room::LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE
+            | crate::room::LEGACY_ROOM_EMOTES_EVENT_TYPE
+            | crate::room::TUNGSTN_EMOJI_META_EVENT_TYPE
+            | crate::room::TUNGSTN_EMOJI_REPAIR_EVENT_TYPE
+            | crate::room::TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE
+    )
+}
+
+fn should_emit_emoticon_state_event(
+    is_hidden_vault: bool,
+    room_state: matrix_sdk::RoomState,
+    event_type: Option<&str>,
+) -> bool {
+    !is_hidden_vault
+        && room_state == matrix_sdk::RoomState::Joined
+        && event_type.is_some_and(is_emoticon_state_event_type)
+}
+
+fn is_emoticon_account_data_event_type(event_type: Option<&str>) -> bool {
+    event_type.is_some_and(|event_type| ACCOUNT_EMOTICON_EVENT_TYPES.contains(&event_type))
 }
 
 async fn emit_room_summary_if_visible(

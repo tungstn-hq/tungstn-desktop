@@ -36,6 +36,9 @@ use crate::search::SearchIndexService;
 pub(crate) use authenticated::MatrixOpenIdToken;
 pub use authenticated::{AuthenticatedClient, InvalidRoomId};
 pub use capabilities::HomeserverCapabilitiesHandle;
+pub(crate) use emoticons::{
+    IMAGE_PACK_ROOMS_EVENT_TYPE, LEGACY_GLOBAL_EMOTE_ROOMS_EVENT_TYPE, USER_EMOTES_EVENT_TYPE,
+};
 use lifecycle::SessionTransitionLocks;
 pub use media::{MediaFetchError, MediaHandle};
 pub use profile::ProfileHandle;

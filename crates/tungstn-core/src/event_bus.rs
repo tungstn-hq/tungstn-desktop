@@ -550,4 +550,37 @@ mod tests {
             }),
         );
     }
+
+    #[test]
+    fn emoticons_changed_serializes_room_and_global_scopes_for_frontend() {
+        assert_eq!(
+            serde_json::to_value(AppEvent::EmoticonsChanged {
+                client_id: "client-a".to_owned(),
+                room_id: Some("!room:example.org".to_owned()),
+            })
+            .expect("serialize room emoticons changed"),
+            json!({
+                "domain": "EmoticonsChanged",
+                "payload": {
+                    "client_id": "client-a",
+                    "room_id": "!room:example.org",
+                },
+            }),
+        );
+
+        assert_eq!(
+            serde_json::to_value(AppEvent::EmoticonsChanged {
+                client_id: "client-a".to_owned(),
+                room_id: None,
+            })
+            .expect("serialize global emoticons changed"),
+            json!({
+                "domain": "EmoticonsChanged",
+                "payload": {
+                    "client_id": "client-a",
+                    "room_id": null,
+                },
+            }),
+        );
+    }
 }

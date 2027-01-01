@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Emoticon, EmoticonPack } from "@/core/types";
 import {
-  buildEffectiveEmoticonEntries,
+  buildScopedEmoticonEntries,
   filterEffectiveEmojiEntries,
   selectPreferredEmoticonUrl,
   supportsStickerUsage,
@@ -11,6 +11,7 @@ import type { GifSearchResult } from "../composer/gif-picker";
 
 export {
   buildEffectiveEmoticonEntries,
+  buildScopedEmoticonEntries,
   fileToBytes,
   filterEffectiveEmojiEntries,
   PACK_USAGE_OPTIONS,
@@ -58,14 +59,19 @@ function clonePackWithoutEmoticons(pack: EmoticonPack): EmoticonPack {
   };
 }
 
+/**
+ * Merges emoticon packs into deduplicated packs using `(roomPacks, accountPacks = [], spacePacks = [])`
+ * argument order while applying **Room > Space > Account** shortcode precedence.
+ */
 export function buildEffectiveEmoticonPacks(
   roomPacks: EmoticonPack[],
   accountPacks: EmoticonPack[] = [],
+  spacePacks: EmoticonPack[] = [],
 ): EmoticonPack[] {
   const mergedPacks: EmoticonPack[] = [];
   const seenShortcodes = new Set<string>();
 
-  for (const sourcePack of [...roomPacks, ...accountPacks]) {
+  for (const sourcePack of [...roomPacks, ...spacePacks, ...accountPacks]) {
     let targetPack: EmoticonPack | null = null;
 
     for (const emoticon of sourcePack.emoticons) {
@@ -82,13 +88,18 @@ export function buildEffectiveEmoticonPacks(
   return mergedPacks;
 }
 
+/**
+ * Builds a shortcode-to-preferred-URL map using `(roomPacks, accountPacks = [], spacePacks = [])`
+ * argument order while applying **Room > Space > Account** shortcode precedence.
+ */
 export function buildEffectiveEmoticonMap(
   roomPacks: EmoticonPack[],
   accountPacks: EmoticonPack[] = [],
+  spacePacks: EmoticonPack[] = [],
 ): Map<string, string> {
   const map = new Map<string, string>();
 
-  for (const pack of buildEffectiveEmoticonPacks(roomPacks, accountPacks)) {
+  for (const pack of buildEffectiveEmoticonPacks(roomPacks, accountPacks, spacePacks)) {
     for (const emoticon of pack.emoticons) {
       if (!emoticon.shortcode || !emoticon.url) continue;
       map.set(emoticon.shortcode, selectPreferredEmoticonUrl(emoticon));
@@ -107,13 +118,18 @@ export interface EffectiveRoomEmoticonState {
   customMediaResults: GifSearchResult[];
 }
 
+/**
+ * Builds combined effective emoji/sticker state using `(roomPacks, accountPacks = [], spacePacks = [])`
+ * argument order while applying **Room > Space > Account** shortcode precedence.
+ */
 export function buildEffectiveRoomEmoticonState(
   roomPacks: EmoticonPack[],
   accountPacks: EmoticonPack[] = [],
+  spacePacks: EmoticonPack[] = [],
 ): EffectiveRoomEmoticonState {
-  const packs = buildEffectiveEmoticonPacks(roomPacks, accountPacks);
-  const entries = buildEffectiveEmoticonEntries(roomPacks, accountPacks);
-  const map = buildEffectiveEmoticonMap(roomPacks, accountPacks);
+  const packs = buildEffectiveEmoticonPacks(roomPacks, accountPacks, spacePacks);
+  const entries = buildScopedEmoticonEntries({ roomPacks, spacePacks, accountPacks });
+  const map = buildEffectiveEmoticonMap(roomPacks, accountPacks, spacePacks);
   const emojiEntries = filterEffectiveEmojiEntries(entries);
   const stickerEntries = entries.filter((entry) => entry.emoticon.url && supportsStickerUsage(entry.usage));
 

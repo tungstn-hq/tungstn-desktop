@@ -6,7 +6,7 @@ use tungstn_core::emoticons::{
 };
 use tungstn_core::image_upload::ImageMetadataPolicy;
 
-use super::{optional_media, with_visible_non_space_room_handle};
+use super::{find_visible_joined_room_handle, optional_media, with_visible_joined_room_handle};
 use crate::commands::error_projection::{map_command_error, map_emoticon_error};
 use crate::commands::staged_upload::read_emoticon_file;
 use crate::error::Result;
@@ -29,6 +29,7 @@ pub fn record_room_emoticon_fetch_failure(
     emoji_id: String,
     url: Option<String>,
 ) -> Result<()> {
+    find_visible_joined_room_handle(state, &client_id, &room_id)?;
     state
         .app
         .emoji_healing()
@@ -49,6 +50,7 @@ pub fn record_room_emoticon_validated(
     emoji_id: String,
     url: Option<String>,
 ) -> Result<()> {
+    find_visible_joined_room_handle(state, &client_id, &room_id)?;
     state
         .app
         .emoji_healing()
@@ -88,7 +90,7 @@ pub async fn create_room_emoticon(
         mime_type,
     } = request;
 
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .create(&state_key, &shortcode, usage, data, mime_type)
@@ -135,7 +137,7 @@ pub async fn create_room_emoticon_file(
     let data = read_emoticon_file(state, &path).await?;
     let policy = metadata_policy(skip_metadata_stripping);
 
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .create_with_policy(&state_key, &shortcode, usage, data, mime_type, policy)
@@ -179,7 +181,7 @@ pub async fn update_room_emoticon(
         mime_type,
     } = request;
     let image = optional_media(data, mime_type);
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .update(&state_key, &previous_shortcode, &shortcode, usage, image)
@@ -228,7 +230,7 @@ pub async fn update_room_emoticon_file(
     let data = read_emoticon_file(state, &path).await?;
     let policy = metadata_policy(skip_metadata_stripping);
 
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .update_with_policy(
@@ -258,7 +260,7 @@ pub async fn delete_room_emoticon(
     state_key: String,
     shortcode: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .delete(&state_key, &shortcode)
@@ -280,7 +282,7 @@ pub async fn upsert_room_emoticon_metadata(
     room_id: String,
     metadata: TungstnEmojiMeta,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .upsert_metadata(metadata)
@@ -302,7 +304,7 @@ pub async fn delete_room_emoticon_metadata(
     room_id: String,
     emoji_id: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .delete_metadata(&emoji_id)
@@ -324,7 +326,7 @@ pub async fn upsert_room_emoticon_repair(
     room_id: String,
     repair: TungstnEmojiRepair,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle.emoticons().upsert_repair(repair).await.map_err(|e| {
             map_command_error(
                 e,
@@ -342,7 +344,7 @@ pub async fn delete_room_emoticon_repair(
     room_id: String,
     emoji_id: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .delete_repair(&emoji_id)
@@ -368,7 +370,7 @@ pub async fn request_room_emoticon_repair(
     let persist_client_id = client_id.clone();
     let persist_room_id = room_id.clone();
     let persist_emoji_id = emoji_id.clone();
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let request = handle
             .emoticons()
             .request_repair(&emoji_id)
@@ -400,7 +402,7 @@ pub async fn delete_room_emoticon_repair_request(
     room_id: String,
     emoji_id: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .delete_repair_request(&emoji_id)
@@ -421,7 +423,7 @@ pub async fn synthesize_room_missing_emoticon_sidecars(
     client_id: String,
     room_id: String,
 ) -> Result<u32> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .synthesize_missing_sidecars()
@@ -446,7 +448,7 @@ pub async fn publish_room_repair_location(
     mxc_url: String,
     mirrors: Vec<String>,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .publish_repair_location(&emoji_id, mxc_url, mirrors)
@@ -469,7 +471,7 @@ pub async fn relink_room_emoticon_metadata(
     emoji_id: String,
     new_image_key: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         handle
             .emoticons()
             .relink_metadata(&emoji_id, &new_image_key)

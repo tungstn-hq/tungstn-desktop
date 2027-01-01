@@ -2,9 +2,8 @@ use serde_json::{Value, json};
 
 use super::{
     RECORD_ROOM_EMOTICON_FETCH_FAILURE, RECORD_ROOM_EMOTICON_VALIDATED, assert_outcome,
-    command_cases, room_not_found, test_state, unit_success,
+    command_cases, room_not_found, test_state,
 };
-use crate::dispatcher::dispatch;
 
 #[tokio::test]
 async fn room_lookup_precedes_inner_identifier_media_and_sidecar_validation() {
@@ -42,7 +41,7 @@ async fn room_lookup_precedes_inner_identifier_media_and_sidecar_validation() {
 }
 
 #[tokio::test]
-async fn healing_record_commands_preserve_local_store_key_and_url_forwarding() {
+async fn healing_record_commands_reject_unknown_rooms_without_writing_store() {
     let (state, data_dir) = test_state("room-emoticon-healing-forwarding");
     let healing = &state.app.emoji_healing();
 
@@ -56,43 +55,15 @@ async fn healing_record_commands_preserve_local_store_key_and_url_forwarding() {
         &state,
         RECORD_ROOM_EMOTICON_FETCH_FAILURE,
         fetch_args,
-        &unit_success(),
+        &room_not_found(),
     )
     .await;
-    let fetch = healing
-        .get("fetch-client", "fetch-room", "fetch-emoji")
-        .expect("the exact positional healing key should be recorded");
-    assert!(fetch.last_fetch_failed_at.is_some());
-    assert_eq!(fetch.bad_candidate_urls, ["mxc://bad.example.org/fetch"]);
     assert!(
         healing
-            .get("fetch-room", "fetch-client", "fetch-emoji")
+            .get("fetch-client", "fetch-room", "fetch-emoji")
             .is_none(),
-        "same-typed client and room fields must not be transposed"
+        "unknown/non-joined rooms must never write to emoji_healing"
     );
-    assert!(
-        healing
-            .get("fetch-client", "fetch-emoji", "fetch-room")
-            .is_none(),
-        "same-typed room and emoji fields must not be transposed"
-    );
-
-    dispatch(
-        &state,
-        RECORD_ROOM_EMOTICON_FETCH_FAILURE,
-        json!({
-            "clientId": "validated-client",
-            "roomId": "validated-room",
-            "emojiId": "validated-emoji",
-            "url": "mxc://good.example.org/validated"
-        }),
-    )
-    .await
-    .expect("fetch failure should seed the validation record");
-    let failed_at = healing
-        .get("validated-client", "validated-room", "validated-emoji")
-        .and_then(|record| record.last_fetch_failed_at)
-        .expect("failure timestamp should be recorded");
 
     assert_outcome(
         &state,
@@ -103,22 +74,15 @@ async fn healing_record_commands_preserve_local_store_key_and_url_forwarding() {
             "validated-emoji",
             "mxc://good.example.org/validated"
         ]),
-        &unit_success(),
+        &room_not_found(),
     )
     .await;
-    let validated = healing
-        .get("validated-client", "validated-room", "validated-emoji")
-        .expect("the exact validated healing key should be recorded");
-    assert_eq!(validated.last_fetch_failed_at, None);
-    let validated_at = validated
-        .last_validated_at
-        .expect("validation timestamp should be recorded");
-    assert!(validated_at >= failed_at);
-    assert_eq!(
-        validated.last_validated_url.as_deref(),
-        Some("mxc://good.example.org/validated")
+    assert!(
+        healing
+            .get("validated-client", "validated-room", "validated-emoji")
+            .is_none(),
+        "unknown/non-joined rooms must never write to emoji_healing"
     );
-    assert!(validated.bad_candidate_urls.is_empty());
 
     for (command, emoji_id) in [
         (RECORD_ROOM_EMOTICON_FETCH_FAILURE, "omitted-fetch"),
@@ -129,19 +93,14 @@ async fn healing_record_commands_preserve_local_store_key_and_url_forwarding() {
             "roomId": "option-room",
             "emojiId": emoji_id
         });
-        assert_outcome(&state, command, args.clone(), &unit_success()).await;
+        assert_outcome(&state, command, args.clone(), &room_not_found()).await;
         args["url"] = Value::Null;
-        assert_outcome(&state, command, args, &unit_success()).await;
-        let record = healing
-            .get("option-client", "option-room", emoji_id)
-            .expect("omitted and null URLs should still write a record");
-        if command == RECORD_ROOM_EMOTICON_FETCH_FAILURE {
-            assert!(record.last_fetch_failed_at.is_some());
-            assert!(record.bad_candidate_urls.is_empty());
-        } else {
-            assert!(record.last_validated_at.is_some());
-            assert_eq!(record.last_validated_url, None);
-        }
+        assert_outcome(&state, command, args, &room_not_found()).await;
+        assert!(
+            healing
+                .get("option-client", "option-room", emoji_id)
+                .is_none()
+        );
     }
 
     drop(state);

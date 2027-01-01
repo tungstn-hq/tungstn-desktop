@@ -7,7 +7,7 @@ use super::{
     RECORD_ROOM_EMOTICON_FETCH_FAILURE, RECORD_ROOM_EMOTICON_VALIDATED,
     RELINK_ROOM_EMOTICON_METADATA, REQUEST_ROOM_EMOTICON_REPAIR,
     SYNTHESIZE_ROOM_MISSING_EMOTICON_SIDECARS, UPDATE_ROOM_EMOTICON, UPDATE_ROOM_EMOTICON_PACK,
-    UPSERT_ROOM_EMOTICON_METADATA, UPSERT_ROOM_EMOTICON_REPAIR, room_not_found, unit_success,
+    UPSERT_ROOM_EMOTICON_METADATA, UPSERT_ROOM_EMOTICON_REPAIR, room_not_found,
 };
 
 const CLIENT_ID: &str = "missing-client";
@@ -266,6 +266,6 @@ fn local_record_case(command: &'static str) -> CommandCase {
         dto_name: "A",
         min_arity: 4,
         max_arity: 4,
-        outcome: unit_success(),
+        outcome: room_not_found(),
     }
 }

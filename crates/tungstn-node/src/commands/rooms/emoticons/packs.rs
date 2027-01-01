@@ -1,7 +1,7 @@
 use tungstn_core::emoticons::EmoticonUsage;
 use tungstn_core::image_upload::ImageMetadataPolicy;
 
-use super::super::{optional_media, with_visible_non_space_room_handle};
+use super::super::{optional_media, with_visible_joined_room_handle};
 use crate::commands::error_projection::{map_command_error, map_emoticon_error};
 use crate::commands::staged_upload::read_emoticon_file;
 use crate::error::Result;
@@ -25,7 +25,7 @@ pub(in crate::commands::rooms) async fn create_room_emoticon_pack(
     avatar_mime_type: Option<String>,
 ) -> Result<()> {
     let avatar = optional_media(avatar_bytes, avatar_mime_type);
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let emoticons = handle.emoticons();
         emoticons
             .create_pack(&name, usage, avatar)
@@ -69,7 +69,7 @@ pub(in crate::commands::rooms) async fn create_room_emoticon_pack_file(
     } = request;
     let avatar_bytes = read_emoticon_file(state, &path).await?;
     let policy = metadata_policy(skip_metadata_stripping);
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let emoticons = handle.emoticons();
         emoticons
             .create_pack_with_policy(&name, usage, Some((avatar_bytes, mime_type)), policy)
@@ -111,7 +111,7 @@ pub(in crate::commands::rooms) async fn update_room_emoticon_pack(
         avatar_mime_type,
     } = request;
     let avatar = optional_media(avatar_bytes, avatar_mime_type);
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let emoticons = handle.emoticons();
         emoticons
             .update_pack(&state_key, &name, usage, avatar)
@@ -157,7 +157,7 @@ pub(in crate::commands::rooms) async fn update_room_emoticon_pack_file(
     } = request;
     let avatar_bytes = read_emoticon_file(state, &path).await?;
     let policy = metadata_policy(skip_metadata_stripping);
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let emoticons = handle.emoticons();
         emoticons
             .update_pack_with_policy(
@@ -185,7 +185,7 @@ pub(in crate::commands::rooms) async fn delete_room_emoticon_pack(
     room_id: String,
     state_key: String,
 ) -> Result<()> {
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_handle(state, &client_id, &room_id, |handle| async move {
         let emoticons = handle.emoticons();
         emoticons.delete_pack(&state_key).await.map_err(|e| {
             map_command_error(

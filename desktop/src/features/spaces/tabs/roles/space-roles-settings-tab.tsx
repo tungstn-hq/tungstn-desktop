@@ -8,6 +8,7 @@ const commonSpacePowerLevelEvents = [
   "m.room.join_rules",
   "m.room.history_visibility",
   "m.room.canonical_alias",
+  "m.room.image_pack",
   "m.space.child",
   "m.space.parent",
   "m.room.tombstone",

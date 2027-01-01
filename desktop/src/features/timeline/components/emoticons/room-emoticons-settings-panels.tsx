@@ -14,10 +14,12 @@ import type { RoomEmoticonDiagnosticsState } from "./room-emoticons-settings-sta
 
 interface RoomEmoticonsOverviewProps {
   diagnostics: RoomEmoticonDiagnosticsState;
+  scope?: "room" | "space";
 }
 
-export function RoomEmoticonsOverview({ diagnostics }: RoomEmoticonsOverviewProps) {
+export function RoomEmoticonsOverview({ diagnostics, scope = "room" }: RoomEmoticonsOverviewProps) {
   const { t } = useTranslation();
+  const isSpace = scope === "space";
 
   const totalHealthCount = diagnostics.hasPacks
     ? ROOM_EMOTICON_HEALTH_ORDER.reduce((sum, health) => sum + (diagnostics.healthSummary[health] ?? 0), 0)
@@ -32,24 +34,29 @@ export function RoomEmoticonsOverview({ diagnostics }: RoomEmoticonsOverviewProp
 
   return (
     <div className="space-y-3">
-      <MissingSidecarWarning diagnostics={diagnostics} />
-      <OrphanedMetadataWarning diagnostics={diagnostics} />
+      <MissingSidecarWarning diagnostics={diagnostics} scope={scope} />
+      <OrphanedMetadataWarning diagnostics={diagnostics} scope={scope} />
       <RepairRequestsWarning diagnostics={diagnostics} />
       <EmoticonHealthSummary diagnostics={diagnostics} />
       {diagnostics.canRepairWithoutEdit && (
         <p className="text-xs text-muted-foreground">
-          {t("roomEmoticons.repairAuthority", {
-            defaultValue: "You have repair authority in this room — you can publish verified emoji locations without full edit access.",
-          })}
+          {isSpace
+            ? t("spaceSettings.emoticons.repairAuthority", {
+                defaultValue: "You have repair authority in this space — you can publish verified emoji locations without full edit access.",
+              })
+            : t("roomEmoticons.repairAuthority", {
+                defaultValue: "You have repair authority in this room — you can publish verified emoji locations without full edit access.",
+              })}
         </p>
       )}
     </div>
   );
 }
 
-function MissingSidecarWarning({ diagnostics }: RoomEmoticonsOverviewProps) {
+function MissingSidecarWarning({ diagnostics, scope = "room" }: RoomEmoticonsOverviewProps) {
   const { t } = useTranslation();
   if (diagnostics.missingSidecarCount === 0) return null;
+  const isSpace = scope === "space";
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-warning/25 bg-warning/8 px-4 py-3 text-sm">
@@ -58,16 +65,26 @@ function MissingSidecarWarning({ diagnostics }: RoomEmoticonsOverviewProps) {
       </div>
       <div className="min-w-0 flex-1">
         <p className="font-medium text-foreground">
-          {t("roomEmoticons.warnings.missingMetadata.title", {
-            count: diagnostics.missingSidecarCount,
-            defaultValue_one: "{{count}} room emoji needs repair information.",
-            defaultValue: "{{count}} room emoji need repair information.",
-          })}
+          {isSpace
+            ? t("spaceSettings.emoticons.warnings.missingMetadata.title", {
+                count: diagnostics.missingSidecarCount,
+                defaultValue_one: "{{count}} space emoji needs repair information.",
+                defaultValue: "{{count}} space emoji need repair information.",
+              })
+            : t("roomEmoticons.warnings.missingMetadata.title", {
+                count: diagnostics.missingSidecarCount,
+                defaultValue_one: "{{count}} room emoji needs repair information.",
+                defaultValue: "{{count}} room emoji need repair information.",
+              })}
         </p>
         <p className="text-xs text-muted-foreground">
-          {t("roomEmoticons.warnings.missingMetadata.description", {
-            defaultValue: "Tungstn can create a repair record for each of these emoji using the room’s current packs.",
-          })}
+          {isSpace
+            ? t("spaceSettings.emoticons.warnings.missingMetadata.description", {
+                defaultValue: "Tungstn can create a repair record for each of these emoji using the space’s current packs.",
+              })
+            : t("roomEmoticons.warnings.missingMetadata.description", {
+                defaultValue: "Tungstn can create a repair record for each of these emoji using the room’s current packs.",
+              })}
         </p>
       </div>
       <Button
@@ -87,9 +104,10 @@ function MissingSidecarWarning({ diagnostics }: RoomEmoticonsOverviewProps) {
   );
 }
 
-function OrphanedMetadataWarning({ diagnostics }: RoomEmoticonsOverviewProps) {
+function OrphanedMetadataWarning({ diagnostics, scope = "room" }: RoomEmoticonsOverviewProps) {
   const { t } = useTranslation();
   if (diagnostics.orphanedMeta.length === 0) return null;
+  const isSpace = scope === "space";
 
   return (
     <div className="space-y-3 rounded-xl border border-warning/25 bg-warning/8 px-4 py-3 text-sm">
@@ -99,11 +117,17 @@ function OrphanedMetadataWarning({ diagnostics }: RoomEmoticonsOverviewProps) {
         </div>
         <div className="min-w-0">
           <p className="font-medium text-foreground">
-            {t("roomEmoticons.warnings.orphanedMetadata.title", {
-              count: diagnostics.orphanedMeta.length,
-              defaultValue_one: "{{count}} repair record no longer matches an emoji in this room.",
-              defaultValue: "{{count}} repair records no longer match an emoji in this room.",
-            })}
+            {isSpace
+              ? t("spaceSettings.emoticons.warnings.orphanedMetadata.title", {
+                  count: diagnostics.orphanedMeta.length,
+                  defaultValue_one: "{{count}} repair record no longer matches an emoji in this space.",
+                  defaultValue: "{{count}} repair records no longer match an emoji in this space.",
+                })
+              : t("roomEmoticons.warnings.orphanedMetadata.title", {
+                  count: diagnostics.orphanedMeta.length,
+                  defaultValue_one: "{{count}} repair record no longer matches an emoji in this room.",
+                  defaultValue: "{{count}} repair records no longer match an emoji in this room.",
+                })}
           </p>
           <p className="text-xs text-muted-foreground">
             {t("roomEmoticons.warnings.orphanedMetadata.description", {

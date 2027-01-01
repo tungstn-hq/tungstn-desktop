@@ -3330,6 +3330,10 @@
         "description": "Bekijk en organiseer de kamers in deze space.",
         "title": "Kamers en subspaces"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "Wijzig de spacenaam, het onderwerp, de avatar en de banner.",
         "title": "Spaceprofiel"
@@ -3371,6 +3375,29 @@
       "subspaces": "Subspaces",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_one": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_one": "",
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3423,6 +3450,7 @@
       "accessRequests": "Toegangsaanvragen",
       "advanced": "Geavanceerd",
       "contents": "Inhoud",
+      "emoticons": "",
       "general": "Algemeen",
       "members": "Leden",
       "roles": "Rollen",

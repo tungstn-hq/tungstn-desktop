@@ -4,16 +4,16 @@ import { Button } from "@/components/ui/button";
 import * as roomBridge from "@/core/bridge/rooms";
 import type {
   EmoticonPack,
-  RoomSummary,
   TungstnEmojiRepairRequest,
 } from "@/core/types";
+import type { EmoticonTargetRoom } from "./room-emoticons-settings-state";
 import { cn } from "@/lib/utils";
 import { EmoticonPackCard } from "@/shared/emoticon-pack-card";
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { RoomEmoticonCard } from "./room-emoticon-card";
 
 interface PackCardProps {
-  room: RoomSummary;
+  room: EmoticonTargetRoom;
   pack: EmoticonPack;
   editable: boolean;
   canRepair: boolean;

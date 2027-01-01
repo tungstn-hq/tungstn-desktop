@@ -3397,6 +3397,10 @@
         "description": "Consultez et organisez les salons référencés par cet espace.",
         "title": "Salons et sous-espaces"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "Modifiez le nom, le sujet, l’avatar et la bannière de l’espace.",
         "title": "Profil de l’espace"
@@ -3438,6 +3442,31 @@
       "subspaces": "Sous-espaces",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_one": "",
+          "title_many": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_one": "",
+          "title_many": "",
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3490,6 +3519,7 @@
       "accessRequests": "Demandes d’accès",
       "advanced": "Avancé",
       "contents": "Contenu",
+      "emoticons": "",
       "general": "Général",
       "members": "Membres",
       "roles": "Rôles",

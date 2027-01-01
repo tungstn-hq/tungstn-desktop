@@ -372,6 +372,179 @@ impl ClientRuntime {
         Ok(parents)
     }
 
+    /// Resolve joined non-vault ancestor Matrix Spaces containing `room_id`,
+    /// ordered closest-ancestor-first with cycles ignored, `room_id` excluded,
+    /// and capped at `MAX_ANCESTOR_SPACES`.
+    ///
+    /// Uses an O(N + E) reverse-adjacency BFS over active `m.space.child` edges.
+    /// For direct rooms (DMs), a space is only accepted if the room itself
+    /// declares a reciprocal non-empty-`via` `m.space.parent` event so a
+    /// malicious joined space cannot unilaterally spoof DM emoji packs.
+    /// For regular rooms, ancestors endorsed by `m.space.parent` are preferred
+    /// ahead of unilateral `m.space.child` links at the same BFS depth.
+    pub(crate) async fn joined_ancestor_spaces_closest_first(
+        &self,
+        room_id: &str,
+    ) -> Result<Vec<Room>> {
+        const MAX_ANCESTOR_SPACES: usize = 16;
+
+        if self.retired.is_cancelled() {
+            return Ok(Vec::new());
+        }
+
+        let Ok(target_room_id) = OwnedRoomId::try_from(room_id) else {
+            return Ok(Vec::new());
+        };
+
+        let target_room = self.session.known_room(&target_room_id);
+        let is_direct = match &target_room {
+            Some(room) => room.is_direct().await.unwrap_or(false),
+            None => false,
+        };
+        let mut reciprocal_parents = HashSet::<OwnedRoomId>::new();
+        if let Some(room) = &target_room
+            && let Ok(events) = room
+                .get_state_events_static::<matrix_sdk::ruma::events::space::parent::SpaceParentEventContent>()
+                .await
+        {
+            for raw in events {
+                if let Ok(matrix_sdk::deserialized_responses::SyncOrStrippedState::Sync(
+                    matrix_sdk::ruma::events::SyncStateEvent::Original(event),
+                )) = raw.deserialize()
+                    && !event.content.via.is_empty()
+                {
+                    reciprocal_parents.insert(event.state_key);
+                }
+            }
+        }
+        if is_direct && reciprocal_parents.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let filter_parents = self.joined_parent_spaces_for_room(room_id).await?;
+        let filter_order: HashMap<OwnedRoomId, usize> = filter_parents
+            .iter()
+            .enumerate()
+            .map(|(idx, room)| (room.room_id().to_owned(), idx))
+            .collect();
+
+        // Collect all joined non-vault spaces except the target room so cycles
+        // and multi-level hierarchies resolve accurately without traversing vaults.
+        let mut candidate_spaces: HashMap<OwnedRoomId, Room> = HashMap::new();
+        for space in self.session.client.joined_space_rooms() {
+            if space.state() != RoomState::Joined
+                || !space.is_space()
+                || self.session.is_hidden_vault_room(space.room_id())
+                || space.room_id() == target_room_id
+            {
+                continue;
+            }
+            candidate_spaces.insert(space.room_id().to_owned(), space);
+        }
+
+        // Build reverse adjacency map: child_room_id -> [parent_space_id, ...] in O(N + E).
+        let mut parents_by_child = HashMap::<OwnedRoomId, Vec<OwnedRoomId>>::new();
+        for (space_id, space) in &candidate_spaces {
+            if let Ok(events) = space
+                .get_state_events_static::<matrix_sdk::ruma::events::space::child::SpaceChildEventContent>()
+                .await
+            {
+                for raw in events {
+                    if let Ok(matrix_sdk::deserialized_responses::SyncOrStrippedState::Sync(
+                        matrix_sdk::ruma::events::SyncStateEvent::Original(event),
+                    )) = raw.deserialize()
+                        && !event.content.via.is_empty()
+                    {
+                        parents_by_child
+                            .entry(event.state_key)
+                            .or_default()
+                            .push(space_id.clone());
+                    }
+                }
+            }
+        }
+
+        let sort_parent_ids = |ids: &mut Vec<OwnedRoomId>| {
+            ids.sort_by(|a, b| {
+                let a_unendorsed = !reciprocal_parents.contains(a);
+                let b_unendorsed = !reciprocal_parents.contains(b);
+                a_unendorsed
+                    .cmp(&b_unendorsed)
+                    .then_with(|| {
+                        filter_order
+                            .get(a)
+                            .copied()
+                            .unwrap_or(usize::MAX)
+                            .cmp(&filter_order.get(b).copied().unwrap_or(usize::MAX))
+                    })
+                    .then_with(|| a.as_str().cmp(b.as_str()))
+            });
+            ids.dedup();
+        };
+
+        let mut visited = HashSet::new();
+        visited.insert(target_room_id.clone());
+
+        let mut frontier = vec![target_room_id];
+        let mut result = Vec::new();
+        let mut depth = 0usize;
+
+        while !frontier.is_empty() && result.len() < MAX_ANCESTOR_SPACES {
+            let mut next_layer = Vec::new();
+            for child_id in &frontier {
+                if let Some(parent_ids) = parents_by_child.get(child_id) {
+                    for parent_id in parent_ids {
+                        // Direct rooms require reciprocal `m.space.parent` at depth 0;
+                        // unilateral `m.space.child` links cannot inject into a DM.
+                        if is_direct && depth == 0 && !reciprocal_parents.contains(parent_id) {
+                            continue;
+                        }
+                        if !visited.contains(parent_id) {
+                            next_layer.push(parent_id.clone());
+                        }
+                    }
+                }
+            }
+            sort_parent_ids(&mut next_layer);
+
+            let mut next_frontier = Vec::new();
+            for parent_id in next_layer {
+                if result.len() >= MAX_ANCESTOR_SPACES {
+                    break;
+                }
+                if visited.insert(parent_id.clone())
+                    && let Some(space) = candidate_spaces.get(&parent_id)
+                {
+                    result.push(space.clone());
+                    // Direct rooms only inherit from spaces they directly endorse at depth 0;
+                    // do not follow unilateral `m.space.child` chains at depth >= 1.
+                    if !is_direct {
+                        next_frontier.push(parent_id);
+                    }
+                }
+            }
+            frontier = next_frontier;
+            depth += 1;
+        }
+
+        // Preserve any ancestor known via SpaceService (e.g. stripped/m.space.parent)
+        // that had no active direct `m.space.child` chain in local state.
+        // For direct rooms, only accept ancestors explicitly endorsed by `m.space.parent`.
+        for space in filter_parents {
+            if result.len() >= MAX_ANCESTOR_SPACES {
+                break;
+            }
+            if is_direct && !reciprocal_parents.contains(space.room_id()) {
+                continue;
+            }
+            if visited.insert(space.room_id().to_owned()) {
+                result.push(space);
+            }
+        }
+
+        Ok(result)
+    }
+
     pub(super) async fn space_rail_snapshot(&self) -> Result<SpaceRailSnapshot> {
         let ready = self.ready_space_service().await?;
         if self.retired.is_cancelled() {

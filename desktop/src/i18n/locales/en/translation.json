@@ -3331,6 +3331,10 @@
         "description": "Review and organize the rooms advertised by this space.",
         "title": "Rooms and subspaces"
       },
+      "emoticons": {
+        "description": "Manage Space-wide emoji and sticker packs inherited by child rooms.",
+        "title": "Space emoticons"
+      },
       "general": {
         "description": "Change the space name, topic, avatar, and banner.",
         "title": "Space profile"
@@ -3372,6 +3376,29 @@
       "subspaces": "Subspaces",
       "updateLink": "Update link",
       "updatingLink": "Updating…"
+    },
+    "emoticons": {
+      "description": "Emoji and sticker packs stored in this Space are automatically inherited by all rooms inside it.",
+      "empty": {
+        "editable": "No space emoji packs yet.",
+        "readonly": "This space does not expose any custom emoji packs."
+      },
+      "packsHeading": "Space packs",
+      "repairAuthority": "You have repair authority in this space — you can publish verified emoji locations without full edit access.",
+      "status": {
+        "loading": "Loading space emoticons..."
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "Tungstn can create a repair record for each of these emoji using the space’s current packs.",
+          "title_one": "{{count}} space emoji needs repair information.",
+          "title_other": "{{count}} space emoji need repair information."
+        },
+        "orphanedMetadata": {
+          "title_one": "{{count}} repair record no longer matches an emoji in this space.",
+          "title_other": "{{count}} repair records no longer match an emoji in this space."
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3424,6 +3451,7 @@
       "accessRequests": "Access Requests",
       "advanced": "Advanced",
       "contents": "Contents",
+      "emoticons": "Emoticons",
       "general": "General",
       "members": "Members",
       "roles": "Roles",

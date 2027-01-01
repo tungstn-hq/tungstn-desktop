@@ -1,7 +1,10 @@
-use tungstn_core::emoticons::RoomEmoticonState;
+use std::collections::HashSet;
+
+use tungstn_core::emoticons::{EmoticonPack, RoomEmoticonState};
+use tungstn_ipc_types::GlobalEmoticonPack;
 use url::Url;
 
-use super::super::with_visible_non_space_room_handle;
+use super::super::with_visible_joined_room_and_client;
 use crate::commands::error_projection::map_command_error;
 use crate::error::Result;
 use crate::state::AppState;
@@ -15,7 +18,7 @@ pub(in crate::commands::rooms) async fn get_room_emoticon_state(
     let emoji_healing = state.app.emoji_healing().clone();
     let lookup_client_id = client_id.clone();
     let lookup_room_id = room_id.clone();
-    with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
+    with_visible_joined_room_and_client(state, &client_id, &room_id, |client, handle| async move {
         let mut emoticon_state = handle.emoticons().state().await.map_err(|e| {
             map_command_error(
                 e,
@@ -23,8 +26,8 @@ pub(in crate::commands::rooms) async fn get_room_emoticon_state(
                 "Failed to load room emoticons",
             )
         })?;
-        attach_local_emoji_cache(
-            &mut emoticon_state,
+        attach_local_emoji_cache_to_packs(
+            &mut emoticon_state.packs,
             &clients
                 .room_emoji_cache(&lookup_client_id, &lookup_room_id)
                 .map_err(crate::error::project_core_error)?,
@@ -32,19 +35,90 @@ pub(in crate::commands::rooms) async fn get_room_emoticon_state(
             &lookup_client_id,
             &lookup_room_id,
         );
+
+        let ancestor_spaces = match client
+            .joined_ancestor_spaces_for_room(&lookup_room_id)
+            .await
+        {
+            Ok(spaces) => spaces,
+            Err(error) => {
+                tracing::debug!(
+                    client_id = %lookup_client_id,
+                    room_id = %lookup_room_id,
+                    %error,
+                    "Failed to resolve ancestor spaces for room emoticon state"
+                );
+                Vec::new()
+            }
+        };
+
+        let mut seen_pack_keys = HashSet::<(String, String)>::new();
+        let mut parent_space_packs = Vec::new();
+        for space in ancestor_spaces {
+            let space_id = space.room_id();
+            if space_id == lookup_room_id {
+                continue;
+            }
+            let space_name = space.name();
+            let mut space_packs = match space.emoticons().local_packs().await {
+                Ok(packs) => packs,
+                Err(error) => {
+                    tracing::debug!(
+                        client_id = %lookup_client_id,
+                        space_id = %space_id,
+                        %error,
+                        "Failed to read ancestor space local emoticon packs"
+                    );
+                    continue;
+                }
+            };
+            if space_packs.is_empty() {
+                continue;
+            }
+            match clients.room_emoji_cache(&lookup_client_id, &space_id) {
+                Ok(space_cache) => attach_local_emoji_cache_to_packs(
+                    &mut space_packs,
+                    &space_cache,
+                    &emoji_healing,
+                    &lookup_client_id,
+                    &space_id,
+                ),
+                Err(error) => {
+                    tracing::debug!(
+                        client_id = %lookup_client_id,
+                        space_id = %space_id,
+                        %error,
+                        "Failed to open ancestor space emoji cache"
+                    );
+                }
+            }
+            for pack in space_packs {
+                let pack_state_key = pack.state_key.clone();
+                if seen_pack_keys.insert((space_id.clone(), pack_state_key.clone())) {
+                    parent_space_packs.push(GlobalEmoticonPack {
+                        room_id: space_id.clone(),
+                        room_name: space_name.clone(),
+                        pack_state_key,
+                        pack,
+                    });
+                }
+            }
+        }
+        emoticon_state.parent_space_packs = parent_space_packs;
+
         Ok(emoticon_state)
     })
     .await
 }
 
-fn attach_local_emoji_cache(
-    emoticon_state: &mut RoomEmoticonState,
+fn attach_local_emoji_cache_to_packs(
+    packs: &mut [EmoticonPack],
     emoji_cache: &tungstn_core::emoji_cache::RoomEmojiCache,
     emoji_healing: &tungstn_core::emoji_healing::EmojiHealingStore,
     client_id: &str,
     room_id: &str,
 ) {
-    for pack in &mut emoticon_state.packs {
+    for pack in packs {
         for emoticon in &mut pack.emoticons {
             if let Some(emoji_id) = emoticon.emoji_id.as_deref()
                 && let Some(record) = emoji_healing.get(client_id, room_id, emoji_id)

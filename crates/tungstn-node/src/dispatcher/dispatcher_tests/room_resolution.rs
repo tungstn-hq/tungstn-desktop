@@ -24,6 +24,7 @@ use crate::{
 mod attachment_results;
 mod event_navigation;
 mod pins;
+mod space_emoticons;
 mod thread_reader;
 mod timeline_open_measurement;
 

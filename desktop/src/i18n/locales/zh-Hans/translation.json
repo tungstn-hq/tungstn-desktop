@@ -3263,6 +3263,10 @@
         "description": "查看并整理此空间中展示的房间。",
         "title": "房间与子空间"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "更改空间名称、主题、头像和横幅。",
         "title": "空间资料"
@@ -3304,6 +3308,27 @@
       "subspaces": "子空间",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3356,6 +3381,7 @@
       "accessRequests": "加入申请",
       "advanced": "高级",
       "contents": "内容",
+      "emoticons": "",
       "general": "常规",
       "members": "成员",
       "roles": "角色",

@@ -72,9 +72,12 @@ import {
   useVoiceStore,
 } from "@/features/voice";
 import { useJoinOperationStore } from "@/features/navigation";
+import { useEmoticonPacksRevision } from "@/shared/emoticons";
 
-function HookHost() {
+function HookHost({ onRevision }: { onRevision?: (rev: number) => void }) {
   useCoreEvents();
+  const revision = useEmoticonPacksRevision();
+  onRevision?.(revision);
   return null;
 }
 
@@ -298,5 +301,57 @@ describe("useCoreEvents product sync reactions", () => {
       updates,
     );
     expect(mocks.applyDiffs).not.toHaveBeenCalled();
+  });
+
+  it("debounces EmoticonsChanged bursts into a single revision bump for the active client only", async () => {
+    const revisions: number[] = [];
+    const recordRevision = (rev: number) => {
+      revisions.push(rev);
+    };
+    await act(async () => {
+      root.render(createElement(HookHost, { onRevision: recordRevision }));
+    });
+    const initialRevision = revisions.at(-1) ?? 0;
+
+    // Non-active client event should be ignored.
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "EmoticonsChanged",
+        payload: { client_id: "other-client", room_id: "!room:example.org" },
+      });
+      vi.advanceTimersByTime(300);
+    });
+    expect(revisions.at(-1)).toBe(initialRevision);
+
+    // Burst of 3 events for active client collapses into 1 bump at 250ms.
+    await act(async () => {
+      coreEventHandler?.({ domain: "EmoticonsChanged", payload: { client_id: "client-1", room_id: "!room:example.org" } });
+      vi.advanceTimersByTime(100);
+      coreEventHandler?.({ domain: "EmoticonsChanged", payload: { client_id: "client-1", room_id: "!space:example.org" } });
+      vi.advanceTimersByTime(100);
+      coreEventHandler?.({ domain: "EmoticonsChanged", payload: { client_id: "client-1", room_id: null } });
+      vi.advanceTimersByTime(249);
+    });
+    expect(revisions.at(-1)).toBe(initialRevision);
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(revisions.at(-1)).toBe(initialRevision + 1);
+
+    // Pending refresh is cancelled on unmount.
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "EmoticonsChanged",
+        payload: { client_id: "client-1", room_id: "!room:example.org" },
+      });
+      root.unmount();
+    });
+    const revisionBeforeAdvance = revisions.at(-1);
+    vi.advanceTimersByTime(300);
+    expect(revisions.at(-1)).toBe(revisionBeforeAdvance);
+
+    // Re-create root so afterEach unmount stays clean.
+    root = createRoot(container);
   });
 });

@@ -5,9 +5,9 @@ import * as roomBridge from "@/core/bridge/rooms";
 import type {
   Emoticon,
   EmoticonPack,
-  RoomSummary,
   TungstnEmojiRepairRequest,
 } from "@/core/types";
+import type { EmoticonTargetRoom } from "./room-emoticons-settings-state";
 import { EmoticonItemCard } from "@/shared/emoticon-item-card";
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import {
@@ -34,7 +34,7 @@ interface RoomEmoticonRepairState {
 }
 
 interface RoomEmoticonCardProps {
-  room: RoomSummary;
+  room: EmoticonTargetRoom;
   pack: EmoticonPack;
   existingShortcodes: ReadonlySet<string>;
   emoticon: Emoticon;

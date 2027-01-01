@@ -3330,6 +3330,10 @@
         "description": "Prüfe und organisiere die in diesem Space aufgeführten Räume.",
         "title": "Räume und Unter-Spaces"
       },
+      "emoticons": {
+        "description": "",
+        "title": ""
+      },
       "general": {
         "description": "Ändere Space-Namen, Thema, Avatar und Banner.",
         "title": "Space-Profil"
@@ -3371,6 +3375,29 @@
       "subspaces": "Unter-Spaces",
       "updateLink": "",
       "updatingLink": ""
+    },
+    "emoticons": {
+      "description": "",
+      "empty": {
+        "editable": "",
+        "readonly": ""
+      },
+      "packsHeading": "",
+      "repairAuthority": "",
+      "status": {
+        "loading": ""
+      },
+      "warnings": {
+        "missingMetadata": {
+          "description": "",
+          "title_one": "",
+          "title_other": ""
+        },
+        "orphanedMetadata": {
+          "title_one": "",
+          "title_other": ""
+        }
+      }
     },
     "general": {
       "avatar": {
@@ -3423,6 +3450,7 @@
       "accessRequests": "Zugriffsanfragen",
       "advanced": "Erweitert",
       "contents": "Inhalte",
+      "emoticons": "",
       "general": "Allgemein",
       "members": "Mitglieder",
       "roles": "Rollen",

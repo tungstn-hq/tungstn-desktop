@@ -134,6 +134,11 @@ pub struct RoomEmoticonState {
     /// longer exists in the corresponding pack — typically the result of a
     /// foreign client removing or renaming an entry.
     pub orphaned_meta: Vec<TungstnEmojiMeta>,
+    /// Emoticon packs declared directly on joined ancestor Matrix Spaces
+    /// containing this room, ordered closest-ancestor-first and deduplicated
+    /// by `(room_id, pack_state_key)`.
+    #[serde(default)]
+    pub parent_space_packs: Vec<GlobalEmoticonPack>,
 }
 
 #[derive(
@@ -147,7 +152,7 @@ pub struct EmojiRepairRunResult {
 }
 
 /// A globally-favorited emoji pack referenced from account data.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GlobalEmoticonPack {
     pub room_id: String,
     pub room_name: Option<String>,

@@ -1374,3 +1374,185 @@ async fn room_notification_modes_changed_coalesces_rapid_push_rule_updates() -> 
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn emoticon_sync_handlers_emit_for_visible_rooms_spaces_and_account_data_only()
+-> crate::Result<()> {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (service, events) = test_service(client.clone()).await?;
+    let mut receiver = events.subscribe();
+    service.register_event_handlers();
+
+    let joined_room = room_id!("!emote-room:example.org");
+    let joined_space = room_id!("!emote-space:example.org");
+    let vault_room = room_id!("!emote-vault:example.org");
+    let invited_room = room_id!("!emote-invited:example.org");
+    let user_id = client.user_id().expect("mock user").to_owned();
+    let factory = EventFactory::new().sender(&user_id);
+
+    server.sync_joined_room(&client, joined_room).await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(joined_space).add_state_event(
+                factory
+                    .create(&user_id, matrix_sdk::ruma::RoomVersionId::V11)
+                    .with_space_type(),
+            ),
+        )
+        .await;
+    server.sync_joined_room(&client, vault_room).await;
+    server
+        .sync_room(
+            &client,
+            matrix_sdk_test::InvitedRoomBuilder::new(invited_room),
+        )
+        .await;
+    assert!(service.session.add_hidden_vault_room(vault_room.to_owned()));
+
+    let state_event = |event_type: &str, state_key: &str, event_id: &str| {
+        serde_json::from_value::<
+            matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncStateEvent>,
+        >(json!({
+            "type": event_type,
+            "state_key": state_key,
+            "sender": user_id,
+            "event_id": event_id,
+            "origin_server_ts": 100,
+            "content": { "pack": { "display_name": "Pack" }, "images": {} }
+        }))
+        .expect("valid raw state event")
+    };
+
+    // Vault room and invited room must NOT emit EmoticonsChanged.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(vault_room).add_state_event(state_event(
+                crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                "vault-pack",
+                "$vault-emote",
+            )),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            matrix_sdk_test::InvitedRoomBuilder::new(invited_room).add_state_event(
+                serde_json::from_value::<
+                    matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnyStrippedStateEvent>,
+                >(json!({
+                    "type": crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                    "state_key": "invited-pack",
+                    "sender": user_id,
+                    "content": {}
+                }))
+                .expect("valid stripped state event"),
+            ),
+        )
+        .await;
+
+    // Joined regular room and joined space emit EmoticonsChanged for all 6 event types.
+    let state_types = [
+        crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+        crate::room::LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+        crate::room::LEGACY_ROOM_EMOTES_EVENT_TYPE,
+        crate::room::TUNGSTN_EMOJI_META_EVENT_TYPE,
+        crate::room::TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
+        crate::room::TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
+    ];
+    for (idx, event_type) in state_types.iter().enumerate() {
+        let ev_id = format!("$emote-room-{idx}");
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(joined_room).add_state_event(state_event(
+                    event_type,
+                    &format!("pack-{idx}"),
+                    &ev_id,
+                )),
+            )
+            .await;
+    }
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(joined_space).add_state_event(state_event(
+                crate::room::ROOM_IMAGE_PACK_EVENT_TYPE,
+                "space-pack",
+                "$emote-space-0",
+            )),
+        )
+        .await;
+
+    // Global account-data events emit EmoticonsChanged with room_id: None.
+    for event_type in [
+        "m.image_pack.rooms",
+        "im.ponies.emote_rooms",
+        "im.ponies.user_emotes",
+    ] {
+        let global_event = serde_json::from_value::<
+            matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnyGlobalAccountDataEvent>,
+        >(json!({
+            "type": event_type,
+            "content": {}
+        }))
+        .expect("valid global account data event");
+        server
+            .mock_sync()
+            .ok_and_run(&client, move |builder| {
+                builder.add_global_account_data(global_event);
+            })
+            .await;
+    }
+
+    let mut observed = Vec::new();
+    let expected_count = state_types.len() + 1 + 3;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while observed.len() < expected_count {
+            if let AppEvent::EmoticonsChanged { client_id, room_id } =
+                receiver.recv().await.expect("event bus open")
+            {
+                assert_eq!(client_id, TEST_CLIENT_ID);
+                observed.push(room_id);
+            }
+        }
+    })
+    .await
+    .expect("all expected EmoticonsChanged events should arrive");
+
+    assert!(
+        observed
+            .iter()
+            .all(|room_id| room_id.as_deref() != Some(vault_room.as_str())),
+        "hidden vault room must never emit EmoticonsChanged"
+    );
+    assert!(
+        observed
+            .iter()
+            .all(|room_id| room_id.as_deref() != Some(invited_room.as_str())),
+        "invited room must never emit EmoticonsChanged"
+    );
+    assert_eq!(
+        observed
+            .iter()
+            .filter(|room_id| room_id.as_deref() == Some(joined_room.as_str()))
+            .count(),
+        state_types.len()
+    );
+    assert_eq!(
+        observed
+            .iter()
+            .filter(|room_id| room_id.as_deref() == Some(joined_space.as_str()))
+            .count(),
+        1
+    );
+    assert_eq!(
+        observed.iter().filter(|room_id| room_id.is_none()).count(),
+        3
+    );
+
+    service.stop_event_handlers().await;
+    Ok(())
+}

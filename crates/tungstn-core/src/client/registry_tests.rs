@@ -377,3 +377,56 @@ async fn hidden_vault_watch_delivers_pre_await_changes_and_pending_pin_survives_
 
     Ok(())
 }
+
+#[tokio::test]
+async fn visible_joined_room_accepts_joined_rooms_and_spaces_but_blocks_vault_and_non_joined()
+-> Result<()> {
+    let context = TestContext::new()?;
+    context.register_client(PRIMARY_CLIENT_ID, client_with_room_state_fixture().await);
+
+    let primary = context
+        .manager
+        .get_client(PRIMARY_CLIENT_ID)
+        .expect("primary client should be registered");
+    let auth = context
+        .manager
+        .resolve_authenticated_client(Some(PRIMARY_CLIENT_ID))?;
+
+    for room_id in [
+        room_id!("!joined:example.org"),
+        room_id!("!joined-space:example.org"),
+    ] {
+        assert!(primary.visible_joined_room(room_id).is_some(), "{room_id}");
+        assert!(
+            auth.visible_joined_room(room_id.as_str()).is_some(),
+            "{room_id}"
+        );
+    }
+
+    for room_id in [
+        room_id!("!invited:example.org"),
+        room_id!("!left:example.org"),
+        room_id!("!knocked:example.org"),
+        room_id!("!left-space:example.org"),
+        room_id!("!unknown:example.org"),
+    ] {
+        assert!(primary.visible_joined_room(room_id).is_none(), "{room_id}");
+        assert!(
+            auth.visible_joined_room(room_id.as_str()).is_none(),
+            "{room_id}"
+        );
+    }
+    assert!(auth.visible_joined_room("not-a-room-id").is_none());
+
+    // Hidden vault rooms (both regular rooms and spaces) must be rejected.
+    let vault_room = room_id!("!joined:example.org");
+    let vault_space = room_id!("!joined-space:example.org");
+    assert!(primary.add_hidden_vault_room(vault_room.to_owned()));
+    assert!(primary.add_hidden_vault_room(vault_space.to_owned()));
+    assert!(primary.visible_joined_room(vault_room).is_none());
+    assert!(primary.visible_joined_room(vault_space).is_none());
+    assert!(auth.visible_joined_room(vault_room.as_str()).is_none());
+    assert!(auth.visible_joined_room(vault_space.as_str()).is_none());
+
+    Ok(())
+}

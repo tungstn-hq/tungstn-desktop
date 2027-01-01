@@ -120,11 +120,22 @@ function buildCustomEmojiIndex(
   for (const entry of entries) {
     const src = scopedEmoticonUrl(clientId, selectPreferredEmoticonUrl(entry.emoticon));
     if (!src) continue;
-    const packKey = `${entry.source}:${entry.pack.id || entry.pack.state_key || entry.pack.name}`;
+    const packKey = [
+      entry.source,
+      entry.sourceRoomId ?? "",
+      entry.pack.id,
+      entry.pack.state_key,
+      entry.pack.name,
+    ].join("\u0000");
+    const safeId = packKey.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
     let category = categoriesByKey.get(packKey);
     if (!category) {
-      const safeId = packKey.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
-      const fallbackName = entry.source === "room" ? "Room" : "Account";
+      let fallbackName = "Account";
+      if (entry.source === "room") {
+        fallbackName = "Room";
+      } else if (entry.source === "space") {
+        fallbackName = "Space";
+      }
       category = {
         id: `pack-${safeId}-${categoriesByKey.size}`,
         name: entry.pack.name.trim() || fallbackName,
@@ -133,20 +144,28 @@ function buildCustomEmojiIndex(
       categoriesByKey.set(packKey, category);
     }
 
-    const customId = `${ROOM_EMOJI_PREFIX}${entry.emoticon.shortcode}`;
+    const primaryCustomId = `${ROOM_EMOJI_PREFIX}${entry.emoticon.shortcode}`;
+    let customId = primaryCustomId;
+    if (byCustomId.has(customId)) {
+      const baseCustomId = `${ROOM_EMOJI_PREFIX}pack-${safeId}-${category.emojis.length}-${entry.emoticon.shortcode}`;
+      customId = baseCustomId;
+      let suffix = 1;
+      while (byCustomId.has(customId)) {
+        customId = `${baseCustomId}-${suffix}`;
+        suffix += 1;
+      }
+    }
     category.emojis.push({
       id: customId,
       name: entry.emoticon.display_name?.trim() || entry.emoticon.shortcode,
       keywords: [entry.emoticon.shortcode, entry.pack.name, entry.emoticon.body ?? ""].filter(Boolean),
       skins: [{ src }],
     });
-    if (!byCustomId.has(customId)) {
-      byCustomId.set(customId, {
-        entry,
-        previewUrl: src,
-        mxcUrl: selectPortableEmoticonMxcUrl(entry.emoticon),
-      });
-    }
+    byCustomId.set(customId, {
+      entry,
+      previewUrl: src,
+      mxcUrl: selectPortableEmoticonMxcUrl(entry.emoticon),
+    });
   }
 
   return {
@@ -166,8 +185,8 @@ function resolveSelection(
     };
   }
   if (selection.id?.startsWith(ROOM_EMOJI_PREFIX)) {
-    const shortcode = selection.id.slice(ROOM_EMOJI_PREFIX.length);
     const indexed = byCustomId.get(selection.id) ?? null;
+    const shortcode = indexed?.entry.emoticon.shortcode ?? selection.id.slice(ROOM_EMOJI_PREFIX.length);
     return {
       kind: "custom",
       value: `:${shortcode}:`,

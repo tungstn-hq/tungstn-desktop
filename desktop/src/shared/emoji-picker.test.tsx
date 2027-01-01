@@ -15,6 +15,7 @@ import {
   buildEffectiveEmoticonEntries,
   filterEffectiveEmojiEntries,
   selectPortableEmoticonMxcUrl,
+  type EffectiveEmoticonEntry,
 } from "./emoticons";
 
 interface MockEmojiMartProps {
@@ -302,5 +303,109 @@ describe("EmojiPicker and FloatingEmojiPickerPopover", () => {
     });
 
     expect(lastPickerProps.current?.theme).toBe("light");
+  });
+
+  it("disambiguates duplicate shortcodes across packs and resolves each to its own entry", async () => {
+    const roomEmote = makeEmoticon({
+      shortcode: "blobcat",
+      url: "mxc://room/blobcat",
+      display_name: "Room Blobcat",
+    });
+    const spaceEmote = makeEmoticon({
+      shortcode: "blobcat",
+      url: "mxc://space/blobcat",
+      display_name: "Space Blobcat",
+    });
+    const accountEmote = makeEmoticon({
+      shortcode: "blobcat",
+      url: "mxc://account/blobcat",
+      display_name: "Account Blobcat",
+    });
+    const roomPack = makePack("Room Pack", [roomEmote]);
+    const spacePack = { ...makePack("space-empty-name", [spaceEmote]), name: "" };
+    const accountPack = makePack("Account Pack", [accountEmote]);
+
+    const entries: EffectiveEmoticonEntry[] = [
+      { pack: roomPack, emoticon: roomEmote, usage: EmoticonUsage.Emoji, source: "room" },
+      { pack: spacePack, emoticon: spaceEmote, usage: EmoticonUsage.Emoji, source: "space" },
+      { pack: accountPack, emoticon: accountEmote, usage: EmoticonUsage.Emoji, source: "account" },
+    ];
+    const onSelect = vi.fn<(value: string, selection: EmojiPickerSelection) => void>();
+
+    await act(async () => {
+      root.render(<EmojiPicker clientId="work" entries={entries} onSelect={onSelect} />);
+    });
+
+    const categories = lastPickerProps.current?.custom ?? [];
+    expect(categories.map((cat) => cat.name)).toEqual(["Room Pack", "Space", "Account Pack"]);
+
+    const ids = categories.flatMap((cat) => cat.emojis.map((emoji) => emoji.id));
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    // Winning occurrence keeps legacy room-<shortcode> ID.
+    expect(ids[0]).toBe("room-blobcat");
+
+    await act(async () => {
+      lastPickerProps.current?.onEmojiSelect?.({ id: ids[0] });
+    });
+    expect(onSelect).toHaveBeenLastCalledWith(
+      ":blobcat:",
+      expect.objectContaining({
+        kind: "custom",
+        value: ":blobcat:",
+        shortcode: "blobcat",
+        mxcUrl: "mxc://room/blobcat",
+      }),
+    );
+
+    await act(async () => {
+      lastPickerProps.current?.onEmojiSelect?.({ id: ids[1] });
+    });
+    expect(onSelect).toHaveBeenLastCalledWith(
+      ":blobcat:",
+      expect.objectContaining({
+        kind: "custom",
+        value: ":blobcat:",
+        shortcode: "blobcat",
+        mxcUrl: "mxc://space/blobcat",
+      }),
+    );
+
+    await act(async () => {
+      lastPickerProps.current?.onEmojiSelect?.({ id: ids[2] });
+    });
+    expect(onSelect).toHaveBeenLastCalledWith(
+      ":blobcat:",
+      expect.objectContaining({
+        kind: "custom",
+        value: ":blobcat:",
+        shortcode: "blobcat",
+        mxcUrl: "mxc://account/blobcat",
+      }),
+    );
+  });
+
+  it("keeps distinct ancestor spaces sharing the same state_key in separate categories", async () => {
+    const emoteA = makeEmoticon({ shortcode: "alpha", url: "mxc://space-a/alpha" });
+    const emoteB = makeEmoticon({ shortcode: "beta", url: "mxc://space-b/beta" });
+    const packA = makePack("default", [emoteA]);
+    packA.name = "Space Emojis";
+    const packB = makePack("default", [emoteB]);
+    packB.name = "Space Emojis";
+
+    const entries: EffectiveEmoticonEntry[] = [
+      { pack: packA, emoticon: emoteA, usage: EmoticonUsage.Emoji, source: "space", sourceRoomId: "!space-a:example.org" },
+      { pack: packB, emoticon: emoteB, usage: EmoticonUsage.Emoji, source: "space", sourceRoomId: "!space-b:example.org" },
+    ];
+
+    await act(async () => {
+      root.render(<EmojiPicker clientId="work" entries={entries} onSelect={vi.fn()} />);
+    });
+
+    const categories = lastPickerProps.current?.custom ?? [];
+    expect(categories).toHaveLength(2);
+    expect(new Set(categories.map((cat) => cat.id)).size).toBe(2);
+    expect(categories[0]?.emojis.map((emoji) => emoji.id)).toEqual(["room-alpha"]);
+    expect(categories[1]?.emojis.map((emoji) => emoji.id)).toEqual(["room-beta"]);
   });
 });

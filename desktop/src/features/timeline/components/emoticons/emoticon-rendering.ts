@@ -1,8 +1,8 @@
 import type { Emoticon, EmoticonPack } from "@/core/types";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import {
-  buildEffectiveEmoticonEntries,
   buildEffectiveEmoticonMap,
+  buildScopedEmoticonEntries,
   selectOriginalEmoticonUrl,
   selectPortableEmoticonMxcUrl,
 } from "./room-emoticon-utils";
@@ -41,8 +41,9 @@ function collectEmoticonMxcUrls(
 export function buildEffectiveRoomEmoticonMap(
   roomPacks: EmoticonPack[],
   accountPacks: EmoticonPack[] = [],
+  spacePacks: EmoticonPack[] = [],
 ): Map<string, string> {
-  return buildEffectiveEmoticonMap(roomPacks, accountPacks);
+  return buildEffectiveEmoticonMap(roomPacks, accountPacks, spacePacks);
 }
 
 export const buildRoomEmoticonMap = buildEffectiveRoomEmoticonMap;
@@ -61,10 +62,11 @@ export interface RenderedEmoticon {
 export function buildEffectiveRoomEmoticonRenderMap(
   roomPacks: EmoticonPack[],
   accountPacks: EmoticonPack[] = [],
+  spacePacks: EmoticonPack[] = [],
 ): Map<string, RenderedEmoticon> {
   const map = new Map<string, RenderedEmoticon>();
 
-  for (const entry of buildEffectiveEmoticonEntries(roomPacks, accountPacks)) {
+  for (const entry of buildScopedEmoticonEntries({ roomPacks, spacePacks, accountPacks })) {
     const { emoticon } = entry;
     if (!emoticon.shortcode || !emoticon.url || map.has(emoticon.shortcode)) continue;
     map.set(emoticon.shortcode, {

@@ -310,6 +310,16 @@ pub enum AppEvent {
         room_id: String,
     },
 
+    // ── Emoticons ────────────────────────────────────────
+    /// Room or account-level emoticon/image-pack state changed via sync.
+    /// `room_id` is `Some` for room/space state events and `None` for global
+    /// account-data changes (`m.image_pack.rooms`, `im.ponies.emote_rooms`,
+    /// `im.ponies.user_emotes`).
+    EmoticonsChanged {
+        client_id: String,
+        room_id: Option<String>,
+    },
+
     // ── VoIP ────────────────────────────────────────────
     /// Emitted when a room voice session ends unexpectedly (heartbeat failure, etc.).
     /// Normal leave is synchronous and does not emit this.

@@ -125,6 +125,7 @@ fn room_emoticon_state_preserves_every_nested_response_shape() {
         repair_requests: vec![repair_request()],
         missing_sidecars: vec![pack_ref()],
         orphaned_meta: vec![metadata()],
+        parent_space_packs: Vec::new(),
     };
     let pack_ref_json = json!({
         "room_id": "!room:example.org",
@@ -223,7 +224,8 @@ fn room_emoticon_state_preserves_every_nested_response_shape() {
             "emoji_repairs": [repair_json],
             "repair_requests": [request_json],
             "missing_sidecars": [pack_ref_json],
-            "orphaned_meta": [metadata_json]
+            "orphaned_meta": [metadata_json],
+            "parent_space_packs": []
         })
     );
 }

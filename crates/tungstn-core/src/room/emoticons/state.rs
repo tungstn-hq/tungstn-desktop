@@ -18,7 +18,9 @@ pub(super) use events::{
     preferred_create_pack_event_type, resolve_winning_live_pack_from_copies,
     room_image_pack_state_events,
 };
-use events::{image_packs_from_state_events, read_emoticon_state_events};
+use events::{
+    image_packs_from_state_events, read_emoticon_state_events, read_local_emoticon_state_events,
+};
 pub(super) use sidecars::can_repair_emoticons;
 pub(crate) use sidecars::parse_repair;
 use sidecars::{
@@ -111,6 +113,39 @@ fn build_emoticon_pack(
     }
 }
 
+/// Build emoticon packs purely from the local Matrix state store (no HTTP
+/// requests and no power-level queries). Used for ancestor Space inheritance.
+pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<EmoticonPack>> {
+    let state_events = read_local_emoticon_state_events(handle).await?;
+    let image_packs = image_packs_from_state_events(&state_events);
+    if image_packs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sidecars = sidecars_from_state_events(&state_events);
+
+    let room_id = handle.room_id();
+    let room_name = handle.room.name();
+    let room_avatar_url = handle.room.avatar_url().map(|url| url.to_string());
+    let meta_by_ref = metadata_by_pack_ref(&room_id, &sidecars.emoji_meta);
+    let repair_by_emoji_id = repairs_by_emoji_id(&sidecars.emoji_repairs);
+
+    let mut missing_sidecars = Vec::new();
+    Ok(image_packs
+        .into_iter()
+        .map(|image_pack| {
+            build_emoticon_pack(
+                &room_id,
+                room_name.as_deref(),
+                room_avatar_url.as_deref(),
+                image_pack,
+                &meta_by_ref,
+                &repair_by_emoji_id,
+                &mut missing_sidecars,
+            )
+        })
+        .collect())
+}
+
 pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
     let state_events = read_emoticon_state_events(handle).await?;
     let image_packs = image_packs_from_state_events(&state_events);
@@ -151,6 +186,7 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
         repair_requests: sidecars.repair_requests,
         missing_sidecars,
         orphaned_meta,
+        parent_space_packs: Vec::new(),
     })
 }
 

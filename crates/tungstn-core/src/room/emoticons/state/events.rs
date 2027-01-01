@@ -121,6 +121,23 @@ async fn fetch_server_state_events(
         .collect())
 }
 
+async fn local_state_events(
+    handle: &RoomEmoticons,
+    event_types: &[&str],
+) -> Result<Vec<ParsedStateEvent>> {
+    let mut events = Vec::new();
+    for event_type in event_types {
+        let entries = state_event_objects_for_type(&handle.room, event_type).await?;
+        events.extend(entries.into_iter().map(|entry| ParsedStateEvent {
+            event_type: (*event_type).to_string(),
+            state_key: entry.state_key,
+            content: entry.content,
+            origin_server_ts: entry.origin_server_ts,
+        }));
+    }
+    Ok(events)
+}
+
 async fn relevant_state_events(
     handle: &RoomEmoticons,
     event_types: &[&str],
@@ -134,36 +151,30 @@ async fn relevant_state_events(
                 "Failed to fetch room state from homeserver; falling back to local state store"
             );
 
-            let mut events = Vec::new();
-            for event_type in event_types {
-                let entries = state_event_objects_for_type(&handle.room, event_type).await?;
-                events.extend(entries.into_iter().map(|entry| ParsedStateEvent {
-                    event_type: (*event_type).to_string(),
-                    state_key: entry.state_key,
-                    content: entry.content,
-                    origin_server_ts: entry.origin_server_ts,
-                }));
-            }
-            Ok(events)
+            local_state_events(handle, event_types).await
         }
     }
 }
 
+const EMOTICON_STATE_EVENT_TYPES: [&str; 6] = [
+    ROOM_IMAGE_PACK_EVENT_TYPE,
+    LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+    LEGACY_ROOM_EMOTES_EVENT_TYPE,
+    TUNGSTN_EMOJI_META_EVENT_TYPE,
+    TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
+    TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
+];
+
 pub(super) async fn read_emoticon_state_events(
     handle: &RoomEmoticons,
 ) -> Result<Vec<ParsedStateEvent>> {
-    relevant_state_events(
-        handle,
-        &[
-            ROOM_IMAGE_PACK_EVENT_TYPE,
-            LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
-            LEGACY_ROOM_EMOTES_EVENT_TYPE,
-            TUNGSTN_EMOJI_META_EVENT_TYPE,
-            TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
-            TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
-        ],
-    )
-    .await
+    relevant_state_events(handle, &EMOTICON_STATE_EVENT_TYPES).await
+}
+
+pub(super) async fn read_local_emoticon_state_events(
+    handle: &RoomEmoticons,
+) -> Result<Vec<ParsedStateEvent>> {
+    local_state_events(handle, &EMOTICON_STATE_EVENT_TYPES).await
 }
 
 fn collapse_candidates_by_rank<'a>(
