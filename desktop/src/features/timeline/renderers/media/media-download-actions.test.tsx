@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TFunction } from "i18next";
 import { MediaDownloadActions, MediaDownloadErrorNotice } from "./media-download-actions";
@@ -31,6 +32,7 @@ function makeDownloadController(
     handleCancel: vi.fn(),
     handleDiscardPartial: vi.fn(),
     handleDownload: vi.fn(),
+    handleInvalidateDownloaded: vi.fn(),
     handleOpenDownloaded: vi.fn(),
     handlePrimaryAction: vi.fn(),
     handleResume: vi.fn(),
@@ -67,6 +69,8 @@ describe("MediaDownloadActions", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(window, "electronAPI");
     await act(async () => {
       root.unmount();
     });
@@ -430,5 +434,162 @@ describe("MediaDownloadActions", () => {
     });
     expect(container.querySelector<HTMLButtonElement>("[data-media-download-resume='true']")?.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>("[data-media-download-discard='true']")?.disabled).toBe(true);
+  });
+
+  it("renders Copy file only for downloaded files with matching clientId and handles success and error states", async () => {
+    const copyFile = vi.fn().mockResolvedValue({ ok: true });
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { copyMediaDownloadFile: copyFile },
+    });
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    // Absent when clientId is omitted.
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        download: makeDownloadController(),
+      }));
+    });
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+
+    // Absent when showCopyFile={false}.
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-1",
+        download: makeDownloadController(),
+        showCopyFile: false,
+      }));
+    });
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+
+    // Absent when not downloaded.
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-1",
+        download: makeDownloadController({
+          downloadStatus: {
+            downloaded: false,
+            downloadedAt: null,
+            filename: null,
+            localUrl: null,
+            size: null,
+          },
+        }),
+      }));
+    });
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+
+    // Absent when mediaKey belongs to a different client.
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-2",
+        download: makeDownloadController(),
+      }));
+    });
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+
+    // Present when downloaded with matching clientId; clicking copies file and shows feedback.
+    const controller = makeDownloadController();
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-1",
+        copyFileDataAttributes: { "data-custom-copy-file": "true" },
+        download: controller,
+      }));
+    });
+    const copyBtn = container.querySelector<HTMLButtonElement>("[data-media-copy-file='true'][data-custom-copy-file='true']");
+    expect(copyBtn).not.toBeNull();
+    expect(copyBtn?.getAttribute("aria-label")).toBe("Copy file");
+
+    await act(async () => {
+      copyBtn?.click();
+      await Promise.resolve();
+    });
+    expect(copyFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey: controller.mediaKey,
+    });
+    await vi.waitFor(() => {
+      expect(copyBtn?.getAttribute("aria-label")).toBe("Copied to clipboard");
+    });
+
+    // Missing error invalidates downloaded status and shows specific toast.
+    copyFile.mockRejectedValueOnce(new Error("Error: [missing] Media download not found"));
+    await act(async () => {
+      copyBtn?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(controller.handleInvalidateDownloaded).toHaveBeenCalledTimes(1);
+      expect(toastErrorSpy).toHaveBeenCalledWith("File is no longer available on disk.");
+    });
+
+    // Unsupported platform error shows specific toast without invalidating downloaded status.
+    copyFile.mockRejectedValueOnce(
+      new Error("Error: [unsupported_platform] Copying files to the clipboard is not supported on this platform."),
+    );
+    await act(async () => {
+      copyBtn?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Copying files to the clipboard is not supported on this platform.",
+      );
+    });
+    expect(controller.handleInvalidateDownloaded).toHaveBeenCalledTimes(1);
+
+    // Generic clipboard error shows standard copy failed toast without invalidating.
+    copyFile.mockRejectedValueOnce(new Error("Error: [clipboard_failed] Could not copy file to clipboard"));
+    await act(async () => {
+      copyBtn?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith("Could not copy to clipboard. Please try again.");
+    });
+    expect(controller.handleInvalidateDownloaded).toHaveBeenCalledTimes(1);
+
+    // Double-click guard and disabled state while in flight, plus disabled when download.isBusy.
+    let resolvePending!: (value: { ok: true }) => void;
+    copyFile.mockReset();
+    copyFile.mockReturnValueOnce(new Promise<{ ok: true }>((resolve) => {
+      resolvePending = resolve;
+    }));
+    await act(async () => {
+      copyBtn?.click();
+      copyBtn?.click();
+      await Promise.resolve();
+    });
+    expect(copyFile).toHaveBeenCalledTimes(1);
+    expect(copyBtn?.disabled).toBe(true);
+    expect(copyBtn?.getAttribute("aria-label")).toBe("Copying file...");
+
+    await act(async () => {
+      resolvePending({ ok: true });
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(copyBtn?.disabled).toBe(false);
+      expect(copyBtn?.getAttribute("aria-label")).toBe("Copied to clipboard");
+    });
+
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-1",
+        download: makeDownloadController({ isBusy: true }),
+      }));
+    });
+    expect(container.querySelector<HTMLButtonElement>("[data-media-copy-file='true']")?.disabled).toBe(true);
+
+    // Absent when Electron copyMediaDownloadFile API is unavailable.
+    Reflect.deleteProperty(window, "electronAPI");
+    await act(async () => {
+      root.render(createElement(MediaDownloadActions, {
+        clientId: "client-1",
+        download: makeDownloadController(),
+      }));
+    });
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
   });
 });

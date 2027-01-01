@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeClipboardText } from "@/core/platform/clipboard";
 import {
@@ -10,6 +11,7 @@ import {
     flushPromises,
     installMediaRendererElectronApi,
     installResizeObserverMock,
+    mockCopyMediaDownloadFile,
     mockFetchMedia,
     mockFetchMediaSource,
     mockGetMediaDownloadStatus,
@@ -42,6 +44,7 @@ describe("text file attachment previews", () => {
     });
 
     afterEach(async () => {
+        vi.restoreAllMocks();
         await cleanupMediaRendererTestRoot(testRoot);
         cleanupMediaRendererElectronApi();
         restoreResizeObserverMock(resizeObserverMock);
@@ -332,6 +335,7 @@ describe("text file attachment previews", () => {
             handleCancel: vi.fn(),
             handleDiscardPartial: vi.fn(),
             handleDownload: vi.fn(),
+            handleInvalidateDownloaded: vi.fn(),
             handleOpenDownloaded: vi.fn(),
             handlePrimaryAction: vi.fn(),
             handleResume: vi.fn(),
@@ -421,6 +425,57 @@ describe("text file attachment previews", () => {
         expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
             clientId: "client-1",
             mediaKey,
+        });
+    });
+
+    it("exposes Copy file on downloaded text file previews and invalidates downloaded status on [missing]", async () => {
+        const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+        mockFetchMedia.mockResolvedValue({ data: window.btoa("const y = 2;"), mimeType: "text/javascript" });
+        await renderFile({ body: "notes.js", url: "mxc://example/copy-text-not-downloaded" });
+        const nonDownloadedContainer = await waitForPreview();
+        expect(nonDownloadedContainer.querySelector("[data-text-file-copy-file='true']")).toBeNull();
+
+        mockGetMediaDownloadStatus.mockResolvedValue({
+            downloaded: true,
+            downloadedAt: 1,
+            filename: "notes.js",
+            localUrl: "tungstn-media-download://local/notes-js",
+            size: 12,
+        });
+        mockReadMediaDownload.mockResolvedValue({
+            bytes: new TextEncoder().encode("const y = 2;"),
+            mimeType: "text/javascript",
+            ok: true,
+        });
+        await renderFile({ body: "notes.js", url: "mxc://example/copy-text-downloaded" });
+        const container = await waitForPreview();
+
+        const copyFileBtn = container.querySelector<HTMLButtonElement>("[data-text-file-copy-file='true']");
+        expect(copyFileBtn).not.toBeNull();
+        expect(copyFileBtn?.getAttribute("aria-label")).toBe("Copy file");
+
+        const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+        await act(async () => {
+            copyFileBtn?.click();
+            await Promise.resolve();
+        });
+        expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+            clientId: "client-1",
+            mediaKey,
+        });
+        await vi.waitFor(() => {
+            expect(copyFileBtn?.getAttribute("aria-label")).toBe("Copied to clipboard");
+        });
+
+        mockCopyMediaDownloadFile.mockRejectedValueOnce(new Error("Error: [missing] Media download not found"));
+        await act(async () => {
+            copyFileBtn?.click();
+            await Promise.resolve();
+        });
+        await vi.waitFor(() => {
+            expect(toastErrorSpy).toHaveBeenCalledWith("File is no longer available on disk.");
+            expect(container.querySelector("[data-text-file-copy-file='true']")).toBeNull();
+            expect(container.querySelector("button[aria-label='Download']")).not.toBeNull();
         });
     });
 });

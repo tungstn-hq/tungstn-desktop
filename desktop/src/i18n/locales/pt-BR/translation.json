@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "Cancelar download",
+      "copyFile": "Copiar arquivo",
+      "copyingFile": "Copiando arquivo…",
       "discardPartial": "Descartar download parcial",
       "discardPartialShort": "Descartar parcial",
       "downloading": "Baixando",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "Abrir este arquivo baixado em outro aplicativo?",
     "errors": {
+      "copyFileMissing": "O arquivo não está mais disponível no disco.",
+      "copyFileUnsupported": "Copiar arquivos para a área de transferência não é suportado nesta plataforma.",
       "diskFull": "Não há espaço livre em disco suficiente para salvar este arquivo.",
       "forbidden": "Você não tem permissão para baixar este arquivo.",
       "integrityMismatch": "Falha na verificação do arquivo. O download pode estar corrompido.",
@@ -3891,6 +3895,10 @@
       },
       "uploading": "Enviando…",
       "video": {
+        "actions": {
+          "copyFrame": "Copiar quadro",
+          "copyingFrame": "Copiando quadro…"
+        },
         "fallbackName": "Vídeo"
       }
     },

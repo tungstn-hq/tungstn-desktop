@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import {
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FolderDown,
@@ -22,6 +24,7 @@ import {
   describeRetryButtonLabel,
 } from "./media-download-ui";
 import type { MediaDownloadController } from "./use-media-download";
+import { useMediaDownloadFileCopy } from "./use-media-download-file-copy";
 
 export function MediaDownloadProgressBar({
   className,
@@ -132,11 +135,14 @@ export function MediaDownloadActions({
   buttonClassName,
   cancelDataAttributes,
   className,
+  clientId,
+  copyFileDataAttributes,
   discardDataAttributes,
   download,
   filename,
   folderDataAttributes,
   saveAsDataAttributes,
+  showCopyFile = true,
   showSaveAs = true,
   size = "icon-md",
 }: {
@@ -144,15 +150,22 @@ export function MediaDownloadActions({
   buttonClassName?: string;
   cancelDataAttributes?: Record<string, string>;
   className?: string;
+  clientId?: string | null;
+  copyFileDataAttributes?: Record<string, string>;
   discardDataAttributes?: Record<string, string>;
   download: MediaDownloadController;
   filename?: string;
   folderDataAttributes?: Record<string, string>;
   saveAsDataAttributes?: Record<string, string>;
+  showCopyFile?: boolean;
   showSaveAs?: boolean;
   size?: MediaActionButtonSize;
 }) {
   const { t } = useTranslation();
+  const fileCopy = useMediaDownloadFileCopy({
+    clientId: showCopyFile ? clientId : null,
+    download,
+  });
   const resolvedFilename = download.downloadStatus.filename || filename || "";
   const action = describeMediaDownloadAction(download, resolvedFilename, t);
   const retryBlocked = (download.retryCountdownSeconds ?? 0) > 0;
@@ -168,6 +181,21 @@ export function MediaDownloadActions({
   } else if (action.isFailed) {
     ActionIcon = RotateCcw;
   }
+
+  let copyFileLabel: string = t("downloads.actions.copyFile", { defaultValue: "Copy file" });
+  let CopyFileIcon = Copy;
+  if (fileCopy?.isCopying) {
+    copyFileLabel = t("downloads.actions.copyingFile", { defaultValue: "Copying file..." });
+    CopyFileIcon = Loader2;
+  } else if (fileCopy?.copied) {
+    copyFileLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+    CopyFileIcon = Check;
+  }
+  const copyFileIconClassName = cn(
+    iconSizeClassName,
+    fileCopy?.isCopying && "animate-spin",
+    fileCopy?.copied && "text-emerald-500",
+  );
 
   const primaryTooltip = download.isDownloading
     ? describeMediaDownloadStatus(download, t)
@@ -261,6 +289,24 @@ export function MediaDownloadActions({
             {...saveAsDataAttributes}
           >
             <FolderDown className={iconSizeClassName} aria-hidden="true" />
+          </MediaActionButton>
+        </SimpleTooltip>
+      )}
+      {fileCopy && !download.isDownloading && (
+        <SimpleTooltip content={copyFileLabel}>
+          <MediaActionButton
+            aria-label={copyFileLabel}
+            className={buttonClassName}
+            data-media-copy-file="true"
+            disabled={fileCopy.isCopying || download.isBusy}
+            size={size}
+            onClick={(event) => {
+              event.stopPropagation();
+              fileCopy.handleCopyFile();
+            }}
+            {...copyFileDataAttributes}
+          >
+            <CopyFileIcon className={copyFileIconClassName} aria-hidden="true" />
           </MediaActionButton>
         </SimpleTooltip>
       )}

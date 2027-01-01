@@ -19,6 +19,7 @@ export const mockDiscardResumableMediaDownload = vi.fn();
 export const mockGetMediaDownloadStatus = vi.fn();
 export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
+export const mockCopyMediaDownloadFile = vi.fn();
 export const mockCopyMediaDownloadImage = vi.fn();
 export const mockShowMediaDownload = vi.fn();
 export const mockStartMediaDownloadDrag = vi.fn();
@@ -105,6 +106,8 @@ export function resetMediaRendererMocks(): void {
   mockOpenMediaDownload.mockResolvedValue({ ok: true });
   mockReadMediaDownload.mockReset();
   mockReadMediaDownload.mockResolvedValue({ ok: false, reason: "missing" });
+  mockCopyMediaDownloadFile.mockReset();
+  mockCopyMediaDownloadFile.mockResolvedValue({ ok: true });
   mockCopyMediaDownloadImage.mockReset();
   mockCopyMediaDownloadImage.mockResolvedValue({ animatedFrameOnly: false });
   mockShowMediaDownload.mockReset();
@@ -121,6 +124,7 @@ export function installMediaRendererElectronApi(): void {
     configurable: true,
     value: {
       cancelMediaDownload: mockCancelMediaDownload,
+      copyMediaDownloadFile: mockCopyMediaDownloadFile,
       copyMediaDownloadImage: mockCopyMediaDownloadImage,
       discardResumableMediaDownload: mockDiscardResumableMediaDownload,
       getMediaDownloadStatus: mockGetMediaDownloadStatus,

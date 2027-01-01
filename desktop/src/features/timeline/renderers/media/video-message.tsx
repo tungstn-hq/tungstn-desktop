@@ -1,8 +1,12 @@
-import { useState } from "react";
-import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
+import { Camera, Check, Loader2 } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SimpleTooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
 import { usePreferredAudioOutput } from "./audio-output";
 import { FileMessage } from "./file-message";
+import { MediaActionButton } from "./media-action-button";
 import { isSendQueueLocalMediaUrl } from "./media-classification";
 import {
   getInitialMediaBox,
@@ -19,6 +23,7 @@ import { describeMediaDownloadStatus } from "./media-download-ui";
 import { resolveOriginalVideoUrl } from "./media-preview-urls";
 import { useEncryptedMediaObjectUrl } from "./use-encrypted-media-object-url";
 import { useMediaDownload } from "./use-media-download";
+import { useVideoFrameClipboardCopy } from "./use-video-frame-clipboard-copy";
 
 export function VideoMessage({
   body,
@@ -45,7 +50,14 @@ export function VideoMessage({
 }) {
   const { t } = useTranslation();
   const [failedPlaybackUrl, setFailedPlaybackUrl] = useState<string | null>(null);
-  const videoRef = usePreferredAudioOutput<HTMLVideoElement>();
+  const [loadedFrameUrl, setLoadedFrameUrl] = useState<string | null>(null);
+  const preferredAudioRef = usePreferredAudioOutput<HTMLVideoElement>();
+  const videoElementRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useCallback((element: HTMLVideoElement | null) => {
+    videoElementRef.current = element;
+    preferredAudioRef(element);
+  }, [preferredAudioRef]);
+  const getVideoElement = useCallback(() => videoElementRef.current, []);
   const filename = body.trim() || t("timeline.media.video.fallbackName", { defaultValue: "Video" });
   const download = useMediaDownload({ clientId, filename, size: size ?? null, sourceJson, url });
   const localVideoUrl = download.downloadStatus.localUrl;
@@ -64,6 +76,14 @@ export function VideoMessage({
   });
   const effectiveUrl = localVideoUrl ?? (sourceJson ? encryptedVideo.url : remoteVideoUrl);
   const posterUrl = localVideoUrl ? undefined : scopedMediaUrl(clientId, thumbnailUrl);
+  const frameReady = Boolean(effectiveUrl && loadedFrameUrl === effectiveUrl);
+  const frameCopy = useVideoFrameClipboardCopy({
+    clientId,
+    effectiveUrl,
+    frameReady,
+    getVideoElement,
+    thumbnailUrl,
+  });
 
   if (!sourceJson && !url) return <p className="text-sm italic text-muted-foreground">{body}</p>;
   if (!previewMedia) {
@@ -137,10 +157,25 @@ export function VideoMessage({
   }
 
   const box = getInitialMediaBox(width, height);
-  const overlayClassName = download.isDownloading || download.isResumable
+  const overlayClassName = download.isDownloading || download.isResumable || frameCopy?.isCopying
     ? "pointer-events-auto absolute right-2 top-3 flex gap-1 opacity-100"
     : "pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
   const dragProps = getMediaDownloadDragProps({ clientId, download });
+
+  let copyFrameLabel: string = t("timeline.media.video.actions.copyFrame", { defaultValue: "Copy frame" });
+  let CopyFrameIcon = Camera;
+  if (frameCopy?.isCopying) {
+    copyFrameLabel = t("timeline.media.video.actions.copyingFrame", { defaultValue: "Copying frame..." });
+    CopyFrameIcon = Loader2;
+  } else if (frameCopy?.copied) {
+    copyFrameLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+    CopyFrameIcon = Check;
+  }
+  const copyFrameIconClassName = cn(
+    "h-4 w-4",
+    frameCopy?.isCopying && "animate-spin",
+    frameCopy?.copied && "text-emerald-500",
+  );
 
   return (
     <div className="group relative max-w-full pt-1" style={getMediaFrameStyle(box)} {...dragProps}>
@@ -153,16 +188,45 @@ export function VideoMessage({
         height={box.h}
         className="block h-full w-full rounded-lg object-contain"
         preload="none"
+        onLoadedData={(event) => {
+          const video = event.currentTarget;
+          if (
+            effectiveUrl
+            && video.readyState >= 2
+            && video.videoWidth > 0
+            && video.videoHeight > 0
+          ) {
+            setLoadedFrameUrl(effectiveUrl);
+          }
+        }}
         onError={() => {
           if (effectiveUrl) setFailedPlaybackUrl(effectiveUrl);
         }}
       />
       <div className={overlayClassName}>
+        {frameCopy && (
+          <SimpleTooltip content={copyFrameLabel}>
+            <MediaActionButton
+              aria-label={copyFrameLabel}
+              className="bg-card text-card-foreground shadow-lg"
+              data-video-copy-frame="true"
+              disabled={frameCopy.isCopying}
+              onClick={(event) => {
+                event.stopPropagation();
+                frameCopy.handleCopyFrame();
+              }}
+            >
+              <CopyFrameIcon className={copyFrameIconClassName} aria-hidden="true" />
+            </MediaActionButton>
+          </SimpleTooltip>
+        )}
         <MediaDownloadActions
+          clientId={clientId}
           download={download}
           filename={filename}
           buttonClassName="bg-card text-card-foreground shadow-lg"
           actionDataAttributes={{ "data-video-download-action": "true" }}
+          copyFileDataAttributes={{ "data-video-copy-file": "true" }}
           folderDataAttributes={{ "data-video-show-in-folder": "true" }}
         />
       </div>

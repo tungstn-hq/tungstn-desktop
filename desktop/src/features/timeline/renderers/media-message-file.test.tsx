@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { act } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanupMediaRendererElectronApi,
@@ -11,6 +12,7 @@ import {
   flushPromises,
   installMediaRendererElectronApi,
   mockCancelMediaDownload,
+  mockCopyMediaDownloadFile,
   mockDiscardResumableMediaDownload,
   mockFetchMedia,
   mockFetchMediaSource,
@@ -47,6 +49,7 @@ describe("FileMessage", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cleanupMediaRendererTestRoot(testRoot);
     cleanupMediaRendererElectronApi();
   });
@@ -758,5 +761,74 @@ describe("FileMessage", () => {
     } finally {
       dateNowSpy.mockRestore();
     }
+  });
+
+  it("exposes Copy file only for downloaded file cards and invalidates downloaded status on [missing]", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: "mxc://example/copy-file-not-downloaded",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "report.pdf",
+      localUrl: "tungstn-media-download://local/report-copy",
+      size: 2048,
+    });
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: "mxc://example/copy-file-downloaded",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const copyButton = await vi.waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("[data-media-copy-file='true']");
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    expect(copyButton.getAttribute("aria-label")).toBe("Copy file");
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    await act(async () => {
+      copyButton.click();
+      await Promise.resolve();
+    });
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
+    await vi.waitFor(() => {
+      expect(copyButton.getAttribute("aria-label")).toBe("Copied to clipboard");
+    });
+
+    mockCopyMediaDownloadFile.mockRejectedValueOnce(new Error("Error: [missing] Media download not found"));
+    await act(async () => {
+      copyButton.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith("File is no longer available on disk.");
+      expect(container.querySelector("[data-media-copy-file='true']")).toBeNull();
+      expect(container.querySelector("button")?.textContent).toContain("Download");
+    });
   });
 });

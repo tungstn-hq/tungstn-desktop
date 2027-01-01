@@ -402,6 +402,7 @@ export interface MediaDownloadController {
   handleCancel: () => void;
   handleDiscardPartial: () => void;
   handleDownload: (options?: { discardPartial?: boolean; forceRedownload?: boolean; saveAs?: boolean }) => void;
+  handleInvalidateDownloaded: () => void;
   handleOpenDownloaded: () => void;
   handlePrimaryAction: () => void;
   handleResume: () => void;
@@ -551,6 +552,19 @@ export function useMediaDownload({
   const isCancelling = entry.state === "cancelling";
   const isResumable = entry.resumable && !effectiveStoredStatus.downloaded && !isDownloading;
 
+  const handleInvalidateDownloaded = useCallback(() => {
+    if (!mediaKey || requestedKey.current !== mediaKey) return;
+    setStoredStatus({ key: mediaKey, status: emptyDownloadedMediaStatus() });
+    const existing = storeEntries.get(mediaKey);
+    if (existing && (existing.completedStatus || existing.state === "completed")) {
+      if (isActiveDownloadState(existing.state)) {
+        setStoreEntry(mediaKey, { ...existing, completedStatus: null });
+      } else {
+        setStoreEntry(mediaKey, { ...existing, completedStatus: null, state: "idle" });
+      }
+    }
+  }, [mediaKey]);
+
   const handleOpenDownloaded = useCallback(() => {
     if (!mediaKey || isOpening) return;
     setIsOpening(true);
@@ -558,18 +572,14 @@ export function useMediaDownload({
     void openMediaDownload(mediaKey)
       .then((result) => {
         if (!result.ok && result.reason !== "cancelled") {
-          if (result.reason === "missing" && requestedKey.current === mediaKey) {
-            setStoredStatus({ key: mediaKey, status: emptyDownloadedMediaStatus() });
-            const existing = storeEntries.get(mediaKey);
-            if (existing?.completedStatus) {
-              setStoreEntry(mediaKey, { ...existing, completedStatus: null, state: "idle" });
-            }
+          if (result.reason === "missing") {
+            handleInvalidateDownloaded();
           }
           setOpenFailed(true);
         }
       })
       .finally(() => setIsOpening(false));
-  }, [isOpening, mediaKey]);
+  }, [handleInvalidateDownloaded, isOpening, mediaKey]);
 
   const handleShowDownloaded = useCallback((event?: MouseEvent<HTMLButtonElement>) => {
     event?.stopPropagation();
@@ -577,17 +587,13 @@ export function useMediaDownload({
     setOpenFailed(false);
     void showMediaDownload(mediaKey).then((result) => {
       if (!result.ok) {
-        if (result.reason === "missing" && requestedKey.current === mediaKey) {
-          setStoredStatus({ key: mediaKey, status: emptyDownloadedMediaStatus() });
-          const existing = storeEntries.get(mediaKey);
-          if (existing?.completedStatus) {
-            setStoreEntry(mediaKey, { ...existing, completedStatus: null, state: "idle" });
-          }
+        if (result.reason === "missing") {
+          handleInvalidateDownloaded();
         }
         setOpenFailed(true);
       }
     });
-  }, [mediaKey]);
+  }, [handleInvalidateDownloaded, mediaKey]);
 
   const handleDownload = useCallback((options?: {
     discardPartial?: boolean;
@@ -839,6 +845,7 @@ export function useMediaDownload({
     handleCancel,
     handleDiscardPartial,
     handleDownload,
+    handleInvalidateDownloaded,
     handleOpenDownloaded,
     handlePrimaryAction,
     handleResume,

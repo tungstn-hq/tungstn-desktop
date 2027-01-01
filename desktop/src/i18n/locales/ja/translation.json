@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "ダウンロードをキャンセル",
+      "copyFile": "ファイルをコピー",
+      "copyingFile": "ファイルをコピー中…",
       "discardPartial": "途中までのダウンロードを破棄",
       "discardPartialShort": "途中データを破棄",
       "downloading": "ダウンロード中",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "ダウンロードしたファイルを別のアプリケーションで開きますか？",
     "errors": {
+      "copyFileMissing": "ファイルはディスク上に存在しません。",
+      "copyFileUnsupported": "このプラットフォームではファイルのクリップボードへのコピーに対応していません。",
       "diskFull": "このファイルを保存するのに十分なディスク空き容量がありません。",
       "forbidden": "このファイルをダウンロードする権限がありません。",
       "integrityMismatch": "ファイルの検証に失敗しました。ダウンロードが破損している可能性があります。",
@@ -3741,6 +3745,10 @@
       },
       "uploading": "アップロード中…",
       "video": {
+        "actions": {
+          "copyFrame": "フレームをコピー",
+          "copyingFrame": "フレームをコピー中…"
+        },
         "fallbackName": "動画"
       }
     },

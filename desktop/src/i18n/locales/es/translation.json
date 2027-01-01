@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "Cancelar descarga",
+      "copyFile": "Copiar archivo",
+      "copyingFile": "Copiando archivo…",
       "discardPartial": "Descartar descarga parcial",
       "discardPartialShort": "Descartar parcial",
       "downloading": "Descargando",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "¿Abrir esta descarga en otra aplicación?",
     "errors": {
+      "copyFileMissing": "El archivo ya no está disponible en el disco.",
+      "copyFileUnsupported": "Copiar archivos al portapapeles no es compatible en esta plataforma.",
       "diskFull": "No hay suficiente espacio libre en disco para guardar este archivo.",
       "forbidden": "No tienes permiso para descargar este archivo.",
       "integrityMismatch": "Error al verificar el archivo. Es posible que la descarga esté dañada.",
@@ -3891,6 +3895,10 @@
       },
       "uploading": "Subiendo…",
       "video": {
+        "actions": {
+          "copyFrame": "Copiar fotograma",
+          "copyingFrame": "Copiando fotograma…"
+        },
         "fallbackName": "Vídeo"
       }
     },

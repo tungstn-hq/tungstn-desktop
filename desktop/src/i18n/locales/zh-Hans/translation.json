@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "取消下载",
+      "copyFile": "复制文件",
+      "copyingFile": "正在复制文件…",
       "discardPartial": "丢弃部分下载",
       "discardPartialShort": "丢弃部分数据",
       "downloading": "下载中",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "要在其他应用中打开此下载文件吗？",
     "errors": {
+      "copyFileMissing": "该文件在磁盘上已不可用。",
+      "copyFileUnsupported": "此平台不支持将文件复制到剪贴板。",
       "diskFull": "可用磁盘空间不足，无法保存此文件。",
       "forbidden": "你没有权限下载此文件。",
       "integrityMismatch": "文件校验失败，下载内容可能已损坏。",
@@ -3741,6 +3745,10 @@
       },
       "uploading": "正在上传…",
       "video": {
+        "actions": {
+          "copyFrame": "复制视频帧",
+          "copyingFrame": "正在复制视频帧…"
+        },
         "fallbackName": "视频"
       }
     },

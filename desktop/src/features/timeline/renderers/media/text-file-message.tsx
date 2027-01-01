@@ -55,6 +55,8 @@ export function TextFileMessage({
               </span>
             )}
             <MediaDownloadActions
+              clientId={clientId}
+              copyFileDataAttributes={{ "data-text-file-copy-file": "true" }}
               download={download}
               filename={filename}
               size="icon-sm"

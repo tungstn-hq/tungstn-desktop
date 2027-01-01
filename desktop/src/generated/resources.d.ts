@@ -286,6 +286,8 @@ export default interface Resources {
     "downloads": {
       "actions": {
         "cancel": "Cancel download",
+        "copyFile": "Copy file",
+        "copyingFile": "Copying file...",
         "discardPartial": "Discard partial download",
         "discardPartialShort": "Discard partial",
         "downloading": "Downloading",
@@ -297,6 +299,8 @@ export default interface Resources {
       },
       "confirmOpen": "Open this download in another application?",
       "errors": {
+        "copyFileMissing": "File is no longer available on disk.",
+        "copyFileUnsupported": "Copying files to the clipboard is not supported on this platform.",
         "diskFull": "Not enough free disk space to save this file.",
         "forbidden": "You do not have permission to download this file.",
         "integrityMismatch": "File verification failed. The download may be corrupted.",
@@ -3819,6 +3823,10 @@ export default interface Resources {
         },
         "uploading": "Uploading...",
         "video": {
+          "actions": {
+            "copyFrame": "Copy frame",
+            "copyingFrame": "Copying frame..."
+          },
           "fallbackName": "Video"
         }
       },

@@ -2,7 +2,9 @@
 import { expectAccountMediaUrl } from "./media-message-test-harness";
 import { createElement } from "react";
 import { act } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_CLIPBOARD_IMAGE_BYTES } from "@/core/platform/clipboard-image-error";
 import {
   cleanupMediaRendererElectronApi,
   cleanupMediaRendererTestRoot,
@@ -12,7 +14,9 @@ import {
   flushPromises,
   installMediaRendererElectronApi,
   installObjectUrlMock,
+  mockCopyMediaDownloadFile,
   mockDiscardResumableMediaDownload,
+  mockFetchMedia,
   mockFetchMediaSource,
   mockGetMediaDownloadStatus,
   mockListResumableMediaDownloads,
@@ -20,6 +24,7 @@ import {
   mockShowMediaDownload,
   mockStartMediaDownload,
   mockStartMediaDownloadDrag,
+  mockWriteClipboardImage,
   resetMediaRendererMocks,
   restoreObjectUrlMock,
   type MediaRendererTestRoot,
@@ -44,6 +49,7 @@ describe("VideoMessage", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cleanupMediaRendererTestRoot(testRoot);
     restoreObjectUrlMock(objectUrlMock);
     cleanupMediaRendererElectronApi();
@@ -458,5 +464,374 @@ describe("VideoMessage", () => {
         testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']")?.getAttribute("aria-label"),
       ).toBe("Download");
     });
+  });
+
+  it("exposes Copy file on downloaded videos and invalidates downloaded status on [missing]", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "clip.mp4",
+      localUrl: "tungstn-media-download://local/clip-copy",
+      size: 4096,
+    });
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/video-copy-file",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const copyFileBtn = await vi.waitFor(() => {
+      const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-copy-file='true']");
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    expect(copyFileBtn.getAttribute("aria-label")).toBe("Copy file");
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    await act(async () => {
+      copyFileBtn.click();
+      await Promise.resolve();
+    });
+    expect(mockCopyMediaDownloadFile).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
+    await vi.waitFor(() => {
+      expect(copyFileBtn.getAttribute("aria-label")).toBe("Copied to clipboard");
+    });
+
+    mockCopyMediaDownloadFile.mockRejectedValueOnce(new Error("Error: [missing] Media download not found"));
+    await act(async () => {
+      copyFileBtn.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith("File is no longer available on disk.");
+      expect(testRoot.container.querySelector("[data-video-copy-file='true']")).toBeNull();
+      expect(
+        testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']")?.getAttribute("aria-label"),
+      ).toBe("Download");
+    });
+  });
+
+  it("captures a live PNG frame via canvas on same-origin blob encrypted videos after loadeddata", async () => {
+    const sourceJson = JSON.stringify({ file: { url: "mxc://example/encrypted-frame-video" } });
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const drawImage = vi.fn();
+    const getContext = vi.fn(() => ({ drawImage }));
+    const toBlob = vi.fn((callback: BlobCallback) => {
+      callback(new Blob([pngBytes], { type: "image/png" }));
+    });
+    const originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
+    const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "toBlob");
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value: getContext,
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", {
+      configurable: true,
+      value: toBlob,
+    });
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    try {
+      await act(async () => {
+        testRoot.root.render(
+          createElement(VideoMessage, {
+            body: "secret.webm",
+            clientId: "client-1",
+            url: "",
+            sourceJson,
+            mimeType: "video/webm",
+            thumbnailUrl: null,
+            width: 640,
+            height: 360,
+            previewMedia: true,
+          }),
+        );
+      });
+      await flushPromises();
+
+      const video = await vi.waitFor(() => {
+        const element = testRoot.container.querySelector<HTMLVideoElement>("video");
+        expect(element?.getAttribute("src")).toBe("blob:encrypted-video");
+        return element!;
+      });
+      expect(testRoot.container.querySelector("[data-video-copy-frame='true']")).toBeNull();
+
+      Object.defineProperty(video, "readyState", { configurable: true, value: 2 });
+      Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
+      Object.defineProperty(video, "videoHeight", { configurable: true, value: 360 });
+      await act(async () => {
+        video.dispatchEvent(new Event("loadeddata"));
+        await Promise.resolve();
+      });
+
+      const copyFrameBtn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-copy-frame='true']");
+      expect(copyFrameBtn).not.toBeNull();
+      expect(copyFrameBtn?.getAttribute("aria-label")).toBe("Copy frame");
+
+      await act(async () => {
+        copyFrameBtn?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      expect(getContext).toHaveBeenCalledExactlyOnceWith("2d");
+      expect(drawImage).toHaveBeenCalledExactlyOnceWith(video, 0, 0);
+      expect(toBlob).toHaveBeenCalledTimes(1);
+      expect(mockWriteClipboardImage).toHaveBeenCalledTimes(1);
+      expect(mockWriteClipboardImage.mock.calls[0]?.[0]).toEqual(pngBytes);
+      expect(mockFetchMedia).not.toHaveBeenCalled();
+      await vi.waitFor(() => {
+        expect(copyFrameBtn?.getAttribute("aria-label")).toBe("Copied to clipboard");
+      });
+
+      // Oversized encoded PNG is rejected before writeClipboardImage.
+      mockWriteClipboardImage.mockClear();
+      toBlob.mockImplementationOnce((callback: BlobCallback) => {
+        const oversizedBlob = new Blob([pngBytes], { type: "image/png" });
+        Object.defineProperty(oversizedBlob, "size", { value: MAX_CLIPBOARD_IMAGE_BYTES + 1 });
+        callback(oversizedBlob);
+      });
+      await act(async () => {
+        copyFrameBtn?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      expect(mockWriteClipboardImage).not.toHaveBeenCalled();
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Image is too large to copy to the clipboard as PNG. Download it instead.",
+      );
+    } finally {
+      if (originalGetContext) {
+        Object.defineProperty(HTMLCanvasElement.prototype, "getContext", originalGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, "getContext");
+      }
+      if (originalToBlob) {
+        Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", originalToBlob);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, "toBlob");
+      }
+    }
+  });
+
+  it.each([
+    {
+      label: "tungstn-media-playback:",
+      downloaded: false,
+      url: "mxc://example.org/plain-video-with-thumb",
+    },
+    {
+      label: "tungstn-media-download:",
+      downloaded: true,
+      url: "mxc://example.org/downloaded-video-with-thumb",
+    },
+  ])("copies MXC thumbnail via fetchMedia without touching canvas on $label videos", async ({
+    downloaded,
+    url,
+  }) => {
+    if (downloaded) {
+      mockGetMediaDownloadStatus.mockResolvedValue({
+        downloaded: true,
+        downloadedAt: Date.now(),
+        filename: "clip.mp4",
+        localUrl: "tungstn-media-download://local/clip-thumb",
+        size: 4096,
+      });
+    }
+    const thumbPayload = "thumb-png-bytes";
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa(thumbPayload),
+      mimeType: "image/png",
+    });
+    const getContext = vi.fn();
+    const toBlob = vi.fn();
+    const originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
+    const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "toBlob");
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value: getContext,
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", {
+      configurable: true,
+      value: toBlob,
+    });
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    try {
+      await act(async () => {
+        testRoot.root.render(
+          createElement(VideoMessage, {
+            body: "clip.mp4",
+            clientId: "client-1",
+            url,
+            mimeType: "video/mp4",
+            thumbnailUrl: "mxc://example.org/video-thumb",
+            width: 640,
+            height: 360,
+            previewMedia: true,
+          }),
+        );
+      });
+      await flushPromises();
+
+      const video = await vi.waitFor(() => {
+        const element = testRoot.container.querySelector<HTMLVideoElement>("video");
+        expect(element).not.toBeNull();
+        return element!;
+      });
+      Object.defineProperty(video, "readyState", { configurable: true, value: 2 });
+      Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
+      Object.defineProperty(video, "videoHeight", { configurable: true, value: 360 });
+      await act(async () => {
+        video.dispatchEvent(new Event("loadeddata"));
+        await Promise.resolve();
+      });
+
+      const copyFrameBtn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-copy-frame='true']");
+      expect(copyFrameBtn).not.toBeNull();
+
+      await act(async () => {
+        copyFrameBtn?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      expect(getContext).not.toHaveBeenCalled();
+      expect(toBlob).not.toHaveBeenCalled();
+      expect(mockFetchMedia).toHaveBeenCalledExactlyOnceWith("client-1", "mxc://example.org/video-thumb");
+      expect(mockWriteClipboardImage).toHaveBeenCalledTimes(1);
+      expect(new TextDecoder().decode(mockWriteClipboardImage.mock.calls[0]?.[0])).toBe(thumbPayload);
+      await vi.waitFor(() => {
+        expect(copyFrameBtn?.getAttribute("aria-label")).toBe("Copied to clipboard");
+      });
+
+      // Clipboard write rejection surfaces an error toast.
+      mockWriteClipboardImage.mockRejectedValueOnce(new Error("Clipboard busy"));
+      await act(async () => {
+        copyFrameBtn?.click();
+        await Promise.resolve();
+      });
+      await flushPromises();
+
+      expect(toastErrorSpy).toHaveBeenCalledWith("Could not copy to clipboard. Please try again.");
+      expect(getContext).not.toHaveBeenCalled();
+      expect(toBlob).not.toHaveBeenCalled();
+    } finally {
+      if (originalGetContext) {
+        Object.defineProperty(HTMLCanvasElement.prototype, "getContext", originalGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, "getContext");
+      }
+      if (originalToBlob) {
+        Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", originalToBlob);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, "toBlob");
+      }
+    }
+  });
+
+  it("hides Copy frame on non-blob videos without an mxc:// thumbnailUrl even after loadeddata", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "plain.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/no-thumb-video",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const video = await vi.waitFor(() => {
+      const element = testRoot.container.querySelector<HTMLVideoElement>("video");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    Object.defineProperty(video, "readyState", { configurable: true, value: 2 });
+    Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
+    Object.defineProperty(video, "videoHeight", { configurable: true, value: 360 });
+    await act(async () => {
+      video.dispatchEvent(new Event("loadeddata"));
+      await Promise.resolve();
+    });
+
+    expect(testRoot.container.querySelector("[data-video-copy-frame='true']")).toBeNull();
+  });
+
+  it("keeps the video overlay visible while copying a frame and surfaces animatedFrameOnly notice", async () => {
+    const toastInfoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
+    let resolveCopy!: (value: { animatedFrameOnly: boolean }) => void;
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("animated-thumb"),
+      mimeType: "image/webp",
+    });
+    mockWriteClipboardImage.mockReturnValueOnce(new Promise<{ animatedFrameOnly: boolean }>((resolve) => {
+      resolveCopy = resolve;
+    }));
+
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/overlay-video",
+          mimeType: "video/mp4",
+          thumbnailUrl: "mxc://example.org/animated-thumb",
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const copyFrameBtn = await vi.waitFor(() => {
+      const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-copy-frame='true']");
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+
+    await act(async () => {
+      copyFrameBtn.click();
+      copyFrameBtn.click();
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(copyFrameBtn.disabled).toBe(true);
+    expect(copyFrameBtn.getAttribute("aria-label")).toBe("Copying frame...");
+    expect(copyFrameBtn.closest("div")?.className).toContain("opacity-100");
+    expect(mockFetchMedia).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveCopy({ animatedFrameOnly: true });
+      await Promise.resolve();
+    });
+    await flushPromises();
+
+    expect(copyFrameBtn.disabled).toBe(false);
+    expect(copyFrameBtn.getAttribute("aria-label")).toBe("Copied to clipboard");
+    expect(toastInfoSpy).toHaveBeenCalledWith("Copied first frame as a static image.");
   });
 });

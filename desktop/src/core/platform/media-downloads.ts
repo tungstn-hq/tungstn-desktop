@@ -2,6 +2,7 @@ import type {
   ActiveMediaDownloadInfo,
   ClipboardImageResult,
   MediaDownloadCancelResult,
+  MediaDownloadCopyFileResult,
   MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
@@ -26,6 +27,7 @@ export type {
   ActiveMediaDownloadInfo,
   ClipboardImageResult,
   MediaDownloadCancelResult,
+  MediaDownloadCopyFileResult,
   MediaDownloadDiscardResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
@@ -41,6 +43,7 @@ export type {
 
 const noopUnlisten = () => {};
 const IPC_MISSING_MEDIA_DOWNLOAD_RE = /(?:^|:\s*)\[missing\](?:\s|$)/;
+const IPC_UNSUPPORTED_PLATFORM_RE = /(?:^|:\s*)\[unsupported_platform\](?:\s|$)/;
 
 export class MediaDownloadMissingError extends Error {
   readonly reason = "missing" as const;
@@ -55,6 +58,21 @@ export function isMediaDownloadMissingError(
   value: unknown,
 ): value is MediaDownloadMissingError {
   return value instanceof MediaDownloadMissingError;
+}
+
+export class MediaDownloadCopyFileUnsupportedError extends Error {
+  readonly reason = "unsupported_platform" as const;
+
+  constructor(message = "Copying files to the clipboard is not supported on this platform.") {
+    super(message);
+    this.name = "MediaDownloadCopyFileUnsupportedError";
+  }
+}
+
+export function isMediaDownloadCopyFileUnsupportedError(
+  value: unknown,
+): value is MediaDownloadCopyFileUnsupportedError {
+  return value instanceof MediaDownloadCopyFileUnsupportedError;
 }
 
 export function emptyMediaDownloadStatus(): MediaDownloadStatus {
@@ -173,6 +191,32 @@ export async function copyMediaDownloadImage(options: {
       throw new MediaDownloadMissingError();
     }
     throw normalizeElectronClipboardImageError(error);
+  }
+}
+
+export function canCopyMediaDownloadFile(): boolean {
+  return typeof getElectronApi()?.copyMediaDownloadFile === "function";
+}
+
+export async function copyMediaDownloadFile(options: {
+  clientId: string;
+  mediaKey: string;
+}): Promise<MediaDownloadCopyFileResult> {
+  const api = getElectronApi();
+  if (typeof api?.copyMediaDownloadFile !== "function") {
+    throw new Error("Media download file copy is unavailable outside Electron.");
+  }
+  try {
+    await api.copyMediaDownloadFile(options);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof Error && IPC_MISSING_MEDIA_DOWNLOAD_RE.test(error.message)) {
+      throw new MediaDownloadMissingError();
+    }
+    if (error instanceof Error && IPC_UNSUPPORTED_PLATFORM_RE.test(error.message)) {
+      throw new MediaDownloadCopyFileUnsupportedError();
+    }
+    throw new Error("Could not copy file to clipboard.");
   }
 }
 

@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "Download annuleren",
+      "copyFile": "Bestand kopiëren",
+      "copyingFile": "Bestand kopiëren...",
       "discardPartial": "Gedeeltelijke download verwijderen",
       "discardPartialShort": "Deel verwijderen",
       "downloading": "Downloaden",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "Deze download openen in een andere app?",
     "errors": {
+      "copyFileMissing": "Het bestand is niet meer beschikbaar op de schijf.",
+      "copyFileUnsupported": "Bestanden kopiëren naar het klembord wordt op dit platform niet ondersteund.",
       "diskFull": "Onvoldoende vrije schijfruimte om dit bestand op te slaan.",
       "forbidden": "Je hebt geen toestemming om dit bestand te downloaden.",
       "integrityMismatch": "Bestandsverificatie mislukt. De download is mogelijk beschadigd.",
@@ -3816,6 +3820,10 @@
       },
       "uploading": "Uploaden...",
       "video": {
+        "actions": {
+          "copyFrame": "Frame kopiëren",
+          "copyingFrame": "Frame kopiëren..."
+        },
         "fallbackName": "Video"
       }
     },

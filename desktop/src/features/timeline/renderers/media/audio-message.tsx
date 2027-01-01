@@ -117,8 +117,10 @@ function NativeAudioMessage({
             </span>
           </span>
           <MediaDownloadActions
+            clientId={clientId}
             download={player.download}
             actionDataAttributes={{ "data-audio-download-action": "true" }}
+            copyFileDataAttributes={{ "data-audio-copy-file": "true" }}
             folderDataAttributes={{ "data-audio-show-in-folder": "true" }}
           />
           <AudioVolumeControl
@@ -255,8 +257,10 @@ function TrackerAudioMessage({
             </span>
           </span>
           <MediaDownloadActions
+            clientId={clientId}
             download={player.download}
             actionDataAttributes={{ "data-tracker-audio-download-action": "true" }}
+            copyFileDataAttributes={{ "data-tracker-audio-copy-file": "true" }}
             folderDataAttributes={{ "data-tracker-audio-show-in-folder": "true" }}
           />
           <AudioVolumeControl

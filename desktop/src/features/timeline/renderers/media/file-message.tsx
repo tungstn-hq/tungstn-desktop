@@ -1,6 +1,8 @@
 import {
   AudioLines,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   FolderDown,
   FolderOpen,
@@ -15,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { sanitizeDownloadFilename } from "@/core/platform/media-downloads";
+import { cn } from "@/lib/utils";
 import { AttachmentFilename } from "./attachment-filename";
 import { isSendQueueLocalMediaUrl } from "./media-classification";
 import {
@@ -30,6 +33,7 @@ import { formatFileSize } from "./media-format";
 import { textFileLanguage } from "./text-file-preview";
 import { TextFileMessage } from "./text-file-message";
 import { useMediaDownload } from "./use-media-download";
+import { useMediaDownloadFileCopy } from "./use-media-download-file-copy";
 import { useTextFilePreview } from "./use-text-file-preview";
 
 const FILE_UNAVAILABLE_SHELL_CLASS_NAME = "inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground";
@@ -66,6 +70,7 @@ export function FileMessage({
     sourceJson,
     url: localSendQueueUrl ? "" : url,
   });
+  const fileCopy = useMediaDownloadFileCopy({ clientId, download });
   const filename = sanitizeDownloadFilename(download.downloadStatus.filename ?? body);
   const MediaIcon = icon === "audio" ? AudioLines : Paperclip;
   const language = textFileLanguage(filename, mimeType);
@@ -156,6 +161,20 @@ export function FileMessage({
   const discardLabel = t("downloads.actions.discardPartial", { defaultValue: "Discard partial download" });
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
+  let copyFileLabel: string = t("downloads.actions.copyFile", { defaultValue: "Copy file" });
+  let CopyFileIcon = Copy;
+  if (fileCopy?.isCopying) {
+    copyFileLabel = t("downloads.actions.copyingFile", { defaultValue: "Copying file..." });
+    CopyFileIcon = Loader2;
+  } else if (fileCopy?.copied) {
+    copyFileLabel = t("common.status.copiedToClipboard", { defaultValue: "Copied to clipboard" });
+    CopyFileIcon = Check;
+  }
+  const copyFileIconClassName = cn(
+    "h-4 w-4",
+    fileCopy?.isCopying && "animate-spin",
+    fileCopy?.copied && "text-emerald-500",
+  );
   const primaryDisabled =
     download.isBusy
     || download.isDiscardingPartial
@@ -268,6 +287,22 @@ export function FileMessage({
               onClick={download.handleSaveAs}
             >
               <FolderDown className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </SimpleTooltip>
+        )}
+        {fileCopy && !download.isDownloading && (
+          <SimpleTooltip content={copyFileLabel}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="inline"
+              className={FILE_SECONDARY_BUTTON_CLASS_NAME}
+              aria-label={copyFileLabel}
+              data-media-copy-file="true"
+              disabled={fileCopy.isCopying || download.isBusy}
+              onClick={fileCopy.handleCopyFile}
+            >
+              <CopyFileIcon className={copyFileIconClassName} aria-hidden="true" />
             </Button>
           </SimpleTooltip>
         )}

@@ -2,16 +2,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClipboardImageError, isClipboardImageError } from "./clipboard";
 import {
+  canCopyMediaDownloadFile,
   canCopyMediaDownloadImage,
   canStartMediaDownloadDrag,
   cancelMediaDownload,
+  copyMediaDownloadFile,
   copyMediaDownloadImage,
   discardResumableMediaDownload,
   emptyMediaDownloadStatus,
   getMediaDownloadStatus,
+  isMediaDownloadCopyFileUnsupportedError,
   isMediaDownloadMissingError,
   listActiveMediaDownloads,
   listResumableMediaDownloads,
+  MediaDownloadCopyFileUnsupportedError,
   MediaDownloadMissingError,
   onMediaDownloadFinished,
   onMediaDownloadProgress,
@@ -70,6 +74,7 @@ describe("media download platform service", () => {
         mediaKey: `client-1~sha256:${"a".repeat(64)}`,
       }),
     ).resolves.toEqual({ ok: false });
+    expect(canCopyMediaDownloadFile()).toBe(false);
     expect(canCopyMediaDownloadImage()).toBe(false);
     expect(canStartMediaDownloadDrag()).toBe(false);
     expect(
@@ -78,6 +83,12 @@ describe("media download platform service", () => {
         mediaKey: `client-1~sha256:${"a".repeat(64)}`,
       }),
     ).toBe(false);
+    await expect(
+      copyMediaDownloadFile({
+        clientId: "client-1",
+        mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+      }),
+    ).rejects.toThrow("unavailable");
     await expect(
       copyMediaDownloadImage({
         clientId: "client-1",
@@ -130,9 +141,11 @@ describe("media download platform service", () => {
       bytes: readBytes,
       mimeType: "image/png",
     });
+    const copyFile = vi.fn().mockResolvedValue({ ok: true });
     const copyImage = vi.fn().mockResolvedValue(undefined);
     const electronApi = {
       cancelMediaDownload: cancel,
+      copyMediaDownloadFile: copyFile,
       copyMediaDownloadImage: copyImage,
       discardResumableMediaDownload: discardResumable,
       getMediaDownloadStatus: getStatus,
@@ -198,12 +211,15 @@ describe("media download platform service", () => {
       ok: true,
       bytes: readBytes,
     });
+    expect(canCopyMediaDownloadFile()).toBe(true);
     expect(canCopyMediaDownloadImage()).toBe(true);
     expect(canStartMediaDownloadDrag()).toBe(true);
     const copyOptions = {
       clientId: "client-1",
       mediaKey: `client-1~sha256:${"a".repeat(64)}`,
     };
+    await expect(copyMediaDownloadFile(copyOptions)).resolves.toEqual({ ok: true });
+    expect(copyFile).toHaveBeenCalledExactlyOnceWith(copyOptions);
     await expect(copyMediaDownloadImage(copyOptions)).resolves.toEqual({
       animatedFrameOnly: false,
     });
@@ -265,6 +281,50 @@ describe("media download platform service", () => {
     }
     expect(isClipboardImageError(inputTooLargeErr)).toBe(true);
     expect((inputTooLargeErr as ClipboardImageError).code).toBe("input_too_large");
+  });
+
+  it("normalizes [missing], [unsupported_platform], and generic errors from copyMediaDownloadFile", async () => {
+    const copyFile = vi.fn();
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { copyMediaDownloadFile: copyFile },
+    });
+    const copyOptions = {
+      clientId: "client-1",
+      mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+    };
+
+    copyFile.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-file': Error: [missing] Media download not found"),
+    );
+    let missingErr: unknown;
+    try {
+      await copyMediaDownloadFile(copyOptions);
+    } catch (error) {
+      missingErr = error;
+    }
+    expect(isMediaDownloadMissingError(missingErr)).toBe(true);
+    expect(missingErr).toBeInstanceOf(MediaDownloadMissingError);
+
+    copyFile.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-file': Error: [unsupported_platform] Copying files to the clipboard is not supported on this platform."),
+    );
+    let unsupportedErr: unknown;
+    try {
+      await copyMediaDownloadFile(copyOptions);
+    } catch (error) {
+      unsupportedErr = error;
+    }
+    expect(isMediaDownloadCopyFileUnsupportedError(unsupportedErr)).toBe(true);
+    expect(unsupportedErr).toBeInstanceOf(MediaDownloadCopyFileUnsupportedError);
+
+    copyFile.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'media-download-copy-file': Error: [clipboard_failed] Could not copy file to clipboard"),
+    );
+    await expect(copyMediaDownloadFile(copyOptions)).rejects.toThrow("Could not copy file to clipboard.");
+
+    copyFile.mockRejectedValueOnce("unexpected non-error");
+    await expect(copyMediaDownloadFile(copyOptions)).rejects.toThrow("Could not copy file to clipboard.");
   });
 
   it("returns no-op subscriptions outside Electron", () => {

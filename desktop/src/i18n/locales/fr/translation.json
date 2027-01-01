@@ -284,6 +284,8 @@
   "downloads": {
     "actions": {
       "cancel": "Annuler le téléchargement",
+      "copyFile": "Copier le fichier",
+      "copyingFile": "Copie du fichier…",
       "discardPartial": "Supprimer le téléchargement partiel",
       "discardPartialShort": "Supprimer le partiel",
       "downloading": "Téléchargement",
@@ -295,6 +297,8 @@
     },
     "confirmOpen": "Ouvrir ce téléchargement dans une autre application ?",
     "errors": {
+      "copyFileMissing": "Le fichier n’est plus disponible sur le disque.",
+      "copyFileUnsupported": "La copie de fichiers dans le presse-papiers n’est pas prise en charge sur cette plateforme.",
       "diskFull": "Espace disque insuffisant pour enregistrer ce fichier.",
       "forbidden": "Vous n’avez pas l’autorisation de télécharger ce fichier.",
       "integrityMismatch": "Échec de la vérification du fichier. Le téléchargement est peut-être corrompu.",
@@ -3891,6 +3895,10 @@
       },
       "uploading": "Envoi…",
       "video": {
+        "actions": {
+          "copyFrame": "Copier l’image vidéo",
+          "copyingFrame": "Copie de l’image vidéo…"
+        },
         "fallbackName": "Vidéo"
       }
     },
