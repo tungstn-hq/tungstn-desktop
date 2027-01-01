@@ -40,6 +40,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import {
   describeMediaDownloadAction,
   describeMediaDownloadStatus,
@@ -470,6 +471,8 @@ export function StickerMessage({
     );
   }
 
+  const dragProps = getMediaDownloadDragProps({ clientId, download });
+
   return (
     <>
       <ContextMenu>
@@ -478,6 +481,7 @@ export function StickerMessage({
             className="inline-block h-32 w-32 rounded-sm align-top focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             data-timeline-sticker="true"
             tabIndex={0}
+            {...dragProps}
             onMouseOver={(event) => {
               if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
               setHover(true);

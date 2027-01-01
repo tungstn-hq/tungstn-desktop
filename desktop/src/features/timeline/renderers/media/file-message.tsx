@@ -19,6 +19,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import {
   describeMediaDownloadAction,
   describeMediaDownloadStatus,
@@ -79,6 +80,7 @@ export function FileMessage({
     return (
       <TextFileMessage
         key={sourceJson || url}
+        clientId={clientId}
         filename={filename}
         size={size}
         language={language}
@@ -150,10 +152,11 @@ export function FileMessage({
   const saveAsLabel = t("downloads.actions.saveAs", { defaultValue: "Save as…" });
   const showInFolderLabel = t("downloads.actions.showInFolder", { defaultValue: "Show in folder" });
   const primaryDisabled = download.isBusy || (action.isFailed && retryBlocked);
+  const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   return (
     <div className="pt-1">
-      <div className={FILE_MESSAGE_SHELL_CLASS_NAME}>
+      <div className={FILE_MESSAGE_SHELL_CLASS_NAME} {...dragProps}>
         <Button
           type="button"
           variant="ghost"

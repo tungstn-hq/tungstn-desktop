@@ -3802,6 +3802,9 @@
         "loading": "Bild wird geladen…",
         "loadingFromOrigin": "Bild von {{origin}} wird geladen…",
         "loadingFullImage": "Originalbild wird geladen…",
+        "notices": {
+          "copiedStaticFrame": "Erster Frame als statisches Bild kopiert."
+        },
         "previewTitle": "Bildvorschau"
       },
       "uploading": "Wird hochgeladen…",

@@ -18,6 +18,7 @@ export const mockStartMediaDownload = vi.fn();
 export const mockCancelMediaDownload = vi.fn();
 export const mockListActiveMediaDownloads = vi.fn();
 export const mockShowMediaDownload = vi.fn();
+export const mockStartMediaDownloadDrag = vi.fn();
 export const mockOpenExternal = vi.fn();
 export const mockClearEmbedSession = vi.fn();
 export const mockWriteClipboardImage = vi.fn();
@@ -96,7 +97,7 @@ export function resetTextMessageRendererMocks(): void {
   mockReadMediaDownload.mockReset();
   mockReadMediaDownload.mockResolvedValue({ ok: false, reason: "missing" });
   mockCopyMediaDownloadImage.mockReset();
-  mockCopyMediaDownloadImage.mockResolvedValue(undefined);
+  mockCopyMediaDownloadImage.mockResolvedValue({ animatedFrameOnly: false });
   mockStartMediaDownload.mockReset();
   mockStartMediaDownload.mockResolvedValue({
     downloadId: "11111111-1111-4111-8111-111111111111",
@@ -109,11 +110,12 @@ export function resetTextMessageRendererMocks(): void {
   mockListActiveMediaDownloads.mockResolvedValue([]);
   mockShowMediaDownload.mockReset();
   mockShowMediaDownload.mockResolvedValue({ ok: true });
+  mockStartMediaDownloadDrag.mockReset();
   mockOpenExternal.mockReset();
   mockClearEmbedSession.mockReset();
   mockClearEmbedSession.mockResolvedValue(undefined);
   mockWriteClipboardImage.mockReset();
-  mockWriteClipboardImage.mockResolvedValue(undefined);
+  mockWriteClipboardImage.mockResolvedValue({ animatedFrameOnly: false });
 }
 
 export function installTextMessageElectronApi(): void {
@@ -133,6 +135,7 @@ export function installTextMessageElectronApi(): void {
       readMediaDownload: mockReadMediaDownload,
       showMediaDownload: mockShowMediaDownload,
       startMediaDownload: mockStartMediaDownload,
+      startMediaDownloadDrag: mockStartMediaDownloadDrag,
       writeClipboardImage: mockWriteClipboardImage,
     },
   });

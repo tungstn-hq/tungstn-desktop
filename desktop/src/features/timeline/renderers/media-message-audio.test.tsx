@@ -18,6 +18,7 @@ import {
   mockReadMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
+  mockStartMediaDownloadDrag,
   resetMediaRendererMocks,
   restoreMediaElementMocks,
   restoreObjectUrlMock,
@@ -403,5 +404,77 @@ describe("AudioMessage", () => {
     expect(container.querySelector(".lucide-audio-lines")).not.toBeNull();
     expect(container.textContent).toContain("recording.aiff");
     expect(container.textContent).toContain("Download");
+  });
+
+  it.each([
+    { body: "voice-note.mp3", mimeType: "audio/mpeg", url: "mxc://example/audio-drag-native" },
+    { body: "chip.xm", mimeType: "audio/x-xm", url: "mxc://example/audio-drag-tracker" },
+  ])("enables native file drag-out on downloaded $body header without blocking the seek slider", async ({ body, mimeType, url }) => {
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body,
+          url: `${url}-not-downloaded`,
+          mimeType,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    expect(container.querySelector("[data-media-download-draggable='true']")).toBeNull();
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: body,
+      localUrl: `tungstn-media-download://local/${body}`,
+      size: 4096,
+    });
+    await act(async () => {
+      root.render(
+        createElement(AudioMessage, {
+          clientId: "client-1",
+          body,
+          url,
+          mimeType,
+          size: 4096,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const draggableHeader = await vi.waitFor(() => {
+      const element = container.querySelector<HTMLElement>("[data-media-download-draggable='true']");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(draggableHeader.getAttribute("draggable")).toBe("true");
+
+    // Seek slider stays outside the draggable header.
+    const slider = container.querySelector<HTMLElement>("[data-slot='slider']");
+    expect(slider).not.toBeNull();
+    expect(slider?.closest("[draggable='true']")).toBeNull();
+    const sliderDragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      slider?.dispatchEvent(sliderDragEvent);
+    });
+    expect(sliderDragEvent.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    const headerDragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      draggableHeader.dispatchEvent(headerDragEvent);
+    });
+    expect(headerDragEvent.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
   });
 });

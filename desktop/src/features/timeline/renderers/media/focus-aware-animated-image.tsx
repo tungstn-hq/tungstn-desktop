@@ -40,6 +40,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import {
   describeMediaDownloadAction,
   describeMediaDownloadStatus,
@@ -77,6 +78,7 @@ const IMAGE_PREVIEW_ACTION_BUTTON_CLASS_NAME = "bg-card text-card-foreground sha
 
 export function FocusAwareAnimatedImage({
   autoplayGifs,
+  clientId,
   contentId,
   disclosureButtonRef,
   alt,
@@ -98,6 +100,7 @@ export function FocusAwareAnimatedImage({
   onDecodeError,
 }: {
   autoplayGifs: boolean;
+  clientId?: string | null;
   contentId?: string;
   disclosureButtonRef?: Ref<HTMLButtonElement>;
   alt: string;
@@ -266,6 +269,7 @@ export function FocusAwareAnimatedImage({
     setViewerOpen(open);
     onViewerOpenChange?.(open);
   }, [onViewerOpenChange]);
+  const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   return (
     <Dialog open={viewerOpen} onOpenChange={handleViewerOpenChange}>
@@ -273,6 +277,7 @@ export function FocusAwareAnimatedImage({
         <div
           className={`${IMAGE_FRAME_CLASS_NAME} ${hoverOrFocus ? "after:opacity-100" : "after:opacity-0"}`}
           style={frameStyle}
+          {...dragProps}
           onMouseOver={(event) => {
             if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
             setHover(true);

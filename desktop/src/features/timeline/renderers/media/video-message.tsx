@@ -13,6 +13,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import { describeMediaDownloadStatus } from "./media-download-ui";
 import { resolveOriginalVideoUrl } from "./media-preview-urls";
 import { useEncryptedMediaObjectUrl } from "./use-encrypted-media-object-url";
@@ -136,9 +137,10 @@ export function VideoMessage({
   const overlayClassName = download.isDownloading
     ? "pointer-events-auto absolute right-2 top-3 flex gap-1 opacity-100"
     : "pointer-events-none absolute right-2 top-3 flex gap-1 opacity-0 transition-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100";
+  const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   return (
-    <div className="group relative max-w-full pt-1" style={getMediaFrameStyle(box)}>
+    <div className="group relative max-w-full pt-1" style={getMediaFrameStyle(box)} {...dragProps}>
       <video
         ref={videoRef}
         controls

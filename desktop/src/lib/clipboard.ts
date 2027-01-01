@@ -5,4 +5,5 @@ export {
   writeClipboardImage,
   writeClipboardText,
   type ClipboardImageErrorCode,
+  type ClipboardImageResult,
 } from "@/core/platform/clipboard";

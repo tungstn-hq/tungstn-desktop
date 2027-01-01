@@ -3805,6 +3805,9 @@ export default interface Resources {
           "loading": "Loading image...",
           "loadingFromOrigin": "Loading image from {{origin}}...",
           "loadingFullImage": "Loading full image...",
+          "notices": {
+            "copiedStaticFrame": "Copied first frame as a static image."
+          },
           "previewTitle": "Image preview"
         },
         "uploading": "Uploading...",

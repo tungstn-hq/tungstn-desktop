@@ -25,6 +25,7 @@ import {
   mockRegisterEncryptedThumbnailSource,
   mockShowMediaDownload,
   mockStartMediaDownload,
+  mockStartMediaDownloadDrag,
   mockWriteClipboardImage,
   openRenderedImageContextMenu,
   requireRenderedImage,
@@ -1264,5 +1265,249 @@ describe("ImageMessage downloads and previews", () => {
       previewShowInFolder!.click();
     });
     expect(mockShowMediaDownload).toHaveBeenCalledWith(req.mediaKey);
+  });
+
+  it("shows an informational toast only when copying an animated image copies frame 0 as a static image", async () => {
+    const toastInfoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
+
+    // 1. Downloaded animated image via copyMediaDownloadImage -> animatedFrameOnly: true
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "anim.gif",
+      localUrl: "tungstn-media-download://local/anim-gif",
+      size: 2048,
+    });
+    mockCopyMediaDownloadImage.mockResolvedValueOnce({ animatedFrameOnly: true });
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "anim.gif",
+          autoplayGifs: true,
+          url: "mxc://example/anim-downloaded",
+          mimeType: "image/gif",
+          isAnimated: true,
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+        .toBe("tungstn-media-download://local/anim-gif");
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+
+    expect(mockCopyMediaDownloadImage).toHaveBeenCalledTimes(1);
+    expect(toastInfoSpy).toHaveBeenCalledExactlyOnceWith("Copied first frame as a static image.");
+
+    // Downloaded static image via copyMediaDownloadImage -> animatedFrameOnly: false
+    toastInfoSpy.mockClear();
+    mockCopyMediaDownloadImage.mockResolvedValueOnce({ animatedFrameOnly: false });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+    expect(toastInfoSpy).not.toHaveBeenCalled();
+
+    // 2. Non-downloaded animated image via writeClipboardImage -> animatedFrameOnly: true / false
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: false,
+      downloadedAt: null,
+      filename: null,
+      localUrl: null,
+      size: null,
+    });
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("animated-webp-bytes"),
+      mimeType: "image/webp",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "remote-anim.webp",
+          autoplayGifs: true,
+          url: "mxc://example/anim-non-downloaded",
+          mimeType: "image/webp",
+          isAnimated: true,
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    mockWriteClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: true });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+    expect(mockWriteClipboardImage).toHaveBeenCalledTimes(1);
+    expect(toastInfoSpy).toHaveBeenCalledExactlyOnceWith("Copied first frame as a static image.");
+
+    toastInfoSpy.mockClear();
+    mockWriteClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: false });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+    expect(toastInfoSpy).not.toHaveBeenCalled();
+
+    // 3. Remote animated image via loadOriginalImage -> writeClipboardImage
+    const loadOriginalImage = vi.fn().mockResolvedValue({
+      bytes: new Uint8Array([0x47, 0x49, 0x46, 0x38]),
+      mimeType: "image/gif",
+    });
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          body: "https://example.org/funny.gif",
+          autoplayGifs: true,
+          url: "https://example.org/funny.gif",
+          externalPreviewData: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+          loadOriginalImage,
+          mimeType: "image/gif",
+          isAnimated: true,
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => requireRenderedImage(container));
+
+    mockWriteClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: true });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-copy-action='true']")!.click();
+    });
+    await flushPromises();
+    expect(loadOriginalImage).toHaveBeenCalledOnce();
+    expect(toastInfoSpy).toHaveBeenCalledExactlyOnceWith("Copied first frame as a static image.");
+  });
+
+  it("enables native file drag-out only for downloaded inline and collapsed images", async () => {
+    // Non-downloaded inline image is not draggable.
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url: "mxc://example/drag-not-downloaded",
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const { image: nonDownloadedImg } = await vi.waitFor(() => requireRenderedImage(container));
+    expect(container.querySelector("[data-media-download-draggable='true']")).toBeNull();
+    const nonDownloadedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      nonDownloadedImg.dispatchEvent(nonDownloadedDrag);
+    });
+    expect(nonDownloadedDrag.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    // Non-downloaded collapsed image is not draggable.
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          collapseImagesByDefault: true,
+          url: "mxc://example/drag-collapsed-not-downloaded",
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    const nonDownloadedCollapsed = container.querySelector<HTMLElement>("[data-image-collapsed='true']");
+    expect(nonDownloadedCollapsed).not.toBeNull();
+    expect(nonDownloadedCollapsed?.getAttribute("draggable")).toBeNull();
+    const collapsedNonDownloadedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      nonDownloadedCollapsed?.dispatchEvent(collapsedNonDownloadedDrag);
+    });
+    expect(collapsedNonDownloadedDrag.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    // Downloaded inline image is draggable from the frame and bubbling from <img>.
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "photo.png",
+      localUrl: "tungstn-media-download://local/drag-photo",
+      size: 4096,
+    });
+    await act(async () => {
+      root.render(
+        createElement(ImageMessage, {
+          clientId: "client-1",
+          body: "photo.png",
+          autoplayGifs: false,
+          url: "mxc://example/drag-downloaded",
+          mimeType: "image/png",
+          width: 320,
+          height: 240,
+          previewMedia: true,
+        }),
+      );
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLImageElement>("img")?.getAttribute("src"))
+        .toBe("tungstn-media-download://local/drag-photo");
+    });
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    const draggableFrame = container.querySelector<HTMLElement>("[data-media-download-draggable='true']");
+    expect(draggableFrame).not.toBeNull();
+    expect(draggableFrame?.getAttribute("draggable")).toBe("true");
+
+    const imgDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      container.querySelector("img")?.dispatchEvent(imgDrag);
+    });
+    expect(imgDrag.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
+
+    // Collapsing the downloaded image keeps the collapsed card draggable.
+    mockStartMediaDownloadDrag.mockClear();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-image-collapse-action='true']")?.click();
+    });
+    const downloadedCollapsed = container.querySelector<HTMLElement>("[data-image-collapsed='true']");
+    expect(downloadedCollapsed?.getAttribute("draggable")).toBe("true");
+    expect(downloadedCollapsed?.getAttribute("data-media-download-draggable")).toBe("true");
+    const collapsedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      downloadedCollapsed?.dispatchEvent(collapsedDrag);
+    });
+    expect(collapsedDrag.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
   });
 });

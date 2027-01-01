@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClipboardImageError, isClipboardImageError } from "./clipboard";
 import {
   canCopyMediaDownloadImage,
+  canStartMediaDownloadDrag,
   cancelMediaDownload,
   copyMediaDownloadImage,
   emptyMediaDownloadStatus,
@@ -16,6 +17,7 @@ import {
   readMediaDownload,
   showMediaDownload,
   startMediaDownload,
+  startMediaDownloadDrag,
 } from "./media-downloads";
 
 describe("media download platform service", () => {
@@ -58,6 +60,13 @@ describe("media download platform service", () => {
       listActiveMediaDownloads({ clientId: "client-1" }),
     ).resolves.toEqual([]);
     expect(canCopyMediaDownloadImage()).toBe(false);
+    expect(canStartMediaDownloadDrag()).toBe(false);
+    expect(
+      startMediaDownloadDrag({
+        clientId: "client-1",
+        mediaKey: `client-1~sha256:${"a".repeat(64)}`,
+      }),
+    ).toBe(false);
     await expect(
       copyMediaDownloadImage({
         clientId: "client-1",
@@ -66,7 +75,7 @@ describe("media download platform service", () => {
     ).rejects.toThrow("unavailable");
   });
 
-  it("forwards start, cancel, active list, status, read, copy image, open, and reveal calls to Electron", async () => {
+  it("forwards start, cancel, active list, status, read, copy image, drag, open, and reveal calls to Electron", async () => {
     const status = {
       downloaded: true,
       downloadedAt: 12,
@@ -100,18 +109,22 @@ describe("media download platform service", () => {
       mimeType: "image/png",
     });
     const copyImage = vi.fn().mockResolvedValue(undefined);
+    const electronApi = {
+      cancelMediaDownload: cancel,
+      copyMediaDownloadImage: copyImage,
+      getMediaDownloadStatus: getStatus,
+      listActiveMediaDownloads: listActive,
+      openMediaDownload: open,
+      readMediaDownload: read,
+      showMediaDownload: show,
+      startMediaDownload: start,
+      startMediaDownloadDrag: vi.fn(function startMediaDownloadDrag(this: unknown) {
+        expect(this).toBe(electronApi);
+      }),
+    };
     Object.defineProperty(window, "electronAPI", {
       configurable: true,
-      value: {
-        cancelMediaDownload: cancel,
-        copyMediaDownloadImage: copyImage,
-        getMediaDownloadStatus: getStatus,
-        listActiveMediaDownloads: listActive,
-        openMediaDownload: open,
-        readMediaDownload: read,
-        showMediaDownload: show,
-        startMediaDownload: start,
-      },
+      value: electronApi,
     });
 
     await expect(
@@ -137,12 +150,23 @@ describe("media download platform service", () => {
       bytes: readBytes,
     });
     expect(canCopyMediaDownloadImage()).toBe(true);
+    expect(canStartMediaDownloadDrag()).toBe(true);
     const copyOptions = {
       clientId: "client-1",
       mediaKey: `client-1~sha256:${"a".repeat(64)}`,
     };
-    await expect(copyMediaDownloadImage(copyOptions)).resolves.toBeUndefined();
+    await expect(copyMediaDownloadImage(copyOptions)).resolves.toEqual({
+      animatedFrameOnly: false,
+    });
     expect(copyImage).toHaveBeenCalledExactlyOnceWith(copyOptions);
+
+    copyImage.mockResolvedValueOnce({ animatedFrameOnly: true });
+    await expect(copyMediaDownloadImage(copyOptions)).resolves.toEqual({
+      animatedFrameOnly: true,
+    });
+
+    expect(startMediaDownloadDrag(copyOptions)).toBe(true);
+    expect(electronApi.startMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith(copyOptions);
   });
 
   it("normalizes [missing] and tagged RemoteImageError failures from copyMediaDownloadImage", async () => {

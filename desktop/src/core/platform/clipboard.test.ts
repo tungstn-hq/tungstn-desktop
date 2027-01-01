@@ -163,13 +163,14 @@ describe("clipboard platform service", () => {
     expect(document.querySelector("textarea")).toBeNull();
   });
 
-  it("prefers Electron clipboard image writes on the exposed API object", async () => {
+  it("prefers Electron clipboard image writes on the exposed API object and forwards animatedFrameOnly", async () => {
     const sample = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     const browserWrite = vi.fn().mockResolvedValue(undefined);
     const electronApi = {
       writeClipboardImage: vi.fn(async function writeClipboardImage(this: unknown, bytes: Uint8Array) {
         expect(this).toBe(electronApi);
         expect(bytes).toBe(sample);
+        return { animatedFrameOnly: true };
       }),
     };
     Object.defineProperty(window, "electronAPI", {
@@ -181,10 +182,22 @@ describe("clipboard platform service", () => {
       value: { write: browserWrite },
     });
 
-    await writeClipboardImage(sample, "image/png");
+    await expect(writeClipboardImage(sample, "image/png")).resolves.toEqual({
+      animatedFrameOnly: true,
+    });
 
     expect(electronApi.writeClipboardImage).toHaveBeenCalledExactlyOnceWith(sample);
     expect(browserWrite).not.toHaveBeenCalled();
+
+    electronApi.writeClipboardImage.mockResolvedValueOnce(undefined as unknown as { animatedFrameOnly: boolean });
+    await expect(writeClipboardImage(sample, "image/png")).resolves.toEqual({
+      animatedFrameOnly: false,
+    });
+
+    electronApi.writeClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: false });
+    await expect(writeClipboardImage(sample, "image/png")).resolves.toEqual({
+      animatedFrameOnly: false,
+    });
   });
 
   it("falls back to browser ClipboardItem for PNG image writes when Electron API is absent", async () => {
@@ -204,7 +217,9 @@ describe("clipboard platform service", () => {
     });
 
     try {
-      await writeClipboardImage(sample, "image/png");
+      await expect(writeClipboardImage(sample, "image/png")).resolves.toEqual({
+        animatedFrameOnly: false,
+      });
       expect(browserWrite).toHaveBeenCalledOnce();
       const [items] = browserWrite.mock.calls[0] as [FakeClipboardItem[]];
       expect(items[0]?.items["image/png"]).toBeInstanceOf(Blob);
@@ -393,7 +408,9 @@ describe("clipboard platform service", () => {
     });
 
     try {
-      await writeClipboardImage(sample, "image/jpeg");
+      await expect(writeClipboardImage(sample, "image/jpeg")).resolves.toEqual({
+        animatedFrameOnly: false,
+      });
       expect(createImageBitmapMock).toHaveBeenCalledOnce();
       expect(drawImage).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();

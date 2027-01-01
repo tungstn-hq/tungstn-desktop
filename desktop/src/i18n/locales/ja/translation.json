@@ -3727,6 +3727,9 @@
         "loading": "画像を読み込み中…",
         "loadingFromOrigin": "{{origin}} から画像を読み込み中…",
         "loadingFullImage": "フルサイズ画像を読み込み中…",
+        "notices": {
+          "copiedStaticFrame": "最初のフレームを静止画としてコピーしました。"
+        },
         "previewTitle": "画像プレビュー"
       },
       "uploading": "アップロード中…",

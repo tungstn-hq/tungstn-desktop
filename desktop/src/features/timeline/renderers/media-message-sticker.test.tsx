@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanupImageMessageTestEnvironment,
@@ -16,6 +17,7 @@ import {
   mockRegisterEncryptedThumbnailSource,
   mockShowMediaDownload,
   mockStartMediaDownload,
+  mockStartMediaDownloadDrag,
   mockWriteClipboardImage,
   requireRenderedImage,
   selectContextMenuItem,
@@ -731,5 +733,94 @@ describe("StickerMessage E2EE, downloads, clipboard copy, and context menu", () 
     });
 
     expect(requireRenderedImage(container).src).toBe("tungstn-media-download://local/party-parrot");
+  });
+
+  it("shows the static-frame notice when copying an animated sticker and enables drag-out only when downloaded", async () => {
+    const toastInfoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
+    mockFetchMedia.mockResolvedValue({
+      data: window.btoa("animated-sticker-bytes"),
+      mimeType: "image/webp",
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(StickerMessage, {
+          clientId: "client-1",
+          body: "wave sticker",
+          url: "mxc://example/drag-anim-sticker",
+          mimeType: "image/webp",
+          isAnimated: true,
+          previewMedia: true,
+          autoplayGifs: false,
+        }),
+      );
+    });
+    await flushPromises();
+
+    // Non-downloaded sticker is not draggable.
+    const nonDownloadedSticker = container.querySelector<HTMLElement>("[data-timeline-sticker='true']");
+    expect(nonDownloadedSticker).not.toBeNull();
+    expect(nonDownloadedSticker?.getAttribute("draggable")).toBeNull();
+    const nonDownloadedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      nonDownloadedSticker?.dispatchEvent(nonDownloadedDrag);
+    });
+    expect(nonDownloadedDrag.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    // Copying animated sticker triggers toast.info only when animatedFrameOnly is true.
+    mockWriteClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: true });
+    await openRenderedStickerContextMenu(container);
+    await selectContextMenuItem("[data-sticker-context-copy-action='true']");
+    await flushPromises();
+    expect(toastInfoSpy).toHaveBeenCalledExactlyOnceWith("Copied first frame as a static image.");
+
+    toastInfoSpy.mockClear();
+    mockWriteClipboardImage.mockResolvedValueOnce({ animatedFrameOnly: false });
+    await openRenderedStickerContextMenu(container);
+    await selectContextMenuItem("[data-sticker-context-copy-action='true']");
+    await flushPromises();
+    expect(toastInfoSpy).not.toHaveBeenCalled();
+
+    // Downloaded sticker is draggable and triggers startMediaDownloadDrag.
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "wave sticker.webp",
+      localUrl: "tungstn-media-download://local/wave-drag",
+      size: 2048,
+    });
+    await act(async () => {
+      root.render(
+        createElement(StickerMessage, {
+          clientId: "client-1",
+          body: "wave sticker",
+          url: "mxc://example/drag-downloaded-sticker",
+          mimeType: "image/webp",
+          isAnimated: true,
+          previewMedia: true,
+          autoplayGifs: true,
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(requireRenderedImage(container).src).toBe("tungstn-media-download://local/wave-drag");
+    });
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    const downloadedSticker = container.querySelector<HTMLElement>("[data-timeline-sticker='true']");
+    expect(downloadedSticker?.getAttribute("draggable")).toBe("true");
+    expect(downloadedSticker?.getAttribute("data-media-download-draggable")).toBe("true");
+
+    const dragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      downloadedSticker?.dispatchEvent(dragEvent);
+    });
+    expect(dragEvent.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
   });
 });

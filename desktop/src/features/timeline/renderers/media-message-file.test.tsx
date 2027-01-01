@@ -18,14 +18,17 @@ import {
   mockOpenMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
+  mockStartMediaDownloadDrag,
   resetMediaRendererMocks,
   type MediaRendererTestRoot,
 } from "./media-message-test-harness";
 import { FileMessage } from "./media/file-message";
+import { getMediaDownloadDragProps } from "./media/media-download-drag";
 import {
   createMediaDownloadKey,
   mediaDownloadIdentity,
 } from "./media/media-download-service";
+import type { MediaDownloadController } from "./media/use-media-download";
 
 describe("FileMessage", () => {
   let testRoot: MediaRendererTestRoot;
@@ -430,5 +433,94 @@ describe("FileMessage", () => {
     const mediaKey = mockGetMediaDownloadStatus.mock.calls[0]?.[0];
     expect(mockOpenMediaDownload).toHaveBeenCalledWith(mediaKey);
     expect(mockShowMediaDownload).not.toHaveBeenCalled();
+  });
+
+  it("enables native file drag-out only for downloaded file cards", async () => {
+    // Non-downloaded file card is not draggable.
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: "mxc://example/not-downloaded-file",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    expect(container.querySelector("[data-media-download-draggable='true']")).toBeNull();
+    expect(container.querySelector("[draggable='true']")).toBeNull();
+    const nonDownloadedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      container.querySelector("button")?.dispatchEvent(nonDownloadedDrag);
+    });
+    expect(nonDownloadedDrag.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    // Downloaded file card is draggable and calls startMediaDownloadDrag.
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "report.pdf",
+      localUrl: "tungstn-media-download://local/report",
+      size: 2048,
+    });
+    await act(async () => {
+      root.render(
+        createElement(FileMessage, {
+          clientId: "client-1",
+          body: "report.pdf",
+          url: "mxc://example/downloaded-file",
+          size: 2048,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const draggableCard = await vi.waitFor(() => {
+      const element = container.querySelector<HTMLElement>("[data-media-download-draggable='true']");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(draggableCard.getAttribute("draggable")).toBe("true");
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    const dragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      draggableCard.dispatchEvent(dragEvent);
+    });
+    expect(dragEvent.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
+  });
+
+  it("refuses drag props when mediaKey client scope mismatches or Electron drag API is unavailable", () => {
+    const baseDownload = {
+      downloadStatus: {
+        downloaded: true,
+        downloadedAt: Date.now(),
+        filename: "report.pdf",
+        localUrl: "tungstn-media-download://local/report",
+        size: 123,
+      },
+      mediaKey: `client-2~sha256:${"a".repeat(64)}`,
+      unavailable: false,
+    } as MediaDownloadController;
+
+    expect(getMediaDownloadDragProps({
+      clientId: "client-1",
+      download: baseDownload,
+    })).toEqual({});
+
+    cleanupMediaRendererElectronApi();
+    expect(getMediaDownloadDragProps({
+      clientId: "client-2",
+      download: baseDownload,
+    })).toEqual({});
   });
 });

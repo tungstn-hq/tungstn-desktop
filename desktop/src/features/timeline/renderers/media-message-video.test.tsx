@@ -17,6 +17,7 @@ import {
   mockOpenMediaDownload,
   mockShowMediaDownload,
   mockStartMediaDownload,
+  mockStartMediaDownloadDrag,
   resetMediaRendererMocks,
   restoreObjectUrlMock,
   type MediaRendererTestRoot,
@@ -260,5 +261,73 @@ describe("VideoMessage", () => {
 
     expect(testRoot.container.textContent).toContain("File verification failed. The download may be corrupted.");
     expect(testRoot.container.querySelector("[data-media-download-retry='true']")).not.toBeNull();
+  });
+
+  it("enables native file drag-out only for downloaded video messages", async () => {
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/video-not-downloaded",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+    await vi.waitFor(() => expect(testRoot.container.querySelector("video")).not.toBeNull());
+
+    expect(testRoot.container.querySelector("[data-media-download-draggable='true']")).toBeNull();
+    const nonDownloadedDrag = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      testRoot.container.querySelector("video")?.dispatchEvent(nonDownloadedDrag);
+    });
+    expect(nonDownloadedDrag.defaultPrevented).toBe(false);
+    expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+    mockGetMediaDownloadStatus.mockResolvedValue({
+      downloaded: true,
+      downloadedAt: Date.now(),
+      filename: "clip.mp4",
+      localUrl: "tungstn-media-download://local/video-drag",
+      size: 4096,
+    });
+    await act(async () => {
+      testRoot.root.render(
+        createElement(VideoMessage, {
+          body: "clip.mp4",
+          clientId: "client-1",
+          url: "mxc://example.org/video-downloaded",
+          mimeType: "video/mp4",
+          thumbnailUrl: null,
+          width: 640,
+          height: 360,
+          previewMedia: true,
+        }),
+      );
+    });
+    await flushPromises();
+
+    const draggableContainer = await vi.waitFor(() => {
+      const element = testRoot.container.querySelector<HTMLElement>("[data-media-download-draggable='true']");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(draggableContainer.getAttribute("draggable")).toBe("true");
+
+    const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+    const dragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+    await act(async () => {
+      draggableContainer.dispatchEvent(dragEvent);
+    });
+    expect(dragEvent.defaultPrevented).toBe(true);
+    expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+      clientId: "client-1",
+      mediaKey,
+    });
   });
 });

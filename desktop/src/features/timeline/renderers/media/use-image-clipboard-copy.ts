@@ -13,7 +13,7 @@ import {
   copyMediaDownloadImage,
   isMediaDownloadMissingError,
 } from "@/core/platform/media-downloads";
-import { writeClipboardImage } from "@/lib/clipboard";
+import { writeClipboardImage, type ClipboardImageResult } from "@/lib/clipboard";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
 import {
   base64ToArrayBuffer,
@@ -186,10 +186,11 @@ export function useImageClipboardCopy({
 
     void (async () => {
       try {
+        let copyResult: ClipboardImageResult = { animatedFrameOnly: false };
         if (loadOriginalImage) {
           const payload = await loadOriginalImage();
           if (requestRef.current !== currentRequest) return;
-          await writeClipboardImage(payload.bytes, payload.mimeType);
+          copyResult = await writeClipboardImage(payload.bytes, payload.mimeType);
         } else if (hasMatrixSource) {
           let copiedDirectly = false;
           let localDownloadMissing = false;
@@ -201,7 +202,7 @@ export function useImageClipboardCopy({
             && downloadKeyClientId(localMediaKey) === clientId
           ) {
             try {
-              await copyMediaDownloadImage({ clientId, mediaKey: localMediaKey });
+              copyResult = await copyMediaDownloadImage({ clientId, mediaKey: localMediaKey });
               copiedDirectly = true;
             } catch (error) {
               if (!isMediaDownloadMissingError(error)) {
@@ -237,12 +238,12 @@ export function useImageClipboardCopy({
             }
 
             if (requestRef.current !== currentRequest) return;
-            await writeClipboardImage(payload.bytes, payload.mimeType);
+            copyResult = await writeClipboardImage(payload.bytes, payload.mimeType);
           }
         } else if (hasDataImagePreview && externalPreviewUrl) {
           const payload = decodeDataImageUrl(externalPreviewUrl, mimeType);
           if (requestRef.current !== currentRequest) return;
-          await writeClipboardImage(payload.bytes, payload.mimeType);
+          copyResult = await writeClipboardImage(payload.bytes, payload.mimeType);
         } else {
           throw new Error("Original image source is unavailable");
         }
@@ -250,6 +251,13 @@ export function useImageClipboardCopy({
         if (requestRef.current !== currentRequest) return;
 
         setState({ scopeKey, isCopying: false, copied: true });
+        if (copyResult.animatedFrameOnly) {
+          toast.info(
+            t("timeline.media.image.notices.copiedStaticFrame", {
+              defaultValue: "Copied first frame as a static image.",
+            }),
+          );
+        }
         timerRef.current = setTimeout(() => {
           if (requestRef.current !== currentRequest) return;
           setState({ scopeKey, isCopying: false, copied: false });

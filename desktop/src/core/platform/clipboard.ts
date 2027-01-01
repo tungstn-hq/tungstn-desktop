@@ -1,7 +1,10 @@
+import type { ClipboardImageResult } from "../../../electron/preload-api";
 import {
   normalizeElectronClipboardImageError,
 } from "./clipboard-image-error";
 import { getElectronApi } from "./electron-api";
+
+export type { ClipboardImageResult };
 
 export {
   ClipboardImageError,
@@ -111,7 +114,7 @@ async function toPngBlob(bytes: Uint8Array, mimeType?: string): Promise<Blob> {
 export async function writeClipboardImage(
   bytes: Uint8Array,
   mimeType?: string,
-): Promise<void> {
+): Promise<ClipboardImageResult> {
   if (bytes.byteLength === 0) {
     throw new Error("Could not copy image to the clipboard.");
   }
@@ -119,8 +122,8 @@ export async function writeClipboardImage(
   const electronApi = getElectronApi();
   if (typeof electronApi?.writeClipboardImage === "function") {
     try {
-      await electronApi.writeClipboardImage(bytes);
-      return;
+      const result = await electronApi.writeClipboardImage(bytes);
+      return { animatedFrameOnly: result?.animatedFrameOnly === true };
     } catch (error) {
       throw normalizeElectronClipboardImageError(error);
     }
@@ -134,7 +137,7 @@ export async function writeClipboardImage(
     ) {
       const pngBlob = await toPngBlob(bytes, mimeType);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
-      return;
+      return { animatedFrameOnly: false };
     }
   } catch {
     // Handled uniformly below.

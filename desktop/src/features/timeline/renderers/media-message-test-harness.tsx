@@ -19,6 +19,7 @@ export const mockOpenMediaDownload = vi.fn();
 export const mockReadMediaDownload = vi.fn();
 export const mockCopyMediaDownloadImage = vi.fn();
 export const mockShowMediaDownload = vi.fn();
+export const mockStartMediaDownloadDrag = vi.fn();
 export const mockWriteClipboardImage = vi.fn();
 export const mediaDownloadProgressListeners = new Set<(event: MediaDownloadProgressEvent) => void>();
 export const mediaDownloadFinishedListeners = new Set<(event: MediaDownloadFinishedEvent) => void>();
@@ -99,11 +100,12 @@ export function resetMediaRendererMocks(): void {
   mockReadMediaDownload.mockReset();
   mockReadMediaDownload.mockResolvedValue({ ok: false, reason: "missing" });
   mockCopyMediaDownloadImage.mockReset();
-  mockCopyMediaDownloadImage.mockResolvedValue(undefined);
+  mockCopyMediaDownloadImage.mockResolvedValue({ animatedFrameOnly: false });
   mockShowMediaDownload.mockReset();
   mockShowMediaDownload.mockResolvedValue({ ok: true });
+  mockStartMediaDownloadDrag.mockReset();
   mockWriteClipboardImage.mockReset();
-  mockWriteClipboardImage.mockResolvedValue(undefined);
+  mockWriteClipboardImage.mockResolvedValue({ animatedFrameOnly: false });
   mediaDownloadProgressListeners.clear();
   mediaDownloadFinishedListeners.clear();
 }
@@ -130,6 +132,7 @@ export function installMediaRendererElectronApi(): void {
       registerEncryptedThumbnailSource: mockRegisterEncryptedThumbnailSource,
       showMediaDownload: mockShowMediaDownload,
       startMediaDownload: mockStartMediaDownload,
+      startMediaDownloadDrag: mockStartMediaDownloadDrag,
       writeClipboardImage: mockWriteClipboardImage,
     },
   });

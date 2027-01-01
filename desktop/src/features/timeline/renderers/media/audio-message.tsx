@@ -15,6 +15,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import { describeMediaDownloadStatus } from "./media-download-ui";
 import { useNativeAudioMessagePlayer } from "./use-audio-message-player";
 import { useTrackerAudioMessagePlayer } from "./use-tracker-audio-message-player";
@@ -59,6 +60,7 @@ function NativeAudioMessage({
   const currentTimeLabel = formatDurationSeconds(player.sliderValue) ?? "0:00";
   const durationLabel = formatDurationSeconds(player.duration);
   const timeLabel = durationLabel ? `${currentTimeLabel} / ${durationLabel}` : currentTimeLabel;
+  const dragProps = getMediaDownloadDragProps({ clientId, download: player.download });
 
   return (
     <div className="pt-1">
@@ -76,7 +78,7 @@ function NativeAudioMessage({
           onPlay={player.handlePlay}
           onTimeUpdate={player.handleLoadedTime}
         />
-        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden" {...dragProps}>
           <Button
             type="button"
             variant="default"
@@ -190,11 +192,12 @@ function TrackerAudioMessage({
     ? t("timeline.media.audio.loop.disable", { defaultValue: "Disable loop" })
     : t("timeline.media.audio.loop.enable", { defaultValue: "Enable loop" });
   const loopText = t("timeline.media.audio.loop.label", { defaultValue: "Loop" });
+  const dragProps = getMediaDownloadDragProps({ clientId, download: player.download });
 
   return (
     <div className="pt-1">
       <div className={AUDIO_PLAYER_SHELL_CLASS_NAME} data-audio-player-shell="tracker">
-        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden" {...dragProps}>
           <Button
             type="button"
             variant="default"

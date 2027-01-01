@@ -11,6 +11,7 @@ import {
   MediaDownloadErrorNotice,
   MediaDownloadProgressBar,
 } from "./media-download-actions";
+import { getMediaDownloadDragProps } from "./media-download-drag";
 import { describeMediaDownloadStatus } from "./media-download-ui";
 import {
   getImageTypeLabel,
@@ -90,6 +91,7 @@ export function resolveExternalHttpUrl(rawUrl: string): string | null {
 }
 
 export function CollapsedImageMessage({
+  clientId,
   filename,
   contentId,
   disclosureButtonRef,
@@ -98,6 +100,7 @@ export function CollapsedImageMessage({
   onExpand,
   sizeLabel,
 }: {
+  clientId?: string | null;
   filename: string;
   contentId: string;
   disclosureButtonRef?: Ref<HTMLButtonElement>;
@@ -107,12 +110,14 @@ export function CollapsedImageMessage({
   sizeLabel?: string;
 }) {
   const { t } = useTranslation();
+  const dragProps = getMediaDownloadDragProps({ clientId, download });
 
   return (
     <>
       <ContentFrame
         className="inline-block align-top"
         data-image-collapsed="true"
+        {...dragProps}
       >
         <div id={contentId} hidden />
         <ContentGutter>
@@ -337,6 +342,7 @@ export function ImageMessage({
   if (previewMedia && collapsed && (url || sourceJson)) {
     return (
       <CollapsedImageMessage
+        clientId={clientId}
         filename={filename}
         contentId={contentId}
         disclosureButtonRef={disclosureButtonRef}
@@ -422,6 +428,7 @@ export function ImageMessage({
   return (
     <>
       <FocusAwareAnimatedImage
+        clientId={clientId}
         contentId={contentId}
         disclosureButtonRef={disclosureButtonRef}
         autoplayGifs={autoplayGifs}

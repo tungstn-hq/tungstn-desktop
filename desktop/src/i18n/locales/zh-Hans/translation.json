@@ -3727,6 +3727,9 @@
         "loading": "正在加载图片…",
         "loadingFromOrigin": "正在从 {{origin}} 加载图片…",
         "loadingFullImage": "正在加载原图…",
+        "notices": {
+          "copiedStaticFrame": "已将第一帧复制为静态图片。"
+        },
         "previewTitle": "图片预览"
       },
       "uploading": "正在上传…",

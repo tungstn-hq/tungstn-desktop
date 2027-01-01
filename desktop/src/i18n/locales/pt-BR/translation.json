@@ -3877,6 +3877,9 @@
         "loading": "Carregando imagem…",
         "loadingFromOrigin": "Carregando imagem de {{origin}}…",
         "loadingFullImage": "Carregando imagem completa…",
+        "notices": {
+          "copiedStaticFrame": "Primeiro quadro copiado como imagem estática."
+        },
         "previewTitle": "Prévia da imagem"
       },
       "uploading": "Enviando…",

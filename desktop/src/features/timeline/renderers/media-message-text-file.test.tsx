@@ -16,6 +16,7 @@ import {
     mockOpenMediaDownload,
     mockReadMediaDownload,
     mockStartMediaDownload,
+    mockStartMediaDownloadDrag,
     resetMediaRendererMocks,
     restoreResizeObserverMock,
     type MediaRendererTestRoot,
@@ -364,5 +365,58 @@ describe("text file attachment previews", () => {
         expect(primary).not.toBeNull();
         expect(primary?.disabled).toBe(true);
         expect(testRoot.container.querySelector("[data-media-save-as='true']")).toBeNull();
+    });
+
+    it("attaches native file drag-out only to the non-code footer handle of downloaded text files", async () => {
+        // Non-downloaded text file preview has no draggable handle.
+        mockFetchMedia.mockResolvedValue({ data: window.btoa("const x = 1;"), mimeType: "text/javascript" });
+        await renderFile({ body: "index.js", url: "mxc://example/drag-text-not-downloaded" });
+        const nonDownloadedContainer = await waitForPreview();
+        expect(nonDownloadedContainer.querySelector("[data-text-file-drag-handle='true']")).toBeNull();
+        expect(nonDownloadedContainer.querySelector("[draggable='true']")).toBeNull();
+        expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+        // Downloaded text file exposes a draggable footer handle while leaving <code> unselected/non-draggable.
+        mockGetMediaDownloadStatus.mockResolvedValue({
+            downloaded: true,
+            downloadedAt: 1,
+            filename: "index.js",
+            localUrl: "tungstn-media-download://local/index-js",
+            size: 12,
+        });
+        mockReadMediaDownload.mockResolvedValue({
+            bytes: new TextEncoder().encode("const x = 1;"),
+            mimeType: "text/javascript",
+            ok: true,
+        });
+        await renderFile({ body: "index.js", url: "mxc://example/drag-text-downloaded" });
+        const container = await waitForPreview();
+
+        const dragHandle = container.querySelector<HTMLElement>("[data-text-file-drag-handle='true']");
+        expect(dragHandle).not.toBeNull();
+        expect(dragHandle?.getAttribute("draggable")).toBe("true");
+        expect(dragHandle?.getAttribute("data-media-download-draggable")).toBe("true");
+
+        // Code block and <pre>/<code> remain non-draggable so users can select text freely.
+        const codeEl = container.querySelector<HTMLElement>("pre > code");
+        expect(codeEl).not.toBeNull();
+        expect(codeEl?.closest("[draggable='true']")).toBeNull();
+        const codeDragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+        await act(async () => {
+            codeEl?.dispatchEvent(codeDragEvent);
+        });
+        expect(codeDragEvent.defaultPrevented).toBe(false);
+        expect(mockStartMediaDownloadDrag).not.toHaveBeenCalled();
+
+        const mediaKey = mockGetMediaDownloadStatus.mock.calls.at(-1)?.[0] as string;
+        const handleDragEvent = new Event("dragstart", { bubbles: true, cancelable: true });
+        await act(async () => {
+            dragHandle?.dispatchEvent(handleDragEvent);
+        });
+        expect(handleDragEvent.defaultPrevented).toBe(true);
+        expect(mockStartMediaDownloadDrag).toHaveBeenCalledExactlyOnceWith({
+            clientId: "client-1",
+            mediaKey,
+        });
     });
 });

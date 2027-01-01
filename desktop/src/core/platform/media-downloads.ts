@@ -1,5 +1,6 @@
 import type {
   ActiveMediaDownloadInfo,
+  ClipboardImageResult,
   MediaDownloadCancelResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
@@ -21,6 +22,7 @@ export {
 
 export type {
   ActiveMediaDownloadInfo,
+  ClipboardImageResult,
   MediaDownloadCancelResult,
   MediaDownloadErrorCode,
   MediaDownloadFinishedEvent,
@@ -134,19 +136,36 @@ export function canCopyMediaDownloadImage(): boolean {
 export async function copyMediaDownloadImage(options: {
   clientId: string;
   mediaKey: string;
-}): Promise<void> {
+}): Promise<ClipboardImageResult> {
   const api = getElectronApi();
   if (typeof api?.copyMediaDownloadImage !== "function") {
     throw new Error("Media download image copy is unavailable outside Electron.");
   }
   try {
-    await api.copyMediaDownloadImage(options);
+    const result = await api.copyMediaDownloadImage(options);
+    return { animatedFrameOnly: result?.animatedFrameOnly === true };
   } catch (error) {
     if (error instanceof Error && IPC_MISSING_MEDIA_DOWNLOAD_RE.test(error.message)) {
       throw new MediaDownloadMissingError();
     }
     throw normalizeElectronClipboardImageError(error);
   }
+}
+
+export function canStartMediaDownloadDrag(): boolean {
+  return typeof getElectronApi()?.startMediaDownloadDrag === "function";
+}
+
+export function startMediaDownloadDrag(options: {
+  clientId: string;
+  mediaKey: string;
+}): boolean {
+  const api = getElectronApi();
+  if (typeof api?.startMediaDownloadDrag !== "function") {
+    return false;
+  }
+  api.startMediaDownloadDrag(options);
+  return true;
 }
 
 export function onMediaDownloadProgress(

@@ -3802,6 +3802,9 @@
         "loading": "Afbeelding laden...",
         "loadingFromOrigin": "Afbeelding laden van {{origin}}...",
         "loadingFullImage": "Volledige afbeelding laden...",
+        "notices": {
+          "copiedStaticFrame": "Eerste frame gekopieerd als statische afbeelding."
+        },
         "previewTitle": "Afbeeldingsvoorbeeld"
       },
       "uploading": "Uploaden...",
