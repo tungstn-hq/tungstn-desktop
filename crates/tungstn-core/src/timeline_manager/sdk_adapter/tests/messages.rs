@@ -14,8 +14,7 @@ use matrix_sdk::ruma::{
     },
     owned_user_id,
     serde::Raw,
-    uint,
-    user_id,
+    uint, user_id,
 };
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};

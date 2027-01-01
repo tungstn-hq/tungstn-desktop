@@ -432,9 +432,7 @@ fn sticker_event_content_wire_contract_omits_unset_fields_and_round_trips_e2ee_m
         height: Some(512),
         size: Some(40_960),
         thumbnail_url: None,
-        thumbnail_source_json: Some(
-            r#"{"file":{"url":"mxc://example.org/enc-thumb"}}"#.to_owned(),
-        ),
+        thumbnail_source_json: Some(r#"{"file":{"url":"mxc://example.org/enc-thumb"}}"#.to_owned()),
         thumbnail_mime_type: Some("image/png".to_owned()),
         is_animated: Some(true),
     };
