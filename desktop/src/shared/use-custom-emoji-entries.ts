@@ -30,6 +30,8 @@ export interface LoadedEmoticonPacks {
 
 const EMPTY_PACKS: EmoticonPack[] = [];
 const EMPTY_GLOBAL_PACKS: GlobalEmoticonPack[] = [];
+const EMPTY_SPACE_IDS: string[] = [];
+const EMPTY_GLOBAL_PACK_GROUPS: GlobalEmoticonPack[][] = [];
 
 function globalPackDedupeKey(entry: GlobalEmoticonPack): string {
   return `${entry.room_id}\u0000${entry.pack_state_key || entry.pack.state_key}`;
@@ -65,23 +67,34 @@ export function useEffectiveEmoticonPacks({
 
   const {
     roomPacks,
-    parentSpacePacks,
+    parentSpaceIds,
     needsRoomFetch,
   } = useEmoticonPacksStore(
     useShallow((state) => {
       if (!roomKey) {
         return {
           roomPacks: EMPTY_PACKS,
-          parentSpacePacks: EMPTY_GLOBAL_PACKS,
+          parentSpaceIds: EMPTY_SPACE_IDS,
           needsRoomFetch: false,
         };
       }
       const entry = state.roomEntries[roomKey];
       return {
         roomPacks: entry?.packs ?? EMPTY_PACKS,
-        parentSpacePacks: entry?.parentSpacePacks ?? EMPTY_GLOBAL_PACKS,
+        parentSpaceIds: entry?.parentSpaceIds ?? EMPTY_SPACE_IDS,
         needsRoomFetch: !entry || !entry.loaded || entry.stale,
       };
+    }),
+  );
+
+  const parentSpacePackGroups = useEmoticonPacksStore(
+    useShallow((state) => {
+      if (!activeClientId || parentSpaceIds.length === 0) {
+        return EMPTY_GLOBAL_PACK_GROUPS;
+      }
+      return parentSpaceIds.map(
+        (spaceId) => state.spacePacksByKey[roomEmoticonKey(activeClientId, spaceId)] ?? EMPTY_GLOBAL_PACKS,
+      );
     }),
   );
 
@@ -160,7 +173,7 @@ export function useEffectiveEmoticonPacks({
   ]);
 
   const { spacePacks, spacePackRoomIds, accountPacks, accountPackRoomIds } = useMemo(() => {
-    const dedupedSpaceEntries = dedupeGlobalPacks(parentSpacePacks);
+    const dedupedSpaceEntries = dedupeGlobalPacks(parentSpacePackGroups.flat());
     const spacePackKeys = new Set(dedupedSpaceEntries.map(globalPackDedupeKey));
     const dedupedGlobalEntries = dedupeGlobalPacks(globalAccountPacks, spacePackKeys);
     return {
@@ -175,7 +188,7 @@ export function useEffectiveEmoticonPacks({
         ...dedupedGlobalEntries.map((entry) => entry.room_id),
       ],
     };
-  }, [parentSpacePacks, ownedAccountPacks, globalAccountPacks]);
+  }, [parentSpacePackGroups, ownedAccountPacks, globalAccountPacks]);
 
   const emojiEntries = useMemo(
     () => filterEffectiveEmojiEntries(

@@ -15,9 +15,12 @@ import {
   type UseRoomPowerLevelTagsResult,
 } from "./use-room-power-level-tags";
 import {
+  MAX_INACTIVE_MEMBER_LIST_ROOMS,
+  MAX_INACTIVE_MEMBER_ROWS,
   MAX_INACTIVE_ROOM_ENTRIES,
   ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS,
   clearRoomPowerLevelTagsForClient,
+  getRoomPowerLevelTagsKeyEpochCountForTests,
   handleRoomPowerLevelTagsRoomUpdated,
   resetRoomPowerLevelTagsCache,
   roomPowerLevelTagsKey,
@@ -523,5 +526,173 @@ describe("useRoomPowerLevelTags shared store", () => {
     expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-2:example.org")]).toBeUndefined();
     expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-3:example.org")]).toBeUndefined();
     expect(entries[roomPowerLevelTagsKey("client-1", "!overflow-3:example.org")]).toBeDefined();
+  });
+
+  it("caps inactive member lists by MAX_INACTIVE_MEMBER_LIST_ROOMS while preserving metadata on evicted rooms", async () => {
+    const store = useRoomPowerLevelTagsStore.getState();
+
+    for (let i = 0; i < MAX_INACTIVE_MEMBER_LIST_ROOMS; i += 1) {
+      roomBridgeMocks.getRoomMembers.mockResolvedValueOnce([
+        makeMember(`@user-${i}:example.org`, 0),
+      ]);
+      await store.ensureLoaded("client-1", `!member-room-${i}:example.org`, {
+        includeMembers: true,
+      });
+    }
+
+    // Touch room 0's member list cache so room 1 becomes the oldest inactive member list.
+    await store.ensureLoaded("client-1", "!member-room-0:example.org", {
+      includeMembers: true,
+    });
+
+    // Load 2 more inactive rooms with members to evict rooms 1 and 2's member lists only.
+    for (let i = 0; i < 2; i += 1) {
+      roomBridgeMocks.getRoomMembers.mockResolvedValueOnce([
+        makeMember(`@extra-${i}:example.org`, 0),
+      ]);
+      await store.ensureLoaded("client-1", `!member-overflow-${i}:example.org`, {
+        includeMembers: true,
+      });
+    }
+
+    const entries = useRoomPowerLevelTagsStore.getState().entries;
+    const retainedMemberRoomCount = Object.values(entries).filter(
+      (entry) => entry.hasMembers || entry.members.length > 0,
+    ).length;
+    expect(retainedMemberRoomCount).toBe(MAX_INACTIVE_MEMBER_LIST_ROOMS);
+
+    // Room 0 was refreshed and keeps both metadata and members.
+    const room0 = entries[roomPowerLevelTagsKey("client-1", "!member-room-0:example.org")];
+    expect(room0?.hasMeta).toBe(true);
+    expect(room0?.hasMembers).toBe(true);
+    expect(room0?.members).toHaveLength(1);
+
+    // Rooms 1 and 2 dropped only their member lists while keeping powerLevels/rawTags/hasMeta intact.
+    for (const evictedRoomId of ["!member-room-1:example.org", "!member-room-2:example.org"]) {
+      const evicted = entries[roomPowerLevelTagsKey("client-1", evictedRoomId)];
+      expect(evicted).toBeDefined();
+      expect(evicted?.hasMeta).toBe(true);
+      expect(evicted?.powerLevels).not.toBeNull();
+      expect(evicted?.rawTags).not.toBeNull();
+      expect(evicted?.hasMembers).toBe(false);
+      expect(evicted?.members).toEqual([]);
+    }
+
+    // Overflow rooms retain both metadata and members.
+    expect(
+      entries[roomPowerLevelTagsKey("client-1", "!member-overflow-1:example.org")]?.hasMembers,
+    ).toBe(true);
+  });
+
+  it("drops oversized inactive member lists immediately when closing the member sidebar while keeping metadata and active member rooms intact", async () => {
+    const hugeMembers = Array.from({ length: MAX_INACTIVE_MEMBER_ROWS + 1 }, (_, i) =>
+      makeMember(`@huge-${i}:example.org`, 0),
+    );
+    const activeHugeMembers = Array.from({ length: MAX_INACTIVE_MEMBER_ROWS + 5 }, (_, i) =>
+      makeMember(`@active-huge-${i}:example.org`, 0),
+    );
+
+    roomBridgeMocks.getRoomMembers.mockImplementation(async (_clientId: string, roomId: string) => {
+      if (roomId === "!huge:example.org") return hugeMembers;
+      if (roomId === "!active-huge:example.org") return activeHugeMembers;
+      return [makeMember("@small:example.org", 0)];
+    });
+
+    function ChatCaller({ roomId }: { roomId: string }) {
+      useRoomPowerLevelTags("client-1", roomId);
+      return null;
+    }
+
+    function MemberListCaller({ roomId }: { roomId: string }) {
+      useRoomPowerLevelTags("client-1", roomId, { includeMembers: true });
+      return null;
+    }
+
+    function Host({ showHugeMembers }: { showHugeMembers: boolean }) {
+      return createElement(
+        "div",
+        null,
+        createElement(ChatCaller, { roomId: "!huge:example.org" }),
+        showHugeMembers ? createElement(MemberListCaller, { roomId: "!huge:example.org" }) : null,
+        createElement(MemberListCaller, { roomId: "!active-huge:example.org" }),
+      );
+    }
+
+    await act(async () => {
+      root.render(createElement(Host, { showHugeMembers: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const hugeKey = roomPowerLevelTagsKey("client-1", "!huge:example.org");
+    const activeHugeKey = roomPowerLevelTagsKey("client-1", "!active-huge:example.org");
+    expect(useRoomPowerLevelTagsStore.getState().entries[hugeKey]?.members).toHaveLength(
+      MAX_INACTIVE_MEMBER_ROWS + 1,
+    );
+    expect(useRoomPowerLevelTagsStore.getState().entries[activeHugeKey]?.members).toHaveLength(
+      MAX_INACTIVE_MEMBER_ROWS + 5,
+    );
+
+    // Close member sidebar on !huge while ChatCaller stays mounted on !huge and !active-huge stays open.
+    await act(async () => {
+      root.render(createElement(Host, { showHugeMembers: false }));
+    });
+
+    const hugeAfterClose = useRoomPowerLevelTagsStore.getState().entries[hugeKey];
+    expect(hugeAfterClose?.hasMeta).toBe(true);
+    expect(hugeAfterClose?.powerLevels).not.toBeNull();
+    expect(hugeAfterClose?.rawTags).not.toBeNull();
+    expect(hugeAfterClose?.hasMembers).toBe(false);
+    expect(hugeAfterClose?.members).toEqual([]);
+
+    // Active member-list consumer on !active-huge remains protected despite exceeding MAX_INACTIVE_MEMBER_ROWS.
+    const activeHugeAfterClose = useRoomPowerLevelTagsStore.getState().entries[activeHugeKey];
+    expect(activeHugeAfterClose?.hasMembers).toBe(true);
+    expect(activeHugeAfterClose?.members).toHaveLength(MAX_INACTIVE_MEMBER_ROWS + 5);
+  });
+
+  it("does not grow internal key-epoch tracking on RoomUpdated for uncached rooms and fences in-flight fetches on clearClient", async () => {
+    for (let i = 0; i < 50; i += 1) {
+      handleRoomPowerLevelTagsRoomUpdated("client-1", `!uncached-${i}:example.org`);
+    }
+    expect(getRoomPowerLevelTagsKeyEpochCountForTests()).toBe(0);
+
+    let resolveLevels!: (value: RoomPowerLevelState) => void;
+    let resolveTags!: (value: RoomPowerLevelTags) => void;
+    let resolveMembers!: (value: MemberInfo[]) => void;
+
+    roomBridgeMocks.getRoomPowerLevels.mockImplementationOnce(
+      () => new Promise<RoomPowerLevelState>((resolve) => { resolveLevels = resolve; }),
+    );
+    roomBridgeMocks.getRoomPowerLevelTags.mockImplementationOnce(
+      () => new Promise<RoomPowerLevelTags>((resolve) => { resolveTags = resolve; }),
+    );
+    roomBridgeMocks.getRoomMembers.mockImplementationOnce(
+      () => new Promise<MemberInfo[]>((resolve) => { resolveMembers = resolve; }),
+    );
+
+    const store = useRoomPowerLevelTagsStore.getState();
+    const pending = store.ensureLoaded("client-1", "!inflight:example.org", {
+      includeMembers: true,
+    });
+
+    // Invalidating while in-flight records a key epoch, then clearClient clears and fences it.
+    handleRoomPowerLevelTagsRoomUpdated("client-1", "!inflight:example.org");
+    expect(getRoomPowerLevelTagsKeyEpochCountForTests()).toBe(1);
+
+    clearRoomPowerLevelTagsForClient("client-1");
+    expect(getRoomPowerLevelTagsKeyEpochCountForTests()).toBe(0);
+
+    resolveLevels(makePowerLevels());
+    resolveTags(makeTags());
+    resolveMembers([makeMember("@stale:example.org", 0)]);
+    await pending;
+
+    expect(
+      useRoomPowerLevelTagsStore.getState().entries[
+        roomPowerLevelTagsKey("client-1", "!inflight:example.org")
+      ],
+    ).toBeUndefined();
+    expect(getRoomPowerLevelTagsKeyEpochCountForTests()).toBe(0);
   });
 });

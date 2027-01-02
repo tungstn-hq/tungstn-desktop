@@ -90,6 +90,18 @@ import {
   roomEmoticonKey,
   useEmoticonPacksStore,
 } from "@/shared/emoticon-packs-store";
+import {
+  resetMediaDownloadStore,
+  useMediaDownload,
+  type MediaDownloadController,
+} from "@/features/timeline/renderers/media/use-media-download";
+import {
+  getTextFilePreviewCacheStatsForTests,
+  resetTextFilePreviews,
+  useTextFilePreview,
+} from "@/features/timeline/renderers/media/use-text-file-preview";
+import * as mediaDownloadService from "@/features/timeline/renderers/media/media-download-service";
+import * as mediaDownloadsPlatform from "@/core/platform/media-downloads";
 
 function HookHost({ onRevision }: { onRevision?: (rev: number) => void }) {
   useCoreEvents();
@@ -121,6 +133,8 @@ describe("useCoreEvents product sync reactions", () => {
     resetEmoticonPacksCache();
     resetRoomPermissionsCache();
     resetRoomPowerLevelTagsCache();
+    resetTextFilePreviews();
+    resetMediaDownloadStore();
     useNativeMediaRuntimeStore.setState({
       activeSessionId: null,
       activeSpeakers: null,
@@ -389,7 +403,6 @@ describe("useCoreEvents product sync reactions", () => {
           clientId: "client-1",
           roomId: "!child:example.org",
           packs: [],
-          parentSpacePacks: [],
           parentSpaceIds: [],
           loaded: true,
           stale: false,
@@ -398,7 +411,6 @@ describe("useCoreEvents product sync reactions", () => {
           clientId: "client-1",
           roomId: "!outside:example.org",
           packs: [],
-          parentSpacePacks: [],
           parentSpaceIds: [],
           loaded: true,
           stale: false,
@@ -557,5 +569,159 @@ describe("useCoreEvents product sync reactions", () => {
     expect(
       useRoomPermissionsStore.getState().entries[roomPermissionsKey("client-2", "!room:example.org")],
     ).toEqual({ status: "ready", value: permissions });
+  });
+
+  it("clears removed client's text file previews and media downloads on ClientRemoved without affecting other clients or detaching IPC listeners", async () => {
+    vi.useRealTimers();
+
+    const progressListeners = new Set<(event: mediaDownloadsPlatform.MediaDownloadProgressEvent) => void>();
+    const finishedListeners = new Set<(event: mediaDownloadsPlatform.MediaDownloadFinishedEvent) => void>();
+
+    const onProgressSpy = vi
+      .spyOn(mediaDownloadsPlatform, "onMediaDownloadProgress")
+      .mockImplementation((cb) => {
+        progressListeners.add(cb);
+        return () => progressListeners.delete(cb);
+      });
+    const onFinishedSpy = vi
+      .spyOn(mediaDownloadsPlatform, "onMediaDownloadFinished")
+      .mockImplementation((cb) => {
+        finishedListeners.add(cb);
+        return () => finishedListeners.delete(cb);
+      });
+    const getStatusSpy = vi
+      .spyOn(mediaDownloadsPlatform, "getMediaDownloadStatus")
+      .mockResolvedValue({
+        downloaded: false,
+        downloadedAt: null,
+        filename: null,
+        localUrl: null,
+        size: null,
+      });
+    const listActiveSpy = vi
+      .spyOn(mediaDownloadsPlatform, "listActiveMediaDownloads")
+      .mockResolvedValue([]);
+    const listResumableSpy = vi
+      .spyOn(mediaDownloadsPlatform, "listResumableMediaDownloads")
+      .mockResolvedValue([]);
+    const fetchBytesSpy = vi
+      .spyOn(mediaDownloadService, "fetchPlayableMediaBytes")
+      .mockImplementation(async ({ clientId }) => ({
+        bytes: new TextEncoder().encode(`preview-for-${clientId}`).buffer,
+        mimeType: "text/plain",
+      }));
+
+    let c1Download!: MediaDownloadController;
+    let c2Download!: MediaDownloadController;
+
+    function MediaAndEventsHost() {
+      useCoreEvents();
+      c1Download = useMediaDownload({
+        clientId: "client-1",
+        filename: "one.txt",
+        size: 32,
+        url: "mxc://example.org/one",
+      });
+      c2Download = useMediaDownload({
+        clientId: "client-2",
+        filename: "two.txt",
+        size: 32,
+        url: "mxc://example.org/two",
+      });
+      useTextFilePreview({
+        clientId: "client-1",
+        enabled: true,
+        download: c1Download,
+        size: 32,
+        url: "mxc://example.org/one",
+      });
+      useTextFilePreview({
+        clientId: "client-2",
+        enabled: true,
+        download: c2Download,
+        size: 32,
+        url: "mxc://example.org/two",
+      });
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        root.render(createElement(MediaAndEventsHost));
+      });
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(c1Download.mediaKey).not.toBeNull();
+        expect(c2Download.mediaKey).not.toBeNull();
+        expect(c1Download.statusReady).toBe(true);
+        expect(c2Download.statusReady).toBe(true);
+        expect(getTextFilePreviewCacheStatsForTests().entries).toBe(2);
+      });
+
+      const key1 = c1Download.mediaKey!;
+      const key2 = c2Download.mediaKey!;
+
+      await act(async () => {
+        for (const listener of progressListeners) {
+          listener({
+            bytesReceived: 16,
+            downloadId: "dl-1",
+            mediaKey: key1,
+            phase: "downloading",
+            totalBytes: 32,
+          });
+          listener({
+            bytesReceived: 16,
+            downloadId: "dl-2",
+            mediaKey: key2,
+            phase: "downloading",
+            totalBytes: 32,
+          });
+        }
+      });
+
+      expect(c1Download.downloadState).toBe("downloading");
+      expect(c2Download.downloadState).toBe("downloading");
+      expect(progressListeners.size).toBe(1);
+      expect(finishedListeners.size).toBe(1);
+
+      // Emit ClientRemoved for client-1.
+      await act(async () => {
+        coreEventHandler?.({
+          domain: "ClientRemoved",
+          payload: { client_id: "client-1" },
+        });
+      });
+
+      expect(getTextFilePreviewCacheStatsForTests().entries).toBe(1);
+      expect(c1Download.downloadState).toBe("idle");
+      expect(c2Download.downloadState).toBe("downloading");
+      expect(progressListeners.size).toBe(1);
+      expect(finishedListeners.size).toBe(1);
+
+      // Preserved IPC listeners still deliver finished events for client-2.
+      await act(async () => {
+        for (const listener of finishedListeners) {
+          listener({
+            downloadId: "dl-2",
+            filename: "two.txt",
+            localUrl: "tungstn-media-download://local/two",
+            mediaKey: key2,
+            size: 32,
+            state: "completed",
+          });
+        }
+      });
+      expect(c2Download.downloadState).toBe("completed");
+    } finally {
+      onProgressSpy.mockRestore();
+      onFinishedSpy.mockRestore();
+      getStatusSpy.mockRestore();
+      listActiveSpy.mockRestore();
+      listResumableSpy.mockRestore();
+      fetchBytesSpy.mockRestore();
+    }
   });
 });

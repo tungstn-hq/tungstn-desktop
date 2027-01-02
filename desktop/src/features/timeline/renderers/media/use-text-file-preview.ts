@@ -1,18 +1,52 @@
 import { useEffect, useState } from "react";
 import { readMediaDownload } from "@/core/platform/media-downloads";
+import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
 import { downloadKeyClientId } from "../../../../../electron/download-key";
 import { fetchPlayableMediaBytes, uint8ArrayToExactArrayBuffer } from "./media-download-service";
 import { decodeTextFilePreview, TEXT_FILE_DOWNLOAD_LIMIT, type TextFilePreview } from "./text-file-preview";
 import type { MediaDownloadController } from "./use-media-download";
 
 interface TextFilePreviewCacheEntry {
+  clientId: string;
   localUrl: string | null;
   preview: TextFilePreview | null;
+  charCount: number;
 }
 
+interface PendingPreviewEntry {
+  clientId: string;
+  promise: Promise<TextFilePreview | null>;
+}
+
+export const PREVIEW_CACHE_LIMIT = 256;
+export const PREVIEW_CACHE_MAX_CHARS = 4 * 1024 * 1024;
+
 const previews = new Map<string, TextFilePreviewCacheEntry>();
-const pendingPreviews = new Map<string, Promise<TextFilePreview | null>>();
-const PREVIEW_CACHE_LIMIT = 256;
+const pendingPreviews = new Map<string, PendingPreviewEntry>();
+const clientEpochs = new Map<string, number>();
+let globalEpoch = 0;
+let totalCachedChars = 0;
+
+function currentClientEpoch(clientId: string): number {
+  return clientEpochs.get(clientId) ?? 0;
+}
+
+function bumpClientEpoch(clientId: string): void {
+  clientEpochs.set(clientId, currentClientEpoch(clientId) + 1);
+}
+
+function deleteCachedPreview(key: string): boolean {
+  const existing = previews.get(key);
+  if (!existing) return false;
+  previews.delete(key);
+  totalCachedChars = Math.max(0, totalCachedChars - existing.charCount);
+  return true;
+}
+
+function touchCachedPreview(key: string, entry: TextFilePreviewCacheEntry): void {
+  previews.delete(key);
+  previews.set(key, entry);
+}
 
 async function readLocalTextFileBytes(localMediaKey: string): Promise<ArrayBuffer | null> {
   const response = await readMediaDownload(localMediaKey);
@@ -27,14 +61,54 @@ function setCachedPreview(key: string, entry: TextFilePreviewCacheEntry): void {
   if (existing?.preview && !entry.preview) {
     return;
   }
-  previews.delete(key);
+  if (existing) {
+    deleteCachedPreview(key);
+  }
   previews.set(key, entry);
-  while (previews.size > PREVIEW_CACHE_LIMIT) {
+  totalCachedChars += entry.charCount;
+  while (
+    previews.size > 1
+    && (previews.size > PREVIEW_CACHE_LIMIT || totalCachedChars > PREVIEW_CACHE_MAX_CHARS)
+  ) {
     const oldest = previews.keys().next().value;
-    if (oldest === undefined) break;
-    previews.delete(oldest);
+    if (oldest === undefined || oldest === key) break;
+    deleteCachedPreview(oldest);
   }
 }
+
+export function clearTextFilePreviewsForClient(clientId: string): void {
+  bumpClientEpoch(clientId);
+  for (const [key, entry] of previews.entries()) {
+    if (entry.clientId === clientId) {
+      deleteCachedPreview(key);
+    }
+  }
+  for (const [requestKey, entry] of pendingPreviews.entries()) {
+    if (entry.clientId === clientId) {
+      pendingPreviews.delete(requestKey);
+    }
+  }
+}
+
+export function resetTextFilePreviews(): void {
+  globalEpoch += 1;
+  clientEpochs.clear();
+  previews.clear();
+  pendingPreviews.clear();
+  totalCachedChars = 0;
+}
+
+export function getTextFilePreviewCacheStatsForTests(): {
+  entries: number;
+  totalChars: number;
+} {
+  return {
+    entries: previews.size,
+    totalChars: totalCachedChars,
+  };
+}
+
+registerActiveWorkspaceResetter("text-file-previews", resetTextFilePreviews);
 
 export function useTextFilePreview({
   clientId,
@@ -80,7 +154,8 @@ export function useTextFilePreview({
   const [state, setState] = useState<{ key: string; preview: TextFilePreview | null } | null>(null);
 
   useEffect(() => {
-    if (!key) return;
+    if (!key || !clientId) return;
+    const activeClientId = clientId;
     let cancelled = false;
     const effectiveLocalUrl = hasLocalDownload ? localUrl : null;
     const cached = previews.get(key);
@@ -91,39 +166,63 @@ export function useTextFilePreview({
       && cached.localUrl !== effectiveLocalUrl,
     );
     if (cached && !shouldRetryNegativeLocally) {
-      previews.delete(key);
-      previews.set(key, cached);
+      touchCachedPreview(key, cached);
       setState({ key, preview: cached.preview });
       return;
     }
     if (shouldRetryNegativeLocally) {
-      previews.delete(key);
+      deleteCachedPreview(key);
     }
 
     const requestKey = `${key}:${effectiveLocalUrl ?? ""}`;
     let pending = pendingPreviews.get(requestKey);
     if (!pending) {
+      const capturedGlobalEpoch = globalEpoch;
+      const capturedClientEpoch = currentClientEpoch(activeClientId);
       let loadBytes: Promise<ArrayBuffer | null>;
       if (allowNetworkFetch) {
-        loadBytes = fetchPlayableMediaBytes({ clientId, localMediaKey, localUrl, sourceJson, url })
-          .then(({ bytes }) => bytes);
+        loadBytes = fetchPlayableMediaBytes({
+          clientId: activeClientId,
+          localMediaKey,
+          localUrl,
+          sourceJson,
+          url,
+        }).then(({ bytes }) => bytes);
       } else if (localMediaKey) {
         loadBytes = readLocalTextFileBytes(localMediaKey);
       } else {
         loadBytes = Promise.resolve(null);
       }
 
-      pending = loadBytes
+      const pendingEntry: PendingPreviewEntry = {
+        clientId: activeClientId,
+        promise: Promise.resolve(null),
+      };
+      pendingEntry.promise = loadBytes
         .then((bytes) => (bytes ? decodeTextFilePreview(bytes) : null))
         .catch(() => null)
         .then((preview) => {
-          pendingPreviews.delete(requestKey);
-          setCachedPreview(key, { localUrl: effectiveLocalUrl, preview });
+          if (pendingPreviews.get(requestKey) === pendingEntry) {
+            pendingPreviews.delete(requestKey);
+          }
+          if (
+            capturedGlobalEpoch !== globalEpoch
+            || capturedClientEpoch !== currentClientEpoch(activeClientId)
+          ) {
+            return null;
+          }
+          setCachedPreview(key, {
+            clientId: activeClientId,
+            localUrl: effectiveLocalUrl,
+            preview,
+            charCount: preview?.text.length ?? 0,
+          });
           return preview;
         });
-      pendingPreviews.set(requestKey, pending);
+      pending = pendingEntry;
+      pendingPreviews.set(requestKey, pendingEntry);
     }
-    void pending.then((preview) => {
+    void pending.promise.then((preview) => {
       if (!cancelled) setState({ key, preview });
     });
     return () => { cancelled = true; };

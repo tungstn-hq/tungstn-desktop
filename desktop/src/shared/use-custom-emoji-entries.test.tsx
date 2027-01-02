@@ -14,6 +14,7 @@ import {
 import { notifyEmoticonPacksChanged } from "./emoticons";
 import {
   MAX_INACTIVE_ROOM_ENTRIES,
+  clearEmoticonPacksForClient,
   invalidateEmoticonPacksForClient,
   invalidateEmoticonsForChange,
   invalidateSpaceEmoticons,
@@ -497,5 +498,91 @@ describe("useEffectiveEmoticonPacks", () => {
     } finally {
       releaseActive();
     }
+  });
+
+  it("deduplicates parent space packs across rooms in spacePacksByKey and prunes unreferenced space packs on eviction and clearClient", async () => {
+    const sharedSpacePack = makePack("shared-space-pack", "Shared Space", [
+      makeEmoticon("party", "mxc://space/party"),
+    ]);
+    const evictedSpacePack = makePack("evicted-space-pack", "Evicted Space", [
+      makeEmoticon("old", "mxc://evicted/old"),
+    ]);
+    const client2SpacePack = makePack("c2-space-pack", "Client 2 Space", [
+      makeEmoticon("wave", "mxc://c2/wave"),
+    ]);
+
+    roomBridgeMocks.getRoomEmoticonState.mockImplementation(
+      async (clientId: string, roomId: string) => {
+        if (clientId === "client-2") {
+          return makeRoomState([], [makeGlobalPack("!space-c2:example.org", client2SpacePack)]);
+        }
+        if (roomId === "!evicted-room:example.org") {
+          return makeRoomState([], [makeGlobalPack("!space-evicted:example.org", evictedSpacePack)]);
+        }
+        if (roomId === "!room-1:example.org" || roomId === "!room-2:example.org") {
+          return makeRoomState([], [makeGlobalPack("!space-shared:example.org", sharedSpacePack)]);
+        }
+        return makeRoomState([]);
+      },
+    );
+    profileBridgeMocks.getAccountEmoticonState.mockResolvedValue({
+      owned_packs: [],
+      global_packs: [],
+      room_references: [],
+    });
+
+    const store = useEmoticonPacksStore.getState();
+    await store.ensureRoomLoaded("client-1", "!evicted-room:example.org", { localOnly: true });
+    await store.ensureRoomLoaded("client-1", "!room-1:example.org", { localOnly: true });
+    await store.ensureRoomLoaded("client-1", "!room-2:example.org", { localOnly: true });
+    await store.ensureRoomLoaded("client-2", "!room-c2:example.org", { localOnly: true });
+
+    const stateAfterLoads = useEmoticonPacksStore.getState();
+    const room1Entry = stateAfterLoads.roomEntries[roomEmoticonKey("client-1", "!room-1:example.org")];
+    const room2Entry = stateAfterLoads.roomEntries[roomEmoticonKey("client-1", "!room-2:example.org")];
+    expect(room1Entry?.parentSpaceIds).toEqual(["!space-shared:example.org"]);
+    expect(room2Entry?.parentSpaceIds).toEqual(["!space-shared:example.org"]);
+    expect("parentSpacePacks" in (room1Entry ?? {})).toBe(false);
+    expect("parentSpacePacks" in (room2Entry ?? {})).toBe(false);
+
+    const sharedSpaceKey = roomEmoticonKey("client-1", "!space-shared:example.org");
+    const evictedSpaceKey = roomEmoticonKey("client-1", "!space-evicted:example.org");
+    const client2SpaceKey = roomEmoticonKey("client-2", "!space-c2:example.org");
+    expect(stateAfterLoads.spacePacksByKey[sharedSpaceKey]).toHaveLength(1);
+    expect(stateAfterLoads.spacePacksByKey[evictedSpaceKey]).toHaveLength(1);
+    expect(stateAfterLoads.spacePacksByKey[client2SpaceKey]).toHaveLength(1);
+
+    // Hook resolves shared space packs identically for both rooms.
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-1:example.org" }));
+      await Promise.resolve();
+    });
+    expect(latest?.spacePacks.map((p) => p.state_key)).toEqual(["shared-space-pack"]);
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-2:example.org" }));
+      await Promise.resolve();
+    });
+    expect(latest?.spacePacks.map((p) => p.state_key)).toEqual(["shared-space-pack"]);
+
+    // Fill inactive rooms to trigger LRU eviction of only !evicted-room -> !space-evicted is pruned automatically.
+    await act(async () => {
+      root.render(null);
+    });
+    await store.ensureRoomLoaded("client-2", "!room-c2:example.org", { localOnly: true });
+    for (let i = 0; i < MAX_INACTIVE_ROOM_ENTRIES - 3; i += 1) {
+      await store.ensureRoomLoaded("client-1", `!filler-${i}:example.org`, { localOnly: true });
+    }
+    const stateAfterEviction = useEmoticonPacksStore.getState();
+    expect(
+      stateAfterEviction.roomEntries[roomEmoticonKey("client-1", "!evicted-room:example.org")],
+    ).toBeUndefined();
+    expect(stateAfterEviction.spacePacksByKey[evictedSpaceKey]).toBeUndefined();
+    expect(stateAfterEviction.spacePacksByKey[sharedSpaceKey]).toHaveLength(1);
+    expect(stateAfterEviction.spacePacksByKey[client2SpaceKey]).toHaveLength(1);
+
+    // clearClient removes only client-1's space packs while keeping client-2 intact.
+    clearEmoticonPacksForClient("client-1");
+    expect(useEmoticonPacksStore.getState().spacePacksByKey[sharedSpaceKey]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().spacePacksByKey[client2SpaceKey]).toHaveLength(1);
   });
 });

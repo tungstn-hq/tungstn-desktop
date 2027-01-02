@@ -24,6 +24,7 @@ import {
   type MediaDownloadProgressEvent,
 } from "@/core/platform/media-downloads";
 import { isMxcUrl } from "@/shared/media-thumbnail-cache-url";
+import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
 import {
   createMediaDownloadKey,
   emptyDownloadedMediaStatus,
@@ -488,6 +489,31 @@ function hydrateActiveDownloadsForClient(clientId: string): void {
     if (changed) notifyStoreListeners();
   });
 }
+
+export function clearMediaDownloadsForClient(clientId: string): void {
+  let changed = false;
+  for (const key of Array.from(storeEntries.keys())) {
+    if (downloadKeyClientId(key) === clientId) {
+      storeEntries.delete(key);
+      changed = true;
+    }
+  }
+  hydratedClients.delete(clientId);
+  pendingSidecarRestartResumableRefreshes.delete(clientId);
+  if (changed) {
+    notifyStoreListeners();
+  }
+}
+
+function resetMediaDownloadStoreForWorkspaceSwitch(): void {
+  storeEntries.clear();
+  hydratedClients.clear();
+  pendingSidecarRestartResumableRefreshes.clear();
+  detachGlobalListenersIfUnused();
+  notifyStoreListeners();
+}
+
+registerActiveWorkspaceResetter("media-downloads", resetMediaDownloadStoreForWorkspaceSwitch);
 
 export function resetMediaDownloadStore(): void {
   storeEntries.clear();

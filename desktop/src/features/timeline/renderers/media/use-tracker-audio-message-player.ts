@@ -71,6 +71,8 @@ export function useTrackerAudioMessagePlayer({
   const [volumeOpen, setVolumeOpen] = useState(false);
   const playerRef = useRef<ChiptuneJsPlayer | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
+  const playRequestIdRef = useRef(0);
+  const initAbortRef = useRef<(() => void) | null>(null);
   const keepVolumeOpenRef = useRef(false);
   const lastAudibleVolumeRef = useRef(1);
   const mountedRef = useRef(true);
@@ -80,6 +82,12 @@ export function useTrackerAudioMessagePlayer({
   const effectiveVolume = muted || volume <= 0 ? 0 : volume;
 
   const stopTracker = useCallback(() => {
+    playRequestIdRef.current += 1;
+
+    const abortInit = initAbortRef.current;
+    initAbortRef.current = null;
+    abortInit?.();
+
     const player = playerRef.current;
     playerRef.current = null;
     if (player) {
@@ -132,70 +140,124 @@ export function useTrackerAudioMessagePlayer({
     }
 
     stopTracker();
+    const requestId = playRequestIdRef.current;
+    const isStale = () => !mountedRef.current || playRequestIdRef.current !== requestId;
+
     setPlaybackState("loading");
     setLoadFailed(false);
     setPosition(0);
 
     let context: AudioContext | null = null;
+    let player: ChiptuneJsPlayer | null = null;
+    const cleanupLocal = () => {
+      if (player) {
+        const localPlayer = player;
+        player = null;
+        if (playerRef.current === localPlayer) {
+          playerRef.current = null;
+          try {
+            localPlayer.stop();
+          } catch {
+            // The worklet may already be torn down during route changes.
+          }
+        }
+      }
+      if (context) {
+        const localContext = context;
+        context = null;
+        if (contextRef.current === localContext) {
+          contextRef.current = null;
+          if (localContext.state !== "closed") {
+            void localContext.close().catch(() => undefined);
+          }
+        }
+      }
+    };
+
     try {
       const [{ bytes }, chiptuneModule] = await Promise.all([
         fetchPlayableMediaBytes({
-          clientId,          localMediaKey: download.mediaKey,
+          clientId,
+          localMediaKey: download.mediaKey,
           localUrl: localAudioUrl,
           sourceJson,
           url,
         }),
         loadChiptuneModule(),
       ]);
+      if (isStale()) return;
+
       context = new AudioContextCtor();
       contextRef.current = context;
       await context.resume().catch(() => undefined);
       await applyAudioOutputDeviceToAudioContext(context).catch(() => false);
+      if (isStale()) {
+        cleanupLocal();
+        return;
+      }
 
-      const player = new chiptuneModule.ChiptuneJsPlayer({
+      const createdPlayer = new chiptuneModule.ChiptuneJsPlayer({
         context,
         repeatCount: trackerRepeatCount(loopEnabled),
       });
-      playerRef.current = player;
+      player = createdPlayer;
+      playerRef.current = createdPlayer;
 
       await new Promise<void>((resolve, reject) => {
-        const timeout = window.setTimeout(() => {
-          reject(new Error("Tracker player did not initialize"));
-        }, 10_000);
-        player.onInitialized(() => {
+        let settled = false;
+        const finish = (cb: () => void) => {
+          if (settled) return;
+          settled = true;
           window.clearTimeout(timeout);
-          resolve();
+          if (initAbortRef.current === abortInit) {
+            initAbortRef.current = null;
+          }
+          cb();
+        };
+        const abortInit = () => {
+          finish(() => resolve());
+        };
+        const timeout = window.setTimeout(() => {
+          finish(() => reject(new Error("Tracker player did not initialize")));
+        }, 10_000);
+        initAbortRef.current = abortInit;
+        createdPlayer.onInitialized(() => {
+          finish(() => resolve());
         });
       });
+      if (isStale()) {
+        cleanupLocal();
+        return;
+      }
 
-      player.onMetadata((nextMetadata) => {
-        if (!mountedRef.current) return;
+      createdPlayer.onMetadata((nextMetadata) => {
+        if (isStale()) return;
         setMetadata(nextMetadata);
       });
-      player.onProgress((progress) => {
-        if (!mountedRef.current) return;
-        setPosition(progress.pos ?? player.currentTime ?? 0);
+      createdPlayer.onProgress((progress) => {
+        if (isStale()) return;
+        setPosition(progress.pos ?? createdPlayer.currentTime ?? 0);
       });
-      player.onEnded(() => {
-        if (!mountedRef.current) return;
+      createdPlayer.onEnded(() => {
+        if (isStale()) return;
+        stopTracker();
         setPlaybackState("idle");
       });
-      player.onError(() => {
-        if (!mountedRef.current) return;
+      createdPlayer.onError(() => {
+        if (isStale()) return;
+        stopTracker();
         setLoadFailed(true);
         setPlaybackState("idle");
       });
 
-      player.gain.connect(context.destination);
-      player.setRepeatCount(trackerRepeatCount(loopEnabled));
-      player.setVol(effectiveVolume);
-      player.play(bytes);
-      if (mountedRef.current) setPlaybackState("playing");
+      createdPlayer.gain.connect(context.destination);
+      createdPlayer.setRepeatCount(trackerRepeatCount(loopEnabled));
+      createdPlayer.setVol(effectiveVolume);
+      createdPlayer.play(bytes);
+      if (!isStale()) setPlaybackState("playing");
     } catch {
-      if (context && contextRef.current !== context && context.state !== "closed") {
-        void context.close().catch(() => undefined);
-      }
-      if (!mountedRef.current) return;
+      cleanupLocal();
+      if (isStale()) return;
       stopTracker();
       setPlaybackState("idle");
       setLoadFailed(true);

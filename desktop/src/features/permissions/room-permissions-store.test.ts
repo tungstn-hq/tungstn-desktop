@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permissions } from "@/core/types";
 import { resetRegisteredActiveWorkspaceState } from "@/stores/active-workspace-reset-registry";
 import {
+    MAX_CACHED_ROOM_PERMISSIONS,
+    getCachedRoomPermissions,
+    getRoomPermissionsTrackedClientKeyCountForTests,
     refreshRoomPermissions,
     resetRoomPermissionsCache,
     roomPermissionsKey,
@@ -240,5 +243,85 @@ describe("room permissions store", () => {
             status: "ready",
             value: permissions,
         });
+    });
+
+    it("enforces MAX_CACHED_ROOM_PERMISSIONS LRU cap, refreshes recency, cleans keyClientIds, and protects in-flight requests", async () => {
+        let resolveInFlight!: (value: Permissions) => void;
+        bridgeMocks.getRoomPermissions.mockImplementation((_clientId: string, roomId: string) => {
+            if (roomId === "!inflight:example.com") {
+                return new Promise<Permissions>((resolve) => {
+                    resolveInFlight = resolve;
+                });
+            }
+            return Promise.resolve(permissions);
+        });
+
+        const store = useRoomPermissionsStore.getState();
+
+        // Start an in-flight request first so it is the oldest key in recency order.
+        const inFlightPromise = store.fetchRoomPermissions("client-1", "!inflight:example.com");
+
+        // Fill remaining slots up to MAX_CACHED_ROOM_PERMISSIONS total entries.
+        const settledCount = MAX_CACHED_ROOM_PERMISSIONS - 1;
+        for (let i = 0; i < settledCount; i += 1) {
+            await store.fetchRoomPermissions("client-1", `!room-${i}:example.com`);
+        }
+        expect(Object.keys(useRoomPermissionsStore.getState().entries)).toHaveLength(
+            MAX_CACHED_ROOM_PERMISSIONS,
+        );
+        expect(getRoomPermissionsTrackedClientKeyCountForTests()).toBe(MAX_CACHED_ROOM_PERMISSIONS);
+
+        // Refresh !room-0 via getCachedRoomPermissions and !room-1 via fetchRoomPermissions cache hit.
+        expect(getCachedRoomPermissions("client-1", "!room-0:example.com")).toEqual({
+            status: "ready",
+            value: permissions,
+        });
+        await store.fetchRoomPermissions("client-1", "!room-1:example.com");
+
+        // Loading 2 more rooms must keep !inflight, !room-0, and !room-1 while evicting !room-2 and !room-3.
+        await store.fetchRoomPermissions("client-1", "!overflow-1:example.com");
+        await store.fetchRoomPermissions("client-1", "!overflow-2:example.com");
+
+        const entries = useRoomPermissionsStore.getState().entries;
+        expect(Object.keys(entries)).toHaveLength(MAX_CACHED_ROOM_PERMISSIONS);
+        expect(getRoomPermissionsTrackedClientKeyCountForTests()).toBe(MAX_CACHED_ROOM_PERMISSIONS);
+        expect(entries[roomPermissionsKey("client-1", "!inflight:example.com")]).toEqual({
+            status: "loading",
+        });
+        expect(entries[roomPermissionsKey("client-1", "!room-0:example.com")]).toBeDefined();
+        expect(entries[roomPermissionsKey("client-1", "!room-1:example.com")]).toBeDefined();
+        expect(entries[roomPermissionsKey("client-1", "!room-2:example.com")]).toBeUndefined();
+        expect(entries[roomPermissionsKey("client-1", "!room-3:example.com")]).toBeUndefined();
+        expect(entries[roomPermissionsKey("client-1", "!overflow-2:example.com")]).toBeDefined();
+
+        // Resolving the in-flight request transitions it to ready without exceeding the cap.
+        resolveInFlight(permissions);
+        await expect(inFlightPromise).resolves.toEqual({ status: "ready", value: permissions });
+        expect(Object.keys(useRoomPermissionsStore.getState().entries)).toHaveLength(
+            MAX_CACHED_ROOM_PERMISSIONS,
+        );
+        expect(getRoomPermissionsTrackedClientKeyCountForTests()).toBe(MAX_CACHED_ROOM_PERMISSIONS);
+    });
+
+    it("retains >MAX_CACHED_ROOM_PERMISSIONS concurrent in-flight requests and prunes overflow once they settle", async () => {
+        const resolvers: Array<(value: Permissions) => void> = [];
+        bridgeMocks.getRoomPermissions.mockImplementation(
+            () => new Promise<Permissions>((resolve) => { resolvers.push(resolve); }),
+        );
+
+        const store = useRoomPermissionsStore.getState();
+        const totalConcurrent = MAX_CACHED_ROOM_PERMISSIONS + 5;
+        const promises = Array.from({ length: totalConcurrent }, (_, i) =>
+            store.fetchRoomPermissions("client-1", `!concurrent-${i}:example.com`),
+        );
+
+        expect(Object.keys(useRoomPermissionsStore.getState().entries)).toHaveLength(totalConcurrent);
+        for (const resolve of resolvers) resolve(permissions);
+        await Promise.all(promises);
+
+        expect(Object.keys(useRoomPermissionsStore.getState().entries)).toHaveLength(
+            MAX_CACHED_ROOM_PERMISSIONS,
+        );
+        expect(getRoomPermissionsTrackedClientKeyCountForTests()).toBe(MAX_CACHED_ROOM_PERMISSIONS);
     });
 });

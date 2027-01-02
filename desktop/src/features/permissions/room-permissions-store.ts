@@ -21,10 +21,68 @@ interface RoomPermissionsState {
     resetRoomPermissions: () => void;
 }
 
+export const MAX_CACHED_ROOM_PERMISSIONS = 256;
+
 const pendingRequests = new Map<string, PendingPermissionRequest>();
 const keyClientIds = new Map<string, string>();
 const clientGenerations = new Map<string, number>();
+const entryRecency = new Set<string>();
 let globalEpoch = 0;
+
+function touchEntry(key: string): void {
+    entryRecency.delete(key);
+    entryRecency.add(key);
+}
+
+function isEntryProtected(key: string, preserveKey?: string): boolean {
+    return key === preserveKey || pendingRequests.has(key);
+}
+
+function evictOverflowEntries(
+    entries: Record<string, RoomPermissionsEntry>,
+    preserveKey?: string,
+): Record<string, RoomPermissionsEntry> {
+    const keys = Object.keys(entries);
+    if (keys.length <= MAX_CACHED_ROOM_PERMISSIONS) {
+        return entries;
+    }
+
+    const nextEntries = { ...entries };
+    let remaining = keys.length;
+
+    for (const key of Array.from(entryRecency)) {
+        if (remaining <= MAX_CACHED_ROOM_PERMISSIONS) break;
+        if (!(key in nextEntries)) {
+            entryRecency.delete(key);
+            continue;
+        }
+        if (isEntryProtected(key, preserveKey)) continue;
+        delete nextEntries[key];
+        entryRecency.delete(key);
+        keyClientIds.delete(key);
+        remaining -= 1;
+    }
+
+    if (remaining > MAX_CACHED_ROOM_PERMISSIONS) {
+        for (const key of Object.keys(nextEntries)) {
+            if (remaining <= MAX_CACHED_ROOM_PERMISSIONS) break;
+            if (isEntryProtected(key, preserveKey)) continue;
+            delete nextEntries[key];
+            entryRecency.delete(key);
+            keyClientIds.delete(key);
+            remaining -= 1;
+        }
+    }
+
+    return remaining === keys.length ? entries : nextEntries;
+}
+
+function pruneOverflowEntriesInStore(): void {
+    useRoomPermissionsStore.setState((state) => {
+        const pruned = evictOverflowEntries(state.entries);
+        return pruned === state.entries ? state : { entries: pruned };
+    });
+}
 
 function currentClientGeneration(clientId: string): number {
     return clientGenerations.get(clientId) ?? 0;
@@ -56,7 +114,10 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
     fetchRoomPermissions: async (clientId, roomId, options) => {
         const key = roomPermissionsKey(clientId, roomId);
         const existing = get().entries[key];
-        if (!options?.force && existing?.status === "ready") return existing;
+        if (!options?.force && existing?.status === "ready") {
+            touchEntry(key);
+            return existing;
+        }
 
         const requestGlobalEpoch = globalEpoch;
         const requestClientGeneration = currentClientGeneration(clientId);
@@ -69,11 +130,15 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
             pending = { promise: getRoomPermissions(clientId, roomId), clientId };
             pendingRequests.set(key, pending);
             keyClientIds.set(key, clientId);
+            touchEntry(key);
             set((state) => ({
-                entries: {
-                    ...state.entries,
-                    [key]: { status: "loading" },
-                },
+                entries: evictOverflowEntries(
+                    {
+                        ...state.entries,
+                        [key]: { status: "loading" },
+                    },
+                    key,
+                ),
             }));
         }
 
@@ -94,11 +159,15 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
             const entry: RoomPermissionsEntry = { status: "ready", value };
             if (pendingRequests.get(key) !== pending) return await resolveSuperseded();
             keyClientIds.set(key, clientId);
+            touchEntry(key);
             set((state) => ({
-                entries: {
-                    ...state.entries,
-                    [key]: entry,
-                },
+                entries: evictOverflowEntries(
+                    {
+                        ...state.entries,
+                        [key]: entry,
+                    },
+                    key,
+                ),
             }));
             return entry;
         } catch (error) {
@@ -106,16 +175,23 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
             const entry: RoomPermissionsEntry = { status: "error", error: toError(error) };
             if (pendingRequests.get(key) !== pending) return await resolveSuperseded();
             keyClientIds.set(key, clientId);
+            touchEntry(key);
             set((state) => ({
-                entries: {
-                    ...state.entries,
-                    [key]: entry,
-                },
+                entries: evictOverflowEntries(
+                    {
+                        ...state.entries,
+                        [key]: entry,
+                    },
+                    key,
+                ),
             }));
             return entry;
         } finally {
             if (pendingRequests.get(key) === pending) {
                 pendingRequests.delete(key);
+                if (Object.keys(get().entries).length > MAX_CACHED_ROOM_PERMISSIONS) {
+                    pruneOverflowEntriesInStore();
+                }
             }
         }
     },
@@ -124,6 +200,7 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
         const key = roomPermissionsKey(clientId, roomId);
         pendingRequests.delete(key);
         keyClientIds.delete(key);
+        entryRecency.delete(key);
         set((state) => {
             if (!(key in state.entries)) return state;
             const { [key]: _removed, ...entries } = state.entries;
@@ -145,7 +222,19 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
                 if (keyBelongsToClient(key, clientId)) {
                     delete nextEntries[key];
                     keyClientIds.delete(key);
+                    entryRecency.delete(key);
                     changed = true;
+                }
+            }
+            for (const [key, trackedClientId] of keyClientIds.entries()) {
+                if (trackedClientId === clientId) {
+                    keyClientIds.delete(key);
+                    entryRecency.delete(key);
+                }
+            }
+            for (const key of entryRecency) {
+                if (keyBelongsToClient(key, clientId)) {
+                    entryRecency.delete(key);
                 }
             }
             return changed ? { entries: nextEntries } : state;
@@ -157,6 +246,7 @@ export const useRoomPermissionsStore = create<RoomPermissionsState>((set, get) =
         clientGenerations.clear();
         pendingRequests.clear();
         keyClientIds.clear();
+        entryRecency.clear();
         set({ entries: {} });
     },
 }));
@@ -181,7 +271,12 @@ export function getCachedRoomPermissions(
     clientId: string,
     roomId: string,
 ): RoomPermissionsEntry | undefined {
-    return useRoomPermissionsStore.getState().entries[roomPermissionsKey(clientId, roomId)];
+    const key = roomPermissionsKey(clientId, roomId);
+    const entry = useRoomPermissionsStore.getState().entries[key];
+    if (entry) {
+        touchEntry(key);
+    }
+    return entry;
 }
 
 export function fetchRoomPermissions(
@@ -190,6 +285,10 @@ export function fetchRoomPermissions(
     options?: { force?: boolean },
 ): Promise<RoomPermissionsEntry> {
     return useRoomPermissionsStore.getState().fetchRoomPermissions(clientId, roomId, options);
+}
+
+export function getRoomPermissionsTrackedClientKeyCountForTests(): number {
+    return keyClientIds.size;
 }
 
 registerActiveWorkspaceResetter("room-permissions", resetRoomPermissionsCache);

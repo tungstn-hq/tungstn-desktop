@@ -9,7 +9,6 @@ export interface CachedRoomEmoticonEntry {
   clientId: string;
   roomId: string;
   packs: EmoticonPack[];
-  parentSpacePacks: GlobalEmoticonPack[];
   parentSpaceIds: string[];
   loaded: boolean;
   stale: boolean;
@@ -37,6 +36,7 @@ interface PendingAccountRequest {
 
 interface EmoticonPacksStoreState {
   roomEntries: Record<string, CachedRoomEmoticonEntry>;
+  spacePacksByKey: Record<string, GlobalEmoticonPack[]>;
   accountEntries: Record<string, CachedAccountEmoticonEntry>;
   ensureRoomLoaded: (
     clientId: string,
@@ -127,10 +127,47 @@ function evictOverflowInactiveRoomEntries(
   return nextEntries;
 }
 
+function pruneUnreferencedSpacePacks(
+  spacePacksByKey: Record<string, GlobalEmoticonPack[]>,
+  roomEntries: Record<string, CachedRoomEmoticonEntry>,
+): Record<string, GlobalEmoticonPack[]> {
+  const existingKeys = Object.keys(spacePacksByKey);
+  if (existingKeys.length === 0) return spacePacksByKey;
+
+  const referencedKeys = new Set<string>();
+  for (const entry of Object.values(roomEntries)) {
+    for (const spaceId of entry.parentSpaceIds) {
+      referencedKeys.add(roomEmoticonKey(entry.clientId, spaceId));
+    }
+  }
+
+  let hasUnreferenced = false;
+  for (const key of existingKeys) {
+    if (!referencedKeys.has(key)) {
+      hasUnreferenced = true;
+      break;
+    }
+  }
+  if (!hasUnreferenced) return spacePacksByKey;
+
+  const nextSpacePacks: Record<string, GlobalEmoticonPack[]> = {};
+  for (const key of existingKeys) {
+    const packs = spacePacksByKey[key];
+    if (referencedKeys.has(key) && packs !== undefined) {
+      nextSpacePacks[key] = packs;
+    }
+  }
+  return nextSpacePacks;
+}
+
 function pruneInactiveRoomEntriesInStore(): void {
   useEmoticonPacksStore.setState((state) => {
     const pruned = evictOverflowInactiveRoomEntries(state.roomEntries);
-    return pruned === state.roomEntries ? state : { roomEntries: pruned };
+    if (pruned === state.roomEntries) return state;
+    return {
+      roomEntries: pruned,
+      spacePacksByKey: pruneUnreferencedSpacePacks(state.spacePacksByKey, pruned),
+    };
   });
 }
 
@@ -218,7 +255,11 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
           changed = true;
         }
       }
-      return changed ? { roomEntries: nextEntries } : state;
+      if (!changed) return state;
+      return {
+        roomEntries: nextEntries,
+        spacePacksByKey: pruneUnreferencedSpacePacks(state.spacePacksByKey, nextEntries),
+      };
     });
   };
 
@@ -264,6 +305,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
 
   return {
     roomEntries: {},
+    spacePacksByKey: {},
     accountEntries: {},
 
     ensureRoomLoaded: async (clientId, roomId, options = {}) => {
@@ -308,27 +350,49 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
           const parentSpacePacks = Array.isArray(state?.parent_space_packs)
             ? state.parent_space_packs
             : [];
-          const parentSpaceIds = uniqueStrings(
-            parentSpacePacks.map((entry) => entry.room_id),
-          );
+          const groupedSpacePacks = new Map<string, GlobalEmoticonPack[]>();
+          for (const entry of parentSpacePacks) {
+            if (!entry.room_id) continue;
+            const list = groupedSpacePacks.get(entry.room_id);
+            if (list) {
+              list.push(entry);
+            } else {
+              groupedSpacePacks.set(entry.room_id, [entry]);
+            }
+          }
+          const parentSpaceIds = Array.from(groupedSpacePacks.keys());
           touchRoomEntry(key);
-          set((storeState) => ({
-            roomEntries: evictOverflowInactiveRoomEntries(
+          set((storeState) => {
+            const nextRoomEntries = evictOverflowInactiveRoomEntries(
               {
                 ...storeState.roomEntries,
                 [key]: {
                   clientId,
                   roomId,
                   packs,
-                  parentSpacePacks,
                   parentSpaceIds,
                   loaded: true,
                   stale: record.dirty,
                 },
               },
               key,
-            ),
-          }));
+            );
+            let nextSpacePacksByKey = storeState.spacePacksByKey;
+            if (groupedSpacePacks.size > 0) {
+              nextSpacePacksByKey = { ...storeState.spacePacksByKey };
+              for (const [spaceId, spacePacks] of groupedSpacePacks.entries()) {
+                nextSpacePacksByKey[roomEmoticonKey(clientId, spaceId)] = spacePacks;
+              }
+            }
+            nextSpacePacksByKey = pruneUnreferencedSpacePacks(
+              nextSpacePacksByKey,
+              nextRoomEntries,
+            );
+            return {
+              roomEntries: nextRoomEntries,
+              spacePacksByKey: nextSpacePacksByKey,
+            };
+          });
         })
         .catch(() => {
           if (
@@ -552,12 +616,21 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
             roomsChanged = true;
           }
         }
+        let spacePacksChanged = false;
+        const nextSpacePacksByKey = { ...state.spacePacksByKey };
+        for (const key of Object.keys(nextSpacePacksByKey)) {
+          if (key.startsWith(prefix)) {
+            delete nextSpacePacksByKey[key];
+            spacePacksChanged = true;
+          }
+        }
         const accountsChanged = clientId in state.accountEntries;
-        if (!roomsChanged && !accountsChanged) return state;
+        if (!roomsChanged && !spacePacksChanged && !accountsChanged) return state;
         const nextAccountEntries = { ...state.accountEntries };
         delete nextAccountEntries[clientId];
         return {
           roomEntries: nextRoomEntries,
+          spacePacksByKey: nextSpacePacksByKey,
           accountEntries: nextAccountEntries,
         };
       });
@@ -569,7 +642,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
       roomEntryRecency.clear();
       pendingRoomRequests.clear();
       pendingAccountRequests.clear();
-      set({ roomEntries: {}, accountEntries: {} });
+      set({ roomEntries: {}, spacePacksByKey: {}, accountEntries: {} });
     },
   };
 });

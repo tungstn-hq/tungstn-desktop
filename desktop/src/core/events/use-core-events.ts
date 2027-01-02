@@ -21,6 +21,8 @@ import {
   clearTimelineReadReceiptsForClient,
   useTimelineCoreEventActions,
 } from "@/features/timeline/state/timeline-store-access";
+import { clearMediaDownloadsForClient } from "@/features/timeline/renderers/media/use-media-download";
+import { clearTextFilePreviewsForClient } from "@/features/timeline/renderers/media/use-text-file-preview";
 import { useTypingStore } from "@/stores/typing-store";
 import { useClientStore } from "@/stores/client-store";
 import { workspaceGeneration } from "@/stores/workspace-generation";
@@ -168,6 +170,8 @@ export function useCoreEvents() {
         retireSpaceContentsForClient(event.payload.client_id);
         clearClientSyncStatus(event.payload.client_id);
         clearTimelineReadReceiptsForClient(event.payload.client_id);
+        clearTextFilePreviewsForClient(event.payload.client_id);
+        clearMediaDownloadsForClient(event.payload.client_id);
         clearEmoticonPacksForClient(event.payload.client_id);
         clearRoomPowerLevelTagsForClient(event.payload.client_id);
         useRoomPermissionsStore.getState().clearClient(event.payload.client_id);
