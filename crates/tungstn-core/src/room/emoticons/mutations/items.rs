@@ -39,7 +39,7 @@ async fn prepare_emoticon_image(
     Ok(prepared)
 }
 
-pub async fn create_emoticon_pack(
+pub(crate) async fn create_emoticon_pack(
     handle: &RoomEmoticons,
     name: &str,
     usage: EmoticonUsage,
@@ -48,7 +48,7 @@ pub async fn create_emoticon_pack(
     create_emoticon_pack_with_policy(handle, name, usage, avatar, ImageMetadataPolicy::Strip).await
 }
 
-pub async fn create_emoticon_pack_with_policy(
+pub(crate) async fn create_emoticon_pack_with_policy(
     handle: &RoomEmoticons,
     name: &str,
     usage: EmoticonUsage,
@@ -75,7 +75,7 @@ pub async fn create_emoticon_pack_with_policy(
     send_state_event_raw(handle, event_type, &state_key, Value::Object(content)).await
 }
 
-pub async fn update_emoticon_pack(
+pub(crate) async fn update_emoticon_pack(
     handle: &RoomEmoticons,
     state_key: &str,
     name: &str,
@@ -93,7 +93,7 @@ pub async fn update_emoticon_pack(
     .await
 }
 
-pub async fn update_emoticon_pack_with_policy(
+pub(crate) async fn update_emoticon_pack_with_policy(
     handle: &RoomEmoticons,
     state_key: &str,
     name: &str,
@@ -134,7 +134,7 @@ pub async fn update_emoticon_pack_with_policy(
     .await
 }
 
-pub async fn delete_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> Result<()> {
+pub(crate) async fn delete_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> Result<()> {
     let copies = get_room_pack_contents_for_key(handle, state_key).await?;
     let power_levels = handle.room.power_levels_or_default().await;
     let own_user_id = handle.room.own_user_id();
@@ -251,7 +251,7 @@ fn prepare_v119_pack_content(mut content: Map<String, Value>) -> Map<String, Val
 /// tombstones lower-precedence live copies when the caller has send-state permission for them.
 /// Sidecars (`com.tungstn.emoji.*`) remain valid without rewriting because `EmoticonPackRef`
 /// is event-type-agnostic.
-pub async fn migrate_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> Result<()> {
+pub(crate) async fn migrate_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> Result<()> {
     let copies = get_room_pack_contents_for_key(handle, state_key).await?;
     let Some(winner) = resolve_winning_live_pack_from_copies(&copies) else {
         return Err(crate::error::CoreError::InvalidInput(
@@ -306,7 +306,7 @@ pub async fn migrate_emoticon_pack(handle: &RoomEmoticons, state_key: &str) -> R
     Ok(())
 }
 
-pub async fn create_emoticon(
+pub(crate) async fn create_emoticon(
     handle: &RoomEmoticons,
     state_key: &str,
     shortcode: &str,
@@ -326,7 +326,7 @@ pub async fn create_emoticon(
     .await
 }
 
-pub async fn create_emoticon_with_policy(
+pub(crate) async fn create_emoticon_with_policy(
     handle: &RoomEmoticons,
     state_key: &str,
     shortcode: &str,
@@ -366,7 +366,7 @@ pub async fn create_emoticon_with_policy(
     upsert_emoticon_repair(handle, repair_for_upload(handle, &meta, url)).await
 }
 
-pub async fn update_emoticon(
+pub(crate) async fn update_emoticon(
     handle: &RoomEmoticons,
     state_key: &str,
     previous_shortcode: &str,
@@ -386,7 +386,7 @@ pub async fn update_emoticon(
     .await
 }
 
-pub async fn update_emoticon_with_policy(
+pub(crate) async fn update_emoticon_with_policy(
     handle: &RoomEmoticons,
     state_key: &str,
     previous_shortcode: &str,
@@ -497,7 +497,7 @@ pub async fn update_emoticon_with_policy(
     Ok(())
 }
 
-pub async fn delete_emoticon(
+pub(crate) async fn delete_emoticon(
     handle: &RoomEmoticons,
     state_key: &str,
     shortcode: &str,

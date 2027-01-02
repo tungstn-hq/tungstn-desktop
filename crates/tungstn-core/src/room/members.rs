@@ -196,7 +196,7 @@ pub(crate) fn permissions_from_power_levels(
     }
 }
 
-pub async fn build_member_map_for_room(
+pub(crate) async fn build_member_map_for_room(
     room: &MatrixRoom,
 ) -> HashMap<String, (String, Option<String>)> {
     match room.members(matrix_sdk::RoomMemberships::ACTIVE).await {

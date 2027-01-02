@@ -123,7 +123,7 @@ impl Timeline {
     }
 }
 
-pub async fn timeline_event_raw_json(
+pub(super) async fn timeline_event_raw_json(
     timeline: &Timeline,
     event_id: &str,
 ) -> Result<Option<serde_json::Value>> {
@@ -167,7 +167,11 @@ pub async fn timeline_event_raw_json(
     }
 }
 
-pub async fn send_reaction(timeline: &Timeline, event_id: &str, key: &str) -> Result<String> {
+pub(super) async fn send_reaction(
+    timeline: &Timeline,
+    event_id: &str,
+    key: &str,
+) -> Result<String> {
     use matrix_sdk::ruma::OwnedEventId;
     use matrix_sdk::ruma::events::reaction::ReactionEventContent;
     use matrix_sdk::ruma::events::relation::Annotation;
@@ -179,7 +183,7 @@ pub async fn send_reaction(timeline: &Timeline, event_id: &str, key: &str) -> Re
     Ok(response.response.event_id.to_string())
 }
 
-pub async fn redact_event(timeline: &Timeline, event_id: &str) -> Result<()> {
+pub(super) async fn redact_event(timeline: &Timeline, event_id: &str) -> Result<()> {
     use matrix_sdk::ruma::OwnedEventId;
 
     let eid: OwnedEventId = event_id.parse()?;
@@ -187,7 +191,7 @@ pub async fn redact_event(timeline: &Timeline, event_id: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn send_typing_notice(timeline: &Timeline, typing: bool) -> Result<()> {
+pub(super) async fn send_typing_notice(timeline: &Timeline, typing: bool) -> Result<()> {
     timeline.room.typing_notice(typing).await?;
     Ok(())
 }

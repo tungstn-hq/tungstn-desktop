@@ -26,8 +26,8 @@ const HEARTBEAT_MISSES_BEFORE_EXIT: u32 = 3;
 const CAPTURE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[cfg_attr(
-    target_os = "windows",
-    allow(
+    all(target_os = "windows", not(test)),
+    expect(
         dead_code,
         reason = "used by cross-platform unit tests and non-Windows entrypoints"
     )

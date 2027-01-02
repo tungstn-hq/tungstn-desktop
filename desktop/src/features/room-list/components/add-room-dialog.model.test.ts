@@ -14,7 +14,6 @@ import {
   parseMatrixAddress,
   resolveCreateRoomAliasName,
   slugifyRoomAlias,
-  slugifyRoomAliasPlaceholder,
   validateCreateForm,
 } from "./add-room-dialog.model";
 
@@ -181,7 +180,6 @@ describe("address and existing room helpers", () => {
     expect(slugifyRoomAlias("   ")).toBe("");
     expect(slugifyRoomAlias("🎉🚀")).toBe("");
     expect(slugifyRoomAlias("日本語ルーム")).toBe("");
-    expect(slugifyRoomAliasPlaceholder("Design Systems")).toBe("design-systems");
   });
 
   it("parses sigil, localpart, colon, and server from addresses", () => {

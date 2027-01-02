@@ -107,7 +107,7 @@ pub(crate) struct FfmpegEncoder {
 }
 
 impl FfmpegEncoder {
-    pub fn open(
+    pub(crate) fn open(
         config: EncoderConfig,
         output: Arc<EncoderOutput>,
         epoch: CodecConfigEpoch,
@@ -179,11 +179,11 @@ impl FfmpegEncoder {
             .ok_or(MacCaptureError::EncoderUnavailable)
     }
 
-    pub fn pixel_buffer_pool(&self) -> CFRetained<CVPixelBufferPool> {
+    pub(crate) fn pixel_buffer_pool(&self) -> CFRetained<CVPixelBufferPool> {
         self.pool.clone()
     }
 
-    pub fn set_rate(&mut self, bitrate: u64, fps: u32) -> Result<(), MacCaptureError> {
+    pub(crate) fn set_rate(&mut self, bitrate: u64, fps: u32) -> Result<(), MacCaptureError> {
         if !EncoderConfig::valid_rate(bitrate, fps) {
             return Err(MacCaptureError::InvalidConfiguration);
         }
@@ -203,7 +203,7 @@ impl FfmpegEncoder {
         Ok(())
     }
 
-    pub fn encode(
+    pub(crate) fn encode(
         &mut self,
         buffer: &CVPixelBuffer,
         timestamp: u64,
@@ -259,7 +259,7 @@ impl FfmpegEncoder {
         }
     }
 
-    pub fn complete(&self) -> Result<(), MacCaptureError> {
+    pub(crate) fn complete(&self) -> Result<(), MacCaptureError> {
         let (reply, response) = mpsc::sync_channel(1);
         self.sender()?
             .send(Command::Complete(reply))
@@ -269,7 +269,7 @@ impl FfmpegEncoder {
             .map_err(|_| MacCaptureError::EncoderUnavailable)
     }
 
-    pub fn timings(&self) -> (ScreenShareStageTiming, ScreenShareStageTiming) {
+    pub(crate) fn timings(&self) -> (ScreenShareStageTiming, ScreenShareStageTiming) {
         (
             self.submit_timing,
             *self

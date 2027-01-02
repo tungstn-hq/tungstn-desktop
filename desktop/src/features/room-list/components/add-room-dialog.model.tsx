@@ -138,8 +138,6 @@ export function slugifyRoomAlias(name: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-export const slugifyRoomAliasPlaceholder = slugifyRoomAlias;
-
 export function resolveCreateRoomAliasName(
   name: string,
   roomAliasName: string,

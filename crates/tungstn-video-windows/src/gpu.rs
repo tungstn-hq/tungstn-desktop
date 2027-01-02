@@ -13,7 +13,7 @@ pub(crate) const DXGI_ADAPTER_FLAG_SOFTWARE_BIT: u32 = 2;
 
 /// Platform-independent representation of a DXGI adapter `LUID`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct AdapterLuid {
+pub(crate) struct AdapterLuid {
     pub high: i32,
     pub low: u32,
 }
@@ -137,13 +137,13 @@ pub(crate) fn resolve_target_adapter_luid(
 
 /// Selected D3D11VA hardware decode adapter and Electron presentation adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DecodeAdapterPlan {
+pub(crate) struct DecodeAdapterPlan {
     pub decode_luid: AdapterLuid,
     pub present_luid: AdapterLuid,
 }
 
 impl DecodeAdapterPlan {
-    pub const fn is_cross_adapter(self) -> bool {
+    pub(crate) const fn is_cross_adapter(self) -> bool {
         self.decode_luid.high != self.present_luid.high
             || self.decode_luid.low != self.present_luid.low
     }
@@ -526,7 +526,7 @@ mod d3d {
         /// Opens a D3D11 hardware device on the default system adapter (adapter 0).
         ///
         /// Preserved intact for `WindowsDecoder` and Media Foundation MFT paths.
-        pub fn new() -> Result<Self, WindowsVideoError> {
+        pub(crate) fn new() -> Result<Self, WindowsVideoError> {
             let (mut device, mut context) = (None, None);
             // SAFETY: valid out pointers, hardware-only device, native device/context COM owners.
             unsafe {
@@ -548,7 +548,7 @@ mod d3d {
         }
 
         /// Opens a D3D11 hardware device pinned to the hardware DXGI adapter with `target_luid`.
-        pub fn new_for_luid(target_luid: AdapterLuid) -> Result<Self, WindowsVideoError> {
+        pub(crate) fn new_for_luid(target_luid: AdapterLuid) -> Result<Self, WindowsVideoError> {
             // SAFETY: CreateDXGIFactory1 returns an owned IDXGIFactory1 COM reference.
             let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
             let mut matched_adapter = None;
@@ -619,11 +619,11 @@ mod d3d {
             })
         }
 
-        pub fn vendor_id(&self) -> u32 {
+        pub(crate) fn vendor_id(&self) -> u32 {
             self.vendor_id
         }
 
-        pub fn luid_raw(&self) -> AdapterLuid {
+        pub(crate) fn luid_raw(&self) -> AdapterLuid {
             self.luid_raw
         }
 
@@ -632,12 +632,12 @@ mod d3d {
         }
 
         /// Queries `ID3D11Device::GetDeviceRemovedReason` for mid-stream TDR diagnostics.
-        pub fn device_removed_reason(&self) -> windows::core::Result<()> {
+        pub(crate) fn device_removed_reason(&self) -> windows::core::Result<()> {
             // SAFETY: owned ID3D11Device; read-only status query.
             unsafe { self.device.GetDeviceRemovedReason() }
         }
 
-        pub fn texture(
+        pub(crate) fn texture(
             &self,
             size: VideoResolution,
             format: DXGI_FORMAT,
@@ -666,7 +666,7 @@ mod d3d {
         }
 
         /// Allocates a `D3D11_QUERY_EVENT` query for non-blocking GPU completion fences.
-        pub fn create_event_query(&self) -> Result<ID3D11Query, WindowsVideoError> {
+        pub(crate) fn create_event_query(&self) -> Result<ID3D11Query, WindowsVideoError> {
             let mut query = None;
             // SAFETY: owned D3D11 device with valid query descriptor and out pointer.
             unsafe {
@@ -686,7 +686,10 @@ mod d3d {
         /// Passing `flags = 0` never blocks the CPU (returns immediately with `S_OK` or `S_FALSE`),
         /// while permitting the WDDM driver to flush pending cross-engine query state after
         /// `VideoProcessorBlt`. Explicitly distinguishes `S_OK`, `S_FALSE`, and error HRESULTs.
-        pub fn poll_event_query(&self, query: &ID3D11Query) -> Result<bool, WindowsVideoError> {
+        pub(crate) fn poll_event_query(
+            &self,
+            query: &ID3D11Query,
+        ) -> Result<bool, WindowsVideoError> {
             let async_obj: ID3D11Asynchronous = query.cast()?;
             let mut done = 0_u32;
             // SAFETY: `self.context` and `async_obj` are valid COM pointers on the same
@@ -737,7 +740,7 @@ mod d3d {
                 .map(|fence_wait| fence_wait.event_handle(target))
         }
 
-        pub fn wait(&self) -> Result<(), WindowsVideoError> {
+        pub(crate) fn wait(&self) -> Result<(), WindowsVideoError> {
             if let Some(target) = self.begin_fence()? {
                 return self.wait_fence(target);
             }
@@ -1022,7 +1025,7 @@ mod d3d {
     }
 
     impl Converter {
-        pub fn new(
+        pub(crate) fn new(
             gpu: &Gpu,
             input_size: VideoResolution,
             output_size: VideoResolution,
@@ -1285,7 +1288,7 @@ mod d3d {
         }
 
         #[cfg(any(test, feature = "qualification"))]
-        pub fn convert(
+        pub(crate) fn convert(
             &self,
             gpu: &Gpu,
             input: &ID3D11Texture2D,
@@ -1302,7 +1305,7 @@ mod d3d {
             Ok(output)
         }
 
-        pub fn blit(
+        pub(crate) fn blit(
             &self,
             gpu: &Gpu,
             input: &ID3D11Texture2D,

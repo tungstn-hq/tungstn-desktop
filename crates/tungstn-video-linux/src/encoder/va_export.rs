@@ -71,7 +71,7 @@ fn validate_nv12_descriptor(
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
-pub enum VaSurfaceExportError {
+pub(crate) enum VaSurfaceExportError {
     #[error("VA surface export failed with status {0}")]
     VaStatus(i32),
     #[error("VA surface export returned {0} objects; expected 1..=4")]

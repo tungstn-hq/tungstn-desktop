@@ -33,7 +33,7 @@ pub(crate) struct CaptureCadence {
 }
 
 impl CaptureCadence {
-    pub fn callback(
+    pub(crate) fn callback(
         &mut self,
         now: Instant,
         fps_millihertz: u32,
@@ -52,7 +52,7 @@ impl CaptureCadence {
         }
     }
 
-    pub fn source(&mut self, timestamp_us: u64, metrics: &mut ScreenShareMacosMetrics) {
+    pub(crate) fn source(&mut self, timestamp_us: u64, metrics: &mut ScreenShareMacosMetrics) {
         if let Some(previous) = self.last_source_us.replace(timestamp_us)
             && timestamp_us > previous
         {
@@ -102,7 +102,7 @@ pub(crate) struct InFlightFrames {
 }
 
 impl InFlightFrames {
-    pub fn reserve(&mut self, started: Instant, fps_millihertz: u32) -> Option<usize> {
+    pub(crate) fn reserve(&mut self, started: Instant, fps_millihertz: u32) -> Option<usize> {
         let index = self.slots.iter().position(Option::is_none)?;
         self.slots[index] = Some(Submission {
             started,
@@ -111,11 +111,11 @@ impl InFlightFrames {
         Some(index)
     }
 
-    pub fn cancel(&mut self, index: usize) -> bool {
+    pub(crate) fn cancel(&mut self, index: usize) -> bool {
         self.slots.get_mut(index).and_then(Option::take).is_some()
     }
 
-    pub fn complete(&mut self, index: usize, now: Instant) -> bool {
+    pub(crate) fn complete(&mut self, index: usize, now: Instant) -> bool {
         let Some(submission) = self.slots.get_mut(index).and_then(Option::take) else {
             return false;
         };

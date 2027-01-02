@@ -25,7 +25,7 @@ pub(super) struct RegistrationRequest {
 }
 
 impl RegistrationRequest {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             username: None,
             password: None,
@@ -53,7 +53,7 @@ pub(super) struct RegistrationAuth {
 }
 
 impl RegistrationAuth {
-    pub fn resume(session: String) -> Self {
+    pub(super) fn resume(session: String) -> Self {
         Self {
             auth_type: None,
             session: Some(session),
@@ -61,7 +61,11 @@ impl RegistrationAuth {
         }
     }
 
-    pub fn stage(stage: AuthType, session: Option<String>, registration_token: &str) -> Self {
+    pub(super) fn stage(
+        stage: AuthType,
+        session: Option<String>,
+        registration_token: &str,
+    ) -> Self {
         let token = (stage == AuthType::RegistrationToken).then(|| registration_token.to_owned());
         Self {
             auth_type: Some(stage),

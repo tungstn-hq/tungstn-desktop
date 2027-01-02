@@ -3,6 +3,12 @@ xtask = "run -p xtask --"
 # Requires cargo-sweep 0.8: `cargo install --locked cargo-sweep --version 0.8.0`.
 prune-cache = "sweep --maxsize 20GiB"
 prune-cache-dry-run = "sweep --dry-run --maxsize 20GiB"
+# Requires cargo-shear: `cargo install --locked cargo-shear` (v1.14+ requires rustc 1.98+ to build).
+check-unused-deps = "shear"
+# Requires cargo-hack: `cargo install --locked cargo-hack`.
+check-feature-powerset = "hack clippy --workspace --feature-powerset --no-deps --locked"
+# Requires cargo-llvm-cov + `rustup component add llvm-tools-preview`: `cargo install --locked cargo-llvm-cov`.
+coverage-summary = "llvm-cov --workspace --all-features --locked --summary-only"
 
 [build]
 # Cargo 1.97 denies warnings from local packages without changing rustc flags or cache keys.

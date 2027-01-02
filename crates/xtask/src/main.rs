@@ -41,6 +41,15 @@ enum Cmd {
         #[arg(long, value_enum, default_value_t = RustCheckScope::All)]
         only: RustCheckScope,
     },
+    /// Run optional Rust static-analysis and coverage audits (cargo-shear, cargo-hack, cargo-llvm-cov).
+    AuditRust {
+        /// Restrict execution to a specific Rust audit scope.
+        #[arg(long, value_enum, default_value_t = RustAuditScope::All)]
+        only: RustAuditScope,
+        /// Measure branch coverage with nightly when running the coverage scope.
+        #[arg(long)]
+        branch: bool,
+    },
     /// Run frontend formatting, lint, type, and test checks.
     CheckFrontend,
     /// Inventory or inline explicitly selected external Rust modules.
@@ -70,6 +79,18 @@ enum RustCheckScope {
     Lint,
     /// Run workspace tests and generated-bindings verification.
     Test,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+enum RustAuditScope {
+    /// Run static Rust audits (`cargo shear` and `cargo hack` feature-powerset Clippy).
+    All,
+    /// Check for unused or misplaced workspace dependencies (`cargo shear`).
+    Deps,
+    /// Run Clippy across every feature combination (`cargo hack --feature-powerset`).
+    Features,
+    /// Measure test coverage (`cargo llvm-cov --summary-only`; pass `--branch` for nightly branch coverage).
+    Coverage,
 }
 
 #[derive(Clone, Copy)]
@@ -135,6 +156,9 @@ fn main() -> Result<()> {
         }
         Cmd::CheckRust { only } => {
             check_rust_project(&root, only)?;
+        }
+        Cmd::AuditRust { only, branch } => {
+            audit_rust_project(&root, only, branch)?;
         }
         Cmd::CheckFrontend => {
             check_frontend_project(&desktop)?;
@@ -281,6 +305,74 @@ fn check_rust_project(root: &Path, scope: RustCheckScope) -> Result<()> {
 
 fn check_frontend_project(desktop: &Path) -> Result<()> {
     run(pnpm_command()?.arg("check").current_dir(desktop)).context("pnpm check failed")
+}
+
+fn audit_rust_project(root: &Path, scope: RustAuditScope, branch: bool) -> Result<()> {
+    let run_deps = matches!(scope, RustAuditScope::All | RustAuditScope::Deps);
+    let run_features = matches!(scope, RustAuditScope::All | RustAuditScope::Features);
+    let run_coverage = matches!(scope, RustAuditScope::Coverage);
+
+    if branch && !run_coverage {
+        bail!("--branch is only supported with `cargo xtask audit-rust --only coverage`");
+    }
+
+    if run_deps {
+        ensure_cargo_subcommand(
+            "shear",
+            "cargo install --locked cargo-shear (v1.14+ requires rustc 1.98+ to build)",
+        )?;
+        run(Command::new("cargo").arg("shear").current_dir(root)).context("cargo shear failed")?;
+    }
+
+    if run_features {
+        ensure_cargo_subcommand("hack", "cargo install --locked cargo-hack")?;
+        run(Command::new("cargo")
+            .args([
+                "hack",
+                "clippy",
+                "--workspace",
+                "--feature-powerset",
+                "--no-deps",
+                "--locked",
+            ])
+            .current_dir(root))
+        .context("cargo hack feature-powerset clippy failed")?;
+    }
+
+    if run_coverage {
+        ensure_cargo_subcommand(
+            "llvm-cov",
+            "cargo install --locked cargo-llvm-cov && rustup component add llvm-tools-preview",
+        )?;
+        let mut cmd = Command::new("cargo");
+        if branch {
+            cmd.arg("+nightly");
+        }
+        cmd.args([
+            "llvm-cov",
+            "--workspace",
+            "--all-features",
+            "--locked",
+            "--summary-only",
+        ]);
+        if branch {
+            cmd.arg("--branch");
+        }
+        run(cmd.current_dir(root)).context("cargo llvm-cov failed")?;
+    }
+
+    Ok(())
+}
+
+fn ensure_cargo_subcommand(subcommand: &str, install_hint: &str) -> Result<()> {
+    let output = Command::new("cargo")
+        .args([subcommand, "--version"])
+        .output()
+        .with_context(|| format!("failed to probe `cargo {subcommand}`"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    bail!("`cargo {subcommand}` is not installed; install with: {install_hint}");
 }
 
 fn build_sidecar(root: &Path) -> Result<()> {
@@ -872,7 +964,7 @@ mod tests {
 
     use super::{
         Cli, Cmd, MINIMUM_PNPM_VERSION, PnpmVersion, PythonInvocation, PythonVersion,
-        RustCheckScope, python_candidates_in_path, resolve_python_with,
+        RustAuditScope, RustCheckScope, python_candidates_in_path, resolve_python_with,
     };
 
     #[test]
@@ -898,6 +990,48 @@ mod tests {
             Cli {
                 command: Cmd::CheckRust {
                     only: RustCheckScope::Test
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_audit_rust_scopes() {
+        assert!(matches!(
+            Cli::try_parse_from(["xtask", "audit-rust"]).expect("default audit scope"),
+            Cli {
+                command: Cmd::AuditRust {
+                    only: RustAuditScope::All,
+                    branch: false,
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["xtask", "audit-rust", "--only", "deps"]).expect("deps scope"),
+            Cli {
+                command: Cmd::AuditRust {
+                    only: RustAuditScope::Deps,
+                    branch: false,
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["xtask", "audit-rust", "--only", "features"])
+                .expect("features scope"),
+            Cli {
+                command: Cmd::AuditRust {
+                    only: RustAuditScope::Features,
+                    branch: false,
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["xtask", "audit-rust", "--only", "coverage", "--branch"])
+                .expect("coverage branch scope"),
+            Cli {
+                command: Cmd::AuditRust {
+                    only: RustAuditScope::Coverage,
+                    branch: true,
                 }
             }
         ));

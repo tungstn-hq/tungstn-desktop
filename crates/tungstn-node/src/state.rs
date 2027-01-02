@@ -16,7 +16,7 @@ mod timeline_subscriptions;
 use timeline_subscriptions::{TimelineSubscriptionInstall, TimelineSubscriptionRegistry};
 
 /// Wrapper around `Arc<App>` shared across all command handlers.
-pub struct AppState {
+pub(crate) struct AppState {
     pub app: Arc<App>,
     pub(crate) image_staging_dir: Option<PathBuf>,
     pub(crate) download_staging_dir: Option<PathBuf>,
@@ -27,7 +27,9 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn init(storage_key: zeroize::Zeroizing<[u8; 32]>) -> tungstn_core::error::Result<Self> {
+    pub(crate) fn init(
+        storage_key: zeroize::Zeroizing<[u8; 32]>,
+    ) -> tungstn_core::error::Result<Self> {
         let app = App::open_protected(tungstn_core::default_data_dir()?, storage_key)?;
         Ok(Self::from_app(app))
     }
@@ -83,7 +85,7 @@ impl AppState {
         sweep_orphaned_downloads_in(root);
     }
 
-    pub async fn install_timeline_subscription(
+    pub(crate) async fn install_timeline_subscription(
         &self,
         view: tungstn_ipc_types::TimelineView,
         generation: u64,
@@ -114,7 +116,7 @@ impl AppState {
         }
     }
 
-    pub async fn unsubscribe(&self, subscription_id: Uuid) -> bool {
+    pub(crate) async fn unsubscribe(&self, subscription_id: Uuid) -> bool {
         let retired = self
             .subscriptions
             .lock()
@@ -127,7 +129,7 @@ impl AppState {
         removed
     }
 
-    pub async fn close_timeline_subscription_generation(
+    pub(crate) async fn close_timeline_subscription_generation(
         &self,
         view: &tungstn_ipc_types::TimelineView,
         generation: u64,
@@ -142,7 +144,7 @@ impl AppState {
         }
     }
 
-    pub async fn close_timeline_subscriptions_through(
+    pub(crate) async fn close_timeline_subscriptions_through(
         &self,
         view: tungstn_ipc_types::TimelineView,
         barrier: u64,
@@ -163,7 +165,7 @@ impl AppState {
         }
     }
 
-    pub async fn shutdown_all_subscriptions(&self) {
+    pub(crate) async fn shutdown_all_subscriptions(&self) {
         let subscriptions = self
             .subscriptions
             .lock()
@@ -174,7 +176,7 @@ impl AppState {
         }
     }
 
-    pub async fn shutdown_timeline_runtime(&self) -> tungstn_core::error::Result<()> {
+    pub(crate) async fn shutdown_timeline_runtime(&self) -> tungstn_core::error::Result<()> {
         self.app.gif_search().clear_all();
         self.app.timelines().close_all_timelines().await;
         self.shutdown_all_subscriptions().await;

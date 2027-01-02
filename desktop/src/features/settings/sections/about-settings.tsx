@@ -36,7 +36,7 @@ const THEMED_MASCOT_IMAGES: Readonly<Record<ThemePresetId, string>> = {
   system: mascotTungstn,
 };
 
-export function getThemedMascotImage(preset: ThemePresetId | string | undefined): string {
+export function getThemedMascotImage(preset: ThemePresetId | (string & {}) | undefined): string {
   if (typeof preset === "string" && Object.hasOwn(THEMED_MASCOT_IMAGES, preset)) {
     return THEMED_MASCOT_IMAGES[preset as ThemePresetId];
   }

@@ -132,7 +132,7 @@ impl LiveKitPlatformAudio {
 }
 
 /// Enumerate platform devices without leaking LiveKit device types across the core boundary.
-pub fn native_audio_devices() -> Result<AudioDeviceInventory, LiveKitAudioError> {
+pub(super) fn native_audio_devices() -> Result<AudioDeviceInventory, LiveKitAudioError> {
     let platform = PlatformAudio::new().map_err(platform_error)?;
     inventory_from_platform(&platform)
 }
@@ -463,7 +463,7 @@ fn platform_error(error: livekit::AudioError) -> LiveKitAudioError {
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
-pub enum LiveKitAudioError {
+pub(super) enum LiveKitAudioError {
     #[error("native platform audio failed: {0}")]
     Platform(String),
     #[error("native platform returned an invalid audio device inventory: {0}")]

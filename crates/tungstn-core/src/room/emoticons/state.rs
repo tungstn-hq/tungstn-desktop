@@ -128,7 +128,7 @@ fn build_emoticon_pack(
 
 /// Build emoticon packs purely from the local Matrix state store (no HTTP
 /// requests and no power-level queries). Used for ancestor Space inheritance.
-pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<EmoticonPack>> {
+pub(crate) async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<EmoticonPack>> {
     let state_events = read_local_emoticon_state_events(handle).await?;
     let image_packs_with_type = image_packs_with_event_type_from_state_events(&state_events);
     if image_packs_with_type.is_empty() {
@@ -218,12 +218,12 @@ async fn build_emoticon_state(
 
 /// Build emoticon state strictly from the local Matrix state store with no
 /// homeserver `/state` or `/members` HTTP requests.
-pub async fn get_local_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
+pub(crate) async fn get_local_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
     let state_events = read_local_emoticon_state_events(handle).await?;
     Ok(build_emoticon_state(handle, &state_events).await)
 }
 
-pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
+pub(crate) async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
     let state_events = read_emoticon_state_events(handle).await?;
     Ok(build_emoticon_state(handle, &state_events).await)
 }

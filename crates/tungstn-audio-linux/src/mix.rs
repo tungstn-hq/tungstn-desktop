@@ -4,14 +4,14 @@ use std::f32::consts::FRAC_1_SQRT_2;
 
 /// Number of channels negotiated on the Linux `SystemOutput` capture stream
 /// (`[FL, FR, FC, LFE, RL, RR, SL, SR]`).
-pub const SYSTEM_CAPTURE_CHANNELS: usize = 8;
+pub(crate) const SYSTEM_CAPTURE_CHANNELS: usize = 8;
 
 /// Soft-knee limiter onset threshold (`-1 dBFS` = `10^(-1/20)`).
-pub const LIMITER_THRESHOLD: f32 = 0.89125;
+pub(crate) const LIMITER_THRESHOLD: f32 = 0.89125;
 
 /// Dynamic surround fold-down gain selected from the currently linked surround slot pairs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SurroundDownmixMode {
+pub(crate) enum SurroundDownmixMode {
     /// Quad or 5.1 layout using either `RL/RR` or `SL/SR` (`-3 dB` = `1/sqrt(2)`).
     #[default]
     SingleSurroundPair,
@@ -21,7 +21,7 @@ pub enum SurroundDownmixMode {
 
 impl SurroundDownmixMode {
     #[inline]
-    pub const fn surround_gain(self) -> f32 {
+    pub(crate) const fn surround_gain(self) -> f32 {
         match self {
             Self::SingleSurroundPair => FRAC_1_SQRT_2,
             Self::BothRearAndSide => 0.5,
@@ -31,7 +31,7 @@ impl SurroundDownmixMode {
 
 /// Replace `NaN` and `±inf` with exact `0.0`.
 #[inline]
-pub fn sanitize_f32(sample: f32) -> f32 {
+pub(crate) fn sanitize_f32(sample: f32) -> f32 {
     if sample.is_finite() { sample } else { 0.0 }
 }
 
@@ -41,7 +41,7 @@ pub fn sanitize_f32(sample: f32) -> f32 {
 /// - For `|x| > T`: `sign(x) * (T + (1 - T) * tanh((|x| - T) / (1 - T)))`, asymptotically
 ///   approaching `±1.0` with continuous value and unit slope at `|x| = T`.
 #[inline]
-pub fn soft_limit(sample: f32) -> f32 {
+pub(crate) fn soft_limit(sample: f32) -> f32 {
     let x = sanitize_f32(sample);
     let abs_x = x.abs();
     if abs_x == 0.0 {
@@ -58,7 +58,7 @@ pub fn soft_limit(sample: f32) -> f32 {
 /// Deterministic xorshift64 generator producing 1-LSB triangular PDF (TPDF) dither while
 /// preserving exact digital silence (`0.0 -> 0`).
 #[derive(Clone, Debug)]
-pub struct TpdfDither {
+pub(crate) struct TpdfDither {
     state: u64,
 }
 
@@ -71,7 +71,7 @@ impl Default for TpdfDither {
 impl TpdfDither {
     const INITIAL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             state: Self::INITIAL_SEED,
         }
@@ -99,7 +99,7 @@ impl TpdfDither {
     /// Sanitize `NaN`/`±inf`, clamp to `[-1.0, 1.0]`, preserve exact digital silence (`0.0 -> 0`),
     /// and quantize to `i16` with 1-LSB TPDF dither.
     #[inline]
-    pub fn quantize_f32_to_i16(&mut self, sample: f32) -> i16 {
+    pub(crate) fn quantize_f32_to_i16(&mut self, sample: f32) -> i16 {
         if !sample.is_finite() || sample == 0.0 {
             return 0;
         }
@@ -114,7 +114,7 @@ impl TpdfDither {
 
 /// Downmix one 8-channel `[FL, FR, FC, LFE, RL, RR, SL, SR]` frame into soft-limited stereo `f32`.
 #[inline]
-pub fn downmix_8ch_frame_to_stereo_f32(
+pub(crate) fn downmix_8ch_frame_to_stereo_f32(
     frame: [f32; SYSTEM_CAPTURE_CHANNELS],
     mode: SurroundDownmixMode,
 ) -> (f32, f32) {
@@ -137,7 +137,7 @@ pub fn downmix_8ch_frame_to_stereo_f32(
 /// Downmix interleaved 8-channel `f32` PCM (`[FL, FR, FC, LFE, RL, RR, SL, SR]`) into interleaved
 /// stereo `i16` PCM, replacing the contents of `out`.
 #[cfg(test)]
-pub fn downmix_8ch_f32_to_stereo_i16(
+pub(crate) fn downmix_8ch_f32_to_stereo_i16(
     input: &[f32],
     mode: SurroundDownmixMode,
     dither: &mut TpdfDither,
@@ -162,7 +162,7 @@ pub fn downmix_8ch_f32_to_stereo_i16(
 
 /// Downmix little-endian 8-channel `F32LE` PCM bytes directly into interleaved stereo `i16` PCM,
 /// replacing the contents of `out`.
-pub fn downmix_8ch_bytes_to_stereo_i16(
+pub(crate) fn downmix_8ch_bytes_to_stereo_i16(
     bytes: &[u8],
     mode: SurroundDownmixMode,
     dither: &mut TpdfDither,
@@ -205,7 +205,7 @@ pub fn downmix_8ch_bytes_to_stereo_i16(
 /// Convert interleaved stereo `f32` PCM (`[FL, FR]`) into interleaved stereo `i16` PCM with
 /// 1-LSB TPDF dither, replacing the contents of `out`.
 #[cfg(test)]
-pub fn convert_stereo_f32_to_i16(
+pub(crate) fn convert_stereo_f32_to_i16(
     input: &[f32],
     dither: &mut TpdfDither,
     out: &mut Vec<i16>,
@@ -223,7 +223,7 @@ pub fn convert_stereo_f32_to_i16(
 
 /// Convert little-endian stereo `F32LE` PCM bytes directly into interleaved stereo `i16` PCM,
 /// replacing the contents of `out`.
-pub fn convert_stereo_f32_bytes_to_i16(
+pub(crate) fn convert_stereo_f32_bytes_to_i16(
     bytes: &[u8],
     dither: &mut TpdfDither,
     out: &mut Vec<i16>,

@@ -11,7 +11,7 @@ use crate::emoticons::{
     TungstnEmojiRepairRequest,
 };
 
-pub use mutations::{
+pub(crate) use mutations::{
     claim_emoticon_repair_request, create_emoticon, create_emoticon_pack,
     create_emoticon_pack_with_policy, create_emoticon_with_policy, delete_emoticon,
     delete_emoticon_metadata, delete_emoticon_pack, delete_emoticon_repair,
@@ -21,7 +21,7 @@ pub use mutations::{
     update_emoticon_pack_with_policy, update_emoticon_with_policy, upsert_emoticon_metadata,
     upsert_emoticon_repair,
 };
-pub use state::{get_emoticon_state, get_local_emoticon_packs, get_local_emoticon_state};
+pub(crate) use state::{get_emoticon_state, get_local_emoticon_packs, get_local_emoticon_state};
 
 /// Focused room emoticon-pack API.
 ///

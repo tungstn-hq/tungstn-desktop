@@ -7,7 +7,10 @@ use tungstn_core::space::SpaceHandle;
 use crate::error::{CommandError, ErrorKind, Result, project_core_error};
 use crate::state::AppState;
 
-pub fn room_handles_for_client(state: &AppState, client_id: &str) -> Result<Vec<RoomHandle>> {
+pub(crate) fn room_handles_for_client(
+    state: &AppState,
+    client_id: &str,
+) -> Result<Vec<RoomHandle>> {
     state
         .app
         .clients()
@@ -15,7 +18,7 @@ pub fn room_handles_for_client(state: &AppState, client_id: &str) -> Result<Vec<
         .map_err(project_core_error)
 }
 
-pub fn find_visible_non_space_room_handle(
+pub(crate) fn find_visible_non_space_room_handle(
     state: &AppState,
     client_id: &str,
     room_id: &str,
@@ -43,7 +46,7 @@ where
     action(handle).await
 }
 
-pub fn find_visible_joined_room_handle(
+pub(crate) fn find_visible_joined_room_handle(
     state: &AppState,
     client_id: &str,
     room_id: &str,
@@ -95,7 +98,7 @@ where
     action(client, handle).await
 }
 
-pub fn find_known_room_handle(
+pub(crate) fn find_known_room_handle(
     state: &AppState,
     client_id: &str,
     room_id: &str,
@@ -121,7 +124,7 @@ where
     action(handle).await
 }
 
-pub fn find_known_space_handle(
+pub(crate) fn find_known_space_handle(
     state: &AppState,
     client_id: &str,
     space_id: &str,
@@ -136,7 +139,7 @@ pub fn find_known_space_handle(
         .ok_or_else(|| CommandError::invalid_arguments("Room is not a space"))
 }
 
-pub fn find_authenticated_client(
+pub(crate) fn find_authenticated_client(
     state: &AppState,
     client_id: Option<&str>,
 ) -> Result<AuthenticatedClient> {

@@ -21,7 +21,7 @@ pub(super) use lifecycle::{
     close_room_timeline, open_room_timeline, open_room_timeline_around_event, unsubscribe,
 };
 
-pub async fn paginate_backward(
+pub(super) async fn paginate_backward(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -29,7 +29,7 @@ pub async fn paginate_backward(
     paginate_backward_with_options(state, client_id, room_id, None).await
 }
 
-pub async fn paginate_backward_with_options(
+pub(super) async fn paginate_backward_with_options(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -60,7 +60,7 @@ pub async fn paginate_backward_with_options(
     Ok(timeline_pagination_result(options.request_id, metadata))
 }
 
-pub async fn paginate_forward(
+pub(super) async fn paginate_forward(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -68,7 +68,7 @@ pub async fn paginate_forward(
     paginate_forward_with_options(state, client_id, room_id, None).await
 }
 
-pub async fn paginate_forward_with_options(
+pub(super) async fn paginate_forward_with_options(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -135,7 +135,7 @@ fn timeline_pagination_result(
     }
 }
 
-pub async fn toggle_reaction(
+pub(super) async fn toggle_reaction(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -157,7 +157,7 @@ pub async fn toggle_reaction(
         })
 }
 
-pub async fn retry_local_message(
+pub(super) async fn retry_local_message(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -177,7 +177,7 @@ pub async fn retry_local_message(
         })
 }
 
-pub async fn discard_local_message(
+pub(super) async fn discard_local_message(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -198,7 +198,7 @@ pub async fn discard_local_message(
 }
 
 #[allow(clippy::too_many_arguments, reason = "stable remediation IPC schema")]
-pub async fn resolve_local_send_failure(
+pub(super) async fn resolve_local_send_failure(
     state: &AppState,
     client_id: String,
     room_id: String,

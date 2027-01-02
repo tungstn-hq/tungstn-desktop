@@ -43,7 +43,7 @@ pub(super) struct RecoverySnapshot {
 }
 
 impl RecoverySnapshot {
-    pub async fn load(client: &Client) -> Self {
+    pub(super) async fn load(client: &Client) -> Self {
         let encryption = client.encryption();
         let backups = encryption.backups();
         let remote_backup = match backups.fetch_exists_on_server().await {

@@ -89,3 +89,9 @@ tokio = { workspace = true, features = ["test-util"] }
 wiremock = "0.6.5"
 rcgen = { version = "=0.14.9", default-features = false, features = ["aws_lc_rs"] }
 tokio-rustls = "0.26.4"
+
+[package.metadata.cargo-shear]
+# Feature-unification dependencies (SQLCipher / disabling WebRTC NVIDIA sample codecs).
+ignored = ["libsqlite3-sys", "webrtc-sys"]
+# Loaded via `mod expected;` from `tests/integration/room_member_reads/support.rs`.
+ignored-paths = ["tests/integration/room_member_reads/expected.rs"]

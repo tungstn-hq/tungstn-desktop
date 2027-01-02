@@ -38,7 +38,7 @@ struct SystemShortcutPreference {
 }
 
 #[derive(Debug, Clone)]
-pub struct ShortcutCommand {
+pub(super) struct ShortcutCommand {
     pub command_id: String,
     pub description: String,
     pub preferred_trigger: Option<String>,
@@ -48,20 +48,20 @@ pub struct ShortcutCommand {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShortcutTriggerKind {
+pub(super) enum ShortcutTriggerKind {
     Keyboard,
     Mouse,
     Unassigned,
 }
 
-pub use tungstn_shortcuts::matcher::ShortcutBehavior;
+pub(super) use tungstn_shortcuts::matcher::ShortcutBehavior;
 
 pub(super) fn validate_command_manifest() -> anyhow::Result<()> {
     serde_json::from_str::<Vec<ManifestEntry>>(APP_COMMAND_MANIFEST)?;
     Ok(())
 }
 
-pub fn shortcut_commands(state: &AppState) -> anyhow::Result<Vec<ShortcutCommand>> {
+pub(super) fn shortcut_commands(state: &AppState) -> anyhow::Result<Vec<ShortcutCommand>> {
     let entries = serde_json::from_str::<Vec<ManifestEntry>>(APP_COMMAND_MANIFEST)?;
     let by_id = entries
         .iter()
@@ -101,12 +101,12 @@ pub fn shortcut_commands(state: &AppState) -> anyhow::Result<Vec<ShortcutCommand
 }
 
 #[cfg(any(target_os = "linux", test))]
-pub fn manifest_command_ids() -> anyhow::Result<Vec<String>> {
+pub(super) fn manifest_command_ids() -> anyhow::Result<Vec<String>> {
     let entries = serde_json::from_str::<Vec<ManifestEntry>>(APP_COMMAND_MANIFEST)?;
     Ok(entries.into_iter().map(|entry| entry.id).collect())
 }
 
-pub fn is_mouse_trigger(trigger: &str) -> bool {
+pub(super) fn is_mouse_trigger(trigger: &str) -> bool {
     trigger
         .split(['<', '>', '+'])
         .any(|part| part.trim_start().starts_with("Mouse"))

@@ -3,7 +3,6 @@ import type {
     LocalSendFailureAction,
     LocalSendFailureDescriptor,
     LocalSendFailureReason,
-    TimelineEventData,
 } from "@/core/types";
 
 export const SEND_FAILURE_CONTRACT_VERSION = 1;
@@ -114,7 +113,7 @@ function fallback(
 }
 
 export function normalizeLocalSendFailure(
-    localSendState: TimelineEventData["local_send_state"] | unknown,
+    localSendState: unknown,
 ): NormalizedLocalSendFailure | null {
     if (!isRecord(localSendState) || !isRecord(localSendState.Error)) return null;
 

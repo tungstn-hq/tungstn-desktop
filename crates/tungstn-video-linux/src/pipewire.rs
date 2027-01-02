@@ -886,15 +886,15 @@ impl PipeWireSessionCore {
         }
     }
 
-    pub fn source(&self) -> &PortalStream {
+    pub(crate) fn source(&self) -> &PortalStream {
         &self.source
     }
 
-    pub fn status(&self) -> PipeWireCaptureStatus {
+    pub(crate) fn status(&self) -> PipeWireCaptureStatus {
         self.status_rx.borrow().clone()
     }
 
-    pub fn subscribe_status(&self) -> watch::Receiver<PipeWireCaptureStatus> {
+    pub(crate) fn subscribe_status(&self) -> watch::Receiver<PipeWireCaptureStatus> {
         self.status_rx.clone()
     }
 

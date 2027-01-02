@@ -5,7 +5,7 @@ export type PeopleSegment = "members" | "invited" | "muted" | "banned";
 
 export type MemberSortKey = "role" | "name" | "homeserver";
 
-export type RoleFilterKey = "all" | "muted" | string;
+export type RoleFilterKey = "all" | "muted" | (string & {});
 
 export interface RoleChoiceOption {
   level: number;

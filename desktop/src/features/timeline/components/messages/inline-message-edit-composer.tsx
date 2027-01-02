@@ -25,7 +25,7 @@ interface InlineMessageEditComposerProps {
     emojiEntries: EffectiveEmoticonEntry[];
     members: MemberInfo[];
     membersLoading?: boolean;
-    loadMembers?: () => Promise<unknown> | unknown;
+    loadMembers?: () => unknown;
     roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
     mentionLabelMap: ReadonlyMap<string, string>;
     saveAllowed?: boolean;

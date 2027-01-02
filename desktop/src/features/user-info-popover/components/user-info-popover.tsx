@@ -95,10 +95,10 @@ function canStartIdentityVerification(
     case "unknown":
     case "verified":
       return false;
+    default:
+      state satisfies never;
+      return false;
   }
-
-  state satisfies never;
-  return false;
 }
 
 export function UserIdentityVerificationBadge({
@@ -157,9 +157,10 @@ export function UserIdentityVerificationBadge({
               "This user's previously verified identity changed. Verify them again before trusting it.",
           }),
         };
+      default:
+        state satisfies never;
+        return null;
     }
-
-    state satisfies never;
   })();
 
   if (!view) return null;

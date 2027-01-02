@@ -45,3 +45,7 @@ memchr.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc"] }
+
+[package.metadata.cargo-shear]
+# Required by `#[windows::core::implement(...)]` proc-macro expansion.
+ignored = ["windows-core"]

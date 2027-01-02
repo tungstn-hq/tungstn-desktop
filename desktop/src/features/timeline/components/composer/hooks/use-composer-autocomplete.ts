@@ -36,7 +36,7 @@ interface UseComposerAutocompleteArgs {
   customEmojiEntries: EffectiveEmoticonEntry[];
   members: MemberInfo[];
   membersLoading?: boolean;
-  loadMembers?: () => Promise<unknown> | unknown;
+  loadMembers?: () => unknown;
   nativeEmojiSource?: NativeEmojiAutocompleteSource;
   commands?: SlashCommandComposerController;
   permissions?: Permissions | null;

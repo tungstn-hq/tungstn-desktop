@@ -216,7 +216,10 @@ describe("security administration lifetime and recovery", () => {
     await click("Change password", modal());
     await changeAccount("A-B-A");
     await openPassword();
-    await act(async () => { outcome === "resolve" ? old.resolve() : old.reject(new Error("Old password failure")); });
+    await act(async () => {
+      if (outcome === "resolve") old.resolve();
+      else old.reject(new Error("Old password failure"));
+    });
     expect(modal()).not.toBeNull();
     expect((document.getElementById("account-new-password") as HTMLInputElement).value).toBe("synthetic-new");
     expect(document.body.textContent).not.toContain("Password changed.");

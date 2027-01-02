@@ -155,10 +155,10 @@ pub(crate) struct H264 {
     epoch: u32,
 }
 impl H264 {
-    pub fn configuration_epoch(&self) -> u32 {
+    pub(crate) fn configuration_epoch(&self) -> u32 {
         self.epoch
     }
-    pub fn normalize(
+    pub(crate) fn normalize(
         &mut self,
         sample: &[u8],
     ) -> Result<(Bytes, EncodedFrameType), WindowsVideoError> {

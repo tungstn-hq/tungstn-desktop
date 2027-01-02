@@ -137,7 +137,7 @@ export function rankSpaceWarmingCandidates(
 
     if (room.room_id === activeRoomId) continue;
     if (room.membership !== "Joined") continue;
-    if (Boolean(room.upgrade.successor_room_id)) continue;
+    if (room.upgrade.successor_room_id) continue;
     if (!isRoomTypeWarmable(room, isHomeMode)) continue;
 
     const timelineKey = `${room.client_id}:${room.room_id}`;

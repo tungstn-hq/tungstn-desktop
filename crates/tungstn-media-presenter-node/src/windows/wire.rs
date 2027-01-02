@@ -51,7 +51,7 @@ pub struct WindowsPresentationFrame {
     pub adapter_luid: Option<String>,
 }
 
-pub fn project(
+pub(crate) fn project(
     frame: &Frame,
     pixels: Option<Vec<u8>>,
     handle: Option<&OwnedHandle>,

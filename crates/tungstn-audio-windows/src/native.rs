@@ -23,7 +23,7 @@ use windows::{
 };
 pub(crate) struct Runtime(PhantomData<Rc<()>>);
 impl Runtime {
-    pub fn new() -> Result<Self, ScreenAudioError> {
+    pub(crate) fn new() -> Result<Self, ScreenAudioError> {
         // SAFETY: one balanced MTA initialization on this capture/inventory thread.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -94,7 +94,7 @@ pub(crate) struct Process {
     pub name: String,
 }
 impl Process {
-    pub fn open(pid: u32) -> Result<Self, ScreenAudioError> {
+    pub(crate) fn open(pid: u32) -> Result<Self, ScreenAudioError> {
         // SAFETY: process queries use a real kernel handle and creation FILETIME,
         // preventing a reused PID from satisfying an old selection.
         unsafe {
@@ -138,7 +138,7 @@ impl Process {
             })
         }
     }
-    pub fn alive(&self) -> bool {
+    pub(crate) fn alive(&self) -> bool {
         // SAFETY: nonblocking wait on an owned process handle.
         unsafe {
             WaitForSingleObject(HANDLE(self.handle.as_raw_handle()), 0)

@@ -7,10 +7,10 @@ use tungstn_media::{
 };
 
 pub const MAX_ENCODED_ACCESS_UNIT_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_CAPTURE_FPS: u16 = 240;
-pub const MAX_CAPTURE_DIMENSION: u32 = 16_384;
-pub const MAX_TARGET_BITRATE_BPS: u64 = 200_000_000;
-pub const MAX_HEARTBEAT_INTERVAL_MS: u32 = 60_000;
+pub(crate) const MAX_CAPTURE_FPS: u16 = 240;
+pub(crate) const MAX_CAPTURE_DIMENSION: u32 = 16_384;
+pub(crate) const MAX_TARGET_BITRATE_BPS: u64 = 200_000_000;
+pub(crate) const MAX_HEARTBEAT_INTERVAL_MS: u32 = 60_000;
 pub const SCREEN_AUDIO_SAMPLE_RATE: u32 = tungstn_media::SCREEN_AUDIO_SAMPLE_RATE;
 pub const SCREEN_AUDIO_CHANNELS: u32 = tungstn_media::SCREEN_AUDIO_CHANNELS;
 pub const SCREEN_AUDIO_SAMPLES_PER_CHANNEL: u32 =

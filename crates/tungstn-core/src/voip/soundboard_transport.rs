@@ -29,29 +29,29 @@ use crate::voip::media_session::{MediaSessionError, MediaSessionHandle};
 use tungstn_ipc_types::RoomSoundboardPolicy;
 
 /// Hard maximum wire size for incoming/outgoing `moe.crafty.soundboard` packets.
-pub const MAX_PLAY_PACKET_BYTES: usize = 4_096;
+pub(crate) const MAX_PLAY_PACKET_BYTES: usize = 4_096;
 /// Hard maximum wire size for incoming/outgoing `com.tungstn.soundboard.stop` packets.
-pub const MAX_STOP_PACKET_BYTES: usize = 1_024;
+pub(crate) const MAX_STOP_PACKET_BYTES: usize = 1_024;
 /// Maximum UTF-8 byte length for a wire `play_id`.
-pub const MAX_PLAY_ID_BYTES: usize = 128;
+pub(crate) const MAX_PLAY_ID_BYTES: usize = 128;
 
 /// LiveKit audio track name for optional legacy (non-MSC4577) Element Call soundboard fallback.
 /// MSC4577-capable Tungstn peers refuse to subscribe to this track to guarantee zero double playback.
-pub const SOUNDBOARD_COMPAT_TRACK_NAME: &str = "com.tungstn.soundboard.compat";
+pub(crate) const SOUNDBOARD_COMPAT_TRACK_NAME: &str = "com.tungstn.soundboard.compat";
 /// Fixed stereo 48 kHz PCM contract for legacy compatibility audio streaming.
-pub const SOUNDBOARD_COMPAT_SAMPLE_RATE: u32 = 48_000;
-pub const SOUNDBOARD_COMPAT_CHANNELS: u32 = 2;
-pub const SOUNDBOARD_COMPAT_SAMPLES_PER_CHANNEL_10MS: u32 = 480;
-pub const SOUNDBOARD_COMPAT_MAX_DURATION_SECS: usize = 15;
-pub const SOUNDBOARD_COMPAT_MAX_PCM_SAMPLES: usize = SOUNDBOARD_COMPAT_SAMPLE_RATE as usize
+pub(crate) const SOUNDBOARD_COMPAT_SAMPLE_RATE: u32 = 48_000;
+pub(crate) const SOUNDBOARD_COMPAT_CHANNELS: u32 = 2;
+pub(crate) const SOUNDBOARD_COMPAT_SAMPLES_PER_CHANNEL_10MS: u32 = 480;
+pub(crate) const SOUNDBOARD_COMPAT_MAX_DURATION_SECS: usize = 15;
+pub(crate) const SOUNDBOARD_COMPAT_MAX_PCM_SAMPLES: usize = SOUNDBOARD_COMPAT_SAMPLE_RATE as usize
     * SOUNDBOARD_COMPAT_CHANNELS as usize
     * SOUNDBOARD_COMPAT_MAX_DURATION_SECS;
-pub const SOUNDBOARD_COMPAT_MAX_PCM_BYTES: usize = SOUNDBOARD_COMPAT_MAX_PCM_SAMPLES * 2;
+pub(crate) const SOUNDBOARD_COMPAT_MAX_PCM_BYTES: usize = SOUNDBOARD_COMPAT_MAX_PCM_SAMPLES * 2;
 const SOUNDBOARD_COMPAT_MAX_BASE64_BYTES: usize = SOUNDBOARD_COMPAT_MAX_PCM_BYTES.div_ceil(3) * 4;
 
 /// Decode and strictly validate a base64-encoded little-endian 48 kHz stereo `i16` PCM clip
 /// for optional legacy Element Call compatibility playback.
-pub fn decode_compat_pcm_i16_base64(raw_b64: &str) -> Result<Vec<i16>> {
+pub(crate) fn decode_compat_pcm_i16_base64(raw_b64: &str) -> Result<Vec<i16>> {
     let trimmed = raw_b64.trim();
     if trimmed.is_empty() {
         return Err(CoreError::InvalidInput(
@@ -92,25 +92,26 @@ pub fn decode_compat_pcm_i16_base64(raw_b64: &str) -> Result<Vec<i16>> {
 }
 
 /// TTL for tracking active play ownership (covers 15 s max clip + jitter headroom).
-pub const ACTIVE_PLAY_TTL: Duration = Duration::from_secs(20);
+pub(crate) const ACTIVE_PLAY_TTL: Duration = Duration::from_secs(20);
 /// Maximum concurrent active plays tracked per call session.
-pub const MAX_ACTIVE_PLAYS: usize = 512;
+pub(crate) const MAX_ACTIVE_PLAYS: usize = 512;
 /// Maximum per-sender rate-limiter states retained per call session.
-pub const MAX_TRACKED_SENDERS: usize = 512;
+pub(crate) const MAX_TRACKED_SENDERS: usize = 512;
 /// Idle expiry window for pruning stale per-sender rate-limiter entries.
 const STALE_SENDER_TTL: Duration = Duration::from_secs(600);
 
 /// Burst capacity for per-sender stop token bucket.
-pub const STOP_BURST_TOKENS: u32 = 6;
+pub(crate) const STOP_BURST_TOKENS: u32 = 6;
 /// Refill interval for per-sender stop token bucket.
-pub const STOP_REFILL_INTERVAL: Duration = Duration::from_millis(200);
+pub(crate) const STOP_REFILL_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Boxed future returned by [`SoundboardTransport`] implementations.
-pub type SoundboardTransportFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
+pub(crate) type SoundboardTransportFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
 /// Transport seam for publishing soundboard play and stop signals, plus optional
 /// legacy (non-MSC4577) compatibility audio playback.
-pub trait SoundboardTransport: Send + Sync {
+pub(crate) trait SoundboardTransport: Send + Sync {
     /// Publish an MSC4577 soundboard play trigger.
     fn publish_play<'a>(
         &'a self,
@@ -141,13 +142,13 @@ pub trait SoundboardTransport: Send + Sync {
 /// [`SoundboardTransport`] backed by reliable E2EE LiveKit data packets and an
 /// optional isolated `com.tungstn.soundboard.compat` fallback audio track for legacy peers.
 #[derive(Clone)]
-pub struct LiveKitSoundboardTransport {
+pub(crate) struct LiveKitSoundboardTransport {
     media: MediaSessionHandle,
 }
 
 impl LiveKitSoundboardTransport {
     /// Wrap a connected [`MediaSessionHandle`].
-    pub fn new(media: MediaSessionHandle) -> Self {
+    pub(crate) fn new(media: MediaSessionHandle) -> Self {
         Self { media }
     }
 }
@@ -228,7 +229,7 @@ impl SoundboardTransport for LiveKitSoundboardTransport {
 
 /// Outbound soundboard play trigger payload (wire-hygienic subset only).
 #[derive(Debug, Clone, PartialEq)]
-pub struct SoundboardPlaySignal {
+pub(crate) struct SoundboardPlaySignal {
     pub url: String,
     pub shortcode: String,
     pub play_id: String,
@@ -240,7 +241,7 @@ pub struct SoundboardPlaySignal {
 
 /// Validated & sanitized inbound soundboard play trigger payload.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ParsedPlaySignal {
+pub(crate) struct ParsedPlaySignal {
     pub mxc: String,
     pub shortcode: String,
     pub play_id: String,
@@ -252,7 +253,7 @@ pub struct ParsedPlaySignal {
 
 /// Soundboard stop signal payload (`com.tungstn.soundboard.stop`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SoundboardStopSignal {
+pub(crate) enum SoundboardStopSignal {
     /// Cancel a single active playback by `play_id`.
     PlayId(String),
     /// Cancel all active playbacks owned by the authenticated sender.
@@ -260,7 +261,7 @@ pub enum SoundboardStopSignal {
 }
 
 /// Sanitize a `play_id` string by stripping control characters and enforcing `1..=128` UTF-8 bytes.
-pub fn sanitize_play_id(raw: &str) -> Option<String> {
+pub(crate) fn sanitize_play_id(raw: &str) -> Option<String> {
     let cleaned = strip_control_chars(raw);
     if cleaned.is_empty() || cleaned.len() > MAX_PLAY_ID_BYTES {
         return None;
@@ -273,7 +274,7 @@ pub fn sanitize_play_id(raw: &str) -> Option<String> {
 /// Strictly emits only `url`, `shortcode`, `com.tungstn.soundboard.play_id`, and optional
 /// `body`, `emoji`, `sha256`, and `volume` (omitted when `== 1.0`). Never emits `sender`,
 /// `source_room_id`, `pack_key`, `duration_ms`, or `emoji_url`.
-pub fn encode_play_signal(signal: &SoundboardPlaySignal) -> Result<Vec<u8>> {
+pub(crate) fn encode_play_signal(signal: &SoundboardPlaySignal) -> Result<Vec<u8>> {
     let url =
         validated_mxc(&signal.url).ok_or_else(|| CoreError::msg("Invalid soundboard media URL"))?;
     let shortcode = signal.shortcode.trim();
@@ -324,7 +325,7 @@ pub fn encode_play_signal(signal: &SoundboardPlaySignal) -> Result<Vec<u8>> {
 ///
 /// Rejects payloads larger than [`MAX_PLAY_PACKET_BYTES`] before JSON parsing. Accepts bare
 /// vanilla MSC4577 `{ "url", "shortcode" }` packets cleanly.
-pub fn decode_play_signal(payload: &[u8]) -> Option<ParsedPlaySignal> {
+pub(crate) fn decode_play_signal(payload: &[u8]) -> Option<ParsedPlaySignal> {
     if payload.is_empty() || payload.len() > MAX_PLAY_PACKET_BYTES {
         return None;
     }
@@ -380,7 +381,7 @@ pub fn decode_play_signal(payload: &[u8]) -> Option<ParsedPlaySignal> {
 }
 
 /// Encode an outbound stop signal for topic `com.tungstn.soundboard.stop`.
-pub fn encode_stop_signal(signal: &SoundboardStopSignal) -> Result<Vec<u8>> {
+pub(crate) fn encode_stop_signal(signal: &SoundboardStopSignal) -> Result<Vec<u8>> {
     let value = match signal {
         SoundboardStopSignal::PlayId(raw_id) => {
             let play_id = sanitize_play_id(raw_id)
@@ -404,7 +405,7 @@ pub fn encode_stop_signal(signal: &SoundboardStopSignal) -> Result<Vec<u8>> {
 ///
 /// Rejects payloads larger than [`MAX_STOP_PACKET_BYTES`] before JSON parsing, and rejects empty,
 /// malformed, or ambiguous (`play_id` + `all`) payloads.
-pub fn decode_stop_signal(payload: &[u8]) -> Option<SoundboardStopSignal> {
+pub(crate) fn decode_stop_signal(payload: &[u8]) -> Option<SoundboardStopSignal> {
     if payload.is_empty() || payload.len() > MAX_STOP_PACKET_BYTES {
         return None;
     }
@@ -431,7 +432,7 @@ pub fn decode_stop_signal(payload: &[u8]) -> Option<SoundboardStopSignal> {
 
 /// Local pack metadata used to override untrusted wire hints when an MXC is known locally.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LocalSoundMetadata {
+pub(crate) struct LocalSoundMetadata {
     pub body: Option<String>,
     pub emoji: Option<String>,
     pub volume: f32,
@@ -440,7 +441,7 @@ pub struct LocalSoundMetadata {
 
 /// Authenticated context for evaluating an inbound play trigger.
 #[derive(Debug, Clone, Copy)]
-pub struct IncomingPlayContext<'a> {
+pub(crate) struct IncomingPlayContext<'a> {
     pub session_is_encrypted: bool,
     pub encryption_type: EncryptionType,
     pub sender_user_id: Option<&'a str>,
@@ -450,7 +451,7 @@ pub struct IncomingPlayContext<'a> {
 
 /// Authenticated context for evaluating an inbound stop signal.
 #[derive(Debug, Clone, Copy)]
-pub struct IncomingStopContext<'a> {
+pub(crate) struct IncomingStopContext<'a> {
     pub session_is_encrypted: bool,
     pub encryption_type: EncryptionType,
     pub sender_user_id: Option<&'a str>,
@@ -460,7 +461,7 @@ pub struct IncomingStopContext<'a> {
 
 /// Verified play trigger accepted by [`SoundboardEnforcementEngine`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct AcceptedSoundboardPlay {
+pub(crate) struct AcceptedSoundboardPlay {
     pub sender_user_id: String,
     pub play_id: String,
     pub mxc: String,
@@ -473,7 +474,7 @@ pub struct AcceptedSoundboardPlay {
 
 /// Verified stop signal accepted by [`SoundboardEnforcementEngine`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AcceptedSoundboardStop {
+pub(crate) struct AcceptedSoundboardStop {
     pub sender_user_id: String,
     pub play_id: Option<String>,
     pub all_for_sender: bool,
@@ -481,7 +482,7 @@ pub struct AcceptedSoundboardStop {
 
 /// Reason an inbound soundboard packet was dropped by [`SoundboardEnforcementEngine`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SoundboardDropReason {
+pub(crate) enum SoundboardDropReason {
     UnencryptedInEncryptedSession,
     UnauthenticatedSender,
     NonMemberSender,
@@ -551,7 +552,7 @@ fn power_level_satisfies(sender: UserPowerLevel, required: i64) -> bool {
 
 /// Pure, deterministic soundboard policy, E2EE, and stop-authorization engine.
 #[derive(Debug)]
-pub struct SoundboardEnforcementEngine {
+pub(crate) struct SoundboardEnforcementEngine {
     policy: RoomSoundboardPolicy,
     allowed_local_mxcs: HashSet<String>,
     local_pack_metadata: HashMap<String, LocalSoundMetadata>,
@@ -567,7 +568,7 @@ impl Default for SoundboardEnforcementEngine {
 
 impl SoundboardEnforcementEngine {
     /// Create an enforcement engine initialized with `policy`.
-    pub fn new(policy: RoomSoundboardPolicy) -> Self {
+    pub(crate) fn new(policy: RoomSoundboardPolicy) -> Self {
         Self {
             policy: normalize_room_soundboard_policy(policy),
             allowed_local_mxcs: HashSet::new(),
@@ -578,12 +579,12 @@ impl SoundboardEnforcementEngine {
     }
 
     /// Update the active room moderation policy.
-    pub fn set_policy(&mut self, policy: RoomSoundboardPolicy) {
+    pub(crate) fn set_policy(&mut self, policy: RoomSoundboardPolicy) {
         self.policy = normalize_room_soundboard_policy(policy);
     }
 
     /// Replace the live room + joined parent Space MXC allowlist and local pack metadata lookup.
-    pub fn set_local_packs(
+    pub(crate) fn set_local_packs(
         &mut self,
         allowed_local_mxcs: HashSet<String>,
         local_pack_metadata: HashMap<String, LocalSoundMetadata>,
@@ -594,7 +595,7 @@ impl SoundboardEnforcementEngine {
 
     /// Check room moderation policy for a local soundboard play, returning typed
     /// [`CoreError::Soundboard`] errors on rejection.
-    pub fn check_local_play_policy(
+    pub(crate) fn check_local_play_policy(
         &self,
         sender_power_level: UserPowerLevel,
         mxc: &str,
@@ -622,13 +623,18 @@ impl SoundboardEnforcementEngine {
 
     /// Record a locally published play so subsequent stop requests recognize its owner,
     /// replacing any prior active play tracked for the same participant.
-    pub fn register_local_play(&mut self, play_id: String, owner_user_id: String, now: Instant) {
+    pub(crate) fn register_local_play(
+        &mut self,
+        play_id: String,
+        owner_user_id: String,
+        now: Instant,
+    ) {
         let _ = self.record_active_play(play_id, owner_user_id, now);
     }
 
     /// Validate whether the local sender is authorized to stop the target clip(s) without
     /// mutating active play tracking (so a transient publish failure can be retried cleanly).
-    pub fn validate_local_stop(
+    pub(crate) fn validate_local_stop(
         &mut self,
         sender_user_id: &str,
         sender_can_redact_other: bool,
@@ -657,7 +663,7 @@ impl SoundboardEnforcementEngine {
 
     /// Commit a locally published stop signal by removing stopped active plays ONLY after the
     /// transport publish succeeds.
-    pub fn commit_local_stop(
+    pub(crate) fn commit_local_stop(
         &mut self,
         sender_user_id: &str,
         signal: &SoundboardStopSignal,
@@ -676,7 +682,7 @@ impl SoundboardEnforcementEngine {
     }
 
     /// Evaluate an inbound soundboard play trigger before emitting IPC events.
-    pub fn evaluate_incoming_play(
+    pub(crate) fn evaluate_incoming_play(
         &mut self,
         ctx: IncomingPlayContext<'_>,
         signal: ParsedPlaySignal,
@@ -742,7 +748,7 @@ impl SoundboardEnforcementEngine {
     }
 
     /// Evaluate an inbound soundboard stop signal before emitting IPC events.
-    pub fn evaluate_incoming_stop(
+    pub(crate) fn evaluate_incoming_stop(
         &mut self,
         ctx: IncomingStopContext<'_>,
         signal: SoundboardStopSignal,

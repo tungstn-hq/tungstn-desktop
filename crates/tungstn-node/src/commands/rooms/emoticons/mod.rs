@@ -22,7 +22,7 @@ fn metadata_policy(skip_metadata_stripping: bool) -> ImageMetadataPolicy {
 
 pub(super) use state::get_room_emoticon_state;
 
-pub fn record_room_emoticon_fetch_failure(
+pub(super) fn record_room_emoticon_fetch_failure(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -43,7 +43,7 @@ pub fn record_room_emoticon_fetch_failure(
         })
 }
 
-pub fn record_room_emoticon_validated(
+pub(super) fn record_room_emoticon_validated(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -66,7 +66,7 @@ pub fn record_room_emoticon_validated(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateRoomEmoticonRequest {
+pub(super) struct CreateRoomEmoticonRequest {
     client_id: String,
     room_id: String,
     state_key: String,
@@ -76,7 +76,7 @@ pub struct CreateRoomEmoticonRequest {
     mime_type: String,
 }
 
-pub async fn create_room_emoticon(
+pub(super) async fn create_room_emoticon(
     state: &AppState,
     request: CreateRoomEmoticonRequest,
 ) -> Result<()> {
@@ -108,7 +108,7 @@ pub async fn create_room_emoticon(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateRoomEmoticonFileRequest {
+pub(super) struct CreateRoomEmoticonFileRequest {
     client_id: String,
     room_id: String,
     state_key: String,
@@ -120,7 +120,7 @@ pub struct CreateRoomEmoticonFileRequest {
     skip_metadata_stripping: bool,
 }
 
-pub async fn create_room_emoticon_file(
+pub(super) async fn create_room_emoticon_file(
     state: &AppState,
     request: CreateRoomEmoticonFileRequest,
 ) -> Result<()> {
@@ -155,7 +155,7 @@ pub async fn create_room_emoticon_file(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateRoomEmoticonRequest {
+pub(super) struct UpdateRoomEmoticonRequest {
     client_id: String,
     room_id: String,
     state_key: String,
@@ -166,7 +166,7 @@ pub struct UpdateRoomEmoticonRequest {
     mime_type: Option<String>,
 }
 
-pub async fn update_room_emoticon(
+pub(super) async fn update_room_emoticon(
     state: &AppState,
     request: UpdateRoomEmoticonRequest,
 ) -> Result<()> {
@@ -199,7 +199,7 @@ pub async fn update_room_emoticon(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateRoomEmoticonFileRequest {
+pub(super) struct UpdateRoomEmoticonFileRequest {
     client_id: String,
     room_id: String,
     state_key: String,
@@ -212,7 +212,7 @@ pub struct UpdateRoomEmoticonFileRequest {
     skip_metadata_stripping: bool,
 }
 
-pub async fn update_room_emoticon_file(
+pub(super) async fn update_room_emoticon_file(
     state: &AppState,
     request: UpdateRoomEmoticonFileRequest,
 ) -> Result<()> {
@@ -253,7 +253,7 @@ pub async fn update_room_emoticon_file(
     .await
 }
 
-pub async fn delete_room_emoticon(
+pub(super) async fn delete_room_emoticon(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -276,7 +276,7 @@ pub async fn delete_room_emoticon(
     .await
 }
 
-pub async fn upsert_room_emoticon_metadata(
+pub(super) async fn upsert_room_emoticon_metadata(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -298,7 +298,7 @@ pub async fn upsert_room_emoticon_metadata(
     .await
 }
 
-pub async fn delete_room_emoticon_metadata(
+pub(super) async fn delete_room_emoticon_metadata(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -320,7 +320,7 @@ pub async fn delete_room_emoticon_metadata(
     .await
 }
 
-pub async fn upsert_room_emoticon_repair(
+pub(super) async fn upsert_room_emoticon_repair(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -338,7 +338,7 @@ pub async fn upsert_room_emoticon_repair(
     .await
 }
 
-pub async fn delete_room_emoticon_repair(
+pub(super) async fn delete_room_emoticon_repair(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -360,7 +360,7 @@ pub async fn delete_room_emoticon_repair(
     .await
 }
 
-pub async fn request_room_emoticon_repair(
+pub(super) async fn request_room_emoticon_repair(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -396,7 +396,7 @@ pub async fn request_room_emoticon_repair(
     .await
 }
 
-pub async fn delete_room_emoticon_repair_request(
+pub(super) async fn delete_room_emoticon_repair_request(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -418,7 +418,7 @@ pub async fn delete_room_emoticon_repair_request(
     .await
 }
 
-pub async fn synthesize_room_missing_emoticon_sidecars(
+pub(super) async fn synthesize_room_missing_emoticon_sidecars(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -440,7 +440,7 @@ pub async fn synthesize_room_missing_emoticon_sidecars(
     .await
 }
 
-pub async fn publish_room_repair_location(
+pub(super) async fn publish_room_repair_location(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -464,7 +464,7 @@ pub async fn publish_room_repair_location(
     .await
 }
 
-pub async fn relink_room_emoticon_metadata(
+pub(super) async fn relink_room_emoticon_metadata(
     state: &AppState,
     client_id: String,
     room_id: String,

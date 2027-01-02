@@ -95,7 +95,11 @@ describe("verification store", () => {
     const hydration = useVerificationStore.getState().hydrate("client");
     const request = useVerificationStore.getState().requestSelfVerification("client");
     const state = useVerificationStore.getState();
-    operation === "reset" ? state.reset() : state.removeClient("client");
+    if (operation === "reset") {
+      state.reset();
+    } else {
+      state.removeClient("client");
+    }
     read.resolve([session("client", "old", 1)]);
     outgoing.resolve(session("client", "old-outgoing", 2).flow);
     await Promise.all([hydration, request]);

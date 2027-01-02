@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "electron-dist/**",
+    "public/**",
+    "src/generated/**",
+    "electron/core-command-ids.ts"
+  ],
+  "rules": {
+    "eslint/for-direction": "error",
+    "eslint/no-constant-binary-expression": "error",
+    "eslint/no-constant-condition": "error",
+    "eslint/no-dupe-else-if": "error",
+    "eslint/no-duplicate-case": "error",
+    "eslint/no-empty-pattern": "error",
+    "eslint/no-extra-boolean-cast": "error",
+    "eslint/no-self-assign": "error",
+    "eslint/no-self-compare": "error",
+    "eslint/no-unreachable": "error",
+    "eslint/no-unused-expressions": "error",
+    "eslint/no-unused-labels": "error",
+    "eslint/no-useless-catch": "error",
+    "eslint/use-isnan": "error",
+    "eslint/valid-typeof": "error",
+    "typescript/no-duplicate-type-constituents": "error",
+    "typescript/no-meaningless-void-operator": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-redundant-type-constituents": "error",
+    "typescript/no-useless-empty-export": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ]
+  }
+}

@@ -26,7 +26,7 @@ fn repair_for_verified_location(
     }
 }
 
-pub async fn upsert_emoticon_metadata(
+pub(crate) async fn upsert_emoticon_metadata(
     handle: &RoomEmoticons,
     metadata: TungstnEmojiMeta,
 ) -> Result<()> {
@@ -40,7 +40,7 @@ pub async fn upsert_emoticon_metadata(
     .await
 }
 
-pub async fn delete_emoticon_metadata(handle: &RoomEmoticons, emoji_id: &str) -> Result<()> {
+pub(crate) async fn delete_emoticon_metadata(handle: &RoomEmoticons, emoji_id: &str) -> Result<()> {
     send_state_event_raw(
         handle,
         TUNGSTN_EMOJI_META_EVENT_TYPE,
@@ -50,7 +50,7 @@ pub async fn delete_emoticon_metadata(handle: &RoomEmoticons, emoji_id: &str) ->
     .await
 }
 
-pub async fn upsert_emoticon_repair(
+pub(crate) async fn upsert_emoticon_repair(
     handle: &RoomEmoticons,
     repair: TungstnEmojiRepair,
 ) -> Result<()> {
@@ -65,7 +65,7 @@ pub async fn upsert_emoticon_repair(
     delete_emoticon_repair_request(handle, &emoji_id).await
 }
 
-pub async fn delete_emoticon_repair(handle: &RoomEmoticons, emoji_id: &str) -> Result<()> {
+pub(crate) async fn delete_emoticon_repair(handle: &RoomEmoticons, emoji_id: &str) -> Result<()> {
     send_state_event_raw(
         handle,
         TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
@@ -83,7 +83,7 @@ pub async fn delete_emoticon_repair(handle: &RoomEmoticons, emoji_id: &str) -> R
 ///
 /// Intended for users who have `can_repair` authority but not full `can_edit`
 /// authority — the image pack itself is not touched.
-pub async fn publish_repair_location(
+pub(crate) async fn publish_repair_location(
     handle: &RoomEmoticons,
     emoji_id: &str,
     mxc_url: String,
@@ -137,7 +137,7 @@ fn apply_relink(meta: TungstnEmojiMeta, new_image_key: &str) -> TungstnEmojiMeta
 /// When a foreign client renames an image key the existing meta sidecar
 /// becomes orphaned. This function updates the sidecar's `pack_ref.image_key`
 /// without minting a new `emoji_id` — no new bytes means no new identity.
-pub async fn relink_emoticon_metadata(
+pub(crate) async fn relink_emoticon_metadata(
     handle: &RoomEmoticons,
     emoji_id: &str,
     new_image_key: &str,
@@ -152,7 +152,7 @@ pub async fn relink_emoticon_metadata(
     upsert_emoticon_metadata(handle, apply_relink(meta, new_image_key)).await
 }
 
-pub async fn synthesize_missing_emoticon_sidecars(handle: &RoomEmoticons) -> Result<usize> {
+pub(crate) async fn synthesize_missing_emoticon_sidecars(handle: &RoomEmoticons) -> Result<usize> {
     let state = get_emoticon_state(handle).await?;
     let client = handle.room.client();
     let mut synthesized = 0usize;

@@ -222,6 +222,8 @@ if [[ "$frontend_changed" -eq 1 ]]; then
     pnpm --dir desktop i18n:check
     pnpm --dir desktop i18n:types:check
     pnpm --dir desktop lint:frontend
+    pnpm --dir desktop lint:oxlint
+    pnpm --dir desktop deadcode:check
     pnpm --dir desktop typecheck
     pnpm --dir desktop typecheck:electron
     if [[ ${#desktop_changed_files[@]} -gt 0 ]]; then

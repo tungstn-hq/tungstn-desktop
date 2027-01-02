@@ -26,7 +26,7 @@ export interface RgbColor {
 }
 
 export interface ResolveThemeInput {
-  presetId: ThemePresetId | string;
+  presetId: ThemePresetId | (string & {});
   polarity: ThemePolarity;
   useSystemColors: boolean;
   useExternalThemeFile?: boolean;

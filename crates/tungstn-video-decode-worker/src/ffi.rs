@@ -28,7 +28,7 @@ struct NativePlane {
 }
 #[repr(C)]
 #[derive(Default)]
-pub struct FrameInfo {
+pub(crate) struct FrameInfo {
     pub input_id: i64,
     pub width: u32,
     pub height: u32,
@@ -82,19 +82,19 @@ unsafe extern "C" {
     fn tn_error(error: c_int, message: *mut c_char, size: usize);
 }
 
-pub const AGAIN: i32 = -11;
-pub const EOF: i32 = -541_478_725;
+pub(crate) const AGAIN: i32 = -11;
+pub(crate) const EOF: i32 = -541_478_725;
 
-pub struct Decoder(NonNull<c_void>);
+pub(crate) struct Decoder(NonNull<c_void>);
 impl Decoder {
-    pub fn uploader() -> Result<Self, String> {
+    pub(crate) fn uploader() -> Result<Self, String> {
         // SAFETY: returns an opaque, uniquely owned presentation context, freed by Drop.
         NonNull::new(unsafe { tn_uploader_new() })
             .map(Self)
             .ok_or_else(|| error_string(-12))
     }
 
-    pub fn new(codec: &str, backend: &str, device: &str) -> Result<Self, String> {
+    pub(crate) fn new(codec: &str, backend: &str, device: &str) -> Result<Self, String> {
         let codec = CString::new(codec).map_err(|error| error.to_string())?;
         let backend = CString::new(backend).map_err(|error| error.to_string())?;
         let device = CString::new(device).map_err(|error| error.to_string())?;
@@ -114,7 +114,7 @@ impl Decoder {
             .ok_or_else(|| error_string(error))
     }
 
-    pub fn upload_device(&mut self, device: &str) -> Result<(), String> {
+    pub(crate) fn upload_device(&mut self, device: &str) -> Result<(), String> {
         let device = CString::new(device).map_err(|error| error.to_string())?;
         // SAFETY: the decoder is uniquely borrowed and the C string lives through the call.
         let result = unsafe { tn_decoder_upload_device(self.0.as_ptr(), device.as_ptr()) };
@@ -125,7 +125,7 @@ impl Decoder {
         }
     }
 
-    pub fn prepare(&mut self, frame: &mut Decoded) -> Result<(), String> {
+    pub(crate) fn prepare(&mut self, frame: &mut Decoded) -> Result<(), String> {
         // SAFETY: both opaque owners are live and uniquely borrowed on this worker thread.
         // The prepared AVFrame retains its FFmpeg pool independently of the decoder.
         let result = unsafe { tn_frame_prepare(self.0.as_ptr(), frame.pointer.as_ptr()) };
@@ -136,7 +136,7 @@ impl Decoder {
         }
     }
 
-    pub fn send(&mut self, data: Option<&[u8]>, id: i64) -> i32 {
+    pub(crate) fn send(&mut self, data: Option<&[u8]>, id: i64) -> i32 {
         // SAFETY: tn_decoder_send copies the bounded packet and does not retain the slice.
         unsafe {
             tn_decoder_send(
@@ -148,7 +148,7 @@ impl Decoder {
         }
     }
 
-    pub fn receive(&mut self) -> Result<Decoded, i32> {
+    pub(crate) fn receive(&mut self) -> Result<Decoded, i32> {
         let mut pointer = std::ptr::null_mut();
         let mut info = FrameInfo::default();
         // SAFETY: both output slots are correctly sized and writable. Success transfers an
@@ -161,7 +161,7 @@ impl Decoder {
         Ok(Decoded { pointer, info })
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         // SAFETY: unique access to the live context; outstanding frames retain their own refs.
         unsafe {
             tn_decoder_reset(self.0.as_ptr());
@@ -177,12 +177,12 @@ impl Drop for Decoder {
     }
 }
 
-pub struct Decoded {
+pub(crate) struct Decoded {
     pointer: NonNull<c_void>,
     pub info: FrameInfo,
 }
 impl Decoded {
-    pub fn i420(data: &[u8], source: &Frame) -> Result<Self, String> {
+    pub(crate) fn i420(data: &[u8], source: &Frame) -> Result<Self, String> {
         let mut info = FrameInfo {
             width: source.width,
             height: source.height,
@@ -210,7 +210,7 @@ impl Decoded {
         Ok(Self { pointer, info })
     }
 
-    pub fn export(&mut self) -> Result<(Surface, Vec<OwnedFd>), String> {
+    pub(crate) fn export(&mut self) -> Result<(Surface, Vec<OwnedFd>), String> {
         // SAFETY: wrapper and metadata are uniquely borrowed; exported descriptors remain
         // borrowed from its retained mapping until we duplicate them below.
         let result = unsafe { tn_frame_export(self.pointer.as_ptr(), &mut self.info) };
@@ -262,7 +262,7 @@ impl Decoded {
         ))
     }
 
-    pub fn pixels(&mut self) -> io::Result<Vec<u8>> {
+    pub(crate) fn pixels(&mut self) -> io::Result<Vec<u8>> {
         if u64::from(self.info.width) * u64::from(self.info.height)
             > tungstn_media_presentation_protocol::linux::MAX_CPU_PIXELS
         {
@@ -291,7 +291,7 @@ impl Drop for Decoded {
     }
 }
 
-pub fn build_info() -> serde_json::Value {
+pub(crate) fn build_info() -> serde_json::Value {
     // SAFETY: upstream returns static NUL-terminated strings valid for the process lifetime.
     unsafe {
         serde_json::json!({"version": CStr::from_ptr(tn_version()).to_string_lossy(),
@@ -299,7 +299,7 @@ pub fn build_info() -> serde_json::Value {
     }
 }
 
-pub fn error_string(error: i32) -> String {
+pub(crate) fn error_string(error: i32) -> String {
     let mut bytes = [0_i8; 128];
     // SAFETY: av_strerror writes at most the given length and NUL terminates this live buffer.
     unsafe {

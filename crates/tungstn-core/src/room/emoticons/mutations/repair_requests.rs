@@ -110,7 +110,7 @@ pub(super) fn ensure_request_claimed_by(
     Ok(())
 }
 
-pub async fn request_emoticon_repair(
+pub(crate) async fn request_emoticon_repair(
     handle: &RoomEmoticons,
     emoji_id: &str,
 ) -> Result<TungstnEmojiRepairRequest> {
@@ -165,7 +165,10 @@ pub async fn request_emoticon_repair(
     Ok(request)
 }
 
-pub async fn delete_emoticon_repair_request(handle: &RoomEmoticons, emoji_id: &str) -> Result<()> {
+pub(crate) async fn delete_emoticon_repair_request(
+    handle: &RoomEmoticons,
+    emoji_id: &str,
+) -> Result<()> {
     send_state_event_raw(
         handle,
         TUNGSTN_EMOJI_REPAIR_REQUEST_EVENT_TYPE,
@@ -175,7 +178,7 @@ pub async fn delete_emoticon_repair_request(handle: &RoomEmoticons, emoji_id: &s
     .await
 }
 
-pub async fn claim_emoticon_repair_request(
+pub(crate) async fn claim_emoticon_repair_request(
     handle: &RoomEmoticons,
     emoji_id: &str,
 ) -> Result<TungstnEmojiRepairRequest> {
@@ -205,7 +208,7 @@ pub async fn claim_emoticon_repair_request(
     Ok(claimed)
 }
 
-pub async fn mark_emoticon_repair_request_error(
+pub(crate) async fn mark_emoticon_repair_request_error(
     handle: &RoomEmoticons,
     emoji_id: &str,
     error: String,

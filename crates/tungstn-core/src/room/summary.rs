@@ -90,7 +90,7 @@ fn room_type(handle: &RoomHandle) -> RoomType {
     )
 }
 
-pub async fn build_room_summary(handle: &RoomHandle) -> RoomSummary {
+pub(super) async fn build_room_summary(handle: &RoomHandle) -> RoomSummary {
     build_room_summary_inner(handle, true).await
 }
 

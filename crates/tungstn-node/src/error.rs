@@ -1,7 +1,7 @@
 use tungstn_core::error::CoreError;
 use tungstn_ipc_types::CommandErrorCode;
 
-pub use tungstn_ipc_types::{CommandError, ErrorKind, Result};
+pub(crate) use tungstn_ipc_types::{CommandError, ErrorKind, Result};
 
 /// Project core-domain failures into the stable sidecar wire contract.
 pub(crate) fn project_core_error(error: CoreError) -> CommandError {

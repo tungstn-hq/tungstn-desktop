@@ -35,7 +35,7 @@ Pull requests from outside collaborators that do not link to an open `pr-welcome
    git config core.hooksPath .githooks
    ```
    - `pre-commit`: runs `rustfmt --check` on staged `.rs` files and formatting + TS/TSX/JS/JSON syntax checks on staged `desktop/` files (<1s; skipped when unrelated files are staged).
-   - `pre-push`: on feature branches, runs `CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint` when pushed commits touch Rust/Cargo files, static frontend checks (`username-fonts:check`, `format:check`, `egress:check`, `url-tracking:check`, `licenses:check:frontend`, `generated:headers`, `i18n:check`, `i18n:types:check`, `lint:frontend`, `typecheck`, `typecheck:electron`) plus `vitest related` when pushed commits touch `desktop/`, and `ruby .github/check-action-pins.rb` when workflows change. On pushes to `main` or `v*` release tags, upgrades to full CI parity (`CARGO_BUILD_WARNINGS=deny cargo xtask check-rust` for Rust changes and `pnpm --dir desktop check` including the full Vitest suite for frontend changes). Bypass once with `--no-verify`.
+   - `pre-push`: on feature branches, runs `CARGO_BUILD_WARNINGS=deny cargo xtask check-rust --only lint` when pushed commits touch Rust/Cargo files, static frontend checks (`username-fonts:check`, `format:check`, `egress:check`, `url-tracking:check`, `licenses:check:frontend`, `generated:headers`, `i18n:check`, `i18n:types:check`, `lint:frontend`, `lint:oxlint`, `deadcode:check`, `typecheck`, `typecheck:electron`) plus `vitest related` when pushed commits touch `desktop/`, and `ruby .github/check-action-pins.rb` when workflows change. On pushes to `main` or `v*` release tags, upgrades to full CI parity (`CARGO_BUILD_WARNINGS=deny cargo xtask check-rust` for Rust changes and `pnpm --dir desktop check` including the full Vitest suite for frontend changes). Bypass once with `--no-verify`.
 
 ## Supply-Chain & Dependency Rules
 
@@ -58,10 +58,16 @@ cargo xtask check
 # Rust only (Exiv2 staging, pinned FFmpeg on Linux/macOS, fmt, clippy, tests, rustdoc, bindings)
 cargo xtask check-rust
 
-# Frontend only (fonts, formatting, URL tracking, generated headers, notices, i18n, lint, typecheck, vitest)
+# Frontend only (fonts, formatting, URL tracking, generated headers, notices, i18n, lint, oxlint, knip, typecheck, vitest)
 cargo xtask check-frontend
 # or:
 pnpm --dir desktop check
+
+# Optional deeper dead-code, feature-powerset, and coverage audits
+cargo xtask audit-rust                      # cargo-shear + cargo-hack feature powerset
+cargo xtask audit-rust --only coverage      # cargo-llvm-cov summary (add --branch for nightly branch coverage)
+pnpm --dir desktop deadcode:audit           # knip unused exports & exported types
+pnpm --dir desktop lint:oxlint:branches     # oxlint --type-aware no-unnecessary-condition audit
 ```
 
 ### Regenerating Generated Files

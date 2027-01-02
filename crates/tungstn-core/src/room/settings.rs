@@ -147,7 +147,7 @@ impl RoomSettings {
     }
 }
 
-pub async fn set_name(settings: &RoomSettings, name: &str) -> Result<()> {
+pub(super) async fn set_name(settings: &RoomSettings, name: &str) -> Result<()> {
     use matrix_sdk::ruma::events::room::name::RoomNameEventContent;
 
     let content = RoomNameEventContent::new(name.to_string());
@@ -155,7 +155,7 @@ pub async fn set_name(settings: &RoomSettings, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn set_topic(settings: &RoomSettings, topic: &str) -> Result<()> {
+pub(super) async fn set_topic(settings: &RoomSettings, topic: &str) -> Result<()> {
     use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
 
     let content = RoomTopicEventContent::new(topic.to_string());
@@ -163,7 +163,7 @@ pub async fn set_topic(settings: &RoomSettings, topic: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn set_avatar_with_policy(
+pub(super) async fn set_avatar_with_policy(
     settings: &RoomSettings,
     avatar: Option<(Vec<u8>, String)>,
     metadata_policy: crate::image_upload::ImageMetadataPolicy,
@@ -187,7 +187,7 @@ pub async fn set_avatar_with_policy(
     Ok(())
 }
 
-pub async fn set_join_rule(settings: &RoomSettings, join_rule: RoomJoinRule) -> Result<()> {
+pub(super) async fn set_join_rule(settings: &RoomSettings, join_rule: RoomJoinRule) -> Result<()> {
     let matrix_rule = room_join_rule_to_matrix(join_rule)
         .ok_or_else(|| CoreError::msg("This room join rule cannot be edited yet"))?;
     settings
@@ -198,7 +198,7 @@ pub async fn set_join_rule(settings: &RoomSettings, join_rule: RoomJoinRule) -> 
     Ok(())
 }
 
-pub async fn set_guest_access(
+pub(super) async fn set_guest_access(
     settings: &RoomSettings,
     guest_access: RoomGuestAccess,
 ) -> Result<()> {
@@ -211,7 +211,7 @@ pub async fn set_guest_access(
     Ok(())
 }
 
-pub async fn set_history_visibility(
+pub(super) async fn set_history_visibility(
     settings: &RoomSettings,
     history_visibility: RoomHistoryVisibility,
 ) -> Result<()> {
@@ -225,7 +225,7 @@ pub async fn set_history_visibility(
     Ok(())
 }
 
-pub async fn enable_encryption(settings: &RoomSettings) -> Result<()> {
+pub(super) async fn enable_encryption(settings: &RoomSettings) -> Result<()> {
     if settings.room.encryption_state().is_encrypted() {
         return Ok(());
     }
@@ -243,7 +243,7 @@ pub async fn enable_encryption(settings: &RoomSettings) -> Result<()> {
     Ok(())
 }
 
-pub async fn set_canonical_alias(
+pub(super) async fn set_canonical_alias(
     settings: &RoomSettings,
     canonical_alias: Option<String>,
 ) -> Result<()> {
@@ -271,7 +271,7 @@ fn parse_room_alias(alias: &str) -> Result<OwnedRoomAliasId> {
     Ok(trimmed.parse()?)
 }
 
-pub async fn add_local_alias(settings: &RoomSettings, alias: String) -> Result<()> {
+pub(super) async fn add_local_alias(settings: &RoomSettings, alias: String) -> Result<()> {
     let alias = parse_room_alias(&alias)?;
     let privacy_settings = settings.room.privacy_settings();
     let published = privacy_settings
@@ -290,7 +290,7 @@ pub async fn add_local_alias(settings: &RoomSettings, alias: String) -> Result<(
     Ok(())
 }
 
-pub async fn remove_local_alias(settings: &RoomSettings, alias: String) -> Result<()> {
+pub(super) async fn remove_local_alias(settings: &RoomSettings, alias: String) -> Result<()> {
     let alias = parse_room_alias(&alias)?;
     let privacy_settings = settings.room.privacy_settings();
     let removed = privacy_settings
@@ -313,7 +313,7 @@ pub async fn remove_local_alias(settings: &RoomSettings, alias: String) -> Resul
     Ok(())
 }
 
-pub async fn set_directory_visibility(
+pub(super) async fn set_directory_visibility(
     settings: &RoomSettings,
     visibility: RoomDirectoryVisibility,
 ) -> Result<()> {

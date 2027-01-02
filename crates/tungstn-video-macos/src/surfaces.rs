@@ -22,7 +22,7 @@ pub(crate) struct SurfacePool {
 )]
 impl SurfacePool {
     /// Negotiate only the public image contract; VT chooses strides/alignment for its encoder.
-    pub fn input_attributes(
+    pub(crate) fn input_attributes(
         resolution: VideoResolution,
     ) -> CFRetained<CFDictionary<CFString, CFType>> {
         let surface = CFDictionary::<CFString, CFType>::from_slices(&[], &[]);
@@ -45,7 +45,7 @@ impl SurfacePool {
         }
     }
 
-    pub fn new(resolution: VideoResolution) -> Result<Self, MacCaptureError> {
+    pub(crate) fn new(resolution: VideoResolution) -> Result<Self, MacCaptureError> {
         let mut transfer = ptr::null_mut();
         // SAFETY: initialized out slot for one +1 pixel-transfer session.
         check_status("pixel transfer session", unsafe {
@@ -69,7 +69,7 @@ impl SurfacePool {
         })
     }
 
-    pub fn allocate(
+    pub(crate) fn allocate(
         &self,
         encoder: &Encoder,
     ) -> Result<Option<CFRetained<CVPixelBuffer>>, MacCaptureError> {
@@ -103,7 +103,7 @@ impl SurfacePool {
         Ok(Some(buffer))
     }
 
-    pub fn snapshot(
+    pub(crate) fn snapshot(
         &self,
         encoder: &Encoder,
         source: &CVPixelBuffer,

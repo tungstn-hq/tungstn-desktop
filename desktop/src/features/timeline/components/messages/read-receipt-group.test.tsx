@@ -365,9 +365,10 @@ describe("ReadReceiptGroup", () => {
     expect(popover?.querySelector("time")).toBeNull();
     expect(popover?.textContent).toContain("@evil:example.org");
 
-    const row = popover?.querySelector<HTMLButtonElement>('[data-read-receipt-row="@evil:example.org"]')!;
+    const row = popover!.querySelector<HTMLButtonElement>('[data-read-receipt-row="@evil:example.org"]');
+    expect(row).not.toBeNull();
     await act(async () => {
-      row.click();
+      row!.click();
     });
     expect(mocks.openUserInfoPopover).toHaveBeenCalledTimes(1);
     expect(mocks.openUserInfoPopover.mock.calls[0]?.[0]).toBe("@evil:example.org");

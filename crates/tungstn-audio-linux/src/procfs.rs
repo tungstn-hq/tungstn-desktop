@@ -5,14 +5,14 @@ use std::{env, fs, os::linux::fs::MetadataExt, path::Path};
 use thiserror::Error;
 
 /// Optional environment variable carrying the decimal PID of the Electron host process.
-pub const ENV_HOST_PID: &str = "TUNGSTN_AUDIO_HOST_PID";
+pub(crate) const ENV_HOST_PID: &str = "TUNGSTN_AUDIO_HOST_PID";
 
 /// Optional environment variable carrying the per-instance hex token stamped onto
 /// `tungstn-node`'s PulseAudio playback streams as `tungstn.instance_id`.
-pub const ENV_INSTANCE_ID: &str = "TUNGSTN_AUDIO_INSTANCE_ID";
+pub(crate) const ENV_INSTANCE_ID: &str = "TUNGSTN_AUDIO_INSTANCE_ID";
 
 /// Standard PulseAudio client server override environment variable.
-pub const ENV_PULSE_SERVER: &str = "PULSE_SERVER";
+pub(crate) const ENV_PULSE_SERVER: &str = "PULSE_SERVER";
 
 /// Maximum process ancestry traversal depth to bound cycles and pathological hierarchies.
 const MAX_ANCESTRY_DEPTH: usize = 64;
@@ -26,28 +26,28 @@ const PACKAGED_DESKTOP_BASENAME: &str = "tungstn-desktop";
 
 /// Anti-PID-reuse identity of a Linux process: `(pid, starttime_ticks)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ProcessIdentity {
+pub(crate) struct ProcessIdentity {
     pub pid: u32,
     pub start_ticks: u64,
 }
 
 /// Device/inode identity of a process executable (`/proc/<pid>/exe`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ExeIdentity {
+pub(crate) struct ExeIdentity {
     pub dev: u64,
     pub ino: u64,
 }
 
 /// Verified Electron/desktop root process paired with its executable identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RootProcessIdentity {
+pub(crate) struct RootProcessIdentity {
     pub process: ProcessIdentity,
     pub exe_identity: ExeIdentity,
 }
 
 /// Snapshot of a single `/proc/<pid>` entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProcessRecord {
+pub(crate) struct ProcessRecord {
     pub pid: u32,
     pub ppid: u32,
     pub start_ticks: u64,
@@ -57,7 +57,7 @@ pub struct ProcessRecord {
 }
 
 impl ProcessRecord {
-    pub const fn identity(&self) -> ProcessIdentity {
+    pub(crate) const fn identity(&self) -> ProcessIdentity {
         ProcessIdentity {
             pid: self.pid,
             start_ticks: self.start_ticks,
@@ -67,7 +67,7 @@ impl ProcessRecord {
 
 /// Verified Tungstn process ownership tree used for Layer 1 & Layer 2 echo exclusion.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TungstnProcessTree {
+pub(crate) struct TungstnProcessTree {
     pub self_process: ProcessIdentity,
     pub self_uid: u32,
     pub owner: ProcessIdentity,
@@ -78,7 +78,7 @@ pub struct TungstnProcessTree {
 
 /// Classification outcome when matching a candidate PID against [`TungstnProcessTree`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProcessMatchOutcome {
+pub(crate) enum ProcessMatchOutcome {
     /// Verified ancestry reached `self_process` or `owner`; exclude unconditionally.
     ExcludedSelfOrOwner,
     /// Verified ancestry reached `root` and the leaf executable matches `root` or is unreadable.
@@ -91,7 +91,7 @@ pub enum ProcessMatchOutcome {
 
 /// Errors encountered while verifying Tungstn's own process tree.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
-pub enum ProcessTreeError {
+pub(crate) enum ProcessTreeError {
     #[error("failed to read current worker process entry from /proc")]
     SelfUnreadable,
     #[error("failed to verify parent owner process for echo exclusion")]
@@ -105,13 +105,13 @@ pub enum ProcessTreeError {
 }
 
 /// Abstraction over `/proc` reads so process-tree security logic is unit-testable without live PIDs.
-pub trait ProcfsReader {
+pub(crate) trait ProcfsReader {
     fn read_process(&self, pid: u32) -> Option<ProcessRecord>;
 }
 
 /// Live Linux `/proc` reader using safe standard-library filesystem APIs only.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct LiveProcfsReader;
+pub(crate) struct LiveProcfsReader;
 
 impl ProcfsReader for LiveProcfsReader {
     fn read_process(&self, pid: u32) -> Option<ProcessRecord> {
@@ -151,7 +151,7 @@ impl ProcfsReader for LiveProcfsReader {
 ///
 /// Locates the **last** `')'` delimiter so arbitrary `comm` strings containing spaces,
 /// newlines, or nested parentheses cannot shift downstream field indices.
-pub fn parse_proc_stat(contents: &str) -> Option<(u32, u32, u64)> {
+pub(crate) fn parse_proc_stat(contents: &str) -> Option<(u32, u32, u64)> {
     let trimmed = contents.trim();
     let open_paren = trimmed.find('(')?;
     let close_paren = trimmed.rfind(')')?;
@@ -178,7 +178,7 @@ pub fn parse_proc_stat(contents: &str) -> Option<(u32, u32, u64)> {
 }
 
 /// Parse the real UID (first column of the `Uid:` line) from `/proc/<pid>/status`.
-pub fn parse_proc_status_real_uid(contents: &str) -> Option<u32> {
+pub(crate) fn parse_proc_status_real_uid(contents: &str) -> Option<u32> {
     for line in contents.lines() {
         if let Some(rest) = line.strip_prefix("Uid:") {
             let real_uid = rest.split_whitespace().next()?;
@@ -190,7 +190,7 @@ pub fn parse_proc_status_real_uid(contents: &str) -> Option<u32> {
 
 /// Extract the executable basename from a path or `/proc/<pid>/exe` symlink target,
 /// stripping Linux's `" (deleted)"` suffix when a running binary was unlinked on disk.
-pub fn extract_exe_basename(path: &Path) -> Option<String> {
+pub(crate) fn extract_exe_basename(path: &Path) -> Option<String> {
     let raw = path.to_str()?;
     let cleaned = raw.strip_suffix(" (deleted)").unwrap_or(raw);
     Path::new(cleaned)
@@ -204,7 +204,7 @@ pub fn extract_exe_basename(path: &Path) -> Option<String> {
 ///
 /// Stops immediately on PID `<= 1`, cycles, UID mismatch, missing `/proc`, invalid `start_ticks`,
 /// or **start-time inversion** (`parent.start_ticks > child.start_ticks`, blocking PID reuse).
-pub fn walk_ancestry(
+pub(crate) fn walk_ancestry(
     start_pid: u32,
     expected_uid: u32,
     reader: &impl ProcfsReader,
@@ -242,7 +242,7 @@ pub fn walk_ancestry(
 }
 
 /// Validate and normalize an optional `TUNGSTN_AUDIO_INSTANCE_ID` token.
-pub fn validate_instance_id(raw: Option<&str>) -> Result<Option<String>, ProcessTreeError> {
+pub(crate) fn validate_instance_id(raw: Option<&str>) -> Result<Option<String>, ProcessTreeError> {
     let Some(raw) = raw else {
         return Ok(None);
     };
@@ -260,7 +260,7 @@ pub fn validate_instance_id(raw: Option<&str>) -> Result<Option<String>, Process
 }
 
 /// Resolve and verify Tungstn's own process tree from pure inputs.
-pub fn resolve_tungstn_process_tree(
+pub(crate) fn resolve_tungstn_process_tree(
     self_pid: u32,
     host_pid_env: Option<&str>,
     instance_id_env: Option<&str>,
@@ -350,7 +350,7 @@ fn adopt_packaged_desktop_root(
 }
 
 /// Resolve and verify Tungstn's own process tree from the live process and environment.
-pub fn resolve_live_tungstn_process_tree() -> Result<TungstnProcessTree, ProcessTreeError> {
+pub(crate) fn resolve_live_tungstn_process_tree() -> Result<TungstnProcessTree, ProcessTreeError> {
     let host_pid_env = env::var(ENV_HOST_PID).ok();
     let instance_id_env = env::var(ENV_INSTANCE_ID).ok();
     let host_is_flatpak = is_running_in_flatpak();
@@ -364,7 +364,7 @@ pub fn resolve_live_tungstn_process_tree() -> Result<TungstnProcessTree, Process
 }
 
 /// Classify a candidate PID against [`TungstnProcessTree`] using verified `/proc` ancestry.
-pub fn classify_candidate_pid(
+pub(crate) fn classify_candidate_pid(
     candidate_pid: u32,
     tree: &TungstnProcessTree,
     reader: &impl ProcfsReader,
@@ -401,7 +401,7 @@ pub fn classify_candidate_pid(
 }
 
 /// Verify that `identity` is still alive with the exact same `(pid, start_ticks, real_uid)`.
-pub fn is_process_alive(
+pub(crate) fn is_process_alive(
     identity: ProcessIdentity,
     expected_uid: u32,
     reader: &impl ProcfsReader,
@@ -414,13 +414,13 @@ pub fn is_process_alive(
 }
 
 /// Return `true` when running inside a Flatpak container (`/.flatpak-info` exists).
-pub fn is_running_in_flatpak() -> bool {
+pub(crate) fn is_running_in_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
 }
 
 /// Return `true` if `PULSE_SERVER` points to any remote TCP server (`tcp:`, `tcp4:`, `tcp6:`,
 /// or `{host}tcp:` / `{host}tcp4:` / `{host}tcp6:`).
-pub fn is_remote_pulse_server(pulse_server: Option<&str>) -> bool {
+pub(crate) fn is_remote_pulse_server(pulse_server: Option<&str>) -> bool {
     let Some(raw) = pulse_server else {
         return false;
     };

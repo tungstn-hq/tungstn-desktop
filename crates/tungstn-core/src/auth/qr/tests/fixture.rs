@@ -80,11 +80,11 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
-    pub async fn new() -> anyhow::Result<Self> {
+    pub(super) async fn new() -> anyhow::Result<Self> {
         Self::with_sync_support(true).await
     }
 
-    pub async fn with_sync_support(sync_supported: bool) -> anyhow::Result<Self> {
+    pub(super) async fn with_sync_support(sync_supported: bool) -> anyhow::Result<Self> {
         // SDK initialization can outlive a fixture's last assertion. A dedicated
         // listener prevents late requests from reaching another test via the pool.
         let server = MatrixMockServer::from_server(wiremock::MockServer::builder().start().await);
@@ -180,7 +180,7 @@ impl Fixture {
         })
     }
 
-    pub async fn pause_peer(&self) -> anyhow::Result<()> {
+    pub(super) async fn pause_peer(&self) -> anyhow::Result<()> {
         self.peer
             .encryption()
             .wait_for_e2ee_initialization_tasks()
@@ -189,14 +189,14 @@ impl Fixture {
         Ok(())
     }
 
-    pub fn start(&self) -> anyhow::Result<QrLogin> {
+    pub(super) fn start(&self) -> anyhow::Result<QrLogin> {
         Ok(self
             .context
             .manager
             .begin_qr_login(&accepted_local_url(&self.server))?)
     }
 
-    pub async fn tokens(&self, delay: Duration) {
+    pub(super) async fn tokens(&self, delay: Duration) {
         let issued = self.issued.clone();
         let requested = self.token_requested.clone();
         Mock::given(method("POST")).and(path("/token"))
@@ -209,7 +209,7 @@ impl Fixture {
             }).expect(1).mount(&self.server).await;
     }
 
-    pub async fn revoke(&self, status: u16, count: u64) {
+    pub(super) async fn revoke(&self, status: u16, count: u64) {
         Mock::given(method("POST"))
             .and(path("/revoke"))
             .respond_with(ResponseTemplate::new(status).set_body_json(json!({})))
@@ -220,7 +220,7 @@ impl Fixture {
 
     /// Both ends use SDK protocol/cryptography; this helper only acts as a user
     /// entering the peer's check code and approving its authorization prompt.
-    pub async fn grant(&self, login: &QrLogin, wrong_code: bool) -> anyhow::Result<()> {
+    pub(super) async fn grant(&self, login: &QrLogin, wrong_code: bool) -> anyhow::Result<()> {
         let mut status = login.subscribe();
         let bytes = loop {
             match status.borrow_and_update().clone() {

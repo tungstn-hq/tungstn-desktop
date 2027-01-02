@@ -81,7 +81,7 @@ pub struct LinuxPresentationFrame {
     pub native_pixmap: Option<NativePixmap>,
 }
 
-pub fn project(
+pub(super) fn project(
     frame: &Frame,
     mut fds: Vec<OwnedFd>,
     received: i64,

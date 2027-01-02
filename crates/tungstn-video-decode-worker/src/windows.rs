@@ -51,17 +51,17 @@ mod dll_search {
         fn AddDllDirectory(new_directory: *const u16) -> *mut c_void;
     }
 
-    pub struct DllSearchState {
+    pub(super) struct DllSearchState {
         pub ffmpeg_dir: Option<PathBuf>,
         pub ffmpeg_ready: bool,
     }
 
-    pub fn normalize_dll_directory(dir: &Path) -> PathBuf {
+    pub(super) fn normalize_dll_directory(dir: &Path) -> PathBuf {
         let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         strip_verbatim_prefix(&resolved)
     }
 
-    pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    pub(super) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
         let Some(raw) = path.to_str() else {
             return path.to_path_buf();
         };
@@ -73,7 +73,7 @@ mod dll_search {
         path.to_path_buf()
     }
 
-    pub fn candidate_ffmpeg_dirs(exe_dir: &Path) -> Vec<PathBuf> {
+    pub(super) fn candidate_ffmpeg_dirs(exe_dir: &Path) -> Vec<PathBuf> {
         let mut dirs = vec![exe_dir.join("native-video-ffmpeg").join("bin")];
         if cfg!(debug_assertions) {
             // `target/debug/tungstn-video-decode-worker.exe` -> `target/native-video-ffmpeg-windows/bin`
@@ -136,7 +136,7 @@ mod dll_search {
 
     /// Hardens process DLL search order (application dir + explicit user dir + System32 only,
     /// excluding CWD and `PATH`) and registers the private FFmpeg bin directory for `/DELAYLOAD`.
-    pub fn configure() -> DllSearchState {
+    pub(super) fn configure() -> DllSearchState {
         // SAFETY: standard kernel32 process-wide DLL directory policy flags.
         let policy_ok = unsafe {
             SetDefaultDllDirectories(
@@ -198,7 +198,7 @@ mod ffmpeg {
 
     #[repr(C)]
     #[derive(Default)]
-    pub struct FrameInfo {
+    pub(super) struct FrameInfo {
         pub input_id: i64,
         pub width: u32,
         pub height: u32,
@@ -242,10 +242,13 @@ mod ffmpeg {
         fn tn_win_err_eof() -> c_int;
     }
 
-    pub struct FfD3d11Decoder(NonNull<c_void>);
+    pub(super) struct FfD3d11Decoder(NonNull<c_void>);
 
     impl FfD3d11Decoder {
-        pub fn new(codec: &str, context: &WindowsD3D11DecodeContext) -> Result<Self, String> {
+        pub(super) fn new(
+            codec: &str,
+            context: &WindowsD3D11DecodeContext,
+        ) -> Result<Self, String> {
             let codec_c = CString::new(codec).map_err(|error| error.to_string())?;
             let device = context.decode_device_raw();
             let mut error: c_int = 0;
@@ -257,7 +260,7 @@ mod ffmpeg {
                 .ok_or_else(|| error_string(error))
         }
 
-        pub fn send(&mut self, data: Option<&[u8]>, input_id: i64) -> i32 {
+        pub(super) fn send(&mut self, data: Option<&[u8]>, input_id: i64) -> i32 {
             // SAFETY: `self.0` is a live owned decoder; `tn_win_decoder_send` copies the slice.
             unsafe {
                 tn_win_decoder_send(
@@ -269,7 +272,7 @@ mod ffmpeg {
             }
         }
 
-        pub fn receive(&mut self) -> Result<FfFrame, i32> {
+        pub(super) fn receive(&mut self) -> Result<FfFrame, i32> {
             let mut frame_ptr = std::ptr::null_mut();
             let mut info = FrameInfo::default();
             // SAFETY: `self.0` is uniquely borrowed; out pointers are valid and initialized on success.
@@ -291,7 +294,7 @@ mod ffmpeg {
         }
     }
 
-    pub struct FfFrame {
+    pub(super) struct FfFrame {
         pointer: NonNull<c_void>,
         pub info: FrameInfo,
     }
@@ -299,7 +302,7 @@ mod ffmpeg {
     impl FfFrame {
         /// Exports this D3D11VA NV12 surface onto `context`'s presentation adapter while keeping
         /// the underlying FFmpeg `AVFrame` (and its D3D11 texture slice) alive across the copy.
-        pub fn export_surface(
+        pub(super) fn export_surface(
             &self,
             context: &mut WindowsD3D11DecodeContext,
         ) -> Result<(SharedBgra, bool), WindowsVideoError> {
@@ -320,7 +323,7 @@ mod ffmpeg {
         /// 3-stage pipelined Tier 1B / synchronous Tier 0 export. When the returned bool is
         /// `true`, the caller MUST keep `self` alive until the next staged export, `poll_staged`,
         /// or `wait_idle` retires `decode_gpu`'s copy from `self`'s texture slice.
-        pub fn export_surface_staged(
+        pub(super) fn export_surface_staged(
             &self,
             context: &mut WindowsD3D11DecodeContext,
             input_id: u64,
@@ -354,17 +357,17 @@ mod ffmpeg {
         }
     }
 
-    pub fn is_again(code: i32) -> bool {
+    pub(super) fn is_again(code: i32) -> bool {
         // SAFETY: pure constant getter returning `AVERROR(EAGAIN)`.
         code == unsafe { tn_win_err_again() }
     }
 
-    pub fn is_eof(code: i32) -> bool {
+    pub(super) fn is_eof(code: i32) -> bool {
         // SAFETY: pure constant getter returning `AVERROR_EOF`.
         code == unsafe { tn_win_err_eof() }
     }
 
-    pub fn error_string(code: i32) -> String {
+    pub(super) fn error_string(code: i32) -> String {
         let mut buf = [0_i8; 160];
         // SAFETY: `tn_win_error` writes at most `buf.len()` bytes and always NUL-terminates.
         unsafe {
@@ -373,7 +376,7 @@ mod ffmpeg {
         }
     }
 
-    pub fn build_info() -> serde_json::Value {
+    pub(super) fn build_info() -> serde_json::Value {
         // SAFETY: FFmpeg returns static NUL-terminated strings valid for the process lifetime.
         unsafe {
             serde_json::json!({
@@ -421,7 +424,7 @@ struct SessionState {
     ffmpeg_ready: bool,
 }
 
-pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Configure DLL search hardening BEFORE any delay-loaded FFmpeg symbol can be invoked.
     let dll_state = dll_search::configure();
 

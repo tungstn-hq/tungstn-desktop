@@ -1533,9 +1533,12 @@ impl ClientManager {
 
     /// Fast local-state collect of every `mxc://` URL present in `room_id`'s and its joined
     /// parent Spaces' `moe.crafty.room_soundboard` packs (used for `allow_external_sounds` checks).
-    #[allow(
-        dead_code,
-        reason = "Consumed by WS3 VoIP MediaSessionActor for allow_external_sounds policy enforcement"
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Consumed by WS3 VoIP MediaSessionActor for allow_external_sounds policy enforcement"
+        )
     )]
     pub(crate) async fn read_local_allowed_soundboard_mxcs(
         &self,

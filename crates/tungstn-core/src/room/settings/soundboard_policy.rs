@@ -18,7 +18,7 @@ use crate::{
 
 use super::RoomSettings;
 
-pub async fn can_edit_soundboard_policy(settings: &RoomSettings) -> bool {
+pub(super) async fn can_edit_soundboard_policy(settings: &RoomSettings) -> bool {
     can_edit_room_soundboard_policy(&settings.room).await
 }
 
@@ -31,7 +31,7 @@ pub(crate) async fn can_edit_room_soundboard_policy(room: &MatrixRoom) -> bool {
 }
 
 /// Fast local state-store read of `com.tungstn.soundboard.policy`, defaulting when absent.
-pub async fn local_soundboard_policy(room: &MatrixRoom) -> RoomSoundboardPolicy {
+pub(crate) async fn local_soundboard_policy(room: &MatrixRoom) -> RoomSoundboardPolicy {
     let local = room
         .get_state_event(StateEventType::from(ROOM_SOUNDBOARD_POLICY_EVENT_TYPE), "")
         .await
@@ -76,12 +76,12 @@ async fn fetch_policy_content(room: &MatrixRoom) -> Result<Option<Map<String, Va
     }
 }
 
-pub async fn soundboard_policy(settings: &RoomSettings) -> Result<RoomSoundboardPolicy> {
+pub(super) async fn soundboard_policy(settings: &RoomSettings) -> Result<RoomSoundboardPolicy> {
     let content = fetch_policy_content(&settings.room).await?;
     Ok(parse_room_soundboard_policy(content.as_ref()))
 }
 
-pub async fn set_soundboard_policy(
+pub(super) async fn set_soundboard_policy(
     settings: &RoomSettings,
     policy: RoomSoundboardPolicy,
 ) -> Result<RoomSoundboardPolicy> {

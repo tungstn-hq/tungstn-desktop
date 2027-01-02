@@ -19,25 +19,25 @@ use crate::{
 };
 
 /// Canonical PipeWire permission bit `PW_PERM_L` (link permission, PipeWire >= 0.3.77).
-pub const PW_PERM_L_BIT: u32 = 0o020;
+pub(crate) const PW_PERM_L_BIT: u32 = 0o020;
 
 /// Default unrestricted permissions used by synthetic pure-Rust graph fixtures (`R | W | X | M`).
-pub const DEFAULT_UNRESTRICTED_PERMISSIONS: u32 = PermissionFlags::R.bits()
+pub(crate) const DEFAULT_UNRESTRICTED_PERMISSIONS: u32 = PermissionFlags::R.bits()
     | PermissionFlags::W.bits()
     | PermissionFlags::X.bits()
     | PermissionFlags::M.bits();
 
 /// User-facing unavailable reason when PipeWire restricts link creation (e.g. sandboxed Flatpak).
-pub const UNAVAILABLE_RESTRICTED_PERMISSIONS: &str = "System audio capture is unavailable because PipeWire permissions restrict audio routing (for example, inside a sandboxed Flatpak).";
+pub(crate) const UNAVAILABLE_RESTRICTED_PERMISSIONS: &str = "System audio capture is unavailable because PipeWire permissions restrict audio routing (for example, inside a sandboxed Flatpak).";
 
 /// User-facing unavailable reason when Tungstn's own process tree cannot be verified.
-pub const UNAVAILABLE_UNVERIFIED_PROCESS: &str = "System audio capture is disabled because Tungstn could not verify its own audio processes for echo exclusion.";
+pub(crate) const UNAVAILABLE_UNVERIFIED_PROCESS: &str = "System audio capture is disabled because Tungstn could not verify its own audio processes for echo exclusion.";
 
 /// User-facing unavailable reason when audio is routed over a remote TCP server.
-pub const UNAVAILABLE_REMOTE_SERVER: &str = "System audio capture requires a local PipeWire audio server so Tungstn playback can be excluded safely.";
+pub(crate) const UNAVAILABLE_REMOTE_SERVER: &str = "System audio capture requires a local PipeWire audio server so Tungstn playback can be excluded safely.";
 
 /// Canonical `metadata.name` for PipeWire's default audio sink routing metadata.
-pub const DEFAULT_METADATA_NAME: &str = "default";
+pub(crate) const DEFAULT_METADATA_NAME: &str = "default";
 const DEFAULT_AUDIO_SINK_KEY: &str = "default.audio.sink";
 const DEFAULT_CONFIGURED_AUDIO_SINK_KEY: &str = "default.configured.audio.sink";
 const PORTAL_APP_ID_KEY: &str = "pipewire.access.portal.app_id";
@@ -50,7 +50,7 @@ const RETIRED_PROXY_RING_CAPACITY: usize = 256;
 /// Bounded FIFO ring of recently-dropped client-local PipeWire proxy IDs so late in-flight
 /// `core.error` notifications on dropped proxies are discriminated cleanly.
 #[derive(Clone, Debug)]
-pub struct RetiredProxyIds {
+pub(crate) struct RetiredProxyIds {
     queue: VecDeque<u32>,
     set: HashSet<u32>,
     capacity: usize,
@@ -63,7 +63,7 @@ impl Default for RetiredProxyIds {
 }
 
 impl RetiredProxyIds {
-    pub fn new(capacity: usize) -> Self {
+    pub(crate) fn new(capacity: usize) -> Self {
         let cap = capacity.max(1);
         Self {
             queue: VecDeque::with_capacity(cap),
@@ -72,7 +72,7 @@ impl RetiredProxyIds {
         }
     }
 
-    pub fn push(&mut self, proxy_id: u32) {
+    pub(crate) fn push(&mut self, proxy_id: u32) {
         if !self.set.insert(proxy_id) {
             return;
         }
@@ -84,13 +84,13 @@ impl RetiredProxyIds {
         }
     }
 
-    pub fn contains(&self, proxy_id: u32) -> bool {
+    pub(crate) fn contains(&self, proxy_id: u32) -> bool {
         self.set.contains(&proxy_id)
     }
 }
 
 /// Owned PipeWire `default` `Metadata` binding keeping listener drop order strictly before proxy.
-pub struct BoundDefaultMetadata {
+pub(crate) struct BoundDefaultMetadata {
     pub global_id: u32,
     pub proxy_id: u32,
     listener: Option<pw::metadata::MetadataListener>,
@@ -98,7 +98,7 @@ pub struct BoundDefaultMetadata {
 }
 
 impl BoundDefaultMetadata {
-    pub fn new(
+    pub(crate) fn new(
         global_id: u32,
         proxy: pw::metadata::Metadata,
         listener: pw::metadata::MetadataListener,
@@ -121,14 +121,14 @@ impl BoundDefaultMetadata {
 }
 
 /// Owned PipeWire `Client` binding keeping listener drop order strictly before proxy.
-pub struct BoundClient {
+pub(crate) struct BoundClient {
     pub proxy_id: u32,
     listener: Option<pw::client::ClientListener>,
     proxy: pw::client::Client,
 }
 
 impl BoundClient {
-    pub fn new(proxy: pw::client::Client, listener: pw::client::ClientListener) -> Self {
+    pub(crate) fn new(proxy: pw::client::Client, listener: pw::client::ClientListener) -> Self {
         let proxy_id = proxy.upcast_ref().id();
         Self {
             proxy_id,
@@ -146,14 +146,14 @@ impl BoundClient {
 }
 
 /// Owned PipeWire `Node` binding keeping listener drop order strictly before proxy.
-pub struct BoundNode {
+pub(crate) struct BoundNode {
     pub proxy_id: u32,
     listener: Option<pw::node::NodeListener>,
     proxy: pw::node::Node,
 }
 
 impl BoundNode {
-    pub fn new(proxy: pw::node::Node, listener: pw::node::NodeListener) -> Self {
+    pub(crate) fn new(proxy: pw::node::Node, listener: pw::node::NodeListener) -> Self {
         let proxy_id = proxy.upcast_ref().id();
         Self {
             proxy_id,
@@ -173,7 +173,7 @@ impl BoundNode {
 /// Tracks all bound PipeWire `Metadata`, `Client`, and `Node` proxies alongside active and
 /// recently-retired client-local proxy IDs for non-fatal error discrimination.
 #[derive(Default)]
-pub struct BoundProxyRegistry {
+pub(crate) struct BoundProxyRegistry {
     metadata: Option<BoundDefaultMetadata>,
     clients: HashMap<u32, BoundClient>,
     nodes: HashMap<u32, BoundNode>,
@@ -182,11 +182,11 @@ pub struct BoundProxyRegistry {
 }
 
 impl BoundProxyRegistry {
-    pub fn has_metadata(&self) -> bool {
+    pub(crate) fn has_metadata(&self) -> bool {
         self.metadata.is_some()
     }
 
-    pub fn set_metadata(&mut self, bound: BoundDefaultMetadata) {
+    pub(crate) fn set_metadata(&mut self, bound: BoundDefaultMetadata) {
         if let Some(old) = self.metadata.take() {
             let old_id = old.teardown();
             self.active_proxy_ids.remove(&old_id);
@@ -196,7 +196,7 @@ impl BoundProxyRegistry {
         self.metadata = Some(bound);
     }
 
-    pub fn insert_client(&mut self, global_id: u32, bound: BoundClient) {
+    pub(crate) fn insert_client(&mut self, global_id: u32, bound: BoundClient) {
         if let Some(old) = self.clients.insert(global_id, bound) {
             let old_id = old.teardown();
             self.active_proxy_ids.remove(&old_id);
@@ -207,7 +207,7 @@ impl BoundProxyRegistry {
         }
     }
 
-    pub fn insert_node(&mut self, global_id: u32, bound: BoundNode) {
+    pub(crate) fn insert_node(&mut self, global_id: u32, bound: BoundNode) {
         if let Some(old) = self.nodes.insert(global_id, bound) {
             let old_id = old.teardown();
             self.active_proxy_ids.remove(&old_id);
@@ -220,7 +220,7 @@ impl BoundProxyRegistry {
 
     /// Remove and drop any bound proxy matching `global_id`.
     /// Returns `true` iff the removed global was the bound `default` `Metadata`.
-    pub fn remove_global(&mut self, global_id: u32) -> bool {
+    pub(crate) fn remove_global(&mut self, global_id: u32) -> bool {
         let mut removed_metadata = false;
         if self
             .metadata
@@ -248,12 +248,12 @@ impl BoundProxyRegistry {
 
     /// Returns `true` if `proxy_id` belongs to an active or recently-dropped bound `Client`,
     /// `Node`, or `Metadata` proxy whose transient error (e.g. `-ENOENT`) is non-fatal.
-    pub fn is_nonfatal_proxy_error(&self, proxy_id: u32) -> bool {
+    pub(crate) fn is_nonfatal_proxy_error(&self, proxy_id: u32) -> bool {
         self.active_proxy_ids.contains(&proxy_id) || self.retired_proxy_ids.contains(proxy_id)
     }
 
     /// Deterministically drop all bound listeners and proxies before `registry`/`core`/`mainloop`.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         if let Some(meta) = self.metadata.take() {
             let proxy_id = meta.teardown();
             self.active_proxy_ids.remove(&proxy_id);
@@ -275,7 +275,7 @@ impl BoundProxyRegistry {
 /// Fixed 8-channel slot layout negotiated on the Linux `SystemOutput` capture stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(usize)]
-pub enum CaptureSlot {
+pub(crate) enum CaptureSlot {
     Fl = 0,
     Fr = 1,
     Fc = 2,
@@ -287,7 +287,7 @@ pub enum CaptureSlot {
 }
 
 impl CaptureSlot {
-    pub const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Fl,
         Self::Fr,
         Self::Fc,
@@ -298,11 +298,11 @@ impl CaptureSlot {
         Self::Sr,
     ];
 
-    pub const fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         self as usize
     }
 
-    pub fn from_exact_slot_channel(channel: &str) -> Option<Self> {
+    pub(crate) fn from_exact_slot_channel(channel: &str) -> Option<Self> {
         match channel.trim().to_ascii_uppercase().as_str() {
             "FL" => Some(Self::Fl),
             "FR" => Some(Self::Fr),
@@ -316,14 +316,14 @@ impl CaptureSlot {
         }
     }
 
-    pub fn from_index(index: usize) -> Option<Self> {
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
         Self::ALL.get(index).copied()
     }
 }
 
 /// PipeWire port direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PortDirection {
+pub(crate) enum PortDirection {
     Input,
     Output,
     #[default]
@@ -332,7 +332,7 @@ pub enum PortDirection {
 
 /// Tracked PipeWire factory global.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FactoryInfo {
+pub(crate) struct FactoryInfo {
     pub id: u32,
     pub name: String,
     pub type_name: Option<String>,
@@ -341,7 +341,7 @@ pub struct FactoryInfo {
 
 /// Tracked PipeWire client global enriched with bound `Client::info` properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientInfo {
+pub(crate) struct ClientInfo {
     pub id: u32,
     pub permissions: u32,
     pub info_received: bool,
@@ -398,7 +398,7 @@ impl ClientInfo {
     /// Only updates property fields when `props_changed` is true (`PW_CLIENT_CHANGE_MASK_PROPS`)
     /// and the dictionary is non-empty, because PipeWire emits empty `spa_dict`s on non-PROPS
     /// info updates.
-    pub fn merge_info_props(
+    pub(crate) fn merge_info_props(
         &mut self,
         props: Option<&libspa::utils::dict::DictRef>,
         props_changed: bool,
@@ -447,7 +447,7 @@ impl ClientInfo {
 
 /// Tracked PipeWire node global enriched with bound `Node::info` properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NodeInfo {
+pub(crate) struct NodeInfo {
     pub id: u32,
     pub permissions: u32,
     pub info_received: bool,
@@ -520,7 +520,7 @@ impl NodeInfo {
     /// Only updates property fields when `props_changed` is true (`PW_NODE_CHANGE_MASK_PROPS`)
     /// and the dictionary is non-empty, because PipeWire emits empty `spa_dict`s on `STATE`/
     /// `PARAMS`/`PORTS`-only `Node::info` updates.
-    pub fn merge_info_props(
+    pub(crate) fn merge_info_props(
         &mut self,
         props: Option<&libspa::utils::dict::DictRef>,
         props_changed: bool,
@@ -578,14 +578,14 @@ impl NodeInfo {
         merge_str(&mut self.tungstn_instance_id, TUNGSTN_INSTANCE_ID_KEY);
     }
 
-    pub fn target_object(&self) -> Option<String> {
+    pub(crate) fn target_object(&self) -> Option<String> {
         self.object_serial
             .clone()
             .or_else(|| self.node_name.clone())
             .or_else(|| (self.id != pw::constants::ID_ANY).then(|| self.id.to_string()))
     }
 
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         first_nonempty([
             self.application_name.as_deref(),
             self.media_title.as_deref(),
@@ -598,7 +598,7 @@ impl NodeInfo {
         .to_owned()
     }
 
-    pub fn sink_display_label(&self) -> Option<String> {
+    pub(crate) fn sink_display_label(&self) -> Option<String> {
         first_nonempty([
             self.node_description.as_deref(),
             self.node_nick.as_deref(),
@@ -607,7 +607,7 @@ impl NodeInfo {
         .map(str::to_owned)
     }
 
-    pub fn detail(&self) -> Option<String> {
+    pub(crate) fn detail(&self) -> Option<String> {
         let label = self.label();
         first_nonempty([
             self.media_title.as_deref(),
@@ -619,7 +619,7 @@ impl NodeInfo {
         .map(str::to_owned)
     }
 
-    pub fn matches_target_object(&self, target_object: &str) -> bool {
+    pub(crate) fn matches_target_object(&self, target_object: &str) -> bool {
         self.object_serial.as_deref() == Some(target_object)
             || self.node_name.as_deref() == Some(target_object)
             || self.id.to_string() == target_object
@@ -628,7 +628,7 @@ impl NodeInfo {
 
 /// Tracked PipeWire port global.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PortInfo {
+pub(crate) struct PortInfo {
     pub id: u32,
     pub permissions: u32,
     pub node_id: u32,
@@ -660,7 +660,7 @@ impl Default for PortInfo {
 
 /// Tracked PipeWire link global.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LinkInfo {
+pub(crate) struct LinkInfo {
     pub id: u32,
     pub output_node: u32,
     pub output_port: u32,
@@ -670,18 +670,18 @@ pub struct LinkInfo {
 
 /// Values parsed from PipeWire's `default` `Metadata` global (`subject == 0`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DefaultMetadata {
+pub(crate) struct DefaultMetadata {
     pub default_audio_sink: Option<String>,
     pub default_configured_audio_sink: Option<String>,
 }
 
 impl DefaultMetadata {
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.default_audio_sink = None;
         self.default_configured_audio_sink = None;
     }
 
-    pub fn update(&mut self, subject: u32, key: Option<&str>, value: Option<&str>) {
+    pub(crate) fn update(&mut self, subject: u32, key: Option<&str>, value: Option<&str>) {
         if subject != 0 {
             return;
         }
@@ -697,7 +697,7 @@ impl DefaultMetadata {
         }
     }
 
-    pub fn effective_sink_name(&self) -> Option<&str> {
+    pub(crate) fn effective_sink_name(&self) -> Option<&str> {
         self.default_audio_sink
             .as_deref()
             .filter(|name| !name.is_empty())
@@ -714,7 +714,7 @@ struct MetadataSinkJson {
     name: String,
 }
 
-pub fn parse_metadata_sink_name(raw: &str) -> Option<String> {
+pub(crate) fn parse_metadata_sink_name(raw: &str) -> Option<String> {
     let parsed: MetadataSinkJson = serde_json::from_str(raw).ok()?;
     let trimmed = parsed.name.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
@@ -722,7 +722,7 @@ pub fn parse_metadata_sink_name(raw: &str) -> Option<String> {
 
 /// Complete tracked snapshot of relevant PipeWire registry objects.
 #[derive(Clone, Debug, Default)]
-pub struct GraphState {
+pub(crate) struct GraphState {
     pub factories: BTreeMap<u32, FactoryInfo>,
     pub clients: BTreeMap<u32, ClientInfo>,
     pub nodes: BTreeMap<u32, NodeInfo>,
@@ -732,7 +732,7 @@ pub struct GraphState {
 }
 
 impl GraphState {
-    pub fn insert_global(
+    pub(crate) fn insert_global(
         &mut self,
         global: &pw::registry::GlobalObject<&libspa::utils::dict::DictRef>,
     ) -> bool {
@@ -770,7 +770,7 @@ impl GraphState {
         false
     }
 
-    pub fn remove_global(&mut self, id: u32) -> bool {
+    pub(crate) fn remove_global(&mut self, id: u32) -> bool {
         self.factories.remove(&id).is_some()
             || self.clients.remove(&id).is_some()
             || self.nodes.remove(&id).is_some()
@@ -778,7 +778,7 @@ impl GraphState {
             || self.links.remove(&id).is_some()
     }
 
-    pub fn merge_client_info(
+    pub(crate) fn merge_client_info(
         &mut self,
         client_id: u32,
         props: Option<&libspa::utils::dict::DictRef>,
@@ -792,7 +792,7 @@ impl GraphState {
         was_pending || props_changed
     }
 
-    pub fn merge_node_info(
+    pub(crate) fn merge_node_info(
         &mut self,
         node_id: u32,
         props: Option<&libspa::utils::dict::DictRef>,
@@ -806,11 +806,11 @@ impl GraphState {
         was_pending || props_changed
     }
 
-    pub fn clear_default_sink_metadata(&mut self) {
+    pub(crate) fn clear_default_sink_metadata(&mut self) {
         self.default_metadata.clear();
     }
 
-    pub fn port_ids_for_node(&self, node_id: u32) -> Vec<u32> {
+    pub(crate) fn port_ids_for_node(&self, node_id: u32) -> Vec<u32> {
         self.ports
             .values()
             .filter(|port| port.node_id == node_id)
@@ -818,7 +818,7 @@ impl GraphState {
             .collect()
     }
 
-    pub fn find_link_factory(&self) -> Option<&FactoryInfo> {
+    pub(crate) fn find_link_factory(&self) -> Option<&FactoryInfo> {
         self.factories
             .values()
             .find(|factory| factory.name == LINK_FACTORY_NAME)
@@ -829,20 +829,20 @@ impl GraphState {
             })
     }
 
-    pub fn default_sink_node(&self) -> Option<&NodeInfo> {
+    pub(crate) fn default_sink_node(&self) -> Option<&NodeInfo> {
         let name = self.default_metadata.effective_sink_name()?;
         self.nodes
             .values()
             .find(|node| node.node_name.as_deref() == Some(name) && is_audio_sink_or_duplex(node))
     }
 
-    pub fn default_sink_label(&self) -> Option<String> {
+    pub(crate) fn default_sink_label(&self) -> Option<String> {
         self.default_sink_node()
             .and_then(NodeInfo::sink_display_label)
     }
 
     /// Resolve all 8 input port global IDs (`[FL, FR, FC, LFE, RL, RR, SL, SR]`) of our capture node.
-    pub fn find_node_input_slot_ports(&self, node_id: u32) -> Option<[u32; 8]> {
+    pub(crate) fn find_node_input_slot_ports(&self, node_id: u32) -> Option<[u32; 8]> {
         if node_id == pw::constants::ID_ANY {
             return None;
         }
@@ -925,20 +925,20 @@ impl LinkInfo {
 
 /// Successful preflight output carrying the discovered PipeWire link factory name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SystemCapturePreflightOk {
+pub(crate) struct SystemCapturePreflightOk {
     pub link_factory_name: String,
 }
 
 /// Fail-closed preflight refusal reasons for Linux `SystemOutput` capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SystemCapturePreflightFailure {
+pub(crate) enum SystemCapturePreflightFailure {
     RestrictedPermissions,
     UnverifiedProcessTree,
     RemoteAudioServer,
 }
 
 impl SystemCapturePreflightFailure {
-    pub const fn reason(self) -> &'static str {
+    pub(crate) const fn reason(self) -> &'static str {
         match self {
             Self::RestrictedPermissions => UNAVAILABLE_RESTRICTED_PERMISSIONS,
             Self::UnverifiedProcessTree => UNAVAILABLE_UNVERIFIED_PROCESS,
@@ -948,12 +948,12 @@ impl SystemCapturePreflightFailure {
 }
 
 /// Check whether PipeWire permission bits include read (`PW_PERM_R`).
-pub fn has_read_permission(permissions: u32) -> bool {
+pub(crate) fn has_read_permission(permissions: u32) -> bool {
     PermissionFlags::from_bits_retain(permissions).contains(PermissionFlags::R)
 }
 
 /// Check whether PipeWire permission bits include write (`PW_PERM_W`) or link (`PW_PERM_L`).
-pub fn has_write_or_link_permission(permissions: u32) -> bool {
+pub(crate) fn has_write_or_link_permission(permissions: u32) -> bool {
     let flags = PermissionFlags::from_bits_retain(permissions);
     flags.contains(PermissionFlags::W) || (permissions & PW_PERM_L_BIT) != 0
 }
@@ -985,7 +985,7 @@ fn is_restricted_access_label(access: &str) -> bool {
 ///
 /// Runs identically in both `PipeWireScreenAudioInventory::discover()` and
 /// `ScreenAudioCaptureSession::start()`.
-pub fn evaluate_system_capture_preflight(
+pub(crate) fn evaluate_system_capture_preflight(
     graph: &GraphState,
     process_tree: Option<&TungstnProcessTree>,
     is_flatpak: bool,
@@ -1069,7 +1069,7 @@ pub fn evaluate_system_capture_preflight(
 
 /// Why a PipeWire node was excluded from capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NodeExclusionReason {
+pub(crate) enum NodeExclusionReason {
     SelfNode,
     PendingInfo,
     InstanceTag,
@@ -1082,7 +1082,7 @@ pub enum NodeExclusionReason {
 }
 
 impl NodeExclusionReason {
-    pub const fn is_tungstn_own_audio(self) -> bool {
+    pub(crate) const fn is_tungstn_own_audio(self) -> bool {
         matches!(
             self,
             Self::SelfNode
@@ -1096,14 +1096,14 @@ impl NodeExclusionReason {
 
 /// Result of evaluating a node against 3-layer Tungstn exclusion, taint deny-list, and `/proc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NodeEligibility {
+pub(crate) enum NodeEligibility {
     Eligible,
     Excluded(NodeExclusionReason),
 }
 
 /// Computed `DerivedFromSink` taint sets preventing post-mix feedback loops.
 #[derive(Clone, Debug, Default)]
-pub struct SinkTaintState {
+pub(crate) struct SinkTaintState {
     pub tainted_nodes: BTreeSet<u32>,
     pub virtual_dsp_sinks: BTreeSet<u32>,
     pub sink_consuming_clients: BTreeSet<u32>,
@@ -1111,7 +1111,7 @@ pub struct SinkTaintState {
 }
 
 /// Identify whether `node` (or its owning client) is bridged through `pipewire-pulse`.
-pub fn is_pulse_proxy_client(node: &NodeInfo, client: Option<&ClientInfo>) -> bool {
+pub(crate) fn is_pulse_proxy_client(node: &NodeInfo, client: Option<&ClientInfo>) -> bool {
     node.client_api.as_deref() == Some("pipewire-pulse")
         || client.and_then(|c| c.client_api.as_deref()) == Some("pipewire-pulse")
         || client.and_then(|c| c.protocol.as_deref()) == Some("protocol-pulse")
@@ -1120,7 +1120,7 @@ pub fn is_pulse_proxy_client(node: &NodeInfo, client: Option<&ClientInfo>) -> bo
 
 /// Compute transitive `DerivedFromSink` taint across links, `node.link-group`, non-proxy
 /// clients, and verified PIDs.
-pub fn compute_sink_taint(
+pub(crate) fn compute_sink_taint(
     graph: &GraphState,
     expected_uid: u32,
     self_node_id: Option<u32>,
@@ -1336,7 +1336,7 @@ fn resolve_node_verified_process_identity(
 
 /// Evaluate a candidate PipeWire node against 3-layer Tungstn exclusion, bound-info readiness,
 /// Flatpak middle ground, `DerivedFromSink` taint, and DSP/virtual filtering.
-pub fn classify_node_eligibility(
+pub(crate) fn classify_node_eligibility(
     node: &NodeInfo,
     graph: &GraphState,
     taint: &SinkTaintState,
@@ -1397,7 +1397,7 @@ fn matches_instance_tag(
 }
 
 /// Layer 3 exact identity check (zero substring matching on titles or application names).
-pub fn matches_exact_tungstn_identity(node: &NodeInfo, client: Option<&ClientInfo>) -> bool {
+pub(crate) fn matches_exact_tungstn_identity(node: &NodeInfo, client: Option<&ClientInfo>) -> bool {
     if node
         .application_id
         .as_deref()
@@ -1543,7 +1543,7 @@ fn check_process_identity(
 
 /// Desired PipeWire link from a verified source port to one of our 8 capture slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PlannedLink {
+pub(crate) struct PlannedLink {
     pub src_node_id: u32,
     pub src_port_id: u32,
     pub dst_slot: CaptureSlot,
@@ -1551,14 +1551,14 @@ pub struct PlannedLink {
 
 /// Complete link plan and surround downmix configuration for `SystemOutput` capture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SystemCapturePlan {
+pub(crate) struct SystemCapturePlan {
     pub links: Vec<PlannedLink>,
     pub surround_mode: SurroundDownmixMode,
 }
 
 /// Compute the safe set of links for `SystemOutput` capture using sink-rooted upstream BFS
 /// combined with `DerivedFromSink` taint and 3-layer Tungstn self-exclusion.
-pub fn plan_system_capture_links(
+pub(crate) fn plan_system_capture_links(
     graph: &GraphState,
     tree: &TungstnProcessTree,
     self_node_id: Option<u32>,
@@ -1777,7 +1777,7 @@ fn dsp_bridge_upstream_nodes(
 }
 
 /// Map a producer node's routed output ports into the 8-channel capture slot layout.
-pub fn map_node_ports_to_slots(ports: &[&PortInfo]) -> Vec<(u32, CaptureSlot)> {
+pub(crate) fn map_node_ports_to_slots(ports: &[&PortInfo]) -> Vec<(u32, CaptureSlot)> {
     let mut audio_ports: Vec<&PortInfo> = ports
         .iter()
         .copied()
@@ -1870,7 +1870,7 @@ fn is_audio_format_dsp(format_dsp: Option<&str>) -> bool {
     }
 }
 
-pub fn is_audio_sink(node: &NodeInfo) -> bool {
+pub(crate) fn is_audio_sink(node: &NodeInfo) -> bool {
     node.media_class
         .as_deref()
         .is_some_and(|class| class == "Audio/Sink" || class.starts_with("Audio/Sink/"))

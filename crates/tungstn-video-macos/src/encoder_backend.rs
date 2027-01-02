@@ -35,7 +35,7 @@ fn selection(value: Option<&str>) -> Result<Selection, MacCaptureError> {
 }
 
 impl Encoder {
-    pub fn open(
+    pub(crate) fn open(
         config: EncoderConfig,
         output: Arc<EncoderOutput>,
         epoch: CodecConfigEpoch,
@@ -65,7 +65,9 @@ impl Encoder {
         Ok(Self { backend })
     }
 
-    pub fn pixel_buffer_pool(&self) -> Result<CFRetained<CVPixelBufferPool>, MacCaptureError> {
+    pub(crate) fn pixel_buffer_pool(
+        &self,
+    ) -> Result<CFRetained<CVPixelBufferPool>, MacCaptureError> {
         match &self.backend {
             Backend::Native(encoder) => encoder.pixel_buffer_pool(),
             #[cfg(feature = "ffmpeg-videotoolbox")]

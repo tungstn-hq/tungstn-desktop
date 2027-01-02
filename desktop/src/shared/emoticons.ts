@@ -11,8 +11,7 @@ export interface EffectiveEmoticonEntry {
   sourceRoomId?: string;
 }
 
-export function resolveEmoticonUsage(packUsage: EmoticonUsage, emoticonUsage: EmoticonUsage): EmoticonUsage {
-  void emoticonUsage;
+export function resolveEmoticonUsage(packUsage: EmoticonUsage, _emoticonUsage: EmoticonUsage): EmoticonUsage {
   return packUsage;
 }
 

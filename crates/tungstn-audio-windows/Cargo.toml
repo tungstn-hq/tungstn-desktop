@@ -22,3 +22,7 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_Aud
 
 [target.'cfg(not(target_os = "windows"))'.dev-dependencies]
 tungstn-media = { path = "../tungstn-media" }
+
+[package.metadata.cargo-shear]
+# Required by `#[windows::core::implement(...)]` proc-macro expansion.
+ignored = ["windows-core"]

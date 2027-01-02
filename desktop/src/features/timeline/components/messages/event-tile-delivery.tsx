@@ -69,7 +69,7 @@ export function EventTileDeliveryNotice({
                         type="button"
                         variant="link"
                         size="sm"
-                        onClick={() => { void onDiscard(); }}
+                        onClick={() => { onDiscard(); }}
                         disabled={isDiscarding}
                         className="h-auto p-0 text-xs"
                     >

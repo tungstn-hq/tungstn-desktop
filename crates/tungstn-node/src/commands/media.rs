@@ -24,7 +24,7 @@ use crate::state::{AppState, StartDownloadParams};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MediaResponse {
+pub(crate) struct MediaResponse {
     /// Base64-encoded media bytes.
     pub data: String,
     pub mime_type: String,
@@ -32,7 +32,7 @@ pub struct MediaResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FetchMediaRangeResponse {
+pub(crate) struct FetchMediaRangeResponse {
     pub status: u16,
     pub data: String,
     pub mime_type: String,

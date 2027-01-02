@@ -17,7 +17,7 @@ pub(super) struct RevocationServer {
 }
 
 impl RevocationServer {
-    pub async fn start() -> anyhow::Result<Self> {
+    pub(super) async fn start() -> anyhow::Result<Self> {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
@@ -81,7 +81,7 @@ impl RevocationServer {
         })
     }
 
-    pub async fn assert_revoked(mut self, access_token: &str) -> anyhow::Result<()> {
+    pub(super) async fn assert_revoked(mut self, access_token: &str) -> anyhow::Result<()> {
         let request = tokio::time::timeout(
             Duration::from_secs(5),
             self.task.take().expect("TLS endpoint task"),

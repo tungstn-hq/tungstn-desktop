@@ -59,7 +59,7 @@ pub(crate) struct NativeEncoder {
     reason = "VideoToolbox session creation, properties, and submission are an audited FFI boundary"
 )]
 impl NativeEncoder {
-    pub fn open(
+    pub(crate) fn open(
         config: EncoderConfig,
         output: Arc<EncoderOutput>,
         epoch: CodecConfigEpoch,
@@ -170,13 +170,15 @@ impl NativeEncoder {
         Ok(encoder)
     }
 
-    pub fn pixel_buffer_pool(&self) -> Result<CFRetained<CVPixelBufferPool>, MacCaptureError> {
+    pub(crate) fn pixel_buffer_pool(
+        &self,
+    ) -> Result<CFRetained<CVPixelBufferPool>, MacCaptureError> {
         // SAFETY: session is prepared and remains owned by this encoder; the binding retains the
         // borrowed pool before returning it. A missing compatible pool is a failed native contract.
         unsafe { self.session.pixel_buffer_pool() }.ok_or(MacCaptureError::EncoderUnavailable)
     }
 
-    pub fn timings(&self) -> (ScreenShareStageTiming, ScreenShareStageTiming) {
+    pub(crate) fn timings(&self) -> (ScreenShareStageTiming, ScreenShareStageTiming) {
         let state = self
             .callback
             .lock()
@@ -207,7 +209,7 @@ impl NativeEncoder {
         Ok(unsafe { CFRetained::from_raw(value) })
     }
 
-    pub fn set_rate(
+    pub(crate) fn set_rate(
         &mut self,
         bitrate_bps: u64,
         fps_millihertz: u32,
@@ -232,7 +234,7 @@ impl NativeEncoder {
         Ok(())
     }
 
-    pub fn encode(
+    pub(crate) fn encode(
         &mut self,
         buffer: &CVPixelBuffer,
         timestamp_us: u64,
@@ -324,7 +326,7 @@ impl NativeEncoder {
         Ok(true)
     }
 
-    pub fn complete(&self) -> Result<(), MacCaptureError> {
+    pub(crate) fn complete(&self) -> Result<(), MacCaptureError> {
         // SAFETY: exclusively owned session; invalid CMTime requests completion of all pending frames.
         check_status("encoder drain", unsafe {
             self.session.complete_frames(kCMTimeInvalid)

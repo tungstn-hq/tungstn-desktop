@@ -465,7 +465,7 @@ describe("MediaDownloadService streaming orchestration and safe publish", () => 
     const origOpen = fs.promises.open.bind(fs.promises);
     const service = new MediaDownloadService({
       fsOps: {
-        openReadOnly: async (filePath, platform) => {
+        openReadOnly: async (filePath, _platform) => {
           const handle = await origOpen(filePath, fs.constants.O_RDONLY);
           const stats = await handle.stat({ bigint: true });
           const origClose = handle.close.bind(handle);
@@ -473,7 +473,6 @@ describe("MediaDownloadService streaming orchestration and safe publish", () => 
             callOrder.push(`close:${path.basename(filePath)}`);
             return origClose();
           };
-          void platform;
           return { handle, stats };
         },
         unlink: async (filePath) => {

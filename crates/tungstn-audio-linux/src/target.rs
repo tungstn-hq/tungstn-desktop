@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::procfs::{ProcessIdentity, validate_instance_id};
 
 /// Wire protocol upper bound for `WorkerScreenAudioTarget` object and label strings.
-pub const MAX_TARGET_WIRE_BYTES: usize = 512;
+pub(crate) const MAX_TARGET_WIRE_BYTES: usize = 512;
 
 const TARGET_SCHEMA_VERSION: u8 = 1;
 

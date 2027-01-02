@@ -1,6 +1,6 @@
 import type { AppEvent } from "@/core/types";
 
-type MaybePromise = unknown | Promise<unknown>;
+type MaybePromise = unknown;
 
 interface ResyncEventDeps {
   activeClientId: string | null;

@@ -37,3 +37,7 @@ objc2-video-toolbox = { version = "0.3.2", default-features = false, features = 
 
 [target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 bytes.workspace = true
+
+[package.metadata.cargo-shear]
+# Feature unification for `objc2-core-video` (`CVPixelBufferGetIOSurface` / `IOSurfaceRef`).
+ignored = ["objc2-io-surface"]

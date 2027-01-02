@@ -31,7 +31,7 @@ struct Session {
     keyframe_required: bool,
 }
 
-pub fn run(path: &Path, nonce: [u8; 16]) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn run(path: &Path, nonce: [u8; 16]) -> Result<(), Box<dyn std::error::Error>> {
     let socket = transport::connect(path)?;
     let mut session: Option<Session> = None;
     let mut last_request = 0;

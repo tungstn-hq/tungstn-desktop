@@ -18,7 +18,7 @@ const CUSTOM_BRIDGE_COMMAND_IDS: &[&str] = &[
     "fetch_media_source",
 ];
 
-pub struct ContractCatalog {
+pub(crate) struct ContractCatalog {
     schemas: BTreeMap<String, Value>,
 }
 
@@ -51,7 +51,7 @@ impl Default for ContractCatalog {
 }
 
 impl ContractCatalog {
-    pub fn register<T: JsonSchema>(&mut self) -> &mut Self {
+    pub(crate) fn register<T: JsonSchema>(&mut self) -> &mut Self {
         let mut root =
             serde_json::to_value(schemars::schema_for!(T)).expect("serialize contract schema");
         let root = root
@@ -70,7 +70,7 @@ impl ContractCatalog {
         self
     }
 
-    pub fn typescript(&self) -> String {
+    pub(crate) fn typescript(&self) -> String {
         self.assert_references_resolve();
         let mut output = String::new();
 
@@ -348,7 +348,7 @@ export type CoreCommandId = (typeof CORE_COMMAND_IDS)[number];
     )
 }
 
-pub fn assert_current(bindings: &str, command_template: &str, command_ids: &[&str]) {
+pub(crate) fn assert_current(bindings: &str, command_template: &str, command_ids: &[&str]) {
     assert_eq!(
         bindings,
         include_str!("../../../desktop/src/generated/bindings.ts")
@@ -381,7 +381,7 @@ pub fn assert_current(bindings: &str, command_template: &str, command_ids: &[&st
     );
 }
 
-pub fn write(bindings: &str, command_ids: &[&str]) {
+pub(crate) fn write(bindings: &str, command_ids: &[&str]) {
     std::fs::write("../../desktop/src/generated/bindings.ts", bindings)
         .expect("Failed to write bindings.ts");
     std::fs::write(

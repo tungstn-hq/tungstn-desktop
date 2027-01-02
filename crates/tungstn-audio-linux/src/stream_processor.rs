@@ -11,14 +11,14 @@ use tungstn_media::{
 use crate::capture::{ScreenAudioCaptureError, ScreenAudioPcmFrame};
 
 /// Stall timeout before transitioning from `Active` to `StandbySilence` with a 5 ms fade-out tail.
-pub const STALL_TO_STANDBY_US: u64 = 40_000;
+pub(crate) const STALL_TO_STANDBY_US: u64 = 40_000;
 
 /// Maximum accepted deviation (`±500 ms`) between a PipeWire buffer PTS / stream clock timestamp
 /// and host `CLOCK_MONOTONIC` before falling back to `monotonic_now_us()`.
-pub const MAX_TIMESTAMP_DEVIATION_US: u64 = 500_000;
+pub(crate) const MAX_TIMESTAMP_DEVIATION_US: u64 = 500_000;
 
 /// Read Linux `CLOCK_MONOTONIC` in microseconds without any `unsafe` code.
-pub fn monotonic_now_us() -> u64 {
+pub(crate) fn monotonic_now_us() -> u64 {
     let ts = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     let secs = u64::try_from(ts.tv_sec).unwrap_or(0);
     let nsecs = u64::try_from(ts.tv_nsec).unwrap_or(0);
@@ -26,7 +26,7 @@ pub fn monotonic_now_us() -> u64 {
 }
 
 /// Choose a monotonic capture timestamp in microseconds aligned with Linux `CLOCK_MONOTONIC`.
-pub fn select_capture_timestamp_us(
+pub(crate) fn select_capture_timestamp_us(
     pts_ns: Option<i64>,
     stream_now_ns: Option<i64>,
     fallback_now_us: u64,
@@ -52,7 +52,7 @@ pub fn select_capture_timestamp_us(
 
 /// Operational mode of [`LinuxStreamProcessor`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinuxStreamMode {
+pub(crate) enum LinuxStreamMode {
     /// Emitting unbounded host-clock-paced 10 ms digital silence (0 apps playing or stream paused).
     StandbySilence,
     /// Live PipeWire stream resumed; waiting for first valid live PCM chunk to align and fade in.
@@ -62,7 +62,7 @@ pub enum LinuxStreamMode {
 }
 
 /// Pure-Rust continuity state machine shared by `SystemOutput` and single-`Application` capture.
-pub struct LinuxStreamProcessor {
+pub(crate) struct LinuxStreamProcessor {
     framer: ScreenAudioFramer,
     bridge: HostClockSilenceBridge,
     mode: LinuxStreamMode,
@@ -75,7 +75,7 @@ pub struct LinuxStreamProcessor {
 
 impl LinuxStreamProcessor {
     /// Start in `StandbySilence` (0-app ready or paused startup) anchored at `now_us`.
-    pub fn new_standby(now_us: u64) -> Self {
+    pub(crate) fn new_standby(now_us: u64) -> Self {
         let mut bridge = HostClockSilenceBridge::new(SCREEN_AUDIO_DEFAULT_REBUILD_BUDGET_US);
         bridge.enter_standby_bridge(now_us);
         Self {
@@ -91,13 +91,13 @@ impl LinuxStreamProcessor {
     }
 
     #[cfg(test)]
-    pub const fn mode(&self) -> LinuxStreamMode {
+    pub(crate) const fn mode(&self) -> LinuxStreamMode {
         self.mode
     }
 
     /// Re-anchor standby silence at `now_us` right when startup completes so no frames are
     /// backlogged or emitted before the caller begins draining `recv()`.
-    pub fn reanchor_standby(&mut self, now_us: u64) {
+    pub(crate) fn reanchor_standby(&mut self, now_us: u64) {
         self.framer = ScreenAudioFramer::new();
         self.bridge = HostClockSilenceBridge::new(SCREEN_AUDIO_DEFAULT_REBUILD_BUDGET_US);
         self.bridge.enter_standby_bridge(now_us);
@@ -109,7 +109,7 @@ impl LinuxStreamProcessor {
     }
 
     /// Notify that the PipeWire stream transitioned to `Streaming` while in standby.
-    pub fn mark_awaiting_rejoin(&mut self) {
+    pub(crate) fn mark_awaiting_rejoin(&mut self) {
         if self.mode == LinuxStreamMode::StandbySilence {
             self.mode = LinuxStreamMode::AwaitingRejoin;
         }
@@ -117,7 +117,7 @@ impl LinuxStreamProcessor {
 
     /// Transition cleanly into unbounded `StandbySilence`, flushing a 5 ms raised-cosine fade-out
     /// tail from `last_sample_pair` if live audio was active and clearing partial framer samples.
-    pub fn enter_standby(
+    pub(crate) fn enter_standby(
         &mut self,
         now_us: u64,
     ) -> Result<Vec<ScreenAudioPcmFrame>, ScreenAudioCaptureError> {
@@ -137,7 +137,7 @@ impl LinuxStreamProcessor {
 
     /// Poll the 5 ms timer: enforces the 40 ms stall watchdog in `Active` mode and emits due
     /// 10 ms silence frames in `StandbySilence` / `AwaitingRejoin`.
-    pub fn poll_timer(
+    pub(crate) fn poll_timer(
         &mut self,
         now_us: u64,
     ) -> Result<Vec<ScreenAudioPcmFrame>, ScreenAudioCaptureError> {
@@ -168,7 +168,7 @@ impl LinuxStreamProcessor {
     /// When rejoining from `StandbySilence` or `AwaitingRejoin`, catches up whole 10 ms silence
     /// frames up to `live_ts_us - 10_000`, aligns phase via `compute_rejoin_alignment`, applies
     /// a 5 ms raised-cosine fade-in, and enters `Active`.
-    pub fn push_live_pcm(
+    pub(crate) fn push_live_pcm(
         &mut self,
         samples: &mut [i16],
         live_ts_us: u64,

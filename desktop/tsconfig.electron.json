@@ -6,6 +6,8 @@
     "outDir": "electron-dist",
     "rootDir": "electron",
     "strict": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "noUnusedLocals": true,

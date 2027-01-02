@@ -8,17 +8,29 @@ use std::{fs, io::Write, process::Stdio};
 
 use anyhow::{Context, Result, bail};
 
-pub fn run(workspace_root: &Path) -> Result<()> {
+pub(crate) fn run(workspace_root: &Path) -> Result<()> {
     println!("Toolchain diagnostics");
     println!("  rustc: {}", command_version("rustc", &["--version"])?);
     println!("  cargo: {}", command_version("cargo", &["--version"])?);
     println!("  node: {}", command_version("node", &["--version"])?);
     println!("  pnpm: {}", command_version("pnpm", &["--version"])?);
+    println!(
+        "  cargo-shear: {}",
+        optional_command_version("cargo", &["shear", "--version"])
+    );
+    println!(
+        "  cargo-hack: {}",
+        optional_command_version("cargo", &["hack", "--version"])
+    );
+    println!(
+        "  cargo-llvm-cov: {}",
+        optional_command_version("cargo", &["llvm-cov", "--version"])
+    );
 
     check_native_toolchain(workspace_root)
 }
 
-pub fn check_native_toolchain(workspace_root: &Path) -> Result<()> {
+pub(crate) fn check_native_toolchain(workspace_root: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     check_macos_toolchain(workspace_root)?;
 
@@ -34,6 +46,10 @@ fn command_version(program: &str, args: &[&str]) -> Result<String> {
         .output()
         .with_context(|| format!("failed to run {program}"))?;
     successful_stdout(program, output)
+}
+
+fn optional_command_version(program: &str, args: &[&str]) -> String {
+    command_version(program, args).unwrap_or_else(|_| "not installed (optional)".to_owned())
 }
 
 fn successful_stdout(program: &str, output: Output) -> Result<String> {

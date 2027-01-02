@@ -46,8 +46,6 @@ export function buildEffectiveRoomEmoticonMap(
   return buildEffectiveEmoticonMap(roomPacks, accountPacks, spacePacks);
 }
 
-export const buildRoomEmoticonMap = buildEffectiveRoomEmoticonMap;
-
 export interface RenderedEmoticon {
   shortcode: string;
   src: string;

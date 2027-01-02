@@ -10,17 +10,17 @@ mod items;
 mod repair_requests;
 mod repairs;
 
-pub use items::{
+pub(crate) use items::{
     create_emoticon, create_emoticon_pack, create_emoticon_pack_with_policy,
     create_emoticon_with_policy, delete_emoticon, delete_emoticon_pack, migrate_emoticon_pack,
     update_emoticon, update_emoticon_pack, update_emoticon_pack_with_policy,
     update_emoticon_with_policy,
 };
-pub use repair_requests::{
+pub(crate) use repair_requests::{
     claim_emoticon_repair_request, delete_emoticon_repair_request,
     mark_emoticon_repair_request_error, request_emoticon_repair,
 };
-pub use repairs::{
+pub(crate) use repairs::{
     delete_emoticon_metadata, delete_emoticon_repair, publish_repair_location,
     relink_emoticon_metadata, synthesize_missing_emoticon_sidecars, upsert_emoticon_metadata,
     upsert_emoticon_repair,

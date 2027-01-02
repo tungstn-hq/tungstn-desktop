@@ -39,7 +39,7 @@ use emoticons::{
     CreateRoomEmoticonFileRequest, CreateRoomEmoticonRequest, UpdateRoomEmoticonFileRequest,
     UpdateRoomEmoticonRequest,
 };
-pub use tungstn_ipc_types::{
+pub(crate) use tungstn_ipc_types::{
     TimelinePaginationOptions, TimelinePaginationResult, TimelineSubscription,
 };
 
@@ -689,7 +689,7 @@ async fn unsubscribe(state: &AppState, subscription_id: String) -> Result<()> {
     dead_code,
     reason = "legacy command wrapper remains available while the option-bearing command is canonical"
 )]
-pub async fn paginate_backward(
+pub(crate) async fn paginate_backward(
     state: &AppState,
     client_id: String,
     room_id: String,
@@ -710,7 +710,7 @@ async fn paginate_backward_with_options(
     dead_code,
     reason = "legacy command wrapper remains available while the option-bearing command is canonical"
 )]
-pub async fn paginate_forward(
+pub(crate) async fn paginate_forward(
     state: &AppState,
     client_id: String,
     room_id: String,

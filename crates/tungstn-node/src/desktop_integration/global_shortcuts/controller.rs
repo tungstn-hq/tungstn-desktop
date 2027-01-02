@@ -16,7 +16,7 @@ pub(crate) enum GlobalShortcutsConfigureAction {
 pub(crate) struct GlobalShortcutsConfigureRequest {
     #[cfg_attr(
         not(target_os = "linux"),
-        allow(
+        expect(
             dead_code,
             reason = "the configure action is consumed only by the Linux portal controller"
         )
@@ -24,7 +24,7 @@ pub(crate) struct GlobalShortcutsConfigureRequest {
     pub(crate) action: GlobalShortcutsConfigureAction,
     #[cfg_attr(
         not(target_os = "linux"),
-        allow(
+        expect(
             dead_code,
             reason = "the configure reply channel is consumed only by the Linux portal controller"
         )

@@ -11,7 +11,6 @@ import { PresentationTimeline } from "./presentation-timeline";
 import {
   createNativeWebGpuPresenter,
   type NativeWebGpuPresenter,
-  type NativeWebGpuPresenterLoss,
   type NativeWebGpuPresentationResult,
 } from "./native-video-webgpu";
 import { PresentationDeadlineTelemetry } from "./presentation-deadline-telemetry";
@@ -406,7 +405,7 @@ export function NativeVideoCanvas({
 
     const schedulePresenterRestart = (
       failedPresenter: NativeWebGpuPresenter,
-      failure: NativeWebGpuPresenterLoss | unknown,
+      failure: unknown,
     ) => {
       if (cancelled || presenter !== failedPresenter) return;
       presenter = null;

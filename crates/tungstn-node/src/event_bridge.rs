@@ -20,7 +20,7 @@ const MAX_FLUSH_DRAIN_ITERATIONS: usize = 2048;
 /// Cloneable barrier handle ensuring all `EventBus` events emitted prior to
 /// `flush()` have been serialized and enqueued onto the stdout writer channel.
 #[derive(Clone)]
-pub struct EventBridgeFlush {
+pub(crate) struct EventBridgeFlush {
     requests: mpsc::UnboundedSender<oneshot::Sender<()>>,
 }
 
@@ -28,7 +28,7 @@ impl EventBridgeFlush {
     /// Wait until the event bridge has forwarded all currently-buffered
     /// `EventBus` events to the stdout channel. Returns immediately if the
     /// event bridge has already exited or been aborted.
-    pub async fn flush(&self) {
+    pub(crate) async fn flush(&self) {
         let (acknowledge, acknowledged) = oneshot::channel();
         if self.requests.send(acknowledge).is_err() {
             return;
@@ -38,27 +38,27 @@ impl EventBridgeFlush {
 }
 
 /// Running event-bridge task plus its flush barrier handle.
-pub struct EventBridge {
+pub(crate) struct EventBridge {
     task: tokio::task::JoinHandle<()>,
     flusher: EventBridgeFlush,
 }
 
 impl EventBridge {
-    pub fn flusher(&self) -> EventBridgeFlush {
+    pub(crate) fn flusher(&self) -> EventBridgeFlush {
         self.flusher.clone()
     }
 
-    pub fn abort(&self) {
+    pub(crate) fn abort(&self) {
         self.task.abort();
     }
 
-    pub async fn join(self) -> Result<(), tokio::task::JoinError> {
+    pub(crate) async fn join(self) -> Result<(), tokio::task::JoinError> {
         self.task.await
     }
 }
 
 /// Start forwarding events from the core EventBus to the stdout writer.
-pub fn start(state: Arc<AppState>, tx: Sender<String>) -> EventBridge {
+pub(crate) fn start(state: Arc<AppState>, tx: Sender<String>) -> EventBridge {
     let rx = state.app.events().subscribe();
     let (flush_tx, flush_rx) = mpsc::unbounded_channel();
 

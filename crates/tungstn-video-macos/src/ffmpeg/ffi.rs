@@ -49,7 +49,7 @@ pub(super) struct InputBuffer(CFRetained<CVPixelBuffer>);
 unsafe impl Send for InputBuffer {}
 
 impl InputBuffer {
-    pub fn retain(buffer: &CVPixelBuffer) -> Self {
+    pub(super) fn retain(buffer: &CVPixelBuffer) -> Self {
         // SAFETY: the caller owns this buffer throughout the retain operation.
         Self(unsafe { CFRetained::retain(NonNull::from(buffer)) })
     }
@@ -71,7 +71,7 @@ pub(super) struct Packet {
 pub(super) struct Codec(NonNull<c_void>);
 
 impl Codec {
-    pub fn open(config: EncoderConfig) -> Result<Self, MacCaptureError> {
+    pub(super) fn open(config: EncoderConfig) -> Result<Self, MacCaptureError> {
         let mut raw = ptr::null_mut();
         // SAFETY: scalar configuration and initialized out slot. C transfers its
         // sole owner on success and frees every partially initialized failure.
@@ -89,7 +89,7 @@ impl Codec {
             .ok_or(MacCaptureError::EncoderUnavailable)
     }
 
-    pub fn pool(&self) -> Result<Pool, MacCaptureError> {
+    pub(super) fn pool(&self) -> Result<Pool, MacCaptureError> {
         // SAFETY: this thread owns the codec. Copy returns a +1 retain; a missing
         // compatible pool fails setup instead of allocating a generic substitute.
         let raw = unsafe { tungstn_ffmpeg_encoder_copy_pool(self.0.as_ptr()) };
@@ -98,7 +98,7 @@ impl Codec {
         Ok(Pool(unsafe { CFRetained::from_raw(raw) }))
     }
 
-    pub fn set_rate(&mut self, bitrate: u64, fps: u32) -> Result<Pool, MacCaptureError> {
+    pub(super) fn set_rate(&mut self, bitrate: u64, fps: u32) -> Result<Pool, MacCaptureError> {
         // SAFETY: exclusive codec access; C validates rates and updates the live
         // VT session. No session restart or raw frame mapping is involved.
         check_status("FFmpeg encoder rate", unsafe {
@@ -107,7 +107,7 @@ impl Codec {
         self.pool()
     }
 
-    pub fn encode(
+    pub(super) fn encode(
         &mut self,
         buffer: &InputBuffer,
         timestamp: u64,

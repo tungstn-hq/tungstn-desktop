@@ -148,9 +148,10 @@ function replyDetailsEqual(
         && a.event.is_edited === b.event.is_edited
         && a.event.is_redacted === b.event.is_redacted
         && contentEqual(a.event.content, b.event.content);
+    default:
+      a satisfies never;
+      return false;
   }
-
-  return false;
 }
 
 export function reuseExistingEvent(

@@ -14,7 +14,11 @@ use crate::commands::{
 };
 use crate::state::AppState;
 
-pub fn dispatch<'a>(state: &'a Arc<AppState>, command: &'a str, args: Value) -> DispatchFuture<'a> {
+pub(crate) fn dispatch<'a>(
+    state: &'a Arc<AppState>,
+    command: &'a str,
+    args: Value,
+) -> DispatchFuture<'a> {
     if !CORE_COMMAND_IDS.contains(&command) && !PRIVATE_COMMAND_IDS.contains(&command) {
         return unknown_command(command);
     }

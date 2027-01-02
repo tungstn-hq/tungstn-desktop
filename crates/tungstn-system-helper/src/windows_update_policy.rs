@@ -1,6 +1,6 @@
 #![cfg_attr(
     not(windows),
-    allow(
+    expect(
         dead_code,
         reason = "Windows update policy logic is compiled on all platforms so unit tests run on non-Windows hosts"
     )

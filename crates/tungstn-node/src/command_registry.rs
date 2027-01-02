@@ -9,7 +9,7 @@ use crate::error::{CommandError, Result};
 /// Legacy command policy: accept and discard any JSON argument value.
 pub(crate) type AcceptAnyArgs = serde::de::IgnoredAny;
 
-pub type DispatchFuture<'a> =
+pub(crate) type DispatchFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value>> + Send + 'a>>;
 
 pub(crate) fn unknown_command<'a>(command: &str) -> DispatchFuture<'a> {

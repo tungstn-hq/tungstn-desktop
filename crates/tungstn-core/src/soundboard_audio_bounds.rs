@@ -26,13 +26,13 @@ use crate::media::detect_audio_mime;
 
 /// Hard upper bound on decoded soundboard clip duration (15 s spec cap + 1 s
 /// encoder-padding / pre-skip tolerance).
-pub const MAX_SOUNDBOARD_DURATION_SECONDS: u64 = 16;
+pub(crate) const MAX_SOUNDBOARD_DURATION_SECONDS: u64 = 16;
 
 /// Hard upper bound on decoded soundboard duration in nanoseconds.
 const MAX_SOUNDBOARD_DURATION_NS: u128 = (MAX_SOUNDBOARD_DURATION_SECONDS as u128) * 1_000_000_000;
 
 /// Hard upper bound on decoded float32 PCM bytes (`frames * channels * 4`).
-pub const MAX_SOUNDBOARD_DECODED_PCM_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_SOUNDBOARD_DECODED_PCM_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Output sample-rate floor assumed for Web Audio `AudioContext.decodeAudioData()`
 /// resampling so low-rate (e.g. 8 kHz) streams cannot bypass decoded RAM caps.
@@ -52,7 +52,7 @@ const MAX_APEV2_TAG_BYTES: usize = 4_096;
 
 /// Reason a soundboard audio buffer failed structural or decoded-size bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SoundboardAudioBoundsError {
+pub(crate) enum SoundboardAudioBoundsError {
     /// Payload is truncated, corrupt, or uses an unsupported container/codec.
     UnsupportedContainer(&'static str),
     /// Payload expands past the allowed duration or decoded float32 PCM ceiling.
@@ -61,7 +61,7 @@ pub enum SoundboardAudioBoundsError {
 
 /// Detect the allowlisted audio MIME type AND verify fail-closed container
 /// duration and decoded float32 PCM bounds.
-pub fn validate_soundboard_audio_container(
+pub(crate) fn validate_soundboard_audio_container(
     bytes: &[u8],
 ) -> Result<&'static str, SoundboardAudioBoundsError> {
     let Some(mime) = detect_audio_mime(bytes) else {

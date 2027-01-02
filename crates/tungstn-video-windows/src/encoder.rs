@@ -391,7 +391,7 @@ mod imp {
     }
 
     impl Encoder {
-        pub fn new_nvenc(
+        pub(crate) fn new_nvenc(
             gpu: &Gpu,
             config: EncoderConfig,
             output: Arc<EncoderOutput<WindowsVideoError>>,
@@ -400,7 +400,7 @@ mod imp {
                 .map(|encoder| Self::Nvenc(Box::new(encoder)))
         }
 
-        pub fn new_mf(
+        pub(crate) fn new_mf(
             gpu: &Gpu,
             config: EncoderConfig,
             output: Arc<EncoderOutput<WindowsVideoError>>,
@@ -409,7 +409,7 @@ mod imp {
                 .map(|encoder| Self::MediaFoundation(Box::new(encoder)))
         }
 
-        pub fn attach_converter_views(
+        pub(crate) fn attach_converter_views(
             &self,
             gpu: &Gpu,
             converter: &Converter,
@@ -420,63 +420,70 @@ mod imp {
             }
         }
 
-        pub fn can_admit(&self) -> bool {
+        pub(crate) fn can_admit(&self) -> bool {
             match self {
                 Self::Nvenc(nvenc) => nvenc.can_admit(),
                 Self::MediaFoundation(mf) => mf.can_admit(),
             }
         }
 
-        pub fn can_stage(&self) -> bool {
+        pub(crate) fn can_stage(&self) -> bool {
             match self {
                 Self::Nvenc(_) => false,
                 Self::MediaFoundation(mf) => mf.can_stage(),
             }
         }
 
-        pub fn can_flush_staged(&self) -> bool {
+        pub(crate) fn can_flush_staged(&self) -> bool {
             match self {
                 Self::Nvenc(_) => false,
                 Self::MediaFoundation(mf) => mf.can_flush_staged(),
             }
         }
 
-        pub fn has_staged(&self) -> bool {
+        pub(crate) fn has_staged(&self) -> bool {
             match self {
                 Self::Nvenc(_) => false,
                 Self::MediaFoundation(mf) => mf.has_staged(),
             }
         }
 
-        pub fn staged_pts(&self) -> Option<u64> {
+        pub(crate) fn staged_pts(&self) -> Option<u64> {
             match self {
                 Self::Nvenc(_) => None,
                 Self::MediaFoundation(mf) => mf.staged_pts(),
             }
         }
 
-        pub fn stage_slot(&self, slot_idx: usize, pts_us: u64) -> Result<(), WindowsVideoError> {
+        pub(crate) fn stage_slot(
+            &self,
+            slot_idx: usize,
+            pts_us: u64,
+        ) -> Result<(), WindowsVideoError> {
             match self {
                 Self::Nvenc(_) => Err(WindowsVideoError::InvalidConfiguration),
                 Self::MediaFoundation(mf) => mf.stage_slot(slot_idx, pts_us),
             }
         }
 
-        pub fn clear_staged(&self) -> bool {
+        pub(crate) fn clear_staged(&self) -> bool {
             match self {
                 Self::Nvenc(_) => false,
                 Self::MediaFoundation(mf) => mf.clear_staged(),
             }
         }
 
-        pub fn flush_staged(&self, force_keyframe: bool) -> Result<Option<u64>, WindowsVideoError> {
+        pub(crate) fn flush_staged(
+            &self,
+            force_keyframe: bool,
+        ) -> Result<Option<u64>, WindowsVideoError> {
             match self {
                 Self::Nvenc(_) => Ok(None),
                 Self::MediaFoundation(mf) => mf.flush_staged(force_keyframe),
             }
         }
 
-        pub fn poll(&self) -> Result<(), WindowsVideoError> {
+        pub(crate) fn poll(&self) -> Result<(), WindowsVideoError> {
             match self {
                 Self::Nvenc(nvenc) => nvenc.poll(),
                 Self::MediaFoundation(mf) => mf.poll(),
@@ -487,7 +494,7 @@ mod imp {
             clippy::too_many_arguments,
             reason = "zero-copy capture frame conversion directly into a pre-allocated encoder NV12 ring slot"
         )]
-        pub fn convert_into_free_slot(
+        pub(crate) fn convert_into_free_slot(
             &self,
             gpu: &Gpu,
             converter: &mut Converter,
@@ -511,7 +518,7 @@ mod imp {
             }
         }
 
-        pub fn convert_sdr_into_free_slot(
+        pub(crate) fn convert_sdr_into_free_slot(
             &self,
             gpu: &Gpu,
             converter: &Converter,
@@ -528,7 +535,7 @@ mod imp {
             }
         }
 
-        pub fn submit_slot(
+        pub(crate) fn submit_slot(
             &self,
             slot_idx: usize,
             timestamp_us: u64,
@@ -540,7 +547,7 @@ mod imp {
             }
         }
 
-        pub fn encode_retained_keyframe(
+        pub(crate) fn encode_retained_keyframe(
             &self,
             timestamp_us: u64,
         ) -> Result<bool, WindowsVideoError> {
@@ -550,42 +557,42 @@ mod imp {
             }
         }
 
-        pub fn clear_retained(&self) {
+        pub(crate) fn clear_retained(&self) {
             match self {
                 Self::Nvenc(nvenc) => nvenc.clear_retained(),
                 Self::MediaFoundation(mf) => mf.clear_retained(),
             }
         }
 
-        pub fn has_retained(&self) -> bool {
+        pub(crate) fn has_retained(&self) -> bool {
             match self {
                 Self::Nvenc(nvenc) => nvenc.has_retained(),
                 Self::MediaFoundation(mf) => mf.has_retained(),
             }
         }
 
-        pub fn has_pending(&self) -> bool {
+        pub(crate) fn has_pending(&self) -> bool {
             match self {
                 Self::Nvenc(nvenc) => nvenc.has_pending(),
                 Self::MediaFoundation(mf) => mf.has_pending(),
             }
         }
 
-        pub fn wakeup_event(&self) -> Option<HANDLE> {
+        pub(crate) fn wakeup_event(&self) -> Option<HANDLE> {
             match self {
                 Self::Nvenc(nvenc) => nvenc.oldest_async_event(),
                 Self::MediaFoundation(mf) => mf.wakeup_event(),
             }
         }
 
-        pub fn is_async_event_driven(&self) -> bool {
+        pub(crate) fn is_async_event_driven(&self) -> bool {
             match self {
                 Self::Nvenc(nvenc) => nvenc.is_async_enabled(),
                 Self::MediaFoundation(mf) => mf.is_async_event_driven(),
             }
         }
 
-        pub fn mark_poisoned(&self) {
+        pub(crate) fn mark_poisoned(&self) {
             if let Self::Nvenc(nvenc) = self {
                 nvenc.mark_poisoned();
             }
@@ -831,7 +838,7 @@ mod imp {
     }
 
     impl MfEncoder {
-        pub fn new(
+        pub(crate) fn new(
             gpu: &Gpu,
             config: EncoderConfig,
             output: Arc<EncoderOutput<WindowsVideoError>>,
@@ -1104,7 +1111,7 @@ mod imp {
             Ok(())
         }
 
-        pub fn can_admit(&self) -> bool {
+        pub(crate) fn can_admit(&self) -> bool {
             let state = self.state.borrow();
             state.input_credits > 0
                 && self.inputs.load(Ordering::Acquire) < MAX_PENDING_ENCODER_FRAMES as u64
@@ -1466,7 +1473,7 @@ mod imp {
             self.submit_slot_locked(&mut state, target_slot, timestamp_us, true)
         }
 
-        pub fn poll(&self) -> Result<(), WindowsVideoError> {
+        pub(crate) fn poll(&self) -> Result<(), WindowsVideoError> {
             {
                 let state = self.state.borrow();
                 if state

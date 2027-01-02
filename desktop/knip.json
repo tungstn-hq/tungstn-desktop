@@ -1,0 +1,39 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "electron/main.ts",
+    "electron/preload.ts",
+    "electron/screen-share-picker-preload.ts",
+    "electron/avatar-image-worker.ts",
+    "electron/remote-image-worker.ts",
+    "i18next.config.ts",
+    "scripts/**/*.{js,mjs,cjs,ts,tsx,jsx}"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx,css}",
+    "electron/**/*.ts",
+    "shared/**/*.{js,cjs,mjs,ts,cts,mts}",
+    "scripts/**/*.{js,mjs,cjs,ts,tsx,jsx}"
+  ],
+  "ignore": [
+    "src/generated/**",
+    "shared/desktop-release.d.cts"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    "node-addon-api",
+    "original-fs"
+  ],
+  "ignoreBinaries": [
+    "kbuildsycoca6",
+    "otool",
+    "pactl",
+    "vips",
+    "xdg-mime"
+  ],
+  "exclude": [
+    "exports",
+    "types",
+    "enumMembers"
+  ]
+}

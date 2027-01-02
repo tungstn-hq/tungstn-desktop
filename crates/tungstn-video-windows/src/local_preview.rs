@@ -757,10 +757,6 @@ mod imp {
             self.tier0.in_flight.is_some() || self.tier1.has_in_flight_work()
         }
 
-        #[allow(
-            dead_code,
-            reason = "exposed for event-driven capture wait loop integration"
-        )]
         pub(crate) fn control_wait_handle(&self) -> Option<windows::Win32::Foundation::HANDLE> {
             self.channel
                 .as_ref()

@@ -39,9 +39,10 @@ const MAX_CACHED_RETIREMENT_QUERIES: usize = 8;
 
 #[cfg_attr(
     not(target_os = "windows"),
-    allow(
+    expect(
         dead_code,
-        reason = "public Windows snapshot fields are compiled under non-Windows cfg(test) for ColorModeTransition verification"
+        unreachable_pub,
+        reason = "WindowsCaptureSnapshot is publicly re-exported on Windows and compiled under non-Windows cfg(test) for ColorModeTransition verification"
     )
 )]
 #[derive(Clone, Default, Debug)]

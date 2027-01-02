@@ -15,7 +15,7 @@ pub(in crate::auth) struct TlsServer {
 }
 
 impl TlsServer {
-    pub async fn start(upstream: &str) -> anyhow::Result<Self> {
+    pub(crate) async fn start(upstream: &str) -> anyhow::Result<Self> {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
