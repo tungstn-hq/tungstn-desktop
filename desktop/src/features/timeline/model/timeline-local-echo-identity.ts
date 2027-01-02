@@ -1,18 +1,8 @@
 import type { TimelineEventData, TimelineItemData } from "@/core/types";
 import { timelineEventLookupIds } from "./timeline-event-ids";
 
-type JsonObject = Record<string, unknown>;
-
-function asJsonObject(value: unknown): JsonObject | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as JsonObject
-    : null;
-}
-
 export function remoteEchoTransactionId(event: TimelineEventData): string | null {
-  const raw = asJsonObject(event.raw_json);
-  const unsigned = asJsonObject(raw?.unsigned);
-  const transactionId = unsigned?.transaction_id;
+  const transactionId = event.remote_transaction_id;
   return typeof transactionId === "string" && transactionId.length > 0
     ? transactionId
     : null;

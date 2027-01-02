@@ -158,3 +158,106 @@ async fn out_of_range_set_and_remove_are_no_ops() {
     mirror.apply_batch(vec![VectorDiff::Remove { index: usize::MAX }]);
     assert_item_order(&mirror, &[&a, &b]);
 }
+
+#[tokio::test]
+async fn search_events_builds_original_and_edit_versions_without_wire_raw_json() {
+    use matrix_sdk::ruma::{event_id, events::room::message::RoomMessageEventContent, user_id};
+    use matrix_sdk_test::event_factory::EventFactory;
+
+    use crate::search::{SearchIndexService, SearchScope};
+
+    let fixture = SdkTimelineFixture::new().await;
+    let sender = user_id!("@alice:example.org");
+    let original_id = event_id!("$mirror-original:example.org");
+    let edit_id = event_id!("$mirror-edit:example.org");
+
+    let _ = fixture
+        .sync_event(
+            EventFactory::new()
+                .text_msg("original search body")
+                .sender(sender)
+                .event_id(original_id)
+                .server_ts(1_720_000_000_000),
+            original_id,
+        )
+        .await;
+    let edited_item = fixture
+        .sync_event(
+            EventFactory::new()
+                .text_msg("* edited search body")
+                .edit(
+                    original_id,
+                    RoomMessageEventContent::text_plain("edited search body").into(),
+                )
+                .sender(sender)
+                .event_id(edit_id)
+                .server_ts(1_720_000_005_000),
+            original_id,
+        )
+        .await;
+
+    let converted = fixture.convert_event(&edited_item);
+    assert!(converted.data.is_edited);
+    let wire = serde_json::to_value(&converted.data).expect("wire JSON serializes");
+    assert!(wire.get("raw_json").is_none());
+
+    let mirror = SdkTimelineMirror::new(vector(&[&edited_item]));
+    let search_rows = mirror.search_events(vec![converted.data]);
+    assert_eq!(search_rows.len(), 1);
+    let raw = search_rows[0]
+        .raw_json
+        .as_ref()
+        .expect("mirror search row synthesizes raw_json from SDK item");
+    assert_eq!(raw["content"]["body"], "original search body");
+    assert_eq!(
+        raw["unsigned"]["m.relations"]["m.replace"]["event_id"],
+        edit_id.as_str()
+    );
+
+    let db_path = std::env::temp_dir().join(format!(
+        "tungstn-mirror-search-versions-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let search = SearchIndexService::open(db_path).expect("search index opens");
+    search
+        .apply_search_rows("client", "!room:example.org", &search_rows)
+        .await
+        .expect("apply search rows");
+
+    let edited_hits = search
+        .search(
+            "client".to_owned(),
+            "search body".to_owned(),
+            SearchScope::Room {
+                room_id: "!room:example.org".to_owned(),
+            },
+            10,
+        )
+        .await
+        .expect("search edited body");
+    assert_eq!(edited_hits.results.len(), 1);
+    assert_eq!(edited_hits.results[0].event_id, original_id.as_str());
+    assert_eq!(edited_hits.results[0].body_preview, "edited search body");
+
+    search
+        .redact_event("client", "!room:example.org", edit_id.as_str())
+        .await
+        .expect("redact edit restores original version");
+    let restored_hits = search
+        .search(
+            "client".to_owned(),
+            "search body".to_owned(),
+            SearchScope::Room {
+                room_id: "!room:example.org".to_owned(),
+            },
+            10,
+        )
+        .await
+        .expect("search restored original body");
+    assert_eq!(restored_hits.results.len(), 1);
+    assert_eq!(restored_hits.results[0].event_id, original_id.as_str());
+    assert_eq!(
+        restored_hits.results[0].body_preview,
+        "original search body"
+    );
+}

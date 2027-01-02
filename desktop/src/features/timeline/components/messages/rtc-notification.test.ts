@@ -42,7 +42,6 @@ function makeRtcEvent(
     is_redacted: false,
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json: null,
     ...overrides,
   };
 }
@@ -58,16 +57,16 @@ describe("rtc-notification helpers", () => {
       "m.call.notify",
     ]) {
       expect(
-        isHiddenRtcTimelineFallback(makeRtcEvent({ raw_json: { type: rawType } })),
+        isHiddenRtcTimelineFallback(makeRtcEvent({ rtc_raw_type: rawType })),
       ).toBe(true);
     }
 
     for (const rawType of ["org.matrix.msc4075.rtc.notification", "m.rtc.notification"]) {
       expect(
-        isHiddenRtcTimelineFallback(makeRtcEvent({ raw_json: { type: rawType } })),
+        isHiddenRtcTimelineFallback(makeRtcEvent({ rtc_raw_type: rawType })),
       ).toBe(false);
     }
-    expect(isHiddenRtcTimelineFallback(makeRtcEvent({ raw_json: null }))).toBe(false);
+    expect(isHiddenRtcTimelineFallback(makeRtcEvent({ rtc_raw_type: null }))).toBe(false);
   });
 
   it("resolves call intent from notification, active consensus, or video default", () => {
@@ -153,10 +152,10 @@ describe("rtc-notification helpers", () => {
     ).toBe(originTs);
     expect(
       resolveEventDisplayTimestamp(
-        makeRtcEvent({
-          timestamp: originTs,
-          raw_json: { content: { sender_ts: originTs - 1_500 } },
-        }),
+        makeRtcEvent(
+          { timestamp: originTs },
+          { sender_ts: originTs - 1_500 },
+        ),
       ),
     ).toBe(originTs - 1_500);
     expect(
@@ -164,7 +163,6 @@ describe("rtc-notification helpers", () => {
         makeRtcEvent({
           timestamp: originTs,
           content: { type: "Text", body: "hi", formatted_body: null, format: null },
-          raw_json: { content: { sender_ts: originTs - 500 } },
         }),
       ),
     ).toBe(originTs);

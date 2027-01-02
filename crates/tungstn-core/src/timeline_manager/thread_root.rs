@@ -120,7 +120,6 @@ async fn fetch_detached_event(
     let Some(mut row) = convert_timeline_event(&original) else {
         return Ok(None);
     };
-    row.raw_json = None;
     let deleted = known_redactions(room, client_id, search).await?;
     if deleted.contains(id.as_str()) {
         super::sdk_adapter::redact_thread_row(&mut row);

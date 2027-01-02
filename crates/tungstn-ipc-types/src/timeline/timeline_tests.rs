@@ -18,11 +18,53 @@ fn legacy_timeline_events_default_missing_reply_details_to_none() {
         "content": { "type": "Text", "body": "hello", "formatted_body": null, "format": null },
         "status": "Synced", "is_edited": false, "reactions": [],
         "reply_to_event_id": null, "is_redacted": false,
-        "mentioned_user_ids": [], "room_mention": false, "raw_json": null
+        "mentioned_user_ids": [], "room_mention": false
     }))
     .expect("legacy timeline event deserializes");
 
     assert_eq!(event.reply_details, None);
+    assert_eq!(event.remote_transaction_id, None);
+    assert!(!event.is_replacement);
+    assert_eq!(event.rtc_raw_type, None);
+
+    let serialized = serde_json::to_value(&event).expect("timeline event serializes");
+    let object = serialized.as_object().expect("timeline event object");
+    assert!(!object.contains_key("raw_json"));
+    assert!(!object.contains_key("remote_transaction_id"));
+    assert!(!object.contains_key("is_replacement"));
+    assert!(!object.contains_key("rtc_raw_type"));
+}
+
+#[test]
+fn timeline_event_serializes_projected_wire_fields_only_when_populated() {
+    let mut event: TimelineEventData = serde_json::from_value(json!({
+        "timeline_item_id": "item", "event_or_transaction_id": "$event:example.org",
+        "remote_event_id": "$event:example.org", "transaction_id": null,
+        "is_remote": true, "local_send_state": null,
+        "sender_id": "@alice:example.org", "sender_name": "Alice",
+        "sender_avatar_url": null, "timestamp": 1,
+        "content": { "type": "Text", "body": "hello", "formatted_body": null, "format": null },
+        "status": "Synced", "is_edited": false, "reactions": [],
+        "reply_to_event_id": null, "is_redacted": false,
+        "mentioned_user_ids": [], "room_mention": false
+    }))
+    .expect("timeline event deserializes");
+    event.remote_transaction_id = Some("txn-remote-1".to_owned());
+    event.is_replacement = true;
+    event.rtc_raw_type = Some("org.matrix.msc4075.rtc.notification".to_owned());
+
+    let serialized = serde_json::to_value(&event).expect("timeline event serializes");
+    let object = serialized.as_object().expect("timeline event object");
+    assert!(!object.contains_key("raw_json"));
+    assert_eq!(
+        object.get("remote_transaction_id"),
+        Some(&json!("txn-remote-1"))
+    );
+    assert_eq!(object.get("is_replacement"), Some(&json!(true)));
+    assert_eq!(
+        object.get("rtc_raw_type"),
+        Some(&json!("org.matrix.msc4075.rtc.notification"))
+    );
 }
 
 #[test]

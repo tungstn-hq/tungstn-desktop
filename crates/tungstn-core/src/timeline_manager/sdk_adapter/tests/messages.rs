@@ -17,7 +17,7 @@ use matrix_sdk::ruma::{
     uint, user_id,
 };
 use matrix_sdk_test::event_factory::EventFactory;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::timeline::{
     EventContent, EventStatus, TimelineEventData, TimelineReplyDetails, TimelineReplyEventData,
@@ -40,11 +40,6 @@ struct ExpectedRemoteEvent {
     is_redacted: bool,
     mentioned_user_ids: Vec<String>,
     room_mention: bool,
-    raw_json: Value,
-}
-
-fn raw_json(event: &Raw<AnySyncTimelineEvent>) -> Value {
-    serde_json::from_str(event.json().get()).expect("raw event contains JSON")
 }
 
 fn assert_remote_event(
@@ -85,7 +80,9 @@ fn assert_remote_event(
             is_redacted: expected.is_redacted,
             mentioned_user_ids: expected.mentioned_user_ids,
             room_mention: expected.room_mention,
-            raw_json: Some(expected.raw_json),
+            remote_transaction_id: None,
+            is_replacement: false,
+            rtc_raw_type: None,
         }
     );
 }
@@ -133,7 +130,6 @@ async fn reply_and_mentions_preserve_positive_bridge_metadata() {
         .event_id(event_id)
         .server_ts(BASE_TIMESTAMP)
         .into_raw_sync();
-    let expected_raw_json = raw_json(&event);
     let item = fixture.sync_event(event, event_id).await;
 
     assert_remote_event(
@@ -152,7 +148,6 @@ async fn reply_and_mentions_preserve_positive_bridge_metadata() {
             is_redacted: false,
             mentioned_user_ids: vec!["@bob:example.org".to_owned(), "@zoe:example.org".to_owned()],
             room_mention: true,
-            raw_json: expected_raw_json,
         },
     );
 }
@@ -177,7 +172,6 @@ async fn bundled_edit_sets_the_bridge_edit_flag_and_replacement_content() {
         .event_id(event_id)
         .server_ts(BASE_TIMESTAMP)
         .into_raw_sync();
-    let expected_raw_json = raw_json(&event);
     let item = fixture.sync_event(event, event_id).await;
 
     assert_remote_event(
@@ -196,7 +190,6 @@ async fn bundled_edit_sets_the_bridge_edit_flag_and_replacement_content() {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: expected_raw_json,
         },
     );
 }
@@ -228,7 +221,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
         .event_id(plain_event_id)
         .server_ts(BASE_TIMESTAMP)
         .into_raw_sync();
-    let plain_raw_json = raw_json(&plain_event);
     let plain_item = fixture.sync_event(plain_event, plain_event_id).await;
 
     assert_remote_event(
@@ -255,7 +247,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: plain_raw_json,
         },
     );
 
@@ -325,7 +316,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
         .event_id(encrypted_event_id)
         .server_ts(BASE_TIMESTAMP + 1)
         .into_raw_sync();
-    let encrypted_raw_json = raw_json(&encrypted_event);
     let encrypted_item = fixture
         .sync_event(encrypted_event, encrypted_event_id)
         .await;
@@ -384,7 +374,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: encrypted_raw_json,
         },
     );
 
@@ -404,7 +393,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
         .event_id(invalid_plain_event_id)
         .server_ts(BASE_TIMESTAMP + 2)
         .into_raw_sync();
-    let invalid_plain_raw_json = raw_json(&invalid_plain_event);
     let invalid_plain_item = fixture
         .sync_event(invalid_plain_event, invalid_plain_event_id)
         .await;
@@ -433,7 +421,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: invalid_plain_raw_json,
         },
     );
 
@@ -480,7 +467,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
         .event_id(invalid_encrypted_event_id)
         .server_ts(BASE_TIMESTAMP + 3)
         .into_raw_sync();
-    let invalid_encrypted_raw_json = raw_json(&invalid_encrypted_event);
     let invalid_encrypted_item = fixture
         .sync_event(invalid_encrypted_event, invalid_encrypted_event_id)
         .await;
@@ -509,7 +495,6 @@ async fn plain_and_encrypted_stickers_preserve_the_intentional_url_contract() {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: invalid_encrypted_raw_json,
         },
     );
 
@@ -580,7 +565,6 @@ async fn redacted_message_maps_to_redacted_content_and_flag() {
         .event_id(event_id)
         .server_ts(BASE_TIMESTAMP)
         .into_raw_sync();
-    let expected_raw_json = raw_json(&event);
     let item = fixture.sync_event(event, event_id).await;
 
     assert_remote_event(
@@ -595,7 +579,6 @@ async fn redacted_message_maps_to_redacted_content_and_flag() {
             is_redacted: true,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: expected_raw_json,
         },
     );
 }

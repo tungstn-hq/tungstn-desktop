@@ -69,24 +69,10 @@ fn is_room_message_content(content: &EventContent) -> bool {
     )
 }
 
-fn raw_json_event_type(event: &TimelineEventData) -> Option<&str> {
-    event.raw_json.as_ref()?.get("type")?.as_str()
-}
-
-fn timeline_event_is_replacement(event: &TimelineEventData) -> bool {
-    event
-        .raw_json
-        .as_ref()
-        .and_then(|raw| raw.get("content"))
-        .and_then(|content| content.get("m.relates_to"))
-        .and_then(|relates_to| relates_to.get("rel_type"))
-        .and_then(|rel_type| rel_type.as_str())
-        .is_some_and(|rel_type| rel_type == "m.replace")
-}
-
 fn replacement_applies_to_event(
     event: &TimelineEventData,
     replacement: &ReplacementCandidate,
+    event_types: &HashMap<String, String>,
 ) -> bool {
     let Some(remote_event_id) = event.remote_event_id.as_ref() else {
         return false;
@@ -100,10 +86,10 @@ fn replacement_applies_to_event(
     if event.is_redacted || matches!(event.content, EventContent::Redacted) {
         return false;
     }
-    if timeline_event_is_replacement(event) {
+    if event.is_replacement {
         return false;
     }
-    if let Some(event_type) = raw_json_event_type(event) {
+    if let Some(event_type) = event_types.get(remote_event_id) {
         return event_type == "m.room.message";
     }
 
@@ -150,15 +136,30 @@ fn apply_message_edits_from_timeline_chunk(
     chunk: &[TimelineEvent],
 ) {
     let mut edits_map: HashMap<String, Vec<ReplacementCandidate>> = HashMap::new();
+    let mut event_types: HashMap<String, String> = HashMap::new();
     for event in chunk {
         collect_edit_candidates_from_timeline_event(event, &mut edits_map);
+        if let Some(event_id) = event.event_id()
+            && let Ok(Some(event_type)) = event.raw().get_field::<String>("type")
+        {
+            event_types.insert(event_id.to_string(), event_type);
+        }
     }
-    apply_edits(events, &mut edits_map);
+    apply_edits_with_event_types(events, &mut edits_map, &event_types);
 }
 
+#[cfg(test)]
 fn apply_edits(
     events: &mut [TimelineEventData],
     edits_map: &mut HashMap<String, Vec<ReplacementCandidate>>,
+) {
+    apply_edits_with_event_types(events, edits_map, &HashMap::new());
+}
+
+fn apply_edits_with_event_types(
+    events: &mut [TimelineEventData],
+    edits_map: &mut HashMap<String, Vec<ReplacementCandidate>>,
+    event_types: &HashMap<String, String>,
 ) {
     for event in events {
         let Some(remote_event_id) = event.remote_event_id.as_ref() else {
@@ -167,7 +168,9 @@ fn apply_edits(
         if let Some(replacements) = edits_map.remove(remote_event_id)
             && let Some(newest) = replacements
                 .iter()
-                .filter(|replacement| replacement_applies_to_event(event, replacement))
+                .filter(|replacement| {
+                    replacement_applies_to_event(event, replacement, event_types)
+                })
                 .max_by_key(|replacement| replacement_order_key(replacement))
         {
             event.content = newest.content.clone();

@@ -298,5 +298,21 @@ async fn pin_preview_resolves_detached_events_without_opening_a_timeline() {
                 .is_err()
         );
     }
+
+    let raw_json = dispatch(&fixture.state, "get_timeline_event_raw_json", args.clone())
+        .await
+        .expect("fetch raw JSON for joined room event");
+    assert_eq!(raw_json["event_id"], json!(id));
+    assert_eq!(raw_json["type"], json!("m.room.message"));
+    assert_eq!(raw_json["content"]["body"], json!("old pinned message"));
+    for absent in [LEFT_ROOM_ID, INVITED_ROOM_ID, JOINED_SPACE_ID] {
+        let mut args = args.clone();
+        args["roomId"] = json!(absent);
+        assert!(
+            dispatch(&fixture.state, "get_timeline_event_raw_json", args)
+                .await
+                .is_err()
+        );
+    }
     fixture.cleanup();
 }

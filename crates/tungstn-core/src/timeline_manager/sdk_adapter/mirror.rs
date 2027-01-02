@@ -50,51 +50,32 @@ impl SdkTimelineMirror {
         self.items.iter().filter_map(|item| item.as_event())
     }
 
-    /// Enrich only the private index copy with the SDK's selected edit. Focused
-    /// /context events and their edits need not exist in the persistent room cache.
+    /// Build private search-index rows directly from SDK items (`original_json`
+    /// plus `latest_edit_json`) so wire `TimelineEventData` never carries
+    /// `raw_json` while focused `/context` events and their edits still index
+    /// both original and replacement message versions.
     pub(in crate::timeline_manager) fn search_events(
         &self,
-        mut events: Vec<crate::timeline::TimelineEventData>,
-    ) -> Vec<crate::timeline::TimelineEventData> {
-        let positions: HashMap<_, _> = events
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| row.remote_event_id.clone().map(|id| (id, index)))
+        events: Vec<crate::timeline::TimelineEventData>,
+    ) -> Vec<crate::search::SearchTimelineRow> {
+        let sdk_events: HashMap<&str, &matrix_sdk_ui::timeline::EventTimelineItem> = self
+            .events()
+            .filter_map(|event| event.event_id().map(|id| (id.as_str(), event)))
             .collect();
-        for event in self.events() {
-            let Some(index) = event.event_id().and_then(|id| positions.get(id.as_str())) else {
-                continue;
-            };
-            let Some(edit) = event
-                .latest_edit_json()
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.json().get()).ok())
-            else {
-                continue;
-            };
-            let Some(raw) = events[*index]
-                .raw_json
-                .as_mut()
-                .and_then(serde_json::Value::as_object_mut)
-            else {
-                continue;
-            };
-            let unsigned = raw
-                .entry("unsigned")
-                .or_insert_with(|| serde_json::json!({}));
-            if !unsigned.is_object() {
-                *unsigned = serde_json::json!({});
-            }
-            let relations = unsigned
-                .as_object_mut()
-                .expect("unsigned object")
-                .entry("m.relations")
-                .or_insert_with(|| serde_json::json!({}));
-            if !relations.is_object() {
-                *relations = serde_json::json!({});
-            }
-            relations["m.replace"] = edit;
-        }
         events
+            .into_iter()
+            .map(|row| {
+                let raw_json = if row.is_redacted {
+                    None
+                } else {
+                    row.remote_event_id
+                        .as_deref()
+                        .and_then(|id| sdk_events.get(id).copied())
+                        .and_then(build_search_raw_json)
+                };
+                crate::search::SearchTimelineRow::with_raw_json(row, raw_json)
+            })
+            .collect()
     }
 
     fn apply(&mut self, diff: VectorDiff<Arc<TimelineItem>>) {
@@ -113,4 +94,37 @@ impl SdkTimelineMirror {
     pub(super) fn observed_items(&self) -> &Vector<Arc<TimelineItem>> {
         &self.items
     }
+}
+
+fn build_search_raw_json(
+    event: &matrix_sdk_ui::timeline::EventTimelineItem,
+) -> Option<serde_json::Value> {
+    let mut raw: serde_json::Value = event
+        .original_json()
+        .and_then(|json| serde_json::from_str(json.json().get()).ok())?;
+    let Some(edit) = event
+        .latest_edit_json()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json.json().get()).ok())
+    else {
+        return Some(raw);
+    };
+    let Some(object) = raw.as_object_mut() else {
+        return Some(raw);
+    };
+    let unsigned = object
+        .entry("unsigned")
+        .or_insert_with(|| serde_json::json!({}));
+    if !unsigned.is_object() {
+        *unsigned = serde_json::json!({});
+    }
+    let relations = unsigned
+        .as_object_mut()
+        .expect("unsigned object")
+        .entry("m.relations")
+        .or_insert_with(|| serde_json::json!({}));
+    if !relations.is_object() {
+        *relations = serde_json::json!({});
+    }
+    relations["m.replace"] = edit;
+    Some(raw)
 }

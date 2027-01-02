@@ -9,8 +9,8 @@ use tokio::{
 use crate::{
     error::{CoreError, Result},
     event_bus::{AppEvent, EventBus},
-    search::SearchIndexService,
-    timeline::{TimelineDiff, TimelineEventData},
+    search::{SearchIndexService, SearchTimelineRow},
+    timeline::TimelineDiff,
 };
 
 use super::{
@@ -28,7 +28,7 @@ struct TimelineSinkContext {
 
 struct TimelineIndexBatch {
     context: Arc<TimelineSinkContext>,
-    events: Vec<TimelineEventData>,
+    events: Vec<SearchTimelineRow>,
 }
 
 enum IndexCommand {
@@ -229,7 +229,7 @@ struct TimelineIndexTarget {
 }
 
 impl TimelineIndexTarget {
-    fn enqueue(&self, events: Vec<TimelineEventData>) {
+    fn enqueue(&self, events: Vec<SearchTimelineRow>) {
         if events.is_empty() {
             return;
         }
@@ -285,7 +285,7 @@ impl TimelineUpdateSink {
         });
     }
 
-    pub(super) fn index_initial(&self, events: Vec<TimelineEventData>) {
+    pub(super) fn index_initial(&self, events: Vec<SearchTimelineRow>) {
         self.activity.run_if_active(|| {
             if let Some(index) = &self.index {
                 index.enqueue(events);
@@ -340,7 +340,7 @@ impl TimelineUpdateSink {
                 let events = events_from_item_diffs(&diffs);
                 index.enqueue(match mirror {
                     Some(mirror) => mirror.search_events(events),
-                    None => events,
+                    None => events.into_iter().map(SearchTimelineRow::from).collect(),
                 });
             }
             self.events.emit(AppEvent::TimelineUpdate {
@@ -363,7 +363,7 @@ async fn run_index_worker(
             IndexCommand::Apply(batch) => {
                 let result = if let Some(room) = &batch.context.room {
                     search
-                        .apply_timeline_events_for_room(
+                        .apply_search_rows_for_room(
                             batch.context.key.client_id(),
                             room,
                             &batch.events,
@@ -371,7 +371,7 @@ async fn run_index_worker(
                         .await
                 } else {
                     search
-                        .apply_timeline_events(
+                        .apply_search_rows(
                             batch.context.key.client_id(),
                             batch.context.key.room_id(),
                             &batch.events,

@@ -265,9 +265,20 @@ pub struct TimelineEventData {
     pub mentioned_user_ids: Vec<String>,
     /// True when the whole room is mentioned (`m.mentions.room`).
     pub room_mention: bool,
-    /// Raw Matrix event JSON for developer inspection.  `None` for local
-    /// echoes and synthetic events that have no server-assigned event object.
-    pub raw_json: Option<serde_json::Value>,
+    /// Server-echoed `unsigned.transaction_id` on a remote event, used to
+    /// match and discard its corresponding local echo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub remote_transaction_id: Option<String>,
+    /// True when the raw event content carries `m.relates_to.rel_type == "m.replace"`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub is_replacement: bool,
+    /// Original Matrix event `type` for `EventContent::RtcNotification` items,
+    /// used to hide legacy/stale MatrixRTC fallback event types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = null))]
+    pub rtc_raw_type: Option<String>,
     /// Confirmed SDK thread relation, independent of the fallback reply target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = null))]

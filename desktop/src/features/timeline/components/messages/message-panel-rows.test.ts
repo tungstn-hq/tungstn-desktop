@@ -26,7 +26,7 @@ function rtcNotificationEvent(params: {
             call_intent: "video",
             declined_by_user_ids: [],
         },
-        raw_json: { type: params.rawType },
+        rtc_raw_type: params.rawType,
     };
 }
 

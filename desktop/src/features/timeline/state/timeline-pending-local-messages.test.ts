@@ -9,7 +9,7 @@ import { textEvent } from "./timeline-store-test-harness";
 
 function remoteEcho(transactionId: string): TimelineItemData {
   const event = textEvent("$remote", "Synced", "delivered");
-  event.raw_json = { unsigned: { transaction_id: transactionId } };
+  event.remote_transaction_id = transactionId;
   return { type: "Event", event };
 }
 

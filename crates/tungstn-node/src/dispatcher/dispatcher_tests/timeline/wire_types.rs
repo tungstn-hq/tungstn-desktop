@@ -425,8 +425,7 @@ fn timeline_event_and_every_item_variant_preserve_deserialization_contracts() {
         "reply_details": null,
         "is_redacted": true,
         "mentioned_user_ids": [],
-        "room_mention": false,
-        "raw_json": null
+        "room_mention": false
     });
     let event_data: TimelineEventData =
         serde_json::from_value(event.clone()).expect("timeline event should deserialize");

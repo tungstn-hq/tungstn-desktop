@@ -26,7 +26,6 @@ function item(id: string): TimelineItemData {
     is_redacted: false,
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json: null,
   };
   return { type: "Event", event };
 }

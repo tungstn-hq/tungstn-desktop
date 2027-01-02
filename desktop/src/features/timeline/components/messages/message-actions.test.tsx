@@ -17,9 +17,14 @@ function quickReaction(key: string): QuickReactionItem {
 const clipboardMocks = vi.hoisted(() => ({
   writeClipboardText: vi.fn(),
   error: vi.fn(),
+  getTimelineEventRawJson: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { error: clipboardMocks.error } }));
+
+vi.mock("@/core/bridge/rooms", () => ({
+  getTimelineEventRawJson: clipboardMocks.getTimelineEventRawJson,
+}));
 
 vi.mock("@/lib/clipboard", () => ({
   writeClipboardText: clipboardMocks.writeClipboardText,
@@ -363,17 +368,17 @@ describe("MessageInlineActions", () => {
     }
   });
 
-  it("briefly switches the JSON copy action to a copied checkmark", async () => {
+  it("fetches raw JSON on demand for remote events and briefly switches to a copied checkmark", async () => {
     vi.useFakeTimers();
     clipboardMocks.writeClipboardText.mockResolvedValue(undefined);
     const rawJson = { type: "m.room.message", content: { body: "Hello" } };
+    clipboardMocks.getTimelineEventRawJson.mockResolvedValueOnce(rawJson);
 
     await act(async () => {
       root.render(createElement(TimelineEventCopyJsonButton, {
-        event: {
-          ...makeEvent("$copy"),
-          raw_json: rawJson,
-        } as TimelineEventData,
+        clientId: "client-1",
+        roomId: "!room:example.com",
+        event: makeEvent("$copy"),
       }));
     });
 
@@ -383,8 +388,14 @@ describe("MessageInlineActions", () => {
     await act(async () => {
       copyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
+      await Promise.resolve();
     });
 
+    expect(clipboardMocks.getTimelineEventRawJson).toHaveBeenCalledWith(
+      "client-1",
+      "!room:example.com",
+      "$copy",
+    );
     expect(clipboardMocks.writeClipboardText).toHaveBeenCalledWith(JSON.stringify(rawJson, null, 2));
     expect(container.querySelector('button[aria-label="Copied to clipboard"]')).not.toBeNull();
     expect(container.querySelector("svg.lucide-check")).not.toBeNull();
@@ -395,6 +406,59 @@ describe("MessageInlineActions", () => {
 
     expect(container.querySelector('button[aria-label="Copy event JSON"]')).not.toBeNull();
     expect(container.querySelector("svg.lucide-check")).toBeNull();
+  });
+
+  it("falls back to projected event JSON for local echoes and on-demand fetch misses", async () => {
+    clipboardMocks.writeClipboardText.mockResolvedValue(undefined);
+    clipboardMocks.getTimelineEventRawJson.mockClear();
+
+    const localEcho: TimelineEventData = {
+      ...makeEvent("$local:txn-1"),
+      remote_event_id: null,
+      transaction_id: "txn-1",
+      is_remote: false,
+    };
+
+    await act(async () => {
+      root.render(createElement(TimelineEventCopyJsonButton, {
+        clientId: "client-1",
+        roomId: "!room:example.com",
+        event: localEcho,
+      }));
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Copy event JSON"]')?.click();
+      await Promise.resolve();
+    });
+
+    expect(clipboardMocks.getTimelineEventRawJson).not.toHaveBeenCalled();
+    expect(clipboardMocks.writeClipboardText).toHaveBeenCalledWith(JSON.stringify(localEcho, null, 2));
+
+    clipboardMocks.writeClipboardText.mockClear();
+    clipboardMocks.getTimelineEventRawJson.mockRejectedValueOnce(new Error("offline"));
+    const remoteEvent = makeEvent("$remote-miss");
+
+    await act(async () => {
+      root.render(createElement(TimelineEventCopyJsonButton, {
+        clientId: "client-1",
+        roomId: "!room:example.com",
+        event: remoteEvent,
+      }));
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Copy event JSON"]')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(clipboardMocks.getTimelineEventRawJson).toHaveBeenCalledWith(
+      "client-1",
+      "!room:example.com",
+      "$remote-miss",
+    );
+    expect(clipboardMocks.writeClipboardText).toHaveBeenCalledWith(JSON.stringify(remoteEvent, null, 2));
   });
 });
 

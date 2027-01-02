@@ -706,7 +706,7 @@ async fn moderator_removes_reply(
                     .iter()
                     .filter_map(TimelineItemData::as_event)
                     .filter(|row| row.remote_event_id.as_deref() == Some(target.as_str()))
-                    .all(|row| row.is_redacted && row.raw_json.is_none())
+                    .all(|row| row.is_redacted && matches!(row.content, EventContent::Redacted))
             })
             .await;
         p.expect_summary(root, 1).await;

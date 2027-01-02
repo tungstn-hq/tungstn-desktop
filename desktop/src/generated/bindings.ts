@@ -464,6 +464,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async getTimelineEventRawJson(clientId: string, roomId: string, eventId: string): Promise<Result<JsonValue, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("get_timeline_event_raw_json", { clientId, roomId, eventId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openRoomTimeline(clientId: string, roomId: string, anchorEventId: string | null = null, scope?: TimelineScope, parentGeneration?: number, itemsOnly?: boolean, forceRefresh?: boolean): Promise<Result<TimelineSubscription, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_room_timeline", { clientId, roomId, anchorEventId, scope, parentGeneration, itemsOnly, forceRefresh }) };
@@ -3717,6 +3725,10 @@ is_edited: boolean;
 is_redacted: boolean;
 is_remote: boolean;
 /**
+ * True when the raw event content carries `m.relates_to.rel_type == "m.replace"`.
+ */
+is_replacement?: boolean;
+/**
  * The SDK's latest reply, including replies outside the loaded room window.
  */
 latest_thread_reply?: TimelineReplyDetails | null;
@@ -3725,17 +3737,17 @@ local_send_state: LocalSendState | null;
  * Matrix IDs of explicitly mentioned users (`m.mentions.user_ids`).
  */
 mentioned_user_ids: string[];
-/**
- * Raw Matrix event JSON for developer inspection.  `None` for local
- * echoes and synthetic events that have no server-assigned event object.
- */
-raw_json: JsonValue;
 reactions: ReactionGroup[];
 /**
  * Matrix event ID when the SDK item has one. Local echoes can have this
  * before the remote echo has arrived, after the send request succeeds.
  */
 remote_event_id: string | null;
+/**
+ * Server-echoed `unsigned.transaction_id` on a remote event, used to
+ * match and discard its corresponding local echo.
+ */
+remote_transaction_id?: string | null;
 /**
  * Matrix SDK UI-owned loading state and projected event data for the
  * event referenced by `reply_to_event_id`.
@@ -3746,6 +3758,11 @@ reply_to_event_id: string | null;
  * True when the whole room is mentioned (`m.mentions.room`).
  */
 room_mention: boolean;
+/**
+ * Original Matrix event `type` for `EventContent::RtcNotification` items,
+ * used to hide legacy/stale MatrixRTC fallback event types.
+ */
+rtc_raw_type?: string | null;
 sender_avatar_url: string | null;
 sender_id: string;
 sender_name: string;

@@ -1,16 +1,7 @@
 import type { TimelineEventData } from "@/core/types";
 
-type JsonObject = Partial<{ [key: string]: unknown }>;
-
-function asJsonObject(value: unknown): JsonObject | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : null;
-}
-
 function eventIsReplacement(event: TimelineEventData): boolean {
-  const raw = asJsonObject(event.raw_json);
-  const content = asJsonObject(raw?.content);
-  const relatesTo = asJsonObject(content?.["m.relates_to"]);
-  return relatesTo?.rel_type === "m.replace";
+  return event.is_replacement === true;
 }
 
 export function canEditTimelineTextEvent(

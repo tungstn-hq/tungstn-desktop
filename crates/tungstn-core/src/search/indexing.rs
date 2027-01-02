@@ -20,6 +20,7 @@ mod history_page;
 mod message_versions;
 
 pub(super) use history_page::project_history_page;
+pub(crate) use message_versions::SearchTimelineRow;
 pub(super) use message_versions::{apply_for_room, apply_history};
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -59,11 +60,11 @@ pub(super) fn enrich_search_events_with_members(
     }
 }
 
-pub(super) async fn apply_timeline_events(
+pub(super) async fn apply_search_rows(
     repository: &SearchRepository,
     client_id: &str,
     room_id: &str,
-    events: &[TimelineEventData],
+    events: &[SearchTimelineRow],
 ) -> Result<usize> {
     let mutations: Vec<_> = events
         .iter()

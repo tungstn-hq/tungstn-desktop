@@ -297,15 +297,10 @@ async fn detached_context() {
         .find(|row| row.remote_event_id.as_deref() == Some(original.as_str()))
         .expect("exact event");
     assert!(row.is_edited);
-    let public_raw = row.raw_json.as_ref().expect("public raw JSON");
-    assert_eq!(public_raw["content"]["body"], json!("original needle"));
+    let wire = serde_json::to_value(row).expect("wire row serializes");
     assert!(
-        public_raw
-            .get("unsigned")
-            .and_then(|u| u.get("m.relations"))
-            .and_then(|r| r.get("m.replace"))
-            .is_none(),
-        "inspector retains original JSON without synthetic edits"
+        wire.get("raw_json").is_none(),
+        "wire timeline event omits raw_json while search indexing still captures detached edits"
     );
     let (cache, _guard) = room
         .client()

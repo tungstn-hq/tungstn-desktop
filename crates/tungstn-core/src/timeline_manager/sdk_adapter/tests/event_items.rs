@@ -33,7 +33,6 @@ struct ExpectedTextData {
     timestamp: u64,
     body: &'static str,
     status: EventStatus,
-    raw_json: Option<serde_json::Value>,
 }
 
 fn expected_text_data(
@@ -67,7 +66,9 @@ fn expected_text_data(
         is_redacted: false,
         mentioned_user_ids: Vec::new(),
         room_mention: false,
-        raw_json: expected.raw_json,
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 
@@ -79,7 +80,7 @@ fn raw_timeline_event(value: &serde_json::Value) -> Raw<AnySyncTimelineEvent> {
 fn expected_rtc_notification_data(
     item: &matrix_sdk_ui::timeline::TimelineItem,
     event_id: &matrix_sdk::ruma::EventId,
-    raw_json: serde_json::Value,
+    rtc_raw_type: &str,
     call_intent: Option<&str>,
     sender_ts: Option<u64>,
 ) -> TimelineEventData {
@@ -111,7 +112,9 @@ fn expected_rtc_notification_data(
         is_redacted: false,
         mentioned_user_ids: Vec::new(),
         room_mention: false,
-        raw_json: Some(raw_json),
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: Some(rtc_raw_type.to_owned()),
     }
 }
 
@@ -149,19 +152,11 @@ async fn remote_event_conversion_preserves_the_exact_frontend_envelope() {
                 timestamp: REMOTE_TIMESTAMP,
                 body: REMOTE_BODY,
                 status: EventStatus::Synced,
-                raw_json: Some(json!({
-                    "content": {
-                        "body": REMOTE_BODY,
-                        "msgtype": "m.text",
-                    },
-                    "event_id": event_id,
-                    "origin_server_ts": REMOTE_TIMESTAMP,
-                    "sender": sender,
-                    "type": "m.room.message",
-                })),
             },
         )
     );
+    let wire = serde_json::to_value(&converted.data).expect("wire JSON serializes");
+    assert!(wire.get("raw_json").is_none());
 }
 
 #[tokio::test]
@@ -200,7 +195,6 @@ async fn pending_local_echo_uses_transaction_identity_and_sending_state() {
                 timestamp: created_at,
                 body: "pending envelope",
                 status: EventStatus::Sending,
-                raw_json: None,
             },
         )
     );
@@ -248,7 +242,6 @@ async fn sent_local_echo_switches_to_event_identity_but_retains_transaction_iden
                 timestamp: created_at,
                 body: "sent envelope",
                 status: EventStatus::Sent,
-                raw_json: None,
             },
         )
     );
@@ -296,7 +289,6 @@ async fn failed_local_echo_copies_the_sdk_error_into_both_error_surfaces() {
                 timestamp: created_at,
                 body: "failed envelope",
                 status: EventStatus::Error { message: error },
-                raw_json: None,
             },
         )
     );
@@ -339,7 +331,6 @@ async fn restored_stale_local_echo_maps_to_the_fixed_timeout_error() {
                 status: EventStatus::Error {
                     message: LOCAL_ECHO_STALE_ERROR_MESSAGE.to_owned(),
                 },
-                raw_json: None,
             },
         )
     );
@@ -406,7 +397,13 @@ async fn rtc_notification_extracts_sender_ts_from_raw_json() {
     let converted = fixture.convert_event(&item);
     assert_eq!(
         converted.data,
-        expected_rtc_notification_data(&item, event_id, raw_json, Some("audio"), Some(sender_ts))
+        expected_rtc_notification_data(
+            &item,
+            event_id,
+            "org.matrix.msc4075.rtc.notification",
+            Some("audio"),
+            Some(sender_ts),
+        )
     );
 }
 

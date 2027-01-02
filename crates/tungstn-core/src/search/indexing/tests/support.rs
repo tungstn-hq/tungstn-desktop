@@ -38,7 +38,9 @@ pub(super) fn timeline_event(
         is_redacted: false,
         mentioned_user_ids: vec!["@mentioned:example.org".to_owned()],
         room_mention: true,
-        raw_json: Some(json!({ "test": true })),
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 

@@ -52,7 +52,6 @@ function failedEvent(transactionId = "tx"): TimelineEventData {
             },
         },
         mentioned_user_ids: [],
-        raw_json: null,
         reactions: [],
         remote_event_id: null,
         reply_details: null,

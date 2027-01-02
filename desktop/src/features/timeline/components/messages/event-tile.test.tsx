@@ -16,6 +16,15 @@ import {
     type EventTileFixture,
 } from "./event-tile-test-harness";
 
+const roomBridgeMocks = vi.hoisted(() => ({
+    getTimelineEventRawJson: vi.fn(),
+}));
+
+vi.mock("@/core/bridge/rooms", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/core/bridge/rooms")>()),
+    getTimelineEventRawJson: roomBridgeMocks.getTimelineEventRawJson,
+}));
+
 function mockElectronClipboardWriteText() {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(window, "electronAPI", {
@@ -367,7 +376,7 @@ describe("EventTile DOM structure", () => {
         };
         const events: Array<[TimelineEventData, unknown]> = [
             [{
-                ...textEvent({ id: "$state", rawJson: stateRawJson }),
+                ...textEvent({ id: "$state" }),
                 content: {
                     type: "State",
                     state_type: "m.room.topic",
@@ -377,10 +386,9 @@ describe("EventTile DOM structure", () => {
             [textEvent({
                 id: "$redacted",
                 contentType: "Redacted",
-                rawJson: redactedRawJson,
             }), redactedRawJson],
             [{
-                ...textEvent({ id: "$rtc", rawJson: rtcRawJson }),
+                ...textEvent({ id: "$rtc" }),
                 content: {
                     type: "RtcNotification",
                     call_intent: "video",
@@ -391,6 +399,7 @@ describe("EventTile DOM structure", () => {
 
         for (const [event, expectedJson] of events) {
             writeText.mockClear();
+            roomBridgeMocks.getTimelineEventRawJson.mockResolvedValueOnce(expectedJson);
 
             await act(async () => {
                 renderEventTile(fixture.root, {
@@ -410,6 +419,8 @@ describe("EventTile DOM structure", () => {
 
             await act(async () => {
                 copyJsonButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                await Promise.resolve();
+                await Promise.resolve();
             });
 
             expect(writeText).toHaveBeenCalledWith(JSON.stringify(expectedJson, null, 2));

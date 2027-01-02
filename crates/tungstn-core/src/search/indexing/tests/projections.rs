@@ -1,26 +1,27 @@
 use super::support::{CLIENT_ID, ROOM_ID, SENDER_ID, temp_db_path};
 use crate::{
-    search::{SearchIndexService, SearchScope},
+    search::{SearchIndexService, SearchScope, SearchTimelineRow},
     timeline::{EventContent, convert_timeline_event},
 };
 use matrix_sdk::{deserialized_responses::TimelineEvent, ruma::serde::Raw};
 use serde_json::json;
 
-pub(super) fn original() -> crate::timeline::TimelineEventData {
-    let raw = Raw::new(
-        &json!({"event_id":"$original", "sender":SENDER_ID, "origin_server_ts":10,
+pub(super) fn original() -> SearchTimelineRow {
+    let raw_value = json!({"event_id":"$original", "sender":SENDER_ID, "origin_server_ts":10,
         "type":"m.room.message", "content":{"msgtype":"m.text", "body":"original needle",
-        "m.relates_to":{"rel_type":"m.thread", "event_id":"$root"}}}),
-    )
-    .expect("valid search fixture")
-    .cast_unchecked();
-    convert_timeline_event(&TimelineEvent::from_plaintext(raw)).expect("valid search fixture")
+        "m.relates_to":{"rel_type":"m.thread", "event_id":"$root"}}});
+    let raw = Raw::new(&raw_value)
+        .expect("valid search fixture")
+        .cast_unchecked();
+    let event =
+        convert_timeline_event(&TimelineEvent::from_plaintext(raw)).expect("valid search fixture");
+    SearchTimelineRow::with_raw_json(event, Some(raw_value))
 }
 
-pub(super) fn edited() -> crate::timeline::TimelineEventData {
+pub(super) fn edited() -> SearchTimelineRow {
     let mut row = original();
-    row.is_edited = true;
-    row.content = EventContent::Text {
+    row.event.is_edited = true;
+    row.event.content = EventContent::Text {
         body: "edited needle".into(),
         formatted_body: None,
         format: None,
@@ -55,15 +56,15 @@ pub(super) async fn bodies(service: &SearchIndexService) -> Vec<String> {
 async fn stale_projection_cannot_replace_an_edit_and_deleted_edit_restores_original() {
     let service = SearchIndexService::open(temp_db_path()).expect("valid search fixture");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[original()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[original()])
         .await
         .expect("valid search fixture");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[edited()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[edited()])
         .await
         .expect("valid search fixture");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[original()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[original()])
         .await
         .expect("valid search fixture");
     assert_eq!(bodies(&service).await, vec!["edited needle"]);
@@ -73,7 +74,7 @@ async fn stale_projection_cannot_replace_an_edit_and_deleted_edit_restores_origi
         .expect("valid search fixture");
     assert_eq!(bodies(&service).await, vec!["original needle"]);
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[edited()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[edited()])
         .await
         .expect("valid search fixture");
     assert_eq!(bodies(&service).await, vec!["original needle"]);
@@ -82,7 +83,7 @@ async fn stale_projection_cannot_replace_an_edit_and_deleted_edit_restores_origi
         .await
         .expect("valid search fixture");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[edited(), original()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[edited(), original()])
         .await
         .expect("valid search fixture");
     assert!(bodies(&service).await.is_empty());
@@ -105,7 +106,7 @@ async fn versions_use_matrix_edit_order_and_keep_account_room_cleanup() {
     raw["unsigned"]["m.relations"]["m.replace"]["content"]["m.new_content"]["body"] =
         json!("newest needle");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[newest, edited(), original()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[newest, edited(), original()])
         .await
         .expect("out of order versions");
     assert_eq!(bodies(&service).await, vec!["newest needle"]);
@@ -115,7 +116,7 @@ async fn versions_use_matrix_edit_order_and_keep_account_room_cleanup() {
         .expect("redact newest edit");
     assert_eq!(bodies(&service).await, vec!["edited needle"]);
     service
-        .apply_timeline_events("other", ROOM_ID, &[edited()])
+        .apply_search_rows("other", ROOM_ID, &[edited()])
         .await
         .expect("other account");
     service
@@ -164,7 +165,7 @@ async fn replacement_identity_is_validated_and_versions_survive_reopen() {
     forged.raw_json.as_mut().expect("raw")["unsigned"]["m.relations"]["m.replace"]["sender"] =
         json!("@mallory:example.org");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[forged])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[forged])
         .await
         .expect("forged candidate");
     assert_eq!(bodies(&service).await, vec!["original needle"]);
@@ -172,18 +173,18 @@ async fn replacement_identity_is_validated_and_versions_survive_reopen() {
     self_edit.raw_json.as_mut().expect("raw")["unsigned"]["m.relations"]["m.replace"]["event_id"] =
         json!("$original");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[self_edit])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[self_edit])
         .await
         .expect("self edit");
     assert_eq!(bodies(&service).await, vec!["original needle"]);
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[edited()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[edited()])
         .await
         .expect("valid edit");
     drop(service);
     let service = SearchIndexService::open(&path).expect("reopen schema");
     service
-        .apply_timeline_events(CLIENT_ID, ROOM_ID, &[original()])
+        .apply_search_rows(CLIENT_ID, ROOM_ID, &[original()])
         .await
         .expect("stale original after restart");
     assert_eq!(bodies(&service).await, vec!["edited needle"]);

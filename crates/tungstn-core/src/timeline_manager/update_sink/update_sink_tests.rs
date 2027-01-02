@@ -53,7 +53,9 @@ fn event(event_id: &str, content: EventContent) -> TimelineEventData {
         is_redacted: false,
         mentioned_user_ids: Vec::new(),
         room_mention: false,
-        raw_json: None,
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 
@@ -151,7 +153,7 @@ async fn encrypted_batches_apply_fifo_from_utd_to_decrypted_final_state() {
     let event_id = "$fifo:example.org";
     let decrypted = text_event(event_id, "fifo decrypted needle");
 
-    sink.index_initial(vec![encrypted_event(event_id)]);
+    sink.index_initial(vec![encrypted_event(event_id).into()]);
     sink.publish(vec![TimelineDiff::Set {
         index: 0,
         value: event_item(decrypted),
@@ -209,7 +211,8 @@ async fn empty_and_disabled_index_inputs_are_no_ops() {
     disabled.index_initial(vec![text_event(
         "$disabled-initial:example.org",
         "disabled initial",
-    )]);
+    )
+    .into()]);
     disabled.publish(vec![ignored_diff.clone()]);
 
     assert!(matches!(
@@ -276,7 +279,15 @@ async fn update_sink_indexes_exact_changed_events_and_emits_original_diffs() {
     assert_eq!(batch.context.key.client_id(), CLIENT_ID);
     assert_eq!(batch.context.key.room_id(), ROOM_ID);
     assert_eq!(batch.context.generation.value(), GENERATION);
-    assert_eq!(batch.events, vec![first, second, replacement]);
+    assert_eq!(
+        batch
+            .events
+            .iter()
+            .map(|row| &row.event)
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![first, second, replacement]
+    );
     assert!(matches!(
         command_receiver.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
@@ -307,7 +318,8 @@ async fn superseded_generation_emits_and_indexes_nothing() {
     sink.index_initial(vec![text_event(
         "$stale-initial:example.org",
         "stale initial",
-    )]);
+    )
+    .into()]);
     sink.publish(vec![TimelineDiff::PushBack {
         value: event_item(text_event("$stale-live:example.org", "stale live")),
     }]);
@@ -350,12 +362,12 @@ async fn encrypted_thread_and_room_share_one_search_identity_but_plain_threads_a
         );
     }
     let common = text_event("$common", "shared needle");
-    sinks[0].index_initial(vec![common.clone()]);
+    sinks[0].index_initial(vec![common.clone().into()]);
     sinks[1].index_initial(vec![
-        common,
-        text_event("$thread-only", "historical needle"),
+        common.into(),
+        text_event("$thread-only", "historical needle").into(),
     ]);
-    sinks[2].index_initial(vec![text_event("$plain", "plaintext needle")]);
+    sinks[2].index_initial(vec![text_event("$plain", "plaintext needle").into()]);
     worker.shutdown().await.expect("drain worker");
     let result = search
         .search(
@@ -396,7 +408,7 @@ async fn redaction_stream_precedes_a_paged_original_and_plaintext_stays_disabled
         .await
         .expect("encrypted sink");
     sink.index_redactions(vec!["$not-loaded".into()]);
-    sink.index_initial(vec![text_event("$not-loaded", "erased needle")]);
+    sink.index_initial(vec![text_event("$not-loaded", "erased needle").into()]);
     sink.publish(vec![TimelineDiff::Set {
         index: 0,
         value: event_item(text_event("$not-loaded", "stale needle")),

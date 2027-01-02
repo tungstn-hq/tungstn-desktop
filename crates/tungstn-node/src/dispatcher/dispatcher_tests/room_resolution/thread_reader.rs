@@ -189,7 +189,7 @@ async fn thread_reader_dispatch_keeps_legacy_room_and_exact_thread_leases_indepe
         .expect("known root before paging");
     assert_eq!(original["remote_event_id"], "$known-root");
     assert_eq!(original["content"]["body"], "fixture");
-    assert!(original["raw_json"].is_null());
+    assert!(original.get("raw_json").is_none());
     let mut page = room.clone();
     page["options"] = json!({"scope":scope,"generation":main["generation"],"requestId":"fixture","limit":1,"reason":"Wheel"});
     assert!(

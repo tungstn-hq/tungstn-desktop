@@ -40,7 +40,9 @@ fn text_event(event_id: &str, sender_id: &str, body: &str) -> TimelineEventData 
         is_redacted: false,
         mentioned_user_ids: Vec::new(),
         room_mention: false,
-        raw_json: None,
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 
@@ -136,7 +138,6 @@ fn assert_raw_edit_projection(chunk: Vec<TimelineEvent>) {
         original.reply_to_event_id.as_deref(),
         Some("$reply:example.org")
     );
-    assert!(original.raw_json.is_some());
 
     let mut expected = original;
     expected.content = EventContent::Text {
@@ -251,15 +252,7 @@ fn apply_edits_ignores_replacement_targeting_redacted_event() {
 #[test]
 fn apply_edits_ignores_replacement_targeting_another_replacement() {
     let mut event = text_event("$event1", "@alice:example.com", "before");
-    event.raw_json = Some(json!({
-        "type": "m.room.message",
-        "content": {
-            "m.relates_to": {
-                "rel_type": "m.replace",
-                "event_id": "$original"
-            }
-        }
-    }));
+    event.is_replacement = true;
     let mut events = vec![event];
     let mut edits_map = HashMap::from([(
         "$event1".to_owned(),

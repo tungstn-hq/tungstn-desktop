@@ -57,7 +57,9 @@ export function textEvent(params: {
     isRemote?: boolean;
     localSendState?: TimelineEventData["local_send_state"];
     status?: TimelineEventData["status"];
-    rawJson?: TimelineEventData["raw_json"];
+    remoteTransactionId?: string | null;
+    isReplacement?: boolean;
+    rtcRawType?: string | null;
 }): TimelineEventData {
     const contentType = params.contentType ?? "Text";
     const content = (() => {
@@ -107,7 +109,9 @@ export function textEvent(params: {
         is_redacted: contentType === "Redacted",
         mentioned_user_ids: [],
         room_mention: false,
-        raw_json: params.rawJson ?? null,
+        ...(params.remoteTransactionId !== undefined ? { remote_transaction_id: params.remoteTransactionId } : {}),
+        ...(params.isReplacement !== undefined ? { is_replacement: params.isReplacement } : {}),
+        ...(params.rtcRawType !== undefined ? { rtc_raw_type: params.rtcRawType } : {}),
     };
 }
 

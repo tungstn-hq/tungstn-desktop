@@ -34,7 +34,7 @@ fn remote_text_event(event_id: &EventId, body: &str, unsigned: Option<Value>) ->
 }
 
 #[tokio::test]
-async fn remote_unsigned_transaction_id_is_extracted_without_changing_raw_json() {
+async fn remote_unsigned_transaction_id_is_projected_onto_wire_event() {
     let fixture = SdkTimelineFixture::new().await;
     let event_id = event_id!("$remote-transaction-id:example.org");
     let raw_json = remote_text_event(
@@ -52,7 +52,15 @@ async fn remote_unsigned_transaction_id_is_extracted_without_changing_raw_json()
         converted.remote_transaction_id.as_deref(),
         Some("remote-txn")
     );
-    assert_eq!(converted.data.raw_json.as_ref(), Some(&raw_json));
+    assert_eq!(
+        converted.data.remote_transaction_id.as_deref(),
+        Some("remote-txn")
+    );
+    assert!(!converted.data.is_replacement);
+    assert_eq!(converted.data.rtc_raw_type, None);
+    let wire = serde_json::to_value(&converted.data).expect("wire JSON serializes");
+    assert!(wire.get("raw_json").is_none());
+    assert_eq!(wire["remote_transaction_id"], json!("remote-txn"));
 }
 
 #[tokio::test]
@@ -66,7 +74,7 @@ async fn absent_and_malformed_remote_transaction_ids_are_not_extracted() {
     let absent = fixture.convert_event(&absent_item);
 
     assert_eq!(absent.remote_transaction_id, None);
-    assert_eq!(absent.data.raw_json.as_ref(), Some(&absent_raw_json));
+    assert_eq!(absent.data.remote_transaction_id, None);
 
     let malformed_event_id = event_id!("$malformed-remote-transaction-id:example.org");
     let malformed_raw_json = remote_text_event(
@@ -80,5 +88,49 @@ async fn absent_and_malformed_remote_transaction_ids_are_not_extracted() {
     let malformed = fixture.convert_event(&malformed_item);
 
     assert_eq!(malformed.remote_transaction_id, None);
-    assert_eq!(malformed.data.raw_json.as_ref(), Some(&malformed_raw_json));
+    assert_eq!(malformed.data.remote_transaction_id, None);
+}
+
+#[test]
+fn raw_event_projection_extracts_replacement_and_rtc_fields_tolerating_malformed_siblings() {
+    let replacement_json = json!({
+        "type": "m.room.message",
+        "unsigned": { "transaction_id": "txn-replace" },
+        "content": {
+            "msgtype": "m.text",
+            "body": "* edited",
+            "m.relates_to": {
+                "rel_type": "m.replace",
+                "event_id": "$original:example.org"
+            }
+        }
+    })
+    .to_string();
+    let projected =
+        crate::timeline::extract_raw_event_projection(&replacement_json, false, false);
+    assert_eq!(
+        projected.remote_transaction_id.as_deref(),
+        Some("txn-replace")
+    );
+    assert!(projected.is_replacement);
+    assert_eq!(projected.rtc_raw_type, None);
+    assert_eq!(projected.rtc_sender_ts, None);
+
+    let rtc_json = json!({
+        "type": "org.matrix.msc4075.rtc.notification",
+        "unsigned": { "transaction_id": 12345 },
+        "content": {
+            "sender_ts": 1_720_000_000_000_u64,
+            "m.relates_to": "not-an-object"
+        }
+    })
+    .to_string();
+    let rtc_projected = crate::timeline::extract_raw_event_projection(&rtc_json, false, true);
+    assert_eq!(rtc_projected.remote_transaction_id, None);
+    assert!(!rtc_projected.is_replacement);
+    assert_eq!(
+        rtc_projected.rtc_raw_type.as_deref(),
+        Some("org.matrix.msc4075.rtc.notification")
+    );
+    assert_eq!(rtc_projected.rtc_sender_ts, Some(1_720_000_000_000_u64));
 }

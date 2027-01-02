@@ -5,7 +5,7 @@ import {
   getTimelineEventJsonCopySource,
 } from "./timeline-event-json";
 
-function eventWithRawJson(raw_json: TimelineEventData["raw_json"]): TimelineEventData {
+function makeTimelineEvent(): TimelineEventData {
   return {
     timeline_item_id: "timeline:$event",
     event_or_transaction_id: "$event",
@@ -31,26 +31,28 @@ function eventWithRawJson(raw_json: TimelineEventData["raw_json"]): TimelineEven
     is_redacted: false,
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json,
   };
 }
 
 describe("timeline event JSON copy formatting", () => {
-  it("prefers the raw Matrix event JSON when available", () => {
+  it("prefers the fetched raw Matrix event JSON when available", () => {
     const rawJson = {
       type: "m.room.message",
       content: { msgtype: "m.text", body: "Hello" },
     };
-    const event = eventWithRawJson(rawJson);
+    const event = makeTimelineEvent();
 
-    expect(getTimelineEventJsonCopySource(event)).toBe(rawJson);
-    expect(formatTimelineEventJsonForClipboard(event)).toBe(JSON.stringify(rawJson, null, 2));
+    expect(getTimelineEventJsonCopySource(event, rawJson)).toBe(rawJson);
+    expect(formatTimelineEventJsonForClipboard(event, rawJson)).toBe(
+      JSON.stringify(rawJson, null, 2),
+    );
   });
 
   it("falls back to the projected timeline event when raw JSON is missing", () => {
-    const event = eventWithRawJson(null);
+    const event = makeTimelineEvent();
 
+    expect(getTimelineEventJsonCopySource(event, null)).toBe(event);
+    expect(formatTimelineEventJsonForClipboard(event, null)).toBe(JSON.stringify(event, null, 2));
     expect(getTimelineEventJsonCopySource(event)).toBe(event);
-    expect(formatTimelineEventJsonForClipboard(event)).toBe(JSON.stringify(event, null, 2));
   });
 });

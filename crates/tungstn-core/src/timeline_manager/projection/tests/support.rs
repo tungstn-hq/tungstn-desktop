@@ -39,7 +39,9 @@ pub(super) fn text_event(
         is_redacted: false,
         mentioned_user_ids: Vec::new(),
         room_mention: false,
-        raw_json: None,
+        remote_transaction_id: None,
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 

@@ -8,6 +8,11 @@ import {
   clearTimelineInternPool,
   normalizeEvent,
 } from "@/features/timeline/model/timeline-normalize";
+import { canEditTimelineTextEvent } from "@/features/timeline/model/edit-eligibility";
+import {
+  remoteEchoReplacementLookupIds,
+  remoteEchoTransactionId,
+} from "@/features/timeline/model/timeline-local-echo-identity";
 
 function textEvent(eventId: string, body: string): TimelineEventData {
   const transactionId = eventId.startsWith("$local:") ? eventId.slice("$local:".length) : null;
@@ -36,7 +41,6 @@ function textEvent(eventId: string, body: string): TimelineEventData {
     is_redacted: false,
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json: null,
   };
 }
 
@@ -266,5 +270,35 @@ describe("timeline normalization helpers", () => {
       count: 1,
       includes_self: true,
     });
+  });
+});
+
+describe("projected wire metadata helpers", () => {
+  it("resolves remote transaction identity without wire raw_json", () => {
+    const withTxn: TimelineEventData = {
+      ...textEvent("$remote", "hello"),
+      remote_transaction_id: "txn-remote-1",
+    };
+    const emptyTxn: TimelineEventData = {
+      ...textEvent("$remote-empty", "hello"),
+      remote_transaction_id: "",
+    };
+    const withoutTxn = textEvent("$remote-none", "hello");
+
+    expect(remoteEchoTransactionId(withTxn)).toBe("txn-remote-1");
+    expect(remoteEchoReplacementLookupIds(withTxn)).toContain("$local:txn-remote-1");
+    expect(remoteEchoTransactionId(emptyTxn)).toBeNull();
+    expect(remoteEchoTransactionId(withoutTxn)).toBeNull();
+  });
+
+  it("blocks editing events marked as replacements without wire raw_json", () => {
+    const editable = textEvent("$editable", "hello");
+    const replacement: TimelineEventData = {
+      ...textEvent("$replacement", "* edited"),
+      is_replacement: true,
+    };
+
+    expect(canEditTimelineTextEvent(editable, "@alice:example.com")).toBe(true);
+    expect(canEditTimelineTextEvent(replacement, "@alice:example.com")).toBe(false);
   });
 });

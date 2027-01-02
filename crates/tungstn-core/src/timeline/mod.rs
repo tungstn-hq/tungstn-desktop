@@ -121,6 +121,340 @@ pub(crate) async fn fill_room_sender(
     }
 }
 
+/// Minimal fields projected out of a raw Matrix event JSON string without
+/// retaining or shipping the full `serde_json::Value` tree over IPC.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct RawEventProjection {
+    pub(crate) remote_transaction_id: Option<String>,
+    pub(crate) is_replacement: bool,
+    pub(crate) rtc_raw_type: Option<String>,
+    pub(crate) rtc_sender_ts: Option<u64>,
+}
+
+/// Parse only the projected wire fields from a raw Matrix event JSON payload.
+///
+/// Tolerates malformed or unexpected field types without allocating a full
+/// `serde_json::Value` tree.
+pub(crate) fn extract_raw_event_projection(
+    raw_json: &str,
+    is_local_echo: bool,
+    include_rtc_fields: bool,
+) -> RawEventProjection {
+    use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+
+    struct LossyString(Option<String>);
+    impl<'de> Deserialize<'de> for LossyString {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = Option<String>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any JSON value")
+                }
+                fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                    Ok(Some(v.to_owned()))
+                }
+                fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                    Ok(Some(v))
+                }
+                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+            }
+            deserializer.deserialize_any(V).map(Self)
+        }
+    }
+
+    struct LossyU64(Option<u64>);
+    impl<'de> Deserialize<'de> for LossyU64 {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = Option<u64>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any JSON value")
+                }
+                fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+                    Ok(Some(v))
+                }
+                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+                    Ok(u64::try_from(v).ok())
+                }
+                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+            }
+            deserializer.deserialize_any(V).map(Self)
+        }
+    }
+
+    #[derive(Default)]
+    struct LossyUnsigned {
+        transaction_id: Option<String>,
+    }
+    impl<'de> Deserialize<'de> for LossyUnsigned {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = LossyUnsigned;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any JSON value")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut out = LossyUnsigned::default();
+                    while let Some(key) = map.next_key::<String>()? {
+                        if key == "transaction_id" {
+                            out.transaction_id = map.next_value::<LossyString>()?.0;
+                        } else {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                    Ok(out)
+                }
+                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyUnsigned::default())
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<IgnoredAny>()?.is_some() {}
+                    Ok(LossyUnsigned::default())
+                }
+            }
+            deserializer.deserialize_any(V)
+        }
+    }
+
+    #[derive(Default)]
+    struct LossyRelatesTo {
+        is_replacement: bool,
+    }
+    impl<'de> Deserialize<'de> for LossyRelatesTo {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = LossyRelatesTo;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any JSON value")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut out = LossyRelatesTo::default();
+                    while let Some(key) = map.next_key::<String>()? {
+                        if key == "rel_type" {
+                            out.is_replacement =
+                                map.next_value::<LossyString>()?.0.as_deref() == Some("m.replace");
+                        } else {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                    Ok(out)
+                }
+                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyRelatesTo::default())
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<IgnoredAny>()?.is_some() {}
+                    Ok(LossyRelatesTo::default())
+                }
+            }
+            deserializer.deserialize_any(V)
+        }
+    }
+
+    #[derive(Default)]
+    struct LossyContent {
+        is_replacement: bool,
+        sender_ts: Option<u64>,
+    }
+    impl<'de> Deserialize<'de> for LossyContent {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = LossyContent;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any JSON value")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut out = LossyContent::default();
+                    while let Some(key) = map.next_key::<String>()? {
+                        match key.as_str() {
+                            "m.relates_to" => {
+                                out.is_replacement =
+                                    map.next_value::<LossyRelatesTo>()?.is_replacement;
+                            }
+                            "sender_ts" => {
+                                out.sender_ts = map.next_value::<LossyU64>()?.0;
+                            }
+                            _ => {
+                                let _ = map.next_value::<IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(out)
+                }
+                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(LossyContent::default())
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<IgnoredAny>()?.is_some() {}
+                    Ok(LossyContent::default())
+                }
+            }
+            deserializer.deserialize_any(V)
+        }
+    }
+
+    #[derive(Default)]
+    struct RawRoot {
+        event_type: Option<String>,
+        unsigned: LossyUnsigned,
+        content: LossyContent,
+    }
+    impl<'de> Deserialize<'de> for RawRoot {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = RawRoot;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a Matrix event JSON object")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut out = RawRoot::default();
+                    while let Some(key) = map.next_key::<String>()? {
+                        match key.as_str() {
+                            "type" => out.event_type = map.next_value::<LossyString>()?.0,
+                            "unsigned" => out.unsigned = map.next_value::<LossyUnsigned>()?,
+                            "content" => out.content = map.next_value::<LossyContent>()?,
+                            _ => {
+                                let _ = map.next_value::<IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(out)
+                }
+            }
+            deserializer.deserialize_map(V)
+        }
+    }
+
+    let Ok(parsed) = serde_json::from_str::<RawRoot>(raw_json) else {
+        return RawEventProjection::default();
+    };
+    RawEventProjection {
+        remote_transaction_id: if is_local_echo {
+            None
+        } else {
+            parsed.unsigned.transaction_id.filter(|id| !id.is_empty())
+        },
+        is_replacement: parsed.content.is_replacement,
+        rtc_raw_type: if include_rtc_fields {
+            parsed.event_type
+        } else {
+            None
+        },
+        rtc_sender_ts: if include_rtc_fields {
+            parsed.content.sender_ts
+        } else {
+            None
+        },
+    }
+}
+
 /// Convert a raw SDK `TimelineEvent` into our frontend-friendly `TimelineEventData`.
 ///
 /// Returns `None` for events that should not appear in the timeline:
@@ -141,7 +475,7 @@ pub fn convert_timeline_event(event: &TimelineEvent) -> Option<TimelineEventData
             Err(_) => return None,
         };
 
-        let raw_json = serde_json::from_str(raw.json().get()).ok();
+        let projected = extract_raw_event_projection(raw.json().get(), false, false);
         return Some(TimelineEventData {
             timeline_item_id: event_id.clone(),
             event_or_transaction_id: event_id.clone(),
@@ -165,7 +499,9 @@ pub fn convert_timeline_event(event: &TimelineEvent) -> Option<TimelineEventData
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json,
+            remote_transaction_id: projected.remote_transaction_id,
+            is_replacement: projected.is_replacement,
+            rtc_raw_type: None,
         });
     }
 
@@ -182,7 +518,6 @@ pub fn convert_timeline_event(event: &TimelineEvent) -> Option<TimelineEventData
     let sender_id = deserialized.sender().to_string();
     let timestamp = deserialized.origin_server_ts().0.into();
 
-    let raw_json: Option<serde_json::Value> = serde_json::from_str(raw.json().get()).ok();
     let (content, is_redacted, reply_to_event_id) = match &deserialized {
         AnySyncTimelineEvent::MessageLike(msg_event) => convert_message_like_event(msg_event)?,
         AnySyncTimelineEvent::State(state_event) => {
@@ -195,6 +530,8 @@ pub fn convert_timeline_event(event: &TimelineEvent) -> Option<TimelineEventData
         }
     };
 
+    let include_rtc = matches!(content, EventContent::RtcNotification { .. });
+    let projected = extract_raw_event_projection(raw.json().get(), false, include_rtc);
     let (mentioned_user_ids, room_mention) = mentions_from_message_like(&deserialized);
 
     Some(TimelineEventData {
@@ -220,7 +557,9 @@ pub fn convert_timeline_event(event: &TimelineEvent) -> Option<TimelineEventData
         is_redacted,
         mentioned_user_ids,
         room_mention,
-        raw_json,
+        remote_transaction_id: projected.remote_transaction_id,
+        is_replacement: projected.is_replacement,
+        rtc_raw_type: projected.rtc_raw_type,
     })
 }
 

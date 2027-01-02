@@ -90,7 +90,6 @@ export function textTimelineEvent(overrides: Partial<TimelineEventData> = {}): T
         is_redacted: false,
         mentioned_user_ids: ["@old:example.com"],
         room_mention: false,
-        raw_json: null,
         ...overrides,
     };
 }

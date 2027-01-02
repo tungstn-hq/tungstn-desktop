@@ -1,4 +1,6 @@
 //! Parse immutable originals and replacements before merging timeline projections.
+use std::collections::HashMap;
+
 use super::super::{
     SearchIndexEvent, message_content::searchable_message_body, mutation::SearchIndexMutation,
     repository::SearchRepository,
@@ -15,6 +17,32 @@ use matrix_sdk::{
         serde::Raw,
     },
 };
+
+/// Core-only search indexing input pairing a projected wire row with its
+/// optional raw Matrix event JSON (decoupled from wire `TimelineEventData`).
+#[derive(Debug, Clone)]
+pub(crate) struct SearchTimelineRow {
+    pub(crate) event: TimelineEventData,
+    pub(crate) raw_json: Option<serde_json::Value>,
+}
+
+impl SearchTimelineRow {
+    pub(crate) fn with_raw_json(
+        event: TimelineEventData,
+        raw_json: Option<serde_json::Value>,
+    ) -> Self {
+        Self { event, raw_json }
+    }
+}
+
+impl From<TimelineEventData> for SearchTimelineRow {
+    fn from(event: TimelineEventData) -> Self {
+        Self {
+            event,
+            raw_json: None,
+        }
+    }
+}
 
 fn message_version(
     client: &str,
@@ -95,10 +123,11 @@ pub(super) fn raw_mutations(
     }
 }
 
-pub(super) fn timeline_mutations(
+fn timeline_mutations_with_raw(
     client: &str,
     room: &str,
     row: &TimelineEventData,
+    raw: Option<&Raw<AnySyncTimelineEvent>>,
 ) -> Vec<SearchIndexMutation> {
     let fallback = super::timeline_event_mutation(client, room, row);
     // Preserve remote/redacted/UTD precedence, including synthetic legacy rows.
@@ -108,8 +137,8 @@ pub(super) fn timeline_mutations(
     {
         return fallback.into_iter().collect();
     }
-    if let Some(raw) = row.raw_json.as_ref().and_then(|json| Raw::new(json).ok()) {
-        let mut versions = raw_mutations(client, room, &raw.cast_unchecked());
+    if let Some(raw) = raw {
+        let mut versions = raw_mutations(client, room, raw);
         if !versions.is_empty() {
             for version in &mut versions {
                 if let SearchIndexMutation::Version { event, .. } = version
@@ -125,11 +154,24 @@ pub(super) fn timeline_mutations(
     fallback.into_iter().collect()
 }
 
+pub(super) fn timeline_mutations(
+    client: &str,
+    room: &str,
+    row: &SearchTimelineRow,
+) -> Vec<SearchIndexMutation> {
+    let raw = row
+        .raw_json
+        .as_ref()
+        .and_then(|json| Raw::new(json).ok())
+        .map(Raw::cast_unchecked);
+    timeline_mutations_with_raw(client, room, &row.event, raw.as_ref())
+}
+
 pub(in crate::search) async fn apply_for_room(
     repository: &SearchRepository,
     client: &str,
     room: &Room,
-    rows: &[TimelineEventData],
+    rows: &[SearchTimelineRow],
 ) -> Result<usize> {
     if !room.encryption_state().is_encrypted() {
         return Ok(0);
@@ -141,7 +183,10 @@ pub(in crate::search) async fn apply_for_room(
         .collect();
     // Detached /context originals need not exist in the room cache. Resolve
     // relations by target ID independently, retaining raw originals from rows.
-    if !rows.iter().any(|row| row.is_edited && !row.is_redacted) {
+    if !rows
+        .iter()
+        .any(|row| row.event.is_edited && !row.event.is_redacted)
+    {
         let count = mutations.len();
         repository.apply_mutations(mutations).await?;
         return Ok(count);
@@ -153,8 +198,12 @@ pub(in crate::search) async fn apply_for_room(
         .room(room.room_id())
         .await
         .map_err(anyhow::Error::from)?;
-    for row in rows.iter().filter(|row| row.is_edited && !row.is_redacted) {
+    for row in rows
+        .iter()
+        .filter(|row| row.event.is_edited && !row.event.is_redacted)
+    {
         let Some(id) = row
+            .event
             .remote_event_id
             .as_deref()
             .and_then(|id| <&matrix_sdk::ruma::EventId>::try_from(id).ok())
@@ -214,9 +263,23 @@ pub(in crate::search) async fn apply_history(
     chunk: &[TimelineEvent],
 ) -> Result<usize> {
     let room_id = room.room_id().as_str();
+    let raw_by_id: HashMap<String, &Raw<AnySyncTimelineEvent>> = chunk
+        .iter()
+        .filter_map(|event| {
+            event
+                .event_id()
+                .map(|id| (id.to_string(), event.raw()))
+        })
+        .collect();
     let mut mutations: Vec<_> = rows
         .iter()
-        .flat_map(|row| timeline_mutations(client, room_id, row))
+        .flat_map(|row| {
+            let raw = row
+                .remote_event_id
+                .as_deref()
+                .and_then(|id| raw_by_id.get(id).copied());
+            timeline_mutations_with_raw(client, room_id, row, raw)
+        })
         .collect();
     // Standalone edits are absent from displayed rows; retain them even when
     // their original lies on another history page.

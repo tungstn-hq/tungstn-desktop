@@ -17,7 +17,9 @@ async fn shutdown_drains_queued_work_and_rejects_later_updates() {
         .expect("configure encrypted sink");
     let persisted_id = "$before-shutdown:example.org";
 
-    sink.index_initial(vec![text_event(persisted_id, "persisted before shutdown")]);
+    sink.index_initial(vec![
+        text_event(persisted_id, "persisted before shutdown").into(),
+    ]);
     let (first_shutdown, second_shutdown) = tokio::join!(worker.shutdown(), worker.shutdown());
     first_shutdown.expect("first shutdown drains worker");
     second_shutdown.expect("concurrent shutdown joins the same drain");
@@ -39,10 +41,9 @@ async fn shutdown_drains_queued_work_and_rejects_later_updates() {
         "shutdown is terminal"
     );
 
-    sink.index_initial(vec![text_event(
-        "$after-shutdown:example.org",
-        "must not be persisted",
-    )]);
+    sink.index_initial(vec![
+        text_event("$after-shutdown:example.org", "must not be persisted").into(),
+    ]);
     let persisted = search
         .search(
             CLIENT_ID.to_owned(),

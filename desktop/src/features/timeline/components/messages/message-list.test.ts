@@ -29,7 +29,6 @@ function event(id: string, contentType: "Text" | "State" | "Redacted" = "Text"):
     is_redacted: contentType === "Redacted",
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json: null,
   } as TimelineEventData;
 }
 

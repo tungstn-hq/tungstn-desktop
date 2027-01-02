@@ -128,7 +128,6 @@ async fn recovery_run(threading: ThreadingSupport) {
         .expect("original");
     assert_eq!(detached.remote_event_id.as_deref(), Some(a.as_str()));
     assert!(matches!(detached.content, EventContent::Encrypted { .. }));
-    assert!(detached.raw_json.is_none());
     let mut root_changes = bus.subscribe();
     page_recovery_history(&manager, &pane.subscription, &server,
         &format!("/_matrix/client/v1/rooms/{id}/relations/{a}"), [
@@ -310,13 +309,9 @@ async fn verify_reopened_tombstones(
         .await
         .expect("lookup redacted original")
         .expect("tombstone");
-    assert!(original.is_redacted && original.raw_json.is_none());
+    assert!(original.is_redacted && matches!(original.content, EventContent::Redacted));
     let reply = find_row(&reopened.initial_items, entry).expect("reopened authorized reply");
-    assert!(
-        reply.is_redacted
-            && matches!(reply.content, EventContent::Redacted)
-            && reply.raw_json.is_none()
-    );
+    assert!(reply.is_redacted && matches!(reply.content, EventContent::Redacted));
 }
 
 fn find_row<'a>(
@@ -341,11 +336,6 @@ async fn verify_reconnected_history(pane: &mut Mirror, ids: [&EventId; 6]) {
             assert!(
                 e.is_redacted && matches!(e.content, EventContent::Redacted),
                 "redactions must survive paging, key delivery, and reconnect"
-            );
-            assert!(
-                e.raw_json
-                    .as_ref()
-                    .is_none_or(|raw| raw.pointer("/content/body").is_none())
             );
         }
     }
@@ -581,7 +571,6 @@ async fn detached_root_applies_authorized_edits_and_redaction_without_paging() {
         first.is_edited
             && matches!(&first.content, EventContent::Text {body, ..} if body == "first edit")
     );
-    assert!(first.raw_json.is_none());
     let service = active_room_sync(&client).await;
     let list = service.room_list_service();
     list.set_room_subscriptions(&[&id]).await;
@@ -656,11 +645,7 @@ async fn detached_root_applies_authorized_edits_and_redaction_without_paging() {
         .await
         .expect("refresh redacted root")
         .expect("tombstone");
-    assert!(
-        deleted.is_redacted
-            && matches!(deleted.content, EventContent::Redacted)
-            && deleted.raw_json.is_none()
-    );
+    assert!(deleted.is_redacted && matches!(deleted.content, EventContent::Redacted));
     manager
         .close_scoped_timeline(&pane.view, Some(pane.generation))
         .await;

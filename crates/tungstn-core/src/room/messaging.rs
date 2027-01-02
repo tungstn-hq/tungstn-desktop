@@ -109,6 +109,62 @@ impl Timeline {
     pub async fn send_typing_notice(&self, typing: bool) -> Result<()> {
         send_typing_notice(self, typing).await
     }
+
+    /// Fetch the raw Matrix event JSON on demand for developer inspection.
+    ///
+    /// Checks the local `EventCache` first (avoiding network calls for cached
+    /// timeline items) and falls back to `room.event(...)` for detached or
+    /// uncached events, returning `Ok(None)` if the event is not found.
+    pub async fn timeline_event_raw_json(
+        &self,
+        event_id: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        timeline_event_raw_json(self, event_id).await
+    }
+}
+
+pub async fn timeline_event_raw_json(
+    timeline: &Timeline,
+    event_id: &str,
+) -> Result<Option<serde_json::Value>> {
+    use matrix_sdk::ruma::OwnedEventId;
+
+    if timeline.room.state() != matrix_sdk::RoomState::Joined {
+        return Err(crate::error::CoreError::RoomNotFound(
+            timeline.room.room_id().to_string(),
+        ));
+    }
+    let event_id: OwnedEventId = event_id.parse()?;
+
+    if let Some(event_cache) = timeline.room.client().event_cache()
+        && let Ok((room_cache, _guard)) = event_cache.room(timeline.room.room_id()).await
+        && let Ok(Some(mut event)) = room_cache.find_event(&event_id).await
+    {
+        if event.kind.is_utd()
+            && let Ok(clear) = timeline
+                .room
+                .decrypt_event(event.raw().cast_ref_unchecked(), None)
+                .await
+        {
+            event = clear;
+        }
+        return Ok(serde_json::from_str(event.raw().json().get()).ok());
+    }
+
+    match timeline.room.event(&event_id, None).await {
+        Ok(event) => Ok(serde_json::from_str(event.raw().json().get()).ok()),
+        Err(error) => {
+            let core_error = crate::error::CoreError::from(error);
+            if matches!(
+                &core_error,
+                crate::error::CoreError::MatrixApi { kind, code, .. }
+                    if kind == "M_NOT_FOUND" || code.as_deref() == Some("404")
+            ) {
+                return Ok(None);
+            }
+            Err(core_error)
+        }
+    }
 }
 
 pub async fn send_reaction(timeline: &Timeline, event_id: &str, key: &str) -> Result<String> {
@@ -184,5 +240,84 @@ mod tests {
             .await
             .expect("valid mxc:// reaction should send");
         assert_eq!(sent, "$sent-mxc-reaction");
+    }
+
+    #[tokio::test]
+    async fn timeline_event_raw_json_reads_local_event_cache_and_falls_back_to_room_event() {
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rid = room_id!("!raw-json:example.org");
+        let cached_id = event_id!("$cached-event:example.org");
+        let remote_id = event_id!("$remote-event:example.org");
+        let missing_id = event_id!("$missing-event:example.org");
+
+        let cached_event = EventFactory::new()
+            .room(rid)
+            .sender(matrix_sdk::ruma::user_id!("@alice:example.org"))
+            .text_msg("cached raw payload")
+            .event_id(cached_id)
+            .into_raw_sync();
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(rid).add_timeline_event(cached_event),
+            )
+            .await;
+        let timeline = Timeline::from_matrix_room("client".into(), room);
+
+        // 1. Cached event resolves directly from local EventCache with zero HTTP requests.
+        let cached = timeline
+            .timeline_event_raw_json(cached_id.as_str())
+            .await
+            .expect("cached event lookup succeeds")
+            .expect("cached event returns raw JSON");
+        assert_eq!(cached["event_id"], json!(cached_id.as_str()));
+        assert_eq!(cached["type"], json!("m.room.message"));
+        assert_eq!(cached["content"]["body"], json!("cached raw payload"));
+
+        // 2. Uncached event falls back to GET /rooms/{roomId}/event/{eventId}.
+        let _remote_mock = Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{rid}/event/{remote_id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "type": "m.room.message",
+                "event_id": remote_id.as_str(),
+                "room_id": rid.as_str(),
+                "sender": "@bob:example.org",
+                "origin_server_ts": 1_700_000_000_000_u64,
+                "content": { "msgtype": "m.text", "body": "fetched remotely" }
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let fetched = timeline
+            .timeline_event_raw_json(remote_id.as_str())
+            .await
+            .expect("remote fallback succeeds")
+            .expect("remote fallback returns raw JSON");
+        assert_eq!(fetched["event_id"], json!(remote_id.as_str()));
+        assert_eq!(fetched["content"]["body"], json!("fetched remotely"));
+
+        // 3. Homeserver M_NOT_FOUND resolves cleanly to Ok(None).
+        let _missing_mock = Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{rid}/event/{missing_id}")))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "Event not found"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let missing = timeline
+            .timeline_event_raw_json(missing_id.as_str())
+            .await
+            .expect("404 resolves cleanly");
+        assert_eq!(missing, None);
     }
 }

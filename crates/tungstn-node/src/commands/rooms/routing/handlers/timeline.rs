@@ -172,6 +172,22 @@ pub(in crate::commands::rooms::routing) async fn handle_fetch_reply_details(
     .await
 }
 
+pub(in crate::commands::rooms::routing) async fn handle_get_timeline_event_raw_json(
+    state: &Arc<AppState>,
+    request: super::super::requests::ClientRoomEventRequest,
+) -> Result<Option<serde_json::Value>> {
+    let handle = crate::commands::helpers::find_visible_non_space_room_handle(
+        state,
+        &request.client_id,
+        &request.room_id,
+    )?;
+    Box::pin(handle.timeline().timeline_event_raw_json(&request.event_id))
+        .await
+        .map_err(crate::commands::error_projection::sanitize_err(
+            "Failed to load event JSON",
+        ))
+}
+
 pub(in crate::commands::rooms::routing) async fn handle_open_room_timeline(
     state: &Arc<AppState>,
     request: OpenRoomTimelineRequest,

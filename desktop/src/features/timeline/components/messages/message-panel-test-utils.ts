@@ -36,7 +36,6 @@ export function textEvent(params: {
         is_redacted: contentType === "Redacted",
         mentioned_user_ids: [],
         room_mention: false,
-        raw_json: null,
     };
 }
 

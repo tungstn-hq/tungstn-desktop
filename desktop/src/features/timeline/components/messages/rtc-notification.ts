@@ -19,24 +19,7 @@ type RtcNotificationContent = Extract<
 type DisplayTimestampEvent = {
   content: TimelineEventData["content"];
   timestamp: number;
-  raw_json?: unknown;
 };
-
-function rawEventType(raw: unknown): string | null {
-  if (typeof raw !== "object" || raw === null || !("type" in raw)) return null;
-  const type = (raw as { type?: unknown }).type;
-  return typeof type === "string" ? type : null;
-}
-
-function rawSenderTs(raw: unknown): number | null {
-  if (typeof raw !== "object" || raw === null || !("content" in raw)) return null;
-  const content = (raw as { content?: unknown }).content;
-  if (typeof content !== "object" || content === null || !("sender_ts" in content)) {
-    return null;
-  }
-  const senderTs = (content as { sender_ts?: unknown }).sender_ts;
-  return typeof senderTs === "number" ? senderTs : null;
-}
 
 /**
  * Defensively hide stale cached timeline entries that were previously mapped
@@ -45,7 +28,7 @@ function rawSenderTs(raw: unknown): number | null {
  */
 export function isHiddenRtcTimelineFallback(event: TimelineEventData): boolean {
   if (event.content.type !== "RtcNotification") return false;
-  const type = rawEventType(event.raw_json);
+  const type = event.rtc_raw_type ?? null;
   return type !== null && HIDDEN_RTC_FALLBACK_RAW_TYPES.has(type);
 }
 
@@ -72,7 +55,7 @@ export function isRtcNotificationCallActive(content: RtcNotificationContent): bo
  */
 export function resolveEventDisplayTimestamp(event: DisplayTimestampEvent): number {
   if (event.content.type !== "RtcNotification") return event.timestamp;
-  const candidate = event.content.sender_ts ?? rawSenderTs(event.raw_json);
+  const candidate = event.content.sender_ts;
   if (typeof candidate !== "number" || !Number.isFinite(candidate) || candidate < 0) {
     return event.timestamp;
   }

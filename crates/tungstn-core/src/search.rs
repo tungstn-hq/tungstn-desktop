@@ -38,6 +38,7 @@ mod types;
 use combined::{CombinedCursor, CombinedPage, LocalLegResult, ServerLegResult};
 use handles::{SearchHandleKind, SearchHandleMap, SearchHandleState, lock_continuation};
 pub use hydration::hydrate_search_results;
+pub(crate) use indexing::SearchTimelineRow;
 use local::{LocalSearchPage, LocalSearchPageRequest, build_fts_query};
 use logging::*;
 #[cfg(test)]
@@ -753,8 +754,13 @@ impl SearchIndexService {
             std::slice::from_mut(&mut timeline_event),
             &member_map,
         );
+        let raw_json = serde_json::from_str(event.raw().json().get()).ok();
         let indexed = self
-            .apply_timeline_events(client_id, &deferred.room_id, &[timeline_event])
+            .apply_search_rows(
+                client_id,
+                &deferred.room_id,
+                &[SearchTimelineRow::with_raw_json(timeline_event, raw_json)],
+            )
             .await?;
         if indexed == 0 {
             self.remove_deferred_event(client_id, &deferred.room_id, &deferred.event_id)
@@ -864,13 +870,22 @@ impl SearchIndexService {
         Ok(status)
     }
 
-    pub(crate) async fn apply_timeline_events_for_room(
+    pub(crate) async fn apply_search_rows_for_room(
         &self,
         client_id: &str,
         room: &matrix_sdk::Room,
-        events: &[TimelineEventData],
+        rows: &[SearchTimelineRow],
     ) -> Result<usize> {
-        indexing::apply_for_room(&self.repository, client_id, room, events).await
+        indexing::apply_for_room(&self.repository, client_id, room, rows).await
+    }
+
+    pub(crate) async fn apply_search_rows(
+        &self,
+        client_id: &str,
+        room_id: &str,
+        rows: &[SearchTimelineRow],
+    ) -> Result<usize> {
+        indexing::apply_search_rows(&self.repository, client_id, room_id, rows).await
     }
 
     pub async fn apply_timeline_events(
@@ -879,7 +894,12 @@ impl SearchIndexService {
         room_id: &str,
         events: &[TimelineEventData],
     ) -> Result<usize> {
-        indexing::apply_timeline_events(&self.repository, client_id, room_id, events).await
+        let rows: Vec<_> = events
+            .iter()
+            .cloned()
+            .map(SearchTimelineRow::from)
+            .collect();
+        self.apply_search_rows(client_id, room_id, &rows).await
     }
 
     pub async fn index_sync_room_message(
@@ -1215,7 +1235,9 @@ mod tests {
             is_redacted: false,
             mentioned_user_ids: Vec::new(),
             room_mention: false,
-            raw_json: None,
+            remote_transaction_id: None,
+            is_replacement: false,
+            rtc_raw_type: None,
         }
     }
 

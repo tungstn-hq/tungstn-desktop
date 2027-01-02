@@ -290,15 +290,7 @@ describe("EventTile inline editing", () => {
             }),
             textEvent({
                 id: "$replacement",
-                rawJson: {
-                    type: "m.room.message",
-                    content: {
-                        "m.relates_to": {
-                            rel_type: "m.replace",
-                            event_id: "$original",
-                        },
-                    },
-                },
+                isReplacement: true,
             }),
         ];
 

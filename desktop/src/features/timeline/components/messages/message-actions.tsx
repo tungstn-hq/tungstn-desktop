@@ -1,10 +1,11 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { reactionPickerId } from "./use-timeline-reaction-picker";
 import { SmilePlus, Spool, CornerUpLeft, Braces, Trash2, Pencil, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ConnectedUserName, USERNAME_BLEED_CLASS, type UsernameSurface } from "@/features/profile";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { getTimelineEventRawJson } from "@/core/bridge/rooms";
 import type { ReactionExtraMetadata, TimelineEventData } from "@/core/types";
 import type { ReplyPreviewEvent } from "@/features/timeline/model/reply-preview-event";
 import { formatTimelineEventJsonForClipboard } from "../../model/timeline-event-json";
@@ -89,14 +90,34 @@ function ActionSeparator() {
 }
 
 interface TimelineEventCopyJsonButtonProps {
+  clientId?: string;
+  roomId?: string;
   event: TimelineEventData;
 }
 
-export function TimelineEventCopyJsonButton({ event }: TimelineEventCopyJsonButtonProps) {
+export function TimelineEventCopyJsonButton({
+  clientId,
+  roomId,
+  event,
+}: TimelineEventCopyJsonButtonProps) {
   const { t } = useTranslation();
   const { copiedValue, copy } = useClipboardCopy<boolean>(event, COPY_FEEDBACK_MS);
+  const fetchRequestRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      fetchRequestRef.current += 1;
+    };
+  }, [clientId, roomId, event]);
   const copied = copiedValue === true;
-  const handleCopy = () => copy(formatTimelineEventJsonForClipboard(event), true);
+  const handleCopy = async () => {
+    const requestId = ++fetchRequestRef.current;
+    const rawJson =
+      clientId && roomId && event.remote_event_id
+        ? await getTimelineEventRawJson(clientId, roomId, event.remote_event_id).catch(() => null)
+        : null;
+    if (fetchRequestRef.current !== requestId) return;
+    await copy(formatTimelineEventJsonForClipboard(event, rawJson), true);
+  };
 
   return (
     <SimpleTooltip content={
@@ -335,7 +356,7 @@ export function MessageInlineActions({
       {developerMode && (
         <>
           {hasActionBeforeDeveloper && <ActionSeparator />}
-          <TimelineEventCopyJsonButton event={event} />
+          <TimelineEventCopyJsonButton clientId={clientId} roomId={roomId} event={event} />
         </>
       )}
     </div>

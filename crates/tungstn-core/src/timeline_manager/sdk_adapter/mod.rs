@@ -298,19 +298,6 @@ fn convert_sdk_event_item(
         .unwrap_or_else(|| event.timestamp())
         .0
         .into();
-    let raw_json: Option<serde_json::Value> = event
-        .original_json()
-        .and_then(|raw| serde_json::from_str(raw.json().get()).ok());
-    let remote_transaction_id = if is_local_echo {
-        None
-    } else {
-        raw_json
-            .as_ref()
-            .and_then(|raw| raw.get("unsigned"))
-            .and_then(|unsigned| unsigned.get("transaction_id"))
-            .and_then(serde_json::Value::as_str)
-            .map(ToOwned::to_owned)
-    };
     if should_hide_sdk_content(event.content()) {
         return None;
     }
@@ -361,13 +348,21 @@ fn convert_sdk_event_item(
         room_mention,
     } = convert_sdk_content(event.content(), own_user_id, &sender_id, &sender_name);
     let reactions = build_reaction_groups(event.reactions(), own_user_id);
+    let include_rtc = matches!(content, EventContent::RtcNotification { .. });
+    let projected = event
+        .original_json()
+        .map(|raw| {
+            crate::timeline::extract_raw_event_projection(
+                raw.json().get(),
+                is_local_echo,
+                include_rtc,
+            )
+        })
+        .unwrap_or_default();
     if let EventContent::RtcNotification { sender_ts, .. } = &mut content {
-        *sender_ts = raw_json
-            .as_ref()
-            .and_then(|raw| raw.get("content"))
-            .and_then(|raw_content| raw_content.get("sender_ts"))
-            .and_then(serde_json::Value::as_u64);
+        *sender_ts = projected.rtc_sender_ts;
     }
+    let remote_transaction_id = projected.remote_transaction_id;
 
     Some(ConvertedTimelineEvent {
         data: TimelineEventData {
@@ -398,7 +393,9 @@ fn convert_sdk_event_item(
             is_redacted,
             mentioned_user_ids,
             room_mention,
-            raw_json,
+            remote_transaction_id: remote_transaction_id.clone(),
+            is_replacement: projected.is_replacement,
+            rtc_raw_type: projected.rtc_raw_type,
         },
         is_local_echo,
         local_transaction_id,

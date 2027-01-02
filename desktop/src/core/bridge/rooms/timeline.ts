@@ -3,7 +3,11 @@ import {
   peekUploadGrant,
   registerUploadGrant,
 } from "@/core/platform/upload-files";
-import { commands, type ImageMetadataRemoval } from "../../../generated/bindings";
+import {
+  commands,
+  type ImageMetadataRemoval,
+  type JsonValue,
+} from "../../../generated/bindings";
 import { getElectronApi } from "../../platform/electron-api";
 import type {
   FullyReadMarkerMode,
@@ -472,6 +476,14 @@ export async function fetchReplyDetails(
   replyingEventId: string,
 ): Promise<void> {
   unwrap(await commands.fetchReplyDetails(clientId, roomId, replyingEventId));
+}
+
+export async function getTimelineEventRawJson(
+  clientId: string,
+  roomId: string,
+  eventId: string,
+): Promise<JsonValue | null> {
+  return unwrap(await commands.getTimelineEventRawJson(clientId, roomId, eventId));
 }
 
 let timelinePaginationRequestSequence = 0;

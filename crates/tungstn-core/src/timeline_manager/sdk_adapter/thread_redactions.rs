@@ -295,7 +295,9 @@ impl ThreadRoomObserver {
 pub(in crate::timeline_manager) fn redact_thread_row(row: &mut TimelineEventData) {
     row.content = EventContent::Redacted;
     row.is_redacted = true;
-    row.raw_json = None;
+    row.remote_transaction_id = None;
+    row.is_replacement = false;
+    row.rtc_raw_type = None;
     row.is_edited = false;
     row.reactions.clear();
     row.mentioned_user_ids.clear();

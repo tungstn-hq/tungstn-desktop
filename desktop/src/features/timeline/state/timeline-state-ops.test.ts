@@ -46,7 +46,6 @@ function textEvent(params: {
     is_redacted: params.isRedacted ?? false,
     mentioned_user_ids: [],
     room_mention: false,
-    raw_json: null,
   };
 }
 
@@ -165,7 +164,7 @@ describe("applyTimelineDiffBatch", () => {
       transactionId: null,
       isRemote: true,
     });
-    remote.raw_json = { unsigned: { transaction_id: "txn-1" } };
+    remote.remote_transaction_id = "txn-1";
 
     const next = apply([], [
       { op: "Reset", values: [eventItem(local), eventItem(remote)] },

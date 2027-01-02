@@ -44,26 +44,9 @@ fn populated_event() -> TimelineEventData {
         is_redacted: false,
         mentioned_user_ids: vec!["@bob:example.org".to_owned()],
         room_mention: true,
-        raw_json: Some(json!({
-            "content": {
-                "body": "Hello",
-                "format": "org.matrix.custom.html",
-                "formatted_body": "<strong>Hello</strong>",
-                "m.mentions": {
-                    "room": true,
-                    "user_ids": ["@bob:example.org"]
-                },
-                "m.relates_to": {
-                    "m.in_reply_to": { "event_id": "$parent:example.org" }
-                },
-                "msgtype": "m.text"
-            },
-            "event_id": "$event:example.org",
-            "origin_server_ts": 1_700_000_000_000_u64,
-            "sender": "@alice:example.org",
-            "type": "m.room.message",
-            "unsigned": {}
-        })),
+        remote_transaction_id: Some("txn-remote-1".to_owned()),
+        is_replacement: false,
+        rtc_raw_type: None,
     }
 }
 
@@ -98,26 +81,7 @@ fn expected_event() -> Value {
         "is_redacted": false,
         "mentioned_user_ids": ["@bob:example.org"],
         "room_mention": true,
-        "raw_json": {
-            "content": {
-                "body": "Hello",
-                "format": "org.matrix.custom.html",
-                "formatted_body": "<strong>Hello</strong>",
-                "m.mentions": {
-                    "room": true,
-                    "user_ids": ["@bob:example.org"]
-                },
-                "m.relates_to": {
-                    "m.in_reply_to": { "event_id": "$parent:example.org" }
-                },
-                "msgtype": "m.text"
-            },
-            "event_id": "$event:example.org",
-            "origin_server_ts": 1_700_000_000_000_u64,
-            "sender": "@alice:example.org",
-            "type": "m.room.message",
-            "unsigned": {}
-        }
+        "remote_transaction_id": "txn-remote-1"
     })
 }
 
@@ -134,7 +98,7 @@ fn sent_local_event() -> TimelineEventData {
     event.is_edited = false;
     event.reactions.clear();
     event.room_mention = false;
-    event.raw_json = None;
+    event.remote_transaction_id = None;
     event
 }
 
@@ -179,7 +143,7 @@ fn expected_sent_local_event() -> Value {
     fields.insert("is_edited".to_owned(), json!(false));
     fields.insert("reactions".to_owned(), json!([]));
     fields.insert("room_mention".to_owned(), json!(false));
-    fields.insert("raw_json".to_owned(), Value::Null);
+    fields.remove("remote_transaction_id");
     event
 }
 

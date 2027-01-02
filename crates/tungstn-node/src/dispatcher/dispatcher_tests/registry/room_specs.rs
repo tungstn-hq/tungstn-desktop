@@ -90,6 +90,7 @@ pub(super) const EXPECTED: &[CommandSpec] = &[
     public("resolve_event_navigation"),
     public("resolve_thread_root"),
     public("fetch_reply_details"),
+    public("get_timeline_event_raw_json"),
     public("open_room_timeline"),
     public("open_room_timeline_around_event"),
     public("close_room_timeline"),

@@ -14,7 +14,7 @@ describe("timeline remote-echo discard", () => {
   it("cleans up a stale local echo without aborting its remote replacement", async () => {
     const key = timelineRoomKey("client-1", "!room:example.com");
     const remote = textEvent("$event:remote", "Synced", "delivered");
-    remote.raw_json = { unsigned: { transaction_id: "txn-1" } };
+    remote.remote_transaction_id = "txn-1";
     const failed = textEvent(
       "$local:txn-1",
       { Error: { message: "Message send timed out" } },
