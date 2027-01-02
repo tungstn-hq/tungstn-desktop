@@ -16,7 +16,10 @@ use std::{
     fs,
     io::{self, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak},
+    sync::{
+        Arc, OnceLock, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -71,6 +74,7 @@ pub const MAX_TOTAL_DOWNLOADS: usize = 16;
 pub const RESUME_PARTIAL_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 const RESUME_META_VERSION: u32 = 1;
+const RUNTIME_EXPIRED_SWEEP_INTERVAL_MS: u64 = 60 * 60 * 1000;
 const MAX_META_JSON_BYTES: u64 = 16 * 1024;
 const MAX_GLOBAL_ACTIVE_DOWNLOADS: usize = 4;
 const MAX_ORIGIN_ACTIVE_DOWNLOADS: usize = 2;
@@ -554,6 +558,9 @@ pub async fn lock_resume_key(resume_key: &str) -> tokio::sync::OwnedMutexGuard<(
 }
 
 /// List all valid, unexpired resumable partial downloads belonging to `client_id`.
+///
+/// Opportunistically removes strictly expired (`> 7 days` old) unlocked partial pairs
+/// encountered in `staging_dir` without touching unexpired, locked, or symlinked files.
 pub fn list_resumable_downloads(
     staging_dir: &Path,
     client_id: &str,
@@ -591,6 +598,7 @@ fn list_resumable_downloads_at(
             continue;
         };
         let Some(meta) = inspect_valid_resumable_pair(staging_dir, resume_key, now_ms) else {
+            let _ = remove_if_expired_resumable_pair(staging_dir, resume_key, now_ms);
             continue;
         };
         if meta.client_id != client_id {
@@ -795,6 +803,111 @@ pub fn sweep_resumable_downloads_in_at(root: &Path, now_ms: u64) {
     }
 }
 
+fn remove_if_expired_resumable_pair_with_coordinator(
+    staging_dir: &Path,
+    resume_key: &str,
+    now_ms: u64,
+    coordinator: &MediaDownloadCoordinator,
+) -> bool {
+    if !is_canonical_resume_key(resume_key) {
+        return false;
+    }
+    let Ok(_guard) = coordinator.resume_key_mutex(resume_key).try_lock_owned() else {
+        return false;
+    };
+    let meta_path = staging_dir.join(resumable_meta_filename(resume_key));
+    let Ok(meta_file_meta) = fs::symlink_metadata(&meta_path) else {
+        return false;
+    };
+    if meta_file_meta.file_type().is_symlink() || !meta_file_meta.file_type().is_file() {
+        return false;
+    }
+    let Some(meta) = read_resumable_meta(&meta_path) else {
+        return false;
+    };
+    if meta.version != RESUME_META_VERSION
+        || meta.resume_key != resume_key
+        || now_ms.saturating_sub(meta.updated_at_ms) <= RESUME_PARTIAL_TTL_MS
+    {
+        return false;
+    }
+
+    let part_path = staging_dir.join(resumable_part_filename(resume_key));
+    let removed_part = remove_regular_file_if_exists(&part_path);
+    let removed_meta = remove_regular_file_if_exists(&meta_path);
+    removed_part || removed_meta
+}
+
+fn remove_if_expired_resumable_pair(staging_dir: &Path, resume_key: &str, now_ms: u64) -> bool {
+    remove_if_expired_resumable_pair_with_coordinator(
+        staging_dir,
+        resume_key,
+        now_ms,
+        MediaDownloadCoordinator::global(),
+    )
+}
+
+fn sweep_expired_resumable_downloads_in_at_with_coordinator(
+    root: &Path,
+    now_ms: u64,
+    coordinator: &MediaDownloadCoordinator,
+) -> u64 {
+    let Ok(root_meta) = fs::symlink_metadata(root) else {
+        return 0;
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+
+    let mut removed_count: u64 = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(resume_key) = parse_resumable_meta_filename(name_str) else {
+            continue;
+        };
+        if remove_if_expired_resumable_pair_with_coordinator(root, resume_key, now_ms, coordinator)
+        {
+            removed_count = removed_count.saturating_add(1);
+        }
+    }
+    removed_count
+}
+
+/// Lock-aware runtime sweep that removes only strictly expired (`> 7 days` old)
+/// resumable partial downloads in `root`.
+///
+/// Unlike [`sweep_resumable_downloads_in`], this is safe to invoke during normal runtime:
+/// keys whose per-key mutex is held by an active download, discard, or purge are skipped
+/// without blocking, and unexpired, corrupt, mismatched, temporary (`.meta.tmp`), or
+/// symlinked files are never touched.
+///
+/// Returns the number of expired resumable entries removed.
+pub fn sweep_expired_resumable_downloads_in(root: &Path) -> u64 {
+    sweep_expired_resumable_downloads_in_at(root, now_epoch_ms())
+}
+
+/// Deterministic timestamp variant of [`sweep_expired_resumable_downloads_in`] for tests.
+pub fn sweep_expired_resumable_downloads_in_at(root: &Path, now_ms: u64) -> u64 {
+    sweep_expired_resumable_downloads_in_at_with_coordinator(
+        root,
+        now_ms,
+        MediaDownloadCoordinator::global(),
+    )
+}
+
 type DiskSpaceFn = Arc<dyn Fn(&Path) -> io::Result<u64> + Send + Sync>;
 
 #[derive(Clone)]
@@ -912,6 +1025,7 @@ struct MediaDownloadCoordinator {
     per_origin: Mutex<HashMap<String, Weak<Semaphore>>>,
     per_resume_key: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     disk_reservations: Arc<DiskReservationTracker>,
+    last_expired_sweep_ms: AtomicU64,
     config: DownloadConfig,
 }
 
@@ -923,7 +1037,51 @@ impl MediaDownloadCoordinator {
             per_origin: Mutex::new(HashMap::new()),
             per_resume_key: Mutex::new(HashMap::new()),
             disk_reservations: Arc::new(DiskReservationTracker::default()),
+            last_expired_sweep_ms: AtomicU64::new(0),
             config,
+        }
+    }
+
+    fn try_claim_expired_sweep_slot(&self, now_ms: u64) -> bool {
+        let mut prev = self.last_expired_sweep_ms.load(Ordering::Acquire);
+        loop {
+            if prev != 0 && now_ms.saturating_sub(prev) < RUNTIME_EXPIRED_SWEEP_INTERVAL_MS {
+                return false;
+            }
+            let next = now_ms.max(1);
+            match self.last_expired_sweep_ms.compare_exchange_weak(
+                prev,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(observed) => prev = observed,
+            }
+        }
+    }
+
+    async fn maybe_sweep_expired_resumable_downloads_at(
+        self: &Arc<Self>,
+        staging_dir: &Path,
+        now_ms: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Option<u64>, DownloadError> {
+        if cancel.is_cancelled() {
+            return Err(DownloadError::Cancelled);
+        }
+        if !self.try_claim_expired_sweep_slot(now_ms) {
+            return Ok(None);
+        }
+        let dir = staging_dir.to_path_buf();
+        let coordinator = Arc::clone(self);
+        let handle = tokio::task::spawn_blocking(move || {
+            sweep_expired_resumable_downloads_in_at_with_coordinator(&dir, now_ms, &coordinator)
+        });
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(DownloadError::Cancelled),
+            res = handle => Ok(Some(res.unwrap_or(0))),
         }
     }
 
@@ -3016,6 +3174,22 @@ async fn download_with_coordinator_detail(
         },
         None => (None, None),
     };
+
+    if let Err(err) = coordinator
+        .maybe_sweep_expired_resumable_downloads_at(
+            &request.staging_dir,
+            now_epoch_ms(),
+            &signals.merged,
+        )
+        .await
+    {
+        return Err(handle_pre_stream_error(
+            err,
+            plan.as_ref(),
+            existing.as_ref(),
+            &signals,
+        ));
+    }
 
     if let Err(err) = coordinator
         .disk_reservations
@@ -6718,5 +6892,803 @@ mod tests {
         assert_eq!(*coordinator.disk_reservations.total_reserved.lock(), 0);
 
         server.abort();
+    }
+
+    fn seed_test_resumable_pair(
+        staging_dir: &Path,
+        key: &str,
+        client_id: &str,
+        data: &[u8],
+        updated_at_ms: u64,
+    ) {
+        fs::write(staging_dir.join(resumable_part_filename(key)), data).expect("write part");
+        let meta = ResumablePartialMeta {
+            version: RESUME_META_VERSION,
+            resume_key: key.to_owned(),
+            client_id: client_id.to_owned(),
+            source_hash: format_sha256_hex(&Sha256::digest(key.as_bytes())),
+            encrypted: false,
+            bytes_written: data.len() as u64,
+            total_bytes: Some((data.len() as u64).saturating_add(500)),
+            etag: Some("\"etag-v1\"".to_owned()),
+            last_modified: None,
+            content_type: Some("application/octet-stream".to_owned()),
+            updated_at_ms,
+        };
+        atomic_write_resumable_meta(
+            staging_dir,
+            &staging_dir.join(resumable_meta_filename(key)),
+            &meta,
+        )
+        .expect("write meta");
+    }
+
+    #[test]
+    fn list_resumable_downloads_at_unlinks_expired_pairs_and_preserves_account_scoping() {
+        let staging = tempfile::tempdir().expect("staging");
+        let now_ms: u64 = 1_800_000_000_000;
+
+        let k_a_boundary = test_resume_key(0xd1);
+        let k_a_future = test_resume_key(0xd2);
+        let k_b_fresh = test_resume_key(0xd3);
+        let k_a_expired = test_resume_key(0xd4);
+        let k_b_expired = test_resume_key(0xd5);
+
+        // Exact 7-day boundary (`age == TTL`) and future clock skew must be retained.
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_a_boundary,
+            "acct-a",
+            b"boundary-ok",
+            now_ms - RESUME_PARTIAL_TTL_MS,
+        );
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_a_future,
+            "acct-a",
+            b"future-ok",
+            now_ms + 60_000,
+        );
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_b_fresh,
+            "acct-b",
+            b"acct-b-fresh",
+            now_ms - 10_000,
+        );
+        // Strictly expired (`age > TTL`) pairs for both accounts must be unlinked.
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_a_expired,
+            "acct-a",
+            b"acct-a-expired",
+            now_ms - RESUME_PARTIAL_TTL_MS - 1,
+        );
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_b_expired,
+            "acct-b",
+            b"acct-b-expired",
+            now_ms - RESUME_PARTIAL_TTL_MS - 5_000,
+        );
+
+        let listed_a =
+            list_resumable_downloads_at(staging.path(), "acct-a", now_ms).expect("list for acct-a");
+        let keys_a: Vec<&str> = listed_a
+            .iter()
+            .map(|item| item.resume_key.as_str())
+            .collect();
+        assert_eq!(keys_a, vec![k_a_future.as_str(), k_a_boundary.as_str()]);
+
+        // Strictly expired pairs for BOTH accounts were unlinked on disk.
+        for expired in [&k_a_expired, &k_b_expired] {
+            assert!(
+                !staging
+                    .path()
+                    .join(resumable_part_filename(expired))
+                    .exists(),
+                "expired part should be unlinked"
+            );
+            assert!(
+                !staging
+                    .path()
+                    .join(resumable_meta_filename(expired))
+                    .exists(),
+                "expired meta should be unlinked"
+            );
+        }
+
+        // Unexpired pairs across both accounts remain intact on disk.
+        for retained in [&k_a_boundary, &k_a_future, &k_b_fresh] {
+            assert!(
+                staging
+                    .path()
+                    .join(resumable_part_filename(retained))
+                    .exists(),
+                "unexpired part should be retained"
+            );
+            assert!(
+                staging
+                    .path()
+                    .join(resumable_meta_filename(retained))
+                    .exists(),
+                "unexpired meta should be retained"
+            );
+        }
+
+        let listed_b =
+            list_resumable_downloads_at(staging.path(), "acct-b", now_ms).expect("list for acct-b");
+        assert_eq!(listed_b.len(), 1);
+        assert_eq!(listed_b[0].resume_key, k_b_fresh);
+    }
+
+    #[tokio::test]
+    async fn runtime_expired_sweep_skips_locked_resume_key_without_blocking() {
+        let staging = tempfile::tempdir().expect("staging");
+        let now_ms: u64 = 1_800_000_000_000;
+        let expired_ts = now_ms - RESUME_PARTIAL_TTL_MS - 1;
+
+        let k_locked = test_resume_key(0xe1);
+        let k_unlocked_list = test_resume_key(0xe2);
+        let k_unlocked_sweep = test_resume_key(0xe3);
+
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_locked,
+            "acct-lock",
+            b"locked",
+            expired_ts,
+        );
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_unlocked_list,
+            "acct-lock",
+            b"unlocked-list",
+            expired_ts,
+        );
+
+        let guard = lock_resume_key(&k_locked).await;
+
+        let listed = list_resumable_downloads_at(staging.path(), "acct-lock", now_ms)
+            .expect("list does not block on locked key");
+        assert!(listed.is_empty());
+        assert!(
+            staging
+                .path()
+                .join(resumable_part_filename(&k_locked))
+                .exists(),
+            "locked expired part must not be unlinked by list"
+        );
+        assert!(
+            staging
+                .path()
+                .join(resumable_meta_filename(&k_locked))
+                .exists(),
+            "locked expired meta must not be unlinked by list"
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_unlocked_list))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_unlocked_list))
+                .exists()
+        );
+
+        seed_test_resumable_pair(
+            staging.path(),
+            &k_unlocked_sweep,
+            "acct-lock",
+            b"unlocked-sweep",
+            expired_ts,
+        );
+        let removed = sweep_expired_resumable_downloads_in_at(staging.path(), now_ms);
+        assert_eq!(removed, 1);
+        assert!(
+            staging
+                .path()
+                .join(resumable_part_filename(&k_locked))
+                .exists(),
+            "locked expired part must not be unlinked by sweep"
+        );
+        assert!(
+            staging
+                .path()
+                .join(resumable_meta_filename(&k_locked))
+                .exists(),
+            "locked expired meta must not be unlinked by sweep"
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_unlocked_sweep))
+                .exists()
+        );
+
+        drop(guard);
+
+        let removed_after_unlock = sweep_expired_resumable_downloads_in_at(staging.path(), now_ms);
+        assert_eq!(removed_after_unlock, 1);
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_locked))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_locked))
+                .exists()
+        );
+    }
+
+    #[test]
+    fn runtime_expired_sweep_never_unlinks_or_follows_symlinks() {
+        let staging = tempfile::tempdir().expect("staging");
+        let outside = tempfile::tempdir().expect("outside");
+        let now_ms: u64 = 1_800_000_000_000;
+        let expired_ts = now_ms - RESUME_PARTIAL_TTL_MS - 1;
+
+        // Missing path and non-directory root are safely ignored.
+        assert_eq!(
+            sweep_expired_resumable_downloads_in_at(&staging.path().join("nonexistent"), now_ms),
+            0
+        );
+        let regular_file_root = outside.path().join("not-a-dir");
+        fs::write(&regular_file_root, b"file").expect("write regular file");
+        assert_eq!(
+            sweep_expired_resumable_downloads_in_at(&regular_file_root, now_ms),
+            0
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            let outside_part = outside.path().join("outside-secret.part");
+            fs::write(&outside_part, b"outside-part-secret").expect("write outside part");
+
+            // Case 1: Symlink `.part` paired with regular expired `.meta.json`.
+            let k_sym_part = test_resume_key(0xe4);
+            let sym_part = staging.path().join(resumable_part_filename(&k_sym_part));
+            symlink(&outside_part, &sym_part).expect("symlink part");
+            let sym_part_meta = ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: k_sym_part.clone(),
+                client_id: "acct-sym".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"sym-part")),
+                encrypted: false,
+                bytes_written: 19,
+                total_bytes: Some(100),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: expired_ts,
+            };
+            atomic_write_resumable_meta(
+                staging.path(),
+                &staging.path().join(resumable_meta_filename(&k_sym_part)),
+                &sym_part_meta,
+            )
+            .expect("write meta");
+
+            // Case 2: Symlink `.meta.json` pointing to expired outside JSON paired with regular `.part`.
+            let k_sym_meta = test_resume_key(0xe5);
+            let outside_meta = outside.path().join("outside-expired.meta.json");
+            let sym_meta_payload = ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: k_sym_meta.clone(),
+                client_id: "acct-sym".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"sym-meta")),
+                encrypted: false,
+                bytes_written: 11,
+                total_bytes: Some(100),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: expired_ts,
+            };
+            fs::write(
+                &outside_meta,
+                serde_json::to_vec(&sym_meta_payload).expect("encode meta"),
+            )
+            .expect("write outside meta");
+            let regular_part_for_sym_meta =
+                staging.path().join(resumable_part_filename(&k_sym_meta));
+            fs::write(&regular_part_for_sym_meta, b"regular-bit").expect("write regular part");
+            let sym_meta = staging.path().join(resumable_meta_filename(&k_sym_meta));
+            symlink(&outside_meta, &sym_meta).expect("symlink meta");
+
+            // Case 3: Symlinked staging root pointing to a real directory containing expired files.
+            let real_dir = outside.path().join("real-staging");
+            fs::create_dir(&real_dir).expect("create real dir");
+            let k_in_linked_root = test_resume_key(0xe6);
+            seed_test_resumable_pair(
+                &real_dir,
+                &k_in_linked_root,
+                "acct-sym",
+                b"in-real-dir",
+                expired_ts,
+            );
+            let symlink_root = outside.path().join("symlink-staging");
+            symlink(&real_dir, &symlink_root).expect("symlink root");
+
+            assert_eq!(
+                sweep_expired_resumable_downloads_in_at(&symlink_root, now_ms),
+                0
+            );
+            assert!(
+                real_dir
+                    .join(resumable_part_filename(&k_in_linked_root))
+                    .exists(),
+                "symlinked root must never be traversed"
+            );
+
+            let listed = list_resumable_downloads_at(staging.path(), "acct-sym", now_ms)
+                .expect("list staging");
+            assert!(listed.is_empty());
+
+            // Also exercise `sweep_expired_resumable_downloads_in_at` directly on a symlink `.part`.
+            let k_sym_part_sweep = test_resume_key(0xe0);
+            let sym_part_sweep = staging
+                .path()
+                .join(resumable_part_filename(&k_sym_part_sweep));
+            symlink(&outside_part, &sym_part_sweep).expect("symlink part for sweep");
+            atomic_write_resumable_meta(
+                staging.path(),
+                &staging
+                    .path()
+                    .join(resumable_meta_filename(&k_sym_part_sweep)),
+                &ResumablePartialMeta {
+                    version: RESUME_META_VERSION,
+                    resume_key: k_sym_part_sweep,
+                    client_id: "acct-sym".to_owned(),
+                    source_hash: format_sha256_hex(&Sha256::digest(b"sym-part-sweep")),
+                    encrypted: false,
+                    bytes_written: 19,
+                    total_bytes: Some(100),
+                    etag: Some("\"v1\"".to_owned()),
+                    last_modified: None,
+                    content_type: None,
+                    updated_at_ms: expired_ts,
+                },
+            )
+            .expect("write sweep sym meta");
+            assert_eq!(
+                sweep_expired_resumable_downloads_in_at(staging.path(), now_ms),
+                1
+            );
+
+            assert!(
+                fs::symlink_metadata(&sym_part).is_ok(),
+                "symlink .part must never be unlinked by list"
+            );
+            assert!(
+                fs::symlink_metadata(&sym_part_sweep).is_ok(),
+                "symlink .part must never be unlinked by sweep"
+            );
+            assert!(
+                fs::symlink_metadata(&sym_meta).is_ok(),
+                "symlink .meta.json must never be unlinked"
+            );
+            assert!(
+                regular_part_for_sym_meta.exists(),
+                "regular .part paired with symlink .meta.json must not be deleted"
+            );
+            assert_eq!(
+                fs::read(&outside_part).expect("read outside part"),
+                b"outside-part-secret"
+            );
+            assert!(
+                outside_meta.exists(),
+                "outside meta target must remain intact"
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_expired_sweep_preserves_corrupt_mismatched_temp_and_unexpired_files() {
+        let staging = tempfile::tempdir().expect("staging");
+        let now_ms: u64 = 1_800_000_000_000;
+        let expired_ts = now_ms - RESUME_PARTIAL_TTL_MS - 1;
+
+        // 1. Corrupt JSON `.meta.json` + `.part`.
+        let k_corrupt = test_resume_key(0xe7);
+        let corrupt_part = staging.path().join(resumable_part_filename(&k_corrupt));
+        let corrupt_meta = staging.path().join(resumable_meta_filename(&k_corrupt));
+        fs::write(&corrupt_part, b"corrupt-part").expect("write");
+        fs::write(&corrupt_meta, b"{not valid json").expect("write");
+
+        // 2. Expired `.meta.json` with wrong schema version.
+        let k_bad_ver = test_resume_key(0xe8);
+        let bad_ver_part = staging.path().join(resumable_part_filename(&k_bad_ver));
+        let bad_ver_meta = staging.path().join(resumable_meta_filename(&k_bad_ver));
+        fs::write(&bad_ver_part, b"bad-ver").expect("write");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &bad_ver_meta,
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION + 1,
+                resume_key: k_bad_ver,
+                client_id: "acct-c".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"bad-ver")),
+                encrypted: false,
+                bytes_written: 7,
+                total_bytes: Some(100),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: expired_ts,
+            },
+        )
+        .expect("write");
+
+        // 3. Expired `.meta.json` whose embedded `resume_key` mismatches its filename.
+        let k_wrong_key = test_resume_key(0xe9);
+        let wrong_key_part = staging.path().join(resumable_part_filename(&k_wrong_key));
+        let wrong_key_meta = staging.path().join(resumable_meta_filename(&k_wrong_key));
+        fs::write(&wrong_key_part, b"wrong-key").expect("write");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &wrong_key_meta,
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: test_resume_key(0xef),
+                client_id: "acct-c".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"wrong-key")),
+                encrypted: false,
+                bytes_written: 9,
+                total_bytes: Some(100),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: expired_ts,
+            },
+        )
+        .expect("write");
+
+        // 4. Unexpired mismatched-length pair (`part.len() != meta.bytes_written`).
+        let k_mismatch = test_resume_key(0xea);
+        let mismatch_part = staging.path().join(resumable_part_filename(&k_mismatch));
+        let mismatch_meta = staging.path().join(resumable_meta_filename(&k_mismatch));
+        fs::write(&mismatch_part, b"12345").expect("write");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &mismatch_meta,
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: k_mismatch.clone(),
+                client_id: "acct-c".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"mismatch")),
+                encrypted: false,
+                bytes_written: 999,
+                total_bytes: Some(1000),
+                etag: Some("\"v1\"".to_owned()),
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_ms - 1000,
+            },
+        )
+        .expect("write");
+
+        // 5. Unexpired zero-length pair + missing-validator pair + orphan `.part` + `.meta.tmp` + arbitrary files.
+        let k_zero = test_resume_key(0xeb);
+        let zero_part = staging.path().join(resumable_part_filename(&k_zero));
+        let zero_meta = staging.path().join(resumable_meta_filename(&k_zero));
+        fs::write(&zero_part, b"").expect("write");
+        atomic_write_resumable_meta(
+            staging.path(),
+            &zero_meta,
+            &ResumablePartialMeta {
+                version: RESUME_META_VERSION,
+                resume_key: k_zero,
+                client_id: "acct-c".to_owned(),
+                source_hash: format_sha256_hex(&Sha256::digest(b"zero")),
+                encrypted: false,
+                bytes_written: 0,
+                total_bytes: Some(100),
+                etag: None,
+                last_modified: None,
+                content_type: None,
+                updated_at_ms: now_ms - 1000,
+            },
+        )
+        .expect("write");
+
+        let orphan_part = staging
+            .path()
+            .join(resumable_part_filename(&test_resume_key(0xec)));
+        let meta_tmp = staging
+            .path()
+            .join(format!("tungstn-res-{k_mismatch}-abc123.meta.tmp"));
+        let ephemeral_part = staging
+            .path()
+            .join(format!("tungstn-dl-{}.part", Uuid::new_v4()));
+        let verified_file = staging.path().join(format!("{}.verified", Uuid::new_v4()));
+        let arbitrary_file = staging.path().join("keep-me.txt");
+        for path in [
+            &orphan_part,
+            &meta_tmp,
+            &ephemeral_part,
+            &verified_file,
+            &arbitrary_file,
+        ] {
+            fs::write(path, b"keep").expect("write");
+        }
+
+        // Control: one strictly expired valid pair for `list_resumable_downloads_at`,
+        // then another for `sweep_expired_resumable_downloads_in_at`.
+        let k_expired_1 = test_resume_key(0xed);
+        seed_test_resumable_pair(staging.path(), &k_expired_1, "acct-c", b"old-1", expired_ts);
+
+        let listed = list_resumable_downloads_at(staging.path(), "acct-c", now_ms)
+            .expect("list preserves invalid unexpired files");
+        assert!(listed.is_empty());
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_expired_1))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_expired_1))
+                .exists()
+        );
+
+        let k_expired_2 = test_resume_key(0xee);
+        seed_test_resumable_pair(staging.path(), &k_expired_2, "acct-c", b"old-2", expired_ts);
+        assert_eq!(
+            sweep_expired_resumable_downloads_in_at(staging.path(), now_ms),
+            1
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_part_filename(&k_expired_2))
+                .exists()
+        );
+        assert!(
+            !staging
+                .path()
+                .join(resumable_meta_filename(&k_expired_2))
+                .exists()
+        );
+
+        for preserved in [
+            &corrupt_part,
+            &corrupt_meta,
+            &bad_ver_part,
+            &bad_ver_meta,
+            &wrong_key_part,
+            &wrong_key_meta,
+            &mismatch_part,
+            &mismatch_meta,
+            &zero_part,
+            &zero_meta,
+            &orphan_part,
+            &meta_tmp,
+            &ephemeral_part,
+            &verified_file,
+            &arbitrary_file,
+        ] {
+            assert!(
+                preserved.exists(),
+                "runtime expired-only sweep must preserve {}",
+                preserved.display()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn coordinator_rate_limited_expired_sweep_is_deterministic_and_runs_before_disk_preflight()
+     {
+        let staging = tempfile::tempdir().expect("staging");
+        let coordinator = Arc::new(MediaDownloadCoordinator::new(DownloadConfig::default()));
+        let t0: u64 = 1_800_000_000_000;
+        let expired_ts = t0 - RESUME_PARTIAL_TTL_MS - 1;
+        let cancel = CancellationToken::new();
+
+        // 1. First sweep claims the slot and removes expired pair.
+        let k1 = test_resume_key(0xf1);
+        seed_test_resumable_pair(staging.path(), &k1, "acct-r", b"expired-1", expired_ts);
+        assert_eq!(
+            coordinator
+                .maybe_sweep_expired_resumable_downloads_at(staging.path(), t0, &cancel)
+                .await,
+            Ok(Some(1))
+        );
+        assert!(!staging.path().join(resumable_part_filename(&k1)).exists());
+
+        // 2. Within 1 hour (`RUNTIME_EXPIRED_SWEEP_INTERVAL_MS - 1`), sweep is rate-limited.
+        let k2 = test_resume_key(0xf2);
+        seed_test_resumable_pair(staging.path(), &k2, "acct-r", b"expired-2", expired_ts);
+        assert_eq!(
+            coordinator
+                .maybe_sweep_expired_resumable_downloads_at(
+                    staging.path(),
+                    t0 + RUNTIME_EXPIRED_SWEEP_INTERVAL_MS - 1,
+                    &cancel,
+                )
+                .await,
+            Ok(None)
+        );
+        assert!(staging.path().join(resumable_part_filename(&k2)).exists());
+
+        // 3. Concurrent callers at exact 1-hour mark: exactly one claims the slot via CAS.
+        let t1 = t0 + RUNTIME_EXPIRED_SWEEP_INTERVAL_MS;
+        let mut tasks = Vec::new();
+        for _ in 0..16 {
+            let coord = Arc::clone(&coordinator);
+            let dir = staging.path().to_path_buf();
+            let tok = cancel.clone();
+            tasks.push(tokio::spawn(async move {
+                coord
+                    .maybe_sweep_expired_resumable_downloads_at(&dir, t1, &tok)
+                    .await
+            }));
+        }
+        let mut ran_count = 0usize;
+        for task in tasks {
+            if task.await.expect("join").expect("ok").is_some() {
+                ran_count += 1;
+            }
+        }
+        assert_eq!(ran_count, 1, "concurrent starts must sweep at most once");
+        assert!(!staging.path().join(resumable_part_filename(&k2)).exists());
+
+        // 4. Coordinator-scoped locked key is skipped, and pre-cancelled token does not burn slot.
+        let k3 = test_resume_key(0xf3);
+        seed_test_resumable_pair(staging.path(), &k3, "acct-r", b"expired-3", expired_ts);
+        let locked_guard = coordinator.resume_key_mutex(&k3).lock_owned().await;
+        let t2 = t1 + RUNTIME_EXPIRED_SWEEP_INTERVAL_MS;
+        assert_eq!(
+            coordinator
+                .maybe_sweep_expired_resumable_downloads_at(staging.path(), t2, &cancel)
+                .await,
+            Ok(Some(0))
+        );
+        assert!(staging.path().join(resumable_part_filename(&k3)).exists());
+        drop(locked_guard);
+
+        let t3 = t2 + RUNTIME_EXPIRED_SWEEP_INTERVAL_MS;
+        let pre_cancelled = CancellationToken::new();
+        pre_cancelled.cancel();
+        assert_eq!(
+            coordinator
+                .maybe_sweep_expired_resumable_downloads_at(staging.path(), t3, &pre_cancelled)
+                .await,
+            Err(DownloadError::Cancelled)
+        );
+        assert!(staging.path().join(resumable_part_filename(&k3)).exists());
+        assert_eq!(
+            coordinator
+                .maybe_sweep_expired_resumable_downloads_at(staging.path(), t3, &cancel)
+                .await,
+            Ok(Some(1))
+        );
+        assert!(!staging.path().join(resumable_part_filename(&k3)).exists());
+
+        // 5. End-to-end: download reclaims expired partials BEFORE enforcing free-disk reserve,
+        //    and a second download immediately afterwards respects the 1-hour rate limit.
+        let (server, client) = mock_v1_server_and_client(None).await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/after_reclaim_1",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"reclaimed-ok".to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/_matrix/client/v1/media/download/example.org/after_reclaim_2",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"second-ok".to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let dl_staging = tempfile::tempdir().expect("dl staging");
+        let k_old_1 = test_resume_key(0xf4);
+        let real_expired_ts = now_epoch_ms().saturating_sub(RESUME_PARTIAL_TTL_MS + 60_000);
+        seed_test_resumable_pair(
+            dl_staging.path(),
+            &k_old_1,
+            "acct-other",
+            b"large-expired-blob",
+            real_expired_ts,
+        );
+
+        let reserve = 1024 * 1024;
+        let k_old_1_part = resumable_part_filename(&k_old_1);
+        let dl_coord = Arc::new(MediaDownloadCoordinator::new(DownloadConfig {
+            free_disk_reserve_bytes: reserve,
+            disk_space_fn: Arc::new(move |dir| {
+                if dir.join(&k_old_1_part).exists() {
+                    Ok(reserve - 1)
+                } else {
+                    Ok(reserve + 10 * 1024 * 1024)
+                }
+            }),
+            ..DownloadConfig::default()
+        }));
+
+        let done_1 = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-dl".to_owned(),
+                source_json: Zeroizing::new("\"mxc://example.org/after_reclaim_1\"".to_owned()),
+                staging_dir: dl_staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &dl_coord,
+        )
+        .await
+        .expect("expired partial must be swept before check_preflight enforces reserve");
+        assert_eq!(done_1.size, 12);
+        assert!(
+            !dl_staging
+                .path()
+                .join(resumable_part_filename(&k_old_1))
+                .exists()
+        );
+        assert!(
+            !dl_staging
+                .path()
+                .join(resumable_meta_filename(&k_old_1))
+                .exists()
+        );
+
+        // Immediately seed another expired partial and run a second download on the same coordinator:
+        // rate limit prevents sweeping again within 1 hour.
+        let k_old_2 = test_resume_key(0xf5);
+        seed_test_resumable_pair(
+            dl_staging.path(),
+            &k_old_2,
+            "acct-other",
+            b"second-expired-blob",
+            real_expired_ts,
+        );
+        let done_2 = download_with_coordinator_detail(
+            &client,
+            CancellationToken::new(),
+            MediaDownloadRequest {
+                download_id: Uuid::new_v4(),
+                client_id: "acct-dl".to_owned(),
+                source_json: Zeroizing::new("\"mxc://example.org/after_reclaim_2\"".to_owned()),
+                staging_dir: dl_staging.path().to_path_buf(),
+                max_bytes: None,
+                resume_key: None,
+                discard_partial: false,
+                cancel: CancellationToken::new(),
+                shutdown: CancellationToken::new(),
+                progress: None,
+            },
+            &dl_coord,
+        )
+        .await
+        .expect("second download succeeds");
+        assert_eq!(done_2.size, 9);
+        assert!(
+            dl_staging
+                .path()
+                .join(resumable_part_filename(&k_old_2))
+                .exists(),
+            "rate limit must prevent re-sweeping within 1 hour"
+        );
     }
 }
