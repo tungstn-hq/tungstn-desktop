@@ -278,7 +278,7 @@
         "fzf": "0.5.2",
         "highlight.js": "^11.12.0",
         "i18next": "^26.7.2",
-        "js-yaml": "4.3.2",
+        "js-yaml": "4.3.3",
         "linkify-html": "4.3.3",
         "linkifyjs": "4.3.3",
         "livekit-client": "2.21.0",
