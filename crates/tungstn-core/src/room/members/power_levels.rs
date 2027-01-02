@@ -19,10 +19,8 @@ impl RoomMembers {
     pub async fn power_level_state(&self) -> Result<RoomPowerLevelState> {
         let power_levels = self.room.power_levels_or_default().await;
         let creator_user_ids = privileged_creator_user_ids(&self.room);
-        let creator_set: HashSet<&UserId> = creator_user_ids
-            .iter()
-            .map(OwnedUserId::as_ref)
-            .collect();
+        let creator_set: HashSet<&UserId> =
+            creator_user_ids.iter().map(OwnedUserId::as_ref).collect();
         let target_user_ids: Vec<&UserId> = power_levels
             .users
             .keys()
@@ -352,10 +350,7 @@ mod tests {
             power_levels,
             HashMap::from([(
                 alice.to_string(),
-                (
-                    Some("Alice".to_owned()),
-                    Some("mxc://avatar".to_owned()),
-                ),
+                (Some("Alice".to_owned()), Some("mxc://avatar".to_owned())),
             )]),
             Vec::new(),
         );

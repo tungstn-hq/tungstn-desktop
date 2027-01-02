@@ -304,4 +304,40 @@ describe("useRoomPowerLevelTags shared store", () => {
     // Mounted callers automatically reload after client cache clear.
     expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(2);
   });
+
+  it("does not pin hasMeta or hasMembers on transient IPC failure and retries on remount", async () => {
+    roomBridgeMocks.getRoomPowerLevels.mockRejectedValueOnce(new Error("transient pl failure"));
+    roomBridgeMocks.getRoomMembers.mockRejectedValueOnce(new Error("transient members failure"));
+
+    let latest!: UseRoomPowerLevelTagsResult;
+    function Harness() {
+      latest = useRoomPowerLevelTags("client-1", "!flaky:example.org", {
+        includeMembers: true,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(createElement(Harness));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+
+    // Unmount and remount: transient failures must not have poisoned hasMeta/hasMembers.
+    await act(async () => {
+      root.render(null);
+    });
+    await act(async () => {
+      root.render(createElement(Harness));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(2);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(2);
+    expect(latest.powerLevels).not.toBeNull();
+    expect(latest.members.length).toBeGreaterThan(0);
+  });
 });

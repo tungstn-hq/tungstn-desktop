@@ -14,10 +14,14 @@ function formatStateType(stateType: string): string {
 }
 
 export function StateMessage({
+    clientId,
+    roomId,
     event,
     showSender,
     developerMode = false,
 }: {
+    clientId?: string;
+    roomId?: string;
     event: TimelineEventData;
     showSender: boolean;
     developerMode?: boolean;
@@ -43,7 +47,11 @@ export function StateMessage({
                 <div
                     className="pointer-events-none absolute right-2 top-0 z-20 flex -translate-y-1/2 items-center gap-px rounded-lg border border-border bg-card px-1 py-0.5 opacity-0 shadow-md transition-none group-hover:pointer-events-auto group-hover:opacity-100"
                 >
-                    <TimelineEventCopyJsonButton event={event} />
+                    <TimelineEventCopyJsonButton
+                        clientId={clientId}
+                        roomId={roomId}
+                        event={event}
+                    />
                 </div>
             )}
 

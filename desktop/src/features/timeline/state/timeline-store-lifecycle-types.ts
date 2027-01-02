@@ -49,6 +49,7 @@ export interface TimelineLifecycleActionsOptions {
   ) => Promise<TimelineOpenResult>;
   closeRoomTimeline: (clientId: string, roomId: string) => Promise<void>;
   unsubscribe: (subscriptionId: string) => Promise<void>;
+  touchActiveRoomSubscription?: (clientId: string, roomId: string) => Promise<void>;
   clearRoomQueues: (timelineKey: string) => void;
   clearSkeletonRoomTimers: (timelineKey: string) => void;
   clearRetryRoomTimers: (timelineKey: string) => void;

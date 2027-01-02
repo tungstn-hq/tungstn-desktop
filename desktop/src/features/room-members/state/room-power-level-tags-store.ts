@@ -288,6 +288,8 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
           ) {
             nextRawTags = tagsResult.value;
           }
+          const metaSucceeded =
+            levelsResult.status === "fulfilled" && tagsResult.status === "fulfilled";
           return {
             entries: {
               ...state.entries,
@@ -295,7 +297,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
                 ...base,
                 powerLevels: nextPowerLevels,
                 rawTags: nextRawTags,
-                hasMeta: true,
+                hasMeta: base.hasMeta || metaSucceeded,
                 loadingMeta: false,
               },
             },
@@ -368,7 +370,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
               [key]: {
                 ...base,
                 members: nextMembers,
-                hasMembers: true,
+                hasMembers: base.hasMembers || membersResult.status === "fulfilled",
                 loadingMembers: false,
               },
             },

@@ -208,11 +208,9 @@ async fn empty_and_disabled_index_inputs_are_no_ops() {
     };
 
     disabled.index_initial(Vec::new());
-    disabled.index_initial(vec![text_event(
-        "$disabled-initial:example.org",
-        "disabled initial",
-    )
-    .into()]);
+    disabled.index_initial(vec![
+        text_event("$disabled-initial:example.org", "disabled initial").into(),
+    ]);
     disabled.publish(vec![ignored_diff.clone()]);
 
     assert!(matches!(
@@ -315,11 +313,9 @@ async fn superseded_generation_emits_and_indexes_nothing() {
     let (sink, mut event_receiver, mut command_receiver, activity) = recording_sink();
     activity.deactivate_for_test();
 
-    sink.index_initial(vec![text_event(
-        "$stale-initial:example.org",
-        "stale initial",
-    )
-    .into()]);
+    sink.index_initial(vec![
+        text_event("$stale-initial:example.org", "stale initial").into(),
+    ]);
     sink.publish(vec![TimelineDiff::PushBack {
         value: event_item(text_event("$stale-live:example.org", "stale live")),
     }]);

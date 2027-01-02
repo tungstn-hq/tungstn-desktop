@@ -106,8 +106,7 @@ fn raw_event_projection_extracts_replacement_and_rtc_fields_tolerating_malformed
         }
     })
     .to_string();
-    let projected =
-        crate::timeline::extract_raw_event_projection(&replacement_json, false, false);
+    let projected = crate::timeline::extract_raw_event_projection(&replacement_json, false, false);
     assert_eq!(
         projected.remote_transaction_id.as_deref(),
         Some("txn-replace")

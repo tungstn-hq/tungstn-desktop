@@ -121,7 +121,7 @@ async fn sdk_upgrade_projects_banner_updates_and_retains_sticky_room_subscriptio
             .body_json()
             .expect("sync JSON");
         if round == 0 {
-            assert_eq!(request["conn_id"], "tungstn-main-v5");
+            assert_eq!(request["conn_id"], "tungstn-main-v6");
             assert!(
                 request.get("pos").is_none(),
                 "new connection fully hydrates"
@@ -132,6 +132,10 @@ async fn sdk_upgrade_projects_banner_updates_and_retains_sticky_room_subscriptio
             assert!(state.contains(&json!([SPACE_BANNER_EVENT_TYPE, ""])));
             assert!(state.contains(&json!([CINNY_POWER_LEVEL_TAGS_EVENT_TYPE, ""])));
             assert!(state.contains(&json!([MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE, ""])));
+            assert!(state.contains(&json!(["m.image_pack", "*"])));
+            assert!(state.contains(&json!(["im.ponies.room_emotes", "*"])));
+            assert!(state.contains(&json!(["com.tungstn.emoji.meta", "*"])));
+            assert!(state.contains(&json!(["com.tungstn.emoji.repair", "*"])));
         } else if round <= 2 {
             let active = if round == 1 { first } else { second };
             let subscriptions = request["room_subscriptions"]

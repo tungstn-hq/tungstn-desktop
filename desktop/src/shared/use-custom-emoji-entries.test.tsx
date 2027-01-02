@@ -432,4 +432,38 @@ describe("useEffectiveEmoticonPacks", () => {
     expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-other:example.org")]).toBeUndefined();
     expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
   });
+
+  it("does not poison room or account emoticon caches on transient IPC failure and retries cleanly", async () => {
+    const goodPack = makePack("ok", "OK", [makeEmoticon("smile", "mxc://ok/smile")]);
+    roomBridgeMocks.getRoomEmoticonState
+      .mockRejectedValueOnce(new Error("transient room IPC failure"))
+      .mockResolvedValueOnce(makeRoomState([goodPack]))
+      .mockRejectedValueOnce(new Error("transient refresh failure"));
+    profileBridgeMocks.getAccountEmoticonState
+      .mockRejectedValueOnce(new Error("transient account IPC failure"))
+      .mockResolvedValueOnce({ owned_packs: [goodPack], global_packs: [] })
+      .mockRejectedValueOnce(new Error("transient account refresh failure"));
+
+    const store = useEmoticonPacksStore.getState();
+
+    // Initial failure must leave entries unloaded so next attempt retries.
+    await store.ensureRoomLoaded("client-1", "!retry:example.org", { localOnly: true });
+    await store.ensureAccountLoaded("client-1");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!retry:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
+
+    // Retry succeeds and populates cache.
+    await store.ensureRoomLoaded("client-1", "!retry:example.org", { localOnly: true });
+    await store.ensureAccountLoaded("client-1");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!retry:example.org")]?.packs).toHaveLength(1);
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]?.ownedPacks).toHaveLength(1);
+
+    // Forced refresh failure preserves previously loaded packs and marks stale for retry.
+    await store.ensureRoomLoaded("client-1", "!retry:example.org", { localOnly: true, force: true });
+    await store.ensureAccountLoaded("client-1", { force: true });
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!retry:example.org")]?.packs).toHaveLength(1);
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!retry:example.org")]?.stale).toBe(true);
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]?.ownedPacks).toHaveLength(1);
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]?.stale).toBe(true);
+  });
 });

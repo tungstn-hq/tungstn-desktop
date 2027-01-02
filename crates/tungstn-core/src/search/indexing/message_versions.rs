@@ -265,11 +265,7 @@ pub(in crate::search) async fn apply_history(
     let room_id = room.room_id().as_str();
     let raw_by_id: HashMap<String, &Raw<AnySyncTimelineEvent>> = chunk
         .iter()
-        .filter_map(|event| {
-            event
-                .event_id()
-                .map(|id| (id.to_string(), event.raw()))
-        })
+        .filter_map(|event| event.event_id().map(|id| (id.to_string(), event.raw())))
         .collect();
     let mut mutations: Vec<_> = rows
         .iter()

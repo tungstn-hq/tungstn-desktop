@@ -165,6 +165,7 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
           ? state
           : { roomOrder: touchRoomOrder(state.roomOrder, key) }
       ));
+      void options.touchActiveRoomSubscription?.(clientId, roomId).catch(() => undefined);
       return "opened";
     }
 

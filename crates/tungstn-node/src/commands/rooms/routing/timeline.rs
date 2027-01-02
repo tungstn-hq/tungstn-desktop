@@ -47,6 +47,12 @@ crate::command_registry::declare_mixed_commands! {
         response: Option<serde_json::Value>,
         handler: Async(handlers::handle_get_timeline_event_raw_json)
     },
+    TOUCH_ACTIVE_ROOM_SUBSCRIPTION {
+        visibility: Public, id: "touch_active_room_subscription",
+        request: requests::ClientRoomRequest,
+        response: (),
+        handler: Async(handlers::handle_touch_active_room_subscription)
+    },
     OPEN_ROOM_TIMELINE {
         visibility: Public, id: "open_room_timeline", request: requests::OpenRoomTimelineRequest,
         response: tungstn_ipc_types::TimelineSubscription,

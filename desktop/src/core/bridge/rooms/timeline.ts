@@ -393,6 +393,13 @@ export async function openRoomTimeline(
   );
 }
 
+export async function touchActiveRoomSubscription(
+  clientId: string,
+  roomId: string,
+): Promise<void> {
+  unwrap(await commands.touchActiveRoomSubscription(clientId, roomId));
+}
+
 export async function listRoomPins(clientId: string, roomId: string) {
   return unwrap(await commands.listRoomPins(clientId, roomId));
 }

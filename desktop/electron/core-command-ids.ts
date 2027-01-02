@@ -114,6 +114,7 @@ export const CORE_COMMAND_IDS = [
   "resolve_thread_root",
   "fetch_reply_details",
   "get_timeline_event_raw_json",
+  "touch_active_room_subscription",
   "open_room_timeline",
   "open_room_timeline_around_event",
   "close_room_timeline",

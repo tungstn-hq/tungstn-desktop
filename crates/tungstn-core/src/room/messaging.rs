@@ -284,7 +284,9 @@ mod tests {
 
         // 2. Uncached event falls back to GET /rooms/{roomId}/event/{eventId}.
         let _remote_mock = Mock::given(method("GET"))
-            .and(path(format!("/_matrix/client/v3/rooms/{rid}/event/{remote_id}")))
+            .and(path(format!(
+                "/_matrix/client/v3/rooms/{rid}/event/{remote_id}"
+            )))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "type": "m.room.message",
                 "event_id": remote_id.as_str(),
@@ -306,7 +308,9 @@ mod tests {
 
         // 3. Homeserver M_NOT_FOUND resolves cleanly to Ok(None).
         let _missing_mock = Mock::given(method("GET"))
-            .and(path(format!("/_matrix/client/v3/rooms/{rid}/event/{missing_id}")))
+            .and(path(format!(
+                "/_matrix/client/v3/rooms/{rid}/event/{missing_id}"
+            )))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "errcode": "M_NOT_FOUND",
                 "error": "Event not found"

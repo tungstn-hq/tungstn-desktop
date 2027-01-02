@@ -168,9 +168,7 @@ fn apply_edits_with_event_types(
         if let Some(replacements) = edits_map.remove(remote_event_id)
             && let Some(newest) = replacements
                 .iter()
-                .filter(|replacement| {
-                    replacement_applies_to_event(event, replacement, event_types)
-                })
+                .filter(|replacement| replacement_applies_to_event(event, replacement, event_types))
                 .max_by_key(|replacement| replacement_order_key(replacement))
         {
             event.content = newest.content.clone();

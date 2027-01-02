@@ -631,6 +631,11 @@ describe("timeline opening", () => {
 
     expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(2);
     expect(bridgeMocks.unsubscribe).not.toHaveBeenCalled();
+    expect(bridgeMocks.touchActiveRoomSubscription).toHaveBeenCalledTimes(1);
+    expect(bridgeMocks.touchActiveRoomSubscription).toHaveBeenCalledWith(
+      "client-1",
+      "!room-a:example.com",
+    );
     expect(useTimelineStore.getState().timelines[keyA]?.lifecycle).toBe("ready");
     expect(useTimelineStore.getState().timelines[keyA]?.generation).toBe(11);
     expect(useTimelineStore.getState().roomOrder).toEqual([keyB, keyA]);

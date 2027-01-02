@@ -16,7 +16,11 @@ use crate::{
     client::ClientSession,
     error::{CoreError, Result, SessionLifecycleError},
     event_bus::EventBus,
-    room::{CINNY_POWER_LEVEL_TAGS_EVENT_TYPE, MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE},
+    room::{
+        CINNY_POWER_LEVEL_TAGS_EVENT_TYPE, LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE,
+        LEGACY_ROOM_EMOTES_EVENT_TYPE, MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE,
+        TUNGSTN_EMOJI_META_EVENT_TYPE, TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
+    },
     search::SearchIndexService,
     space::SPACE_BANNER_EVENT_TYPE,
 };
@@ -46,7 +50,9 @@ pub use tungstn_ipc_types::{ClientSyncStatus, RoomListStatus, SyncLifecycle};
 // connection too, or upgraded profiles can resume past the missing timelines.
 // v5: re-hydrates after enabling `ThreadingSupport::Enabled` so `RoomEventCache`
 // recomputes persisted `RoomInfo.read_receipts` without counting threaded replies.
-const ROOM_LIST_CONNECTION_ID: &str = "tungstn-main-v5";
+// v6: adds wildcard required-state entries for legacy room emoticon packs and
+// Tungstn emoji meta/repair sidecars so room-open reads work purely from local SQLite.
+const ROOM_LIST_CONNECTION_ID: &str = "tungstn-main-v6";
 const ROOM_LIST_TIMELINE_LIMIT: u32 = 20;
 
 #[derive(Clone, Debug)]
@@ -97,6 +103,22 @@ impl SyncService {
                     (
                         StateEventType::from(MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE),
                         String::new(),
+                    ),
+                    (
+                        StateEventType::from(LEGACY_MSC2545_IMAGE_PACK_EVENT_TYPE),
+                        "*".to_owned(),
+                    ),
+                    (
+                        StateEventType::from(LEGACY_ROOM_EMOTES_EVENT_TYPE),
+                        "*".to_owned(),
+                    ),
+                    (
+                        StateEventType::from(TUNGSTN_EMOJI_META_EVENT_TYPE),
+                        "*".to_owned(),
+                    ),
+                    (
+                        StateEventType::from(TUNGSTN_EMOJI_REPAIR_EVENT_TYPE),
+                        "*".to_owned(),
                     ),
                 ])
                 .build()

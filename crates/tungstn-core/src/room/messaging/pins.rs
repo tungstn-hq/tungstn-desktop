@@ -220,9 +220,8 @@ mod tests {
     use matrix_sdk::{
         deserialized_responses::RawAnySyncOrStrippedState,
         ruma::{
-            OwnedRoomId, RoomVersionId,
+            OwnedRoomId, RoomVersionId, event_id,
             events::{AnyStrippedStateEvent, AnySyncStateEvent, StateEventType},
-            event_id,
             serde::Raw,
         },
         test_utils::mocks::MatrixMockServer,

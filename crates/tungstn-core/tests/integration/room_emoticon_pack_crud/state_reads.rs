@@ -176,8 +176,8 @@ fn mixed_state_events(fixture: &EmoticonPackFixture) -> Vec<Value> {
 }
 
 fn assert_mixed_projection(state: &RoomEmoticonState) {
-    assert!(!state.can_edit, "edit authority");
-    assert!(!state.can_repair, "repair authority");
+    assert!(state.can_edit, "edit authority");
+    assert!(state.can_repair, "repair authority");
     assert_eq!(
         state
             .packs

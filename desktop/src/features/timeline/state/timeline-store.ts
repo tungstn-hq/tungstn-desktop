@@ -160,6 +160,8 @@ export const useTimelineStore = create<TimelineState>((set, get) => {
     openRoomTimelineAroundEvent: (...args) => roomBridge.openRoomTimelineAroundEvent(...args),
     closeRoomTimeline: (...args) => roomBridge.closeRoomTimeline(...args),
     unsubscribe: (...args) => roomBridge.unsubscribe(...args),
+    touchActiveRoomSubscription: (...args) =>
+      roomBridge.touchActiveRoomSubscription?.(...args) ?? Promise.resolve(),
     clearRoomQueues: diffActions.clearRoomQueues,
     clearSkeletonRoomTimers: skeletonActions.clearRoomTimers,
     clearRetryRoomTimers: retryActions.clearRoomRetryTimers,

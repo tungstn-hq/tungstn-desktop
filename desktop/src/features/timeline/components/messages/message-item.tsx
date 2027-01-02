@@ -178,7 +178,15 @@ function MessageItemInner({
     }, [openPopover, event.sender_id, clientId, roomId]);
 
     if (content.type === "State") {
-        return <StateMessage event={event} showSender={showSender} developerMode={showStateEvents} />;
+        return (
+            <StateMessage
+                clientId={clientId}
+                roomId={roomId}
+                event={event}
+                showSender={showSender}
+                developerMode={showStateEvents}
+            />
+        );
     }
 
     if (content.type === "Redacted") {

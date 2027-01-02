@@ -27,7 +27,10 @@ pub(in crate::commands::rooms::routing) async fn handle_list_room_pins(
             Some((client, handle))
         })
         .ok_or_else(|| {
-            crate::error::CommandError::new(tungstn_ipc_types::ErrorKind::RoomNotFound, "Room not found")
+            crate::error::CommandError::new(
+                tungstn_ipc_types::ErrorKind::RoomNotFound,
+                "Room not found",
+            )
         })?;
     let room_list_loaded = client.is_room_list_loaded();
     Box::pin(
@@ -186,6 +189,24 @@ pub(in crate::commands::rooms::routing) async fn handle_get_timeline_event_raw_j
         .map_err(crate::commands::error_projection::sanitize_err(
             "Failed to load event JSON",
         ))
+}
+
+pub(in crate::commands::rooms::routing) async fn handle_touch_active_room_subscription(
+    state: &Arc<AppState>,
+    request: ClientRoomRequest,
+) -> Result<()> {
+    let Ok(client) = state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(&request.client_id))
+    else {
+        return Ok(());
+    };
+    let Some(room) = client.visible_non_space_room(&request.room_id) else {
+        return Ok(());
+    };
+    let _ = client.subscribe_to_active_room(&room).await;
+    Ok(())
 }
 
 pub(in crate::commands::rooms::routing) async fn handle_open_room_timeline(

@@ -963,6 +963,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async touchActiveRoomSubscription(clientId: string, roomId: string): Promise<Result<null, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("touch_active_room_subscription", { clientId, roomId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openRoomTimeline(clientId: string, roomId: string, anchorEventId: string | null = null, scope?: TimelineScope, parentGeneration?: number, itemsOnly?: boolean, forceRefresh?: boolean): Promise<Result<TimelineSubscription, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_room_timeline", { clientId, roomId, anchorEventId, scope, parentGeneration, itemsOnly, forceRefresh }) };

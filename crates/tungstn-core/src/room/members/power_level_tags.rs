@@ -84,7 +84,10 @@ impl RoomMembers {
         }
     }
 
-    async fn local_state_event_and_content(&self, event_type: &str) -> Result<(Option<Value>, bool)> {
+    async fn local_state_event_and_content(
+        &self,
+        event_type: &str,
+    ) -> Result<(Option<Value>, bool)> {
         let event = self
             .room
             .get_state_event(StateEventType::from(event_type), "")

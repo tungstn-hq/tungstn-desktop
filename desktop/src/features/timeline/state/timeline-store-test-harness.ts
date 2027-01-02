@@ -5,6 +5,7 @@ const bridgeMocks = vi.hoisted(() => ({
   openRoomTimelineAroundEvent: vi.fn(),
   closeRoomTimeline: vi.fn(),
   unsubscribe: vi.fn(),
+  touchActiveRoomSubscription: vi.fn(),
   paginateBackward: vi.fn(),
   paginateForward: vi.fn(),
   retryLocalMessage: vi.fn(),
@@ -28,6 +29,8 @@ vi.mock("@/core/bridge/rooms", () => ({
   closeRoomTimeline: (clientId: string, roomId: string) =>
     bridgeMocks.closeRoomTimeline(clientId, roomId),
   unsubscribe: (subscriptionId: string) => bridgeMocks.unsubscribe(subscriptionId),
+  touchActiveRoomSubscription: (clientId: string, roomId: string) =>
+    bridgeMocks.touchActiveRoomSubscription(clientId, roomId),
   paginateBackward: (clientId: string, roomId: string, options?: unknown) =>
     bridgeMocks.paginateBackward(clientId, roomId, options),
   paginateForward: (clientId: string, roomId: string, options?: unknown) =>
@@ -182,6 +185,8 @@ export function setupTimelineStoreTest(): void {
   bridgeMocks.closeRoomTimeline.mockResolvedValue(undefined);
   bridgeMocks.unsubscribe.mockReset();
   bridgeMocks.unsubscribe.mockResolvedValue(undefined);
+  bridgeMocks.touchActiveRoomSubscription.mockReset();
+  bridgeMocks.touchActiveRoomSubscription.mockResolvedValue(undefined);
   bridgeMocks.paginateBackward.mockReset();
   bridgeMocks.paginateForward.mockReset();
   bridgeMocks.retryLocalMessage.mockReset();

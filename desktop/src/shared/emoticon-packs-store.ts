@@ -264,20 +264,19 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
           ) {
             return;
           }
-          set((storeState) => ({
-            roomEntries: {
-              ...storeState.roomEntries,
-              [key]: {
-                clientId,
-                roomId,
-                packs: [],
-                parentSpacePacks: [],
-                parentSpaceIds: [],
-                loaded: true,
-                stale: record.dirty,
+          set((storeState) => {
+            const current = storeState.roomEntries[key];
+            if (!current) return storeState;
+            return {
+              roomEntries: {
+                ...storeState.roomEntries,
+                [key]: {
+                  ...current,
+                  stale: true,
+                },
               },
-            },
-          }));
+            };
+          });
         })
         .finally(() => {
           if (pendingRoomRequests.get(key) === record) {
@@ -358,19 +357,19 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
           ) {
             return;
           }
-          set((storeState) => ({
-            accountEntries: {
-              ...storeState.accountEntries,
-              [clientId]: {
-                clientId,
-                ownedPacks: [],
-                globalPacks: [],
-                subscribedRoomIds: [],
-                loaded: true,
-                stale: record.dirty,
+          set((storeState) => {
+            const current = storeState.accountEntries[clientId];
+            if (!current) return storeState;
+            return {
+              accountEntries: {
+                ...storeState.accountEntries,
+                [clientId]: {
+                  ...current,
+                  stale: true,
+                },
               },
-            },
-          }));
+            };
+          });
         })
         .finally(() => {
           if (pendingAccountRequests.get(clientId) === record) {
