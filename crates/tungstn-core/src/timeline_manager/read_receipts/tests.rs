@@ -858,3 +858,49 @@ async fn thread_scoped_timeline_exposes_initial_and_paginated_read_receipts() {
     thread_open.subscription.shutdown().await;
     room_open.subscription.shutdown().await;
 }
+
+#[test]
+fn clear_negative_misses_drops_empty_entries_and_retains_positive_profiles() {
+    let mut cache = ReceiptProfileCache::default();
+    cache.insert("@miss:example.org".to_owned(), None, None);
+    cache.insert(
+        "@empty_name:example.org".to_owned(),
+        Some(String::new()),
+        None,
+    );
+    cache.insert(
+        "@name_only:example.org".to_owned(),
+        Some("Alice".to_owned()),
+        None,
+    );
+    cache.insert(
+        "@avatar_only:example.org".to_owned(),
+        None,
+        Some("mxc://example.org/bob".to_owned()),
+    );
+    cache.insert(
+        "@both:example.org".to_owned(),
+        Some("Carol".to_owned()),
+        Some("mxc://example.org/carol".to_owned()),
+    );
+
+    cache.clear_negative_misses();
+
+    assert_eq!(cache.get("@miss:example.org"), None);
+    assert_eq!(cache.get("@empty_name:example.org"), None);
+    assert_eq!(
+        cache.get("@name_only:example.org"),
+        Some((Some("Alice".to_owned()), None))
+    );
+    assert_eq!(
+        cache.get("@avatar_only:example.org"),
+        Some((None, Some("mxc://example.org/bob".to_owned())))
+    );
+    assert_eq!(
+        cache.get("@both:example.org"),
+        Some((
+            Some("Carol".to_owned()),
+            Some("mxc://example.org/carol".to_owned())
+        ))
+    );
+}

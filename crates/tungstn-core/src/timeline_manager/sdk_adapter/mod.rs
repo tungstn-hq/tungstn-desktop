@@ -1,7 +1,11 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
-use matrix_sdk_ui::timeline::{
-    EventSendState, EventTimelineItem, TimelineEventItemId, TimelineItem, VirtualTimelineItem,
+use matrix_sdk_ui::{
+    eyeball_im::VectorDiff,
+    timeline::{
+        EventSendState, EventTimelineItem, TimelineEventItemId, TimelineItem, TimelineItemContent,
+        VirtualTimelineItem,
+    },
 };
 
 use crate::timeline::{
@@ -16,16 +20,18 @@ mod mirror;
 pub(super) mod reply_relations;
 mod state;
 mod thread_redactions;
-pub(super) use thread_redactions::{ThreadRelations, redact_thread_row};
+pub(super) use thread_redactions::{ThreadChanges, ThreadRelations, redact_thread_row};
 #[cfg(test)]
 mod tests;
 
 use content::{
-    ConvertedContent, LOCAL_ECHO_STALE_ERROR_MESSAGE, SenderProfileMap, build_reaction_groups,
-    convert_reply_details, convert_sdk_content, is_chat_visible_sdk_content,
-    local_echo_has_timed_out, resolve_sender_profile,
+    ConvertedContent, LOCAL_ECHO_STALE_ERROR_MESSAGE, build_reaction_groups,
+    collect_non_ready_profile_senders, convert_reply_details, convert_sdk_content,
+    is_chat_visible_sdk_content, local_echo_has_timed_out, resolve_sender_profile,
 };
-pub(in crate::timeline_manager) use content::{should_hide_sdk_content, timeline_event_filter};
+pub(in crate::timeline_manager) use content::{
+    SenderProfileMap, should_hide_sdk_content, timeline_event_filter,
+};
 pub(super) use mirror::SdkTimelineMirror;
 
 #[cfg(test)]
@@ -70,6 +76,115 @@ impl<'a> SdkTimelineItemMapper<'a> {
             timeline_item_id,
             virtual_item,
         )))
+    }
+}
+
+/// Resolve targeted local `room.get_member_no_sync(...)` fallback profiles only
+/// for unique senders whose SDK `sender_profile` is not `Ready` (top-level,
+/// embedded `in_reply_to`, and `thread_summary.latest_event`).
+///
+/// When `recheck_cached` is `false`, senders already present in `member_map` or
+/// `misses` are skipped to avoid redundant SQLite reads on live diffs.
+/// When `recheck_cached` is `true` (after `ProjectionControl::MembersSynced`),
+/// `misses` is cleared and every currently non-`Ready` sender is re-queried.
+///
+/// Returns `true` if any resolved fallback profile in `member_map` changed.
+pub(super) async fn resolve_missing_sender_profiles<'a, I>(
+    room: &matrix_sdk::Room,
+    events: I,
+    member_map: &mut SenderProfileMap,
+    misses: &mut HashSet<String>,
+    recheck_cached: bool,
+) -> bool
+where
+    I: IntoIterator<Item = &'a EventTimelineItem>,
+{
+    if recheck_cached {
+        misses.clear();
+    }
+    let mut needed = HashSet::new();
+    for event in events {
+        collect_non_ready_profile_senders(event, &mut needed);
+    }
+    if needed.is_empty() {
+        return false;
+    }
+
+    let mut changed = false;
+    for user_id in needed {
+        let user_id_str = user_id.as_str();
+        if !recheck_cached && (member_map.contains_key(user_id_str) || misses.contains(user_id_str))
+        {
+            continue;
+        }
+        match room.get_member_no_sync(&user_id).await {
+            Ok(Some(member)) => {
+                let name = member
+                    .display_name()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| user_id_str.to_owned());
+                let avatar = member
+                    .avatar_url()
+                    .and_then(|url| crate::media::validated_mxc(url.as_str()).map(str::to_owned));
+                let next_entry = (name, avatar);
+                let previous = member_map
+                    .get(user_id_str)
+                    .cloned()
+                    .unwrap_or_else(|| (user_id_str.to_owned(), None));
+                if previous != next_entry {
+                    changed = true;
+                }
+                misses.remove(user_id_str);
+                member_map.insert(user_id_str.to_owned(), next_entry);
+            }
+            Ok(None) => {
+                misses.insert(user_id_str.to_owned());
+            }
+            Err(error) => {
+                tracing::debug!(
+                    room_id = %room.room_id(),
+                    user_id = %user_id,
+                    "Failed local get_member_no_sync lookup for timeline sender profile: {error}"
+                );
+                misses.insert(user_id_str.to_owned());
+            }
+        }
+    }
+    changed
+}
+
+/// Drop targeted cache entries for users whose profile or membership changed on
+/// the live tail so embedded replies/thread previews pick up fresh names.
+pub(super) fn invalidate_cached_member_profiles_for_live_diffs(
+    diffs: &[VectorDiff<Arc<TimelineItem>>],
+    member_map: &mut SenderProfileMap,
+    misses: &mut HashSet<String>,
+) {
+    let mut invalidate = |item: &TimelineItem| {
+        let Some(event) = item.as_event() else {
+            return;
+        };
+        let user_id = match event.content() {
+            TimelineItemContent::ProfileChange(change) => Some(change.user_id().as_str()),
+            TimelineItemContent::MembershipChange(change) => Some(change.user_id().as_str()),
+            _ => None,
+        };
+        if let Some(user_id) = user_id {
+            member_map.remove(user_id);
+            misses.remove(user_id);
+        }
+    };
+    for diff in diffs {
+        match diff {
+            VectorDiff::PushBack { value } => invalidate(value),
+            VectorDiff::Append { values } => {
+                for value in values {
+                    invalidate(value);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

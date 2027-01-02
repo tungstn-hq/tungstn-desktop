@@ -1,14 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use matrix_sdk::ruma::{
-    MilliSecondsSinceUnixEpoch,
+    MilliSecondsSinceUnixEpoch, OwnedUserId,
     events::{AnyMessageLikeEventContent, AnySyncTimelineEvent},
     room_version_rules::RoomVersionRules,
 };
 use matrix_sdk_base::CallIntentConsensus;
 use matrix_sdk_ui::timeline::{
-    EmbeddedEvent, EncryptedMessage, MsgLikeKind, ReactionsByKeyBySender, TimelineDetails,
-    TimelineItemContent, default_event_filter,
+    EmbeddedEvent, EncryptedMessage, EventTimelineItem, MsgLikeKind, ReactionsByKeyBySender,
+    TimelineDetails, TimelineItemContent, default_event_filter,
 };
 
 use crate::timeline::decryption::{cause_from_sdk, encrypted_content};
@@ -20,7 +20,7 @@ use crate::timeline::{
 
 use super::state::{format_membership_change, format_other_state, format_profile_change};
 
-pub(super) type SenderProfileMap = HashMap<String, (String, Option<String>)>;
+pub(in crate::timeline_manager) type SenderProfileMap = HashMap<String, (String, Option<String>)>;
 
 pub(super) const LOCAL_ECHO_STALE_TIMEOUT_MS: u64 = 5 * 60 * 1_000;
 pub(super) const LOCAL_ECHO_STALE_ERROR_MESSAGE: &str = "Message send timed out";
@@ -88,6 +88,34 @@ pub(super) fn resolve_sender_profile(
         .get(sender_id)
         .cloned()
         .unwrap_or_else(|| (sender_id.to_string(), None))
+}
+
+/// Collect unique sender user IDs on `event` (top-level event, embedded
+/// `in_reply_to`, and `thread_summary.latest_event`) whose SDK `sender_profile`
+/// is not yet `Ready`.
+pub(super) fn collect_non_ready_profile_senders(
+    event: &EventTimelineItem,
+    out: &mut HashSet<OwnedUserId>,
+) {
+    if should_hide_sdk_content(event.content()) {
+        return;
+    }
+    if !matches!(event.sender_profile(), TimelineDetails::Ready(_)) {
+        out.insert(event.sender().to_owned());
+    }
+    if let TimelineItemContent::MsgLike(msg_like) = event.content()
+        && let Some(reply) = &msg_like.in_reply_to
+        && let TimelineDetails::Ready(embedded) = &reply.event
+        && !matches!(embedded.sender_profile, TimelineDetails::Ready(_))
+    {
+        out.insert(embedded.sender.clone());
+    }
+    if let Some(summary) = event.content().thread_summary()
+        && let TimelineDetails::Ready(embedded) = &summary.latest_event
+        && !matches!(embedded.sender_profile, TimelineDetails::Ready(_))
+    {
+        out.insert(embedded.sender.clone());
+    }
 }
 
 pub(super) fn convert_sdk_content(

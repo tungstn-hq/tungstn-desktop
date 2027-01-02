@@ -9,6 +9,8 @@
 
 use std::{
     collections::HashMap,
+    future::Future,
+    pin::Pin,
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -18,9 +20,13 @@ use tokio::{task::AbortHandle, time::Instant};
 
 use super::generation_registry::TimelineKey;
 
-pub(super) const MAX_WARM_TIMELINES: usize = 4;
+pub(super) const MAX_WARM_TIMELINES: usize = 8;
 pub(super) const WARM_TTL: Duration = Duration::from_secs(120);
 pub(super) const MAX_WARM_ITEMS: usize = 500;
+pub(super) const WARM_ITEM_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+
+type OversizedCheckFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
+type OversizedCheck<T> = Arc<dyn Fn(&T) -> OversizedCheckFuture + Send + Sync>;
 
 struct WarmEntry<T> {
     value: T,
@@ -35,7 +41,8 @@ struct WarmPoolState<T> {
     global_invalidated_at: u64,
     client_invalidated_at: HashMap<String, u64>,
     key_invalidated_at: HashMap<TimelineKey, u64>,
-    sweeper: Option<AbortHandle>,
+    sweeper: Option<(u64, AbortHandle)>,
+    next_sweeper_id: u64,
 }
 
 impl<T> WarmPoolState<T> {
@@ -48,6 +55,13 @@ impl<T> WarmPoolState<T> {
             client_invalidated_at: HashMap::new(),
             key_invalidated_at: HashMap::new(),
             sweeper: None,
+            next_sweeper_id: 0,
+        }
+    }
+
+    fn abort_sweeper(&mut self) {
+        if let Some((_, sweeper)) = self.sweeper.take() {
+            sweeper.abort();
         }
     }
 
@@ -72,16 +86,17 @@ impl<T> WarmPoolState<T> {
             .is_some_and(|&seq| seq > captured_seq)
     }
 
-    fn sweep_expired_at(&mut self, now: Instant, ttl: Duration) -> Vec<T> {
-        let expired: Vec<T> = self
-            .entries
+    fn sweep_expired_entries_at(&mut self, now: Instant, ttl: Duration) -> Vec<T> {
+        self.entries
             .extract_if(|_, entry| now.saturating_duration_since(entry.parked_at) >= ttl)
             .map(|(_, entry)| entry.value)
-            .collect();
-        if self.entries.is_empty()
-            && let Some(sweeper) = self.sweeper.take()
-        {
-            sweeper.abort();
+            .collect()
+    }
+
+    fn sweep_expired_at(&mut self, now: Instant, ttl: Duration) -> Vec<T> {
+        let expired = self.sweep_expired_entries_at(now, ttl);
+        if self.entries.is_empty() {
+            self.abort_sweeper();
         }
         expired
     }
@@ -98,28 +113,59 @@ impl<T> WarmPoolState<T> {
 pub(super) struct WarmTimelinePool<T: Send + Sync + 'static> {
     max_entries: usize,
     ttl: Duration,
+    oversized_check: Option<(Duration, OversizedCheck<T>)>,
     state: Mutex<WarmPoolState<T>>,
 }
 
 impl<T: Send + Sync + 'static> Drop for WarmTimelinePool<T> {
     fn drop(&mut self) {
         let state = self.state.get_mut();
-        if let Some(sweeper) = state.sweeper.take() {
-            sweeper.abort();
-        }
+        state.abort_sweeper();
         state.entries.clear();
     }
 }
 
-impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
+impl WarmTimelinePool<Arc<matrix_sdk_ui::timeline::Timeline>> {
     pub(super) fn with_defaults() -> Arc<Self> {
-        Self::new(MAX_WARM_TIMELINES, WARM_TTL)
+        Self::with_oversized_check(
+            MAX_WARM_TIMELINES,
+            WARM_TTL,
+            WARM_ITEM_CHECK_INTERVAL,
+            |timeline| {
+                let timeline = Arc::clone(timeline);
+                Box::pin(async move { timeline.items().await.len() > MAX_WARM_ITEMS })
+            },
+        )
     }
+}
 
+impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
+    #[cfg(test)]
     pub(super) fn new(max_entries: usize, ttl: Duration) -> Arc<Self> {
         Arc::new(Self {
             max_entries: max_entries.max(1),
             ttl,
+            oversized_check: None,
+            state: Mutex::new(WarmPoolState::new()),
+        })
+    }
+
+    pub(super) fn with_oversized_check<F>(
+        max_entries: usize,
+        ttl: Duration,
+        item_check_interval: Duration,
+        check: F,
+    ) -> Arc<Self>
+    where
+        F: Fn(&T) -> OversizedCheckFuture + Send + Sync + 'static,
+    {
+        Arc::new(Self {
+            max_entries: max_entries.max(1),
+            ttl,
+            oversized_check: Some((
+                item_check_interval.max(Duration::from_millis(1)),
+                Arc::new(check),
+            )),
             state: Mutex::new(WarmPoolState::new()),
         })
     }
@@ -203,10 +249,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
             let seq = state.bump_invalidation_seq();
             state.key_invalidated_at.insert(key.clone(), seq);
             let removed = state.entries.remove(key).map(|entry| entry.value);
-            if state.entries.is_empty()
-                && let Some(sweeper) = state.sweeper.take()
-            {
-                sweeper.abort();
+            if state.entries.is_empty() {
+                state.abort_sweeper();
             }
             removed
         };
@@ -225,10 +269,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
             if let Some(removed) = state.entries.remove(key) {
                 dropped.push(removed.value);
             }
-            if state.entries.is_empty()
-                && let Some(sweeper) = state.sweeper.take()
-            {
-                sweeper.abort();
+            if state.entries.is_empty() {
+                state.abort_sweeper();
             }
         }
         drop(dropped);
@@ -257,10 +299,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                     .extract_if(|key, _| key.client_id() == client_id)
                     .map(|(_, entry)| entry.value),
             );
-            if state.entries.is_empty()
-                && let Some(sweeper) = state.sweeper.take()
-            {
-                sweeper.abort();
+            if state.entries.is_empty() {
+                state.abort_sweeper();
             }
         }
         drop(dropped);
@@ -276,9 +316,7 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
             state.client_invalidated_at.clear();
             state.key_invalidated_at.clear();
             dropped.extend(state.entries.drain().map(|(_, entry)| entry.value));
-            if let Some(sweeper) = state.sweeper.take() {
-                sweeper.abort();
-            }
+            state.abort_sweeper();
         }
         drop(dropped);
     }
@@ -306,33 +344,115 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
+        state.next_sweeper_id = state.next_sweeper_id.saturating_add(1);
+        let sweeper_id = state.next_sweeper_id;
         let weak: Weak<Self> = Arc::downgrade(self);
         let ttl = self.ttl;
+        let oversized_check = self.oversized_check.clone();
         let task = handle.spawn(async move {
+            let mut next_item_check = oversized_check
+                .as_ref()
+                .map(|(interval, _)| Instant::now() + *interval);
             loop {
-                let next_deadline = {
+                let (next_deadline, item_checks) = {
                     let Some(pool) = weak.upgrade() else {
                         return;
                     };
-                    let (expired, deadline) = {
+                    let now = Instant::now();
+                    let (expired, earliest_expiry, checks) = {
                         let mut state = pool.state.lock();
-                        let expired = state.sweep_expired_at(Instant::now(), ttl);
-                        let deadline = state.earliest_expiry(ttl);
-                        if deadline.is_none() {
-                            state.sweeper = None;
+                        if state
+                            .sweeper
+                            .as_ref()
+                            .is_none_or(|(id, _)| *id != sweeper_id)
+                        {
+                            return;
                         }
-                        (expired, deadline)
+                        let expired = state.sweep_expired_entries_at(now, ttl);
+                        let earliest_expiry = state.earliest_expiry(ttl);
+                        if earliest_expiry.is_none() {
+                            state.sweeper = None;
+                            (expired, None, Vec::new())
+                        } else {
+                            let checks = match (&oversized_check, next_item_check) {
+                                (Some((_, check)), Some(due_at)) if now >= due_at => state
+                                    .entries
+                                    .iter()
+                                    .map(|(key, entry)| {
+                                        (key.clone(), entry.lru_order, check(&entry.value))
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            };
+                            (expired, earliest_expiry, checks)
+                        }
                     };
                     drop(expired);
-                    match deadline {
-                        Some(deadline) => deadline,
-                        None => return,
-                    }
+                    let Some(earliest_expiry) = earliest_expiry else {
+                        return;
+                    };
+                    (earliest_expiry, checks)
                 };
-                tokio::time::sleep_until(next_deadline).await;
+
+                // Run async item-count checks strictly outside the pool mutex so
+                // foreground opens/takes are never blocked on timeline locks.
+                if !item_checks.is_empty() {
+                    let mut oversized = Vec::new();
+                    for (key, lru_order, is_oversized) in item_checks {
+                        if is_oversized.await {
+                            oversized.push((key, lru_order));
+                        }
+                    }
+                    if let Some((interval, _)) = &oversized_check {
+                        next_item_check = Some(Instant::now() + *interval);
+                    }
+                    let mut should_return = false;
+                    if !oversized.is_empty() {
+                        let Some(pool) = weak.upgrade() else {
+                            return;
+                        };
+                        let dropped = {
+                            let mut state = pool.state.lock();
+                            if state
+                                .sweeper
+                                .as_ref()
+                                .is_none_or(|(id, _)| *id != sweeper_id)
+                            {
+                                return;
+                            }
+                            let mut dropped = Vec::new();
+                            for (key, expected_lru_order) in oversized {
+                                if state
+                                    .entries
+                                    .get(&key)
+                                    .is_some_and(|entry| entry.lru_order == expected_lru_order)
+                                    && let Some(removed) = state.entries.remove(&key)
+                                {
+                                    dropped.push(removed.value);
+                                }
+                            }
+                            if state.entries.is_empty() {
+                                state.sweeper = None;
+                                should_return = true;
+                            }
+                            dropped
+                        };
+                        drop(dropped);
+                    }
+                    if should_return {
+                        return;
+                    }
+                    continue;
+                }
+
+                let sleep_until = match next_item_check {
+                    Some(check_at) => next_deadline.min(check_at),
+                    None => next_deadline,
+                };
+                tokio::time::sleep_until(sleep_until).await;
             }
         });
-        state.sweeper = Some(task.abort_handle());
+        state.sweeper = Some((sweeper_id, task.abort_handle()));
     }
 }
 
@@ -515,5 +635,179 @@ mod tests {
 
         assert_eq!(pool.len(), 0);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn default_capacity_retains_eight_timelines_and_evicts_ninth_lru() {
+        assert_eq!(super::MAX_WARM_TIMELINES, 8);
+        let pool = WarmTimelinePool::<usize>::new(super::MAX_WARM_TIMELINES, super::WARM_TTL);
+        let t0 = Instant::now();
+        let seq = pool.current_invalidation_seq();
+
+        for i in 0..8 {
+            let key = TimelineKey::new("c1", format!("!r{i}:example.org"));
+            assert!(pool.park_if_uninvalidated_at(key, i, seq, t0));
+        }
+        assert_eq!(pool.len(), 8);
+
+        // Parking a 9th room evicts !r0 (oldest LRU) while keeping !r1..=!r8.
+        let ninth = TimelineKey::new("c1", "!r8:example.org");
+        assert!(pool.park_if_uninvalidated_at(ninth, 8, seq, t0));
+        assert_eq!(pool.len(), 8);
+        assert_eq!(
+            pool.take_at(&TimelineKey::new("c1", "!r0:example.org"), t0),
+            None
+        );
+        for i in 1..=8 {
+            let key = TimelineKey::new("c1", format!("!r{i}:example.org"));
+            assert_eq!(pool.take_at(&key, t0), Some(i));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn async_sweeper_evicts_parked_entry_that_grows_beyond_max_warm_items() {
+        struct GrowableEntry {
+            id: &'static str,
+            items: Arc<AtomicUsize>,
+            drops: Arc<AtomicUsize>,
+        }
+
+        impl Drop for GrowableEntry {
+            fn drop(&mut self) {
+                self.drops.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let drops = Arc::new(AtomicUsize::new(0));
+        let growing_items = Arc::new(AtomicUsize::new(10));
+        let steady_items = Arc::new(AtomicUsize::new(10));
+        let pool = WarmTimelinePool::<GrowableEntry>::with_oversized_check(
+            super::MAX_WARM_TIMELINES,
+            super::WARM_TTL,
+            super::WARM_ITEM_CHECK_INTERVAL,
+            |entry| {
+                let items = Arc::clone(&entry.items);
+                Box::pin(async move {
+                    tokio::task::yield_now().await;
+                    items.load(Ordering::SeqCst) > super::MAX_WARM_ITEMS
+                })
+            },
+        );
+
+        let k_growing = TimelineKey::new("c1", "!growing:example.org");
+        let k_steady = TimelineKey::new("c1", "!steady:example.org");
+        let seq = pool.current_invalidation_seq();
+
+        assert!(pool.park_if_uninvalidated(
+            k_growing.clone(),
+            GrowableEntry {
+                id: "growing",
+                items: Arc::clone(&growing_items),
+                drops: Arc::clone(&drops),
+            },
+            seq,
+        ));
+        assert!(pool.park_if_uninvalidated(
+            k_steady.clone(),
+            GrowableEntry {
+                id: "steady",
+                items: Arc::clone(&steady_items),
+                drops: Arc::clone(&drops),
+            },
+            seq,
+        ));
+
+        // First periodic check: both entries are within MAX_WARM_ITEMS.
+        tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(pool.len(), 2);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+        // One parked timeline grows beyond MAX_WARM_ITEMS before the next check.
+        growing_items.store(super::MAX_WARM_ITEMS + 1, Ordering::SeqCst);
+        tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(pool.len(), 1);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(pool.take(&k_growing).is_none());
+        assert_eq!(pool.take(&k_steady).map(|entry| entry.id), Some("steady"));
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn async_sweeper_does_not_evict_reparked_entry_with_newer_lru_order() {
+        use tokio::sync::oneshot;
+
+        let drops = Arc::new(AtomicUsize::new(0));
+        let (check_started_tx, check_started_rx) = oneshot::channel::<()>();
+        let (release_check_tx, release_check_rx) = oneshot::channel::<()>();
+        let check_started_tx = Arc::new(parking_lot::Mutex::new(Some(check_started_tx)));
+        let release_check_rx = Arc::new(parking_lot::Mutex::new(Some(release_check_rx)));
+
+        let pool = WarmTimelinePool::<DropCounter>::with_oversized_check(
+            super::MAX_WARM_TIMELINES,
+            super::WARM_TTL,
+            super::WARM_ITEM_CHECK_INTERVAL,
+            move |entry| {
+                let is_old = entry.id == "old";
+                let started = if is_old {
+                    check_started_tx.lock().take()
+                } else {
+                    None
+                };
+                let release = if is_old {
+                    release_check_rx.lock().take()
+                } else {
+                    None
+                };
+                Box::pin(async move {
+                    if let Some(tx) = started {
+                        let _ = tx.send(());
+                    }
+                    if let Some(rx) = release {
+                        let _ = rx.await;
+                    }
+                    is_old
+                })
+            },
+        );
+
+        let key = TimelineKey::new("c1", "!reparked:example.org");
+        let seq = pool.current_invalidation_seq();
+        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("old", &drops), seq,));
+
+        // Wake the periodic sweeper and pause inside the async check for "old".
+        tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
+        check_started_rx
+            .await
+            .expect("sweeper started async check outside pool lock");
+
+        // Pool mutex is NOT held across the async check: take "old" and re-park
+        // a fresh entry with a newer lru_order under the same key.
+        let taken = pool.take(&key).expect("old entry is still takeable");
+        assert_eq!(taken.id, "old");
+        drop(taken);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+        let seq2 = pool.current_invalidation_seq();
+        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("fresh", &drops), seq2,));
+
+        // Release the in-flight stale check (which reports "old" as oversized).
+        release_check_tx
+            .send(())
+            .expect("release suspended async check");
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+
+        // The newly re-parked entry has a newer lru_order and must NOT be evicted.
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.take(&key).map(|entry| entry.id), Some("fresh"));
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 }

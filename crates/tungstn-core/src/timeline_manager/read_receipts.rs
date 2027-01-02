@@ -48,6 +48,7 @@ pub(super) struct ReceiptProfileCache {
 }
 
 impl ReceiptProfileCache {
+    #[cfg(test)]
     pub(super) fn from_member_map(member_map: &HashMap<String, (String, Option<String>)>) -> Self {
         let profiles = member_map
             .iter()
@@ -73,6 +74,14 @@ impl ReceiptProfileCache {
         let display_name = sanitize_display_name(display_name.as_deref());
         let avatar_url = sanitize_avatar_mxc(avatar_url.as_deref());
         self.profiles.insert(user_id, (display_name, avatar_url));
+    }
+
+    /// Drop cached negative misses `(None, None)` while retaining positive
+    /// entries so subsequent projections re-query the local state store after
+    /// room members finish syncing.
+    pub(super) fn clear_negative_misses(&mut self) {
+        self.profiles
+            .retain(|_, (display_name, avatar_url)| display_name.is_some() || avatar_url.is_some());
     }
 
     /// Observe a timeline item to keep cached profiles fresh without network calls.

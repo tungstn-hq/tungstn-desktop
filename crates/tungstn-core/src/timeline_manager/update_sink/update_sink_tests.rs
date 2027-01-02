@@ -147,6 +147,7 @@ async fn encrypted_batches_apply_fifo_from_utd_to_decrypted_final_state() {
         )
         .await
         .expect("configure encrypted sink");
+    assert!(sink.has_index());
     let event_id = "$fifo:example.org";
     let decrypted = text_event(event_id, "fifo decrypted needle");
 
@@ -198,6 +199,7 @@ async fn empty_and_disabled_index_inputs_are_no_ops() {
         )
         .await
         .expect("configure unencrypted sink");
+    assert!(!disabled.has_index());
     let ignored = text_event("$disabled:example.org", "must stay unindexed");
     let ignored_diff = TimelineDiff::PushBack {
         value: event_item(ignored),

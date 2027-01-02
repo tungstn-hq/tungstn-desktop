@@ -91,6 +91,27 @@ impl Fixture {
         started_rx.await.expect("live task started");
         (abort, dropped_rx)
     }
+
+    async fn attach_fetch_members_task(
+        &self,
+        token: &TimelineActiveToken,
+    ) -> oneshot::Receiver<()> {
+        let (started_tx, started_rx) = oneshot::channel();
+        let (dropped_tx, dropped_rx) = oneshot::channel();
+        let mut task = Some(tokio::spawn(async move {
+            let _drop_notice = DropNotice(Some(dropped_tx));
+            started_tx.send(()).expect("signal fetch_members started");
+            pending::<()>().await;
+        }));
+        self.manager
+            .sessions
+            .with_active_mut(token, |session| {
+                session.attach_fetch_members_task(task.take().expect("task is available"));
+            })
+            .expect("session is active");
+        started_rx.await.expect("fetch_members task started");
+        dropped_rx
+    }
 }
 
 struct DropNotice(Option<oneshot::Sender<()>>);
@@ -266,4 +287,64 @@ async fn a_thread_open_reserved_on_the_previous_account_cannot_install_after_swi
         next.generation
     );
     fixture.manager.close_all_timelines().await;
+}
+
+#[tokio::test]
+async fn close_and_replacement_abort_and_join_companion_fetch_members_task() {
+    let fixture = Fixture::new("companion-fetch-members").await;
+
+    // 1. Explicit room close aborts and joins both live and fetch_members tasks.
+    let (first_token, previous) = fixture.install_prepared();
+    assert!(previous.is_empty());
+    let (first_abort, mut first_live_dropped) = fixture.attach_live_task(&first_token).await;
+    let mut first_fetch_dropped = fixture.attach_fetch_members_task(&first_token).await;
+    let first_subscription = fixture
+        .manager
+        .subscription_for(first_token.clone(), first_abort);
+
+    fixture
+        .manager
+        .close_timeline(CLIENT_ID, fixture.room.room_id().as_str())
+        .await;
+    assert!(
+        first_live_dropped.try_recv().is_ok(),
+        "close joined the live task"
+    );
+    assert!(
+        first_fetch_dropped.try_recv().is_ok(),
+        "close joined the companion fetch_members task"
+    );
+    drop(first_subscription);
+
+    // 2. Replacement retirement aborts and joins both tasks of the retired session.
+    let (second_token, previous) = fixture.install_prepared();
+    assert!(previous.is_empty());
+    let (second_abort, second_live_dropped) = fixture.attach_live_task(&second_token).await;
+    let second_fetch_dropped = fixture.attach_fetch_members_task(&second_token).await;
+    let second_subscription = fixture
+        .manager
+        .subscription_for(second_token.clone(), second_abort);
+
+    let (third_token, retired) = fixture.install_prepared();
+    assert_eq!(retired.len(), 1);
+    for session in retired {
+        session.begin_retirement().wait().await;
+    }
+    second_live_dropped
+        .await
+        .expect("replacement joined retired live task");
+    second_fetch_dropped
+        .await
+        .expect("replacement joined retired companion fetch_members task");
+
+    let (third_abort, third_live_dropped) = fixture.attach_live_task(&third_token).await;
+    let third_fetch_dropped = fixture.attach_fetch_members_task(&third_token).await;
+    let third_subscription = fixture.manager.subscription_for(third_token, third_abort);
+
+    drop(second_subscription);
+    third_subscription.shutdown().await;
+    third_live_dropped.await.expect("shutdown joined live task");
+    third_fetch_dropped
+        .await
+        .expect("shutdown joined companion fetch_members task");
 }

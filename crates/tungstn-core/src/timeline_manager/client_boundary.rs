@@ -32,11 +32,31 @@ impl TimelineManager {
         room: RoomHandle,
         force_refresh: bool,
     ) -> Result<TimelineOpen> {
+        self.open_reserved_timeline_with_options_and_events(reservation, room, force_refresh, true)
+            .await
+    }
+
+    /// Open a live timeline from a previously allocated reservation, optionally
+    /// bypassing warm-pool reuse and omitting `TimelineOpen::initial_events`
+    /// when the caller only consumes `initial_items`.
+    pub async fn open_reserved_timeline_with_options_and_events(
+        &self,
+        reservation: TimelineOpenReservation,
+        room: RoomHandle,
+        force_refresh: bool,
+        include_events: bool,
+    ) -> Result<TimelineOpen> {
         reservation.validate_account(&room)?;
         let own_user_id = room.own_user_id();
         let room = room.matrix_room();
-        self.open_reserved_matrix_timeline(reservation, room, own_user_id, force_refresh)
-            .await
+        self.open_reserved_matrix_timeline_with_events(
+            reservation,
+            room,
+            own_user_id,
+            force_refresh,
+            include_events,
+        )
+        .await
     }
 
     /// Prepare a contiguous live timeline through the retained reading window.

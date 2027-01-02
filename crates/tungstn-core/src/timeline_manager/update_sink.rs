@@ -265,6 +265,10 @@ pub(super) struct TimelineUpdateSink {
 }
 
 impl TimelineUpdateSink {
+    pub(super) fn has_index(&self) -> bool {
+        self.index.is_some()
+    }
+
     pub(super) fn index_redactions(&self, event_ids: Vec<String>) {
         if event_ids.is_empty() {
             return;

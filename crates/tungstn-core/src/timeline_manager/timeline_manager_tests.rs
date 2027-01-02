@@ -593,3 +593,455 @@ async fn room_backward_pagination_enforces_wall_clock_deadline_after_first_attem
     assert_eq!(outcome.visible_items_added, 0);
     assert!(outcome.scan_budget_exhausted);
 }
+
+#[tokio::test]
+async fn open_timeline_does_not_block_on_slow_fetch_members_and_cancels_on_close() {
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!slow-members:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let own = room.own_user_id().to_owned();
+
+    // Stall GET /members for 5 seconds; open_timeline and close must both
+    // complete promptly without waiting on it.
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/members$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(5))
+                .set_body_json(serde_json::json!({ "chunk": [] })),
+        )
+        .mount(server.server())
+        .await;
+
+    let manager = test_timeline_manager("non-blocking-open");
+    let opened = timeout(
+        Duration::from_secs(2),
+        manager.open_timeline("client-1", room.clone(), own.to_string()),
+    )
+    .await
+    .expect("open_timeline must not block on slow /members")
+    .expect("open_timeline succeeds");
+    assert!(
+        !room.are_members_synced(),
+        "open_timeline returned before background /members completed"
+    );
+
+    timeout(Duration::from_secs(2), opened.subscription.shutdown())
+        .await
+        .expect("subscription shutdown aborts and joins background fetch_members without waiting");
+}
+
+#[tokio::test]
+async fn members_synced_refreshes_read_receipts_and_embedded_reply_and_thread_profiles() {
+    use matrix_sdk::ruma::{
+        MilliSecondsSinceUnixEpoch,
+        events::{
+            receipt::{ReceiptThread, ReceiptType},
+            room::member::MembershipState,
+        },
+        mxc_uri, uint, user_id,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    use crate::{
+        event_bus::AppEvent,
+        timeline::{TimelineDiff, TimelineItemData, TimelineReplyDetails},
+    };
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!members-synced:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let own = room.own_user_id().to_owned();
+    let bob = user_id!("@bob:example.org");
+    let carol = user_id!("@carol:example.org");
+    let dave = user_id!("@dave:example.org");
+
+    let ev_target = event_id!("$target:example.org");
+    let ev_reply = event_id!("$reply:example.org");
+    let ev_thread_root = event_id!("$thread_root:example.org");
+    let ev_thread_reply = event_id!("$thread_reply:example.org");
+
+    let f = EventFactory::new().room(rid);
+    let receipt = f
+        .read_receipts()
+        .add_with_timestamp(
+            ev_reply,
+            carol,
+            ReceiptType::Read,
+            ReceiptThread::Main,
+            Some(MilliSecondsSinceUnixEpoch(uint!(2_000))),
+        )
+        .into_event();
+
+    // Sync messages and read receipt WITHOUT member state events for bob, carol, or dave.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(rid)
+                .add_timeline_event(f.text_msg("original").sender(bob).event_id(ev_target))
+                .add_timeline_event(
+                    f.text_msg("replying to bob")
+                        .sender(&own)
+                        .reply_to(ev_target)
+                        .event_id(ev_reply),
+                )
+                .add_timeline_event(
+                    f.text_msg("thread root")
+                        .sender(&own)
+                        .event_id(ev_thread_root),
+                )
+                .add_timeline_event(
+                    f.text_msg("latest thread reply")
+                        .sender(dave)
+                        .in_thread(ev_thread_root, ev_thread_root)
+                        .event_id(ev_thread_reply),
+                )
+                .add_receipt(receipt),
+        )
+        .await;
+
+    // Background fetch_members will load bob, carol, and dave from /members.
+    server
+        .mock_get_members()
+        .ok(vec![
+            f.member(bob)
+                .membership(MembershipState::Join)
+                .display_name("Bob")
+                .avatar_url(mxc_uri!("mxc://example.org/bob"))
+                .into_raw(),
+            f.member(carol)
+                .membership(MembershipState::Join)
+                .display_name("Carol")
+                .avatar_url(mxc_uri!("mxc://example.org/carol"))
+                .into_raw(),
+            f.member(dave)
+                .membership(MembershipState::Join)
+                .display_name("Dave")
+                .avatar_url(mxc_uri!("mxc://example.org/dave"))
+                .into_raw(),
+        ])
+        .mount()
+        .await;
+
+    let events = Arc::new(EventBus::new());
+    let mut bus_rx = events.subscribe();
+    let search_path = std::env::temp_dir().join(format!(
+        "tungstn-members-synced-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let manager = TimelineManager::new(
+        events,
+        Arc::new(SearchIndexService::open(search_path).expect("search index opens")),
+    );
+
+    let opened = manager
+        .open_timeline("client-1", room.clone(), own.to_string())
+        .await
+        .expect("open timeline");
+
+    // Initial snapshot has unresolved fallback profiles because /members is
+    // spawned only after initial projection completes.
+    let initial_receipt = opened
+        .read_receipts
+        .get(ev_reply.as_str())
+        .expect("carol receipt present initially");
+    assert_eq!(initial_receipt.readers.len(), 1);
+    assert_eq!(initial_receipt.readers[0].user_id, carol.as_str());
+    assert_eq!(initial_receipt.readers[0].display_name, None);
+    assert_eq!(initial_receipt.readers[0].avatar_url, None);
+
+    let initial_reply = opened
+        .initial_items
+        .iter()
+        .find_map(|item| match item {
+            TimelineItemData::Event { event }
+                if event.remote_event_id.as_deref() == Some(ev_reply.as_str()) =>
+            {
+                Some(event)
+            }
+            _ => None,
+        })
+        .expect("reply event present initially");
+    let Some(TimelineReplyDetails::Ready {
+        event: initial_embedded_reply,
+    }) = initial_reply.reply_details.as_ref()
+    else {
+        panic!(
+            "expected ready embedded reply details initially, got {:?}",
+            initial_reply.reply_details
+        );
+    };
+    assert_eq!(initial_embedded_reply.sender_name, bob.as_str());
+    assert_eq!(initial_embedded_reply.sender_avatar_url, None);
+
+    let initial_root = opened
+        .initial_items
+        .iter()
+        .find_map(|item| match item {
+            TimelineItemData::Event { event }
+                if event.remote_event_id.as_deref() == Some(ev_thread_root.as_str()) =>
+            {
+                Some(event)
+            }
+            _ => None,
+        })
+        .expect("thread root event present initially");
+    let Some(TimelineReplyDetails::Ready {
+        event: initial_thread_latest,
+    }) = initial_root.latest_thread_reply.as_ref()
+    else {
+        panic!(
+            "expected ready latest_thread_reply initially, got {:?}",
+            initial_root.latest_thread_reply
+        );
+    };
+    assert_eq!(initial_thread_latest.sender_name, dave.as_str());
+    assert_eq!(initial_thread_latest.sender_avatar_url, None);
+
+    // Wait for ProjectionControl::MembersSynced to refresh read receipts AND
+    // embedded reply / latest_thread_reply sender profiles.
+    let mut receipt_resolved = false;
+    let mut reply_resolved = false;
+    let mut thread_latest_resolved = false;
+    timeout(Duration::from_secs(5), async {
+        while !(receipt_resolved && reply_resolved && thread_latest_resolved) {
+            match bus_rx.recv().await {
+                Ok(AppEvent::TimelineReadReceiptsUpdated { updates, .. }) => {
+                    for delta in updates {
+                        if delta.event_id == ev_reply.as_str()
+                            && let Some(receipts) = delta.receipts
+                            && let Some(reader) = receipts
+                                .readers
+                                .iter()
+                                .find(|r| r.user_id == carol.as_str())
+                            && reader.display_name.as_deref() == Some("Carol")
+                            && reader.avatar_url.as_deref() == Some("mxc://example.org/carol")
+                        {
+                            receipt_resolved = true;
+                        }
+                    }
+                }
+                Ok(AppEvent::TimelineUpdate { diffs, .. }) => {
+                    let inspect_item =
+                        |item: &TimelineItemData,
+                         reply_resolved: &mut bool,
+                         thread_latest_resolved: &mut bool| {
+                            let TimelineItemData::Event { event } = item else {
+                                return;
+                            };
+                            if event.remote_event_id.as_deref() == Some(ev_reply.as_str())
+                                && let Some(TimelineReplyDetails::Ready { event: embedded }) =
+                                    event.reply_details.as_ref()
+                                && embedded.sender_name == "Bob"
+                                && embedded.sender_avatar_url.as_deref()
+                                    == Some("mxc://example.org/bob")
+                            {
+                                *reply_resolved = true;
+                            }
+                            if event.remote_event_id.as_deref() == Some(ev_thread_root.as_str())
+                                && let Some(TimelineReplyDetails::Ready { event: embedded }) =
+                                    event.latest_thread_reply.as_ref()
+                                && embedded.sender_name == "Dave"
+                                && embedded.sender_avatar_url.as_deref()
+                                    == Some("mxc://example.org/dave")
+                            {
+                                *thread_latest_resolved = true;
+                            }
+                        };
+                    for diff in &diffs {
+                        match diff {
+                            TimelineDiff::Set { value, .. }
+                            | TimelineDiff::Insert { value, .. }
+                            | TimelineDiff::PushBack { value }
+                            | TimelineDiff::PushFront { value } => {
+                                inspect_item(
+                                    value,
+                                    &mut reply_resolved,
+                                    &mut thread_latest_resolved,
+                                );
+                            }
+                            TimelineDiff::Append { values } | TimelineDiff::Reset { values } => {
+                                for value in values {
+                                    inspect_item(
+                                        value,
+                                        &mut reply_resolved,
+                                        &mut thread_latest_resolved,
+                                    );
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => panic!("event bus closed unexpectedly: {error}"),
+            }
+        }
+    })
+    .await
+    .expect(
+        "MembersSynced refreshed read receipt, embedded reply, and latest_thread_reply profiles",
+    );
+
+    opened.subscription.shutdown().await;
+}
+
+#[tokio::test]
+async fn include_events_false_skips_initial_events_while_true_preserves_them() {
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    use crate::room::RoomHandle;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!include-events:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let own = room.own_user_id().to_owned();
+    let ev = event_id!("$msg1:example.org");
+
+    let f = EventFactory::new().room(rid);
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(rid)
+                .add_timeline_event(f.text_msg("hello items only").sender(&own).event_id(ev)),
+        )
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/members$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "chunk": [] })))
+        .mount(server.server())
+        .await;
+
+    let manager = test_timeline_manager("include-events");
+    let handle = RoomHandle::from_matrix_room("client-1", room.clone());
+
+    // Unencrypted room (!has_index()) with include_events = false skips
+    // initial_events while preserving initial_items.
+    let res_items_only = manager.reserve_timeline("client-1", rid.as_str());
+    let opened_items_only = manager
+        .open_reserved_timeline_with_options_and_events(
+            res_items_only,
+            RoomHandle::from_matrix_room("client-1", room.clone()),
+            false,
+            false,
+        )
+        .await
+        .expect("open with include_events = false");
+    assert!(opened_items_only.initial_events.is_empty());
+    assert!(opened_items_only.initial_items.iter().any(|item| matches!(
+        item,
+        crate::timeline::TimelineItemData::Event { event }
+            if event.remote_event_id.as_deref() == Some(ev.as_str())
+    )));
+    opened_items_only.subscription.shutdown().await;
+
+    // Default open_reserved_timeline_with_options delegates with
+    // include_events = true and preserves opened.initial_events.
+    let res_with_events = manager.reserve_timeline("client-1", rid.as_str());
+    let opened_with_events = manager
+        .open_reserved_timeline_with_options(res_with_events, handle, false)
+        .await
+        .expect("open with include_events = true");
+    assert_eq!(opened_with_events.initial_events.len(), 1);
+    assert_eq!(
+        opened_with_events.initial_events[0]
+            .remote_event_id
+            .as_deref(),
+        Some(ev.as_str())
+    );
+    opened_with_events.subscription.shutdown().await;
+}
+
+#[tokio::test]
+async fn include_events_false_still_indexes_encrypted_room_initial_events() {
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    use crate::{room::RoomHandle, search::SearchScope};
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!encrypted-items-only:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+    let own = room.own_user_id().to_owned();
+    let ev = event_id!("$enc-msg:example.org");
+
+    let f = EventFactory::new().room(rid).sender(&own);
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(rid)
+                .add_state_event(f.room_encryption())
+                .add_timeline_event(
+                    f.text_msg("indexed encrypted needle")
+                        .sender(&own)
+                        .event_id(ev),
+                ),
+        )
+        .await;
+    assert!(room.encryption_state().is_encrypted());
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/members$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "chunk": [] })))
+        .mount(server.server())
+        .await;
+
+    let search_path = std::env::temp_dir().join(format!(
+        "tungstn-encrypted-items-only-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let search = Arc::new(SearchIndexService::open(search_path).expect("open search index"));
+    let manager = TimelineManager::new(Arc::new(EventBus::new()), search.clone());
+
+    let reservation = manager.reserve_timeline("client-1", rid.as_str());
+    let opened = manager
+        .open_reserved_timeline_with_options_and_events(
+            reservation,
+            RoomHandle::from_matrix_room("client-1", room),
+            false,
+            false,
+        )
+        .await
+        .expect("open encrypted timeline with include_events = false");
+    assert!(opened.initial_events.is_empty());
+    assert!(opened.initial_items.iter().any(|item| matches!(
+        item,
+        crate::timeline::TimelineItemData::Event { event }
+            if event.remote_event_id.as_deref() == Some(ev.as_str())
+    )));
+
+    opened.subscription.shutdown().await;
+    manager
+        .shutdown_indexing()
+        .await
+        .expect("search index worker drains");
+
+    let results = search
+        .search(
+            "client-1".to_owned(),
+            "indexed encrypted needle".to_owned(),
+            SearchScope::Room {
+                room_id: rid.to_string(),
+            },
+            10,
+        )
+        .await
+        .expect("search encrypted index");
+    assert_eq!(results.results.len(), 1);
+    assert_eq!(results.results[0].event_id, ev.as_str());
+}

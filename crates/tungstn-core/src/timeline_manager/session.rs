@@ -25,12 +25,14 @@ use super::{
 
 pub(super) enum ProjectionControl {
     Flush,
+    MembersSynced,
     Barrier(oneshot::Sender<()>),
 }
 
 pub(super) enum ProjectionDriverEvent<T> {
     Update(T),
     Flush,
+    MembersSynced,
     Barrier(oneshot::Sender<()>),
 }
 
@@ -89,6 +91,12 @@ impl TimelineProjectionBarrier {
 
     pub(super) fn is_batching(&self) -> bool {
         self.batch_depth.load(Ordering::Acquire) > 0
+    }
+
+    pub(super) fn notify_members_synced(&self) {
+        if let Some(requests) = &self.requests {
+            let _ = requests.send(ProjectionControl::MembersSynced);
+        }
     }
 
     pub(super) async fn wait(&self) -> Result<()> {
@@ -211,6 +219,10 @@ impl TimelineSession {
         self.live_task.attach(task)
     }
 
+    pub(super) fn attach_fetch_members_task(&mut self, task: JoinHandle<()>) {
+        self.live_task.attach_companion(task);
+    }
+
     pub(super) fn begin_retirement(mut self) -> TimelineRetirement {
         self.live_task.begin_retirement()
     }
@@ -238,6 +250,12 @@ where
                         Some(ProjectionControl::Flush) => {
                             return Some((ProjectionDriverEvent::Flush, (updates, requests, open)));
                         }
+                        Some(ProjectionControl::MembersSynced) => {
+                            return Some((
+                                ProjectionDriverEvent::MembersSynced,
+                                (updates, requests, open),
+                            ));
+                        }
                         Some(ProjectionControl::Barrier(acknowledge)) => {
                             return Some((
                                 ProjectionDriverEvent::Barrier(acknowledge),
@@ -255,6 +273,7 @@ where
 #[derive(Default)]
 struct TimelineLiveTask {
     task: Option<OwnedLiveTask>,
+    companion_task: Option<OwnedLiveTask>,
 }
 
 struct OwnedLiveTask {
@@ -276,12 +295,28 @@ impl TimelineLiveTask {
         abort
     }
 
+    fn attach_companion(&mut self, task: JoinHandle<()>) {
+        assert!(
+            self.companion_task.is_none(),
+            "timeline companion task may only be attached once"
+        );
+        self.companion_task = Some(OwnedLiveTask {
+            task,
+            runtime: Handle::current(),
+        });
+    }
+
     fn begin_retirement(&mut self) -> TimelineRetirement {
-        let owned_task = self.task.take();
-        if let Some(owned_task) = &owned_task {
-            owned_task.task.abort();
+        let mut owned_tasks = Vec::new();
+        if let Some(live_task) = self.task.take() {
+            live_task.task.abort();
+            owned_tasks.push(("live", live_task));
         }
-        TimelineRetirement::start(owned_task)
+        if let Some(companion_task) = self.companion_task.take() {
+            companion_task.task.abort();
+            owned_tasks.push(("fetch_members", companion_task));
+        }
+        TimelineRetirement::start(owned_tasks)
     }
 }
 
@@ -289,6 +324,9 @@ impl Drop for TimelineLiveTask {
     fn drop(&mut self) {
         if let Some(owned_task) = self.task.take() {
             owned_task.task.abort();
+        }
+        if let Some(companion_task) = self.companion_task.take() {
+            companion_task.task.abort();
         }
     }
 }
@@ -300,14 +338,17 @@ pub(super) struct TimelineRetirement {
 }
 
 impl TimelineRetirement {
-    fn start(owned_task: Option<OwnedLiveTask>) -> Self {
-        let (completed_sender, completed) = watch::channel(owned_task.is_none());
-        if let Some(OwnedLiveTask { task, runtime }) = owned_task {
+    fn start(owned_tasks: Vec<(&'static str, OwnedLiveTask)>) -> Self {
+        let (completed_sender, completed) = watch::channel(owned_tasks.is_empty());
+        if let Some((_, first)) = owned_tasks.first() {
+            let runtime = first.runtime.clone();
             runtime.spawn(async move {
-                if let Err(error) = task.await
-                    && !error.is_cancelled()
-                {
-                    tracing::warn!("Timeline live task failed during retirement: {error}");
+                for (label, OwnedLiveTask { task, .. }) in owned_tasks {
+                    if let Err(error) = task.await
+                        && !error.is_cancelled()
+                    {
+                        tracing::warn!("Timeline {label} task failed during retirement: {error}");
+                    }
                 }
                 completed_sender.send_replace(true);
             });
@@ -374,7 +415,7 @@ mod tests {
                     ProjectionDriverEvent::Update(count) => {
                         task_applied.fetch_add(count, Ordering::SeqCst);
                     }
-                    ProjectionDriverEvent::Flush => {}
+                    ProjectionDriverEvent::Flush | ProjectionDriverEvent::MembersSynced => {}
                     ProjectionDriverEvent::Barrier(ack) => {
                         let _ = ack.send(());
                     }
@@ -498,5 +539,94 @@ mod tests {
             retirement.wait().await;
             dropped_rx.await.expect("task was joined");
         });
+    }
+
+    #[tokio::test]
+    async fn retirement_aborts_and_joins_both_live_and_companion_tasks() {
+        let (live_started_tx, live_started_rx) = oneshot::channel();
+        let (live_dropped_tx, live_dropped_rx) = oneshot::channel();
+        let (companion_started_tx, companion_started_rx) = std::sync::mpsc::channel();
+        let (companion_release_tx, companion_release_rx) = std::sync::mpsc::channel();
+
+        let mut owner = TimelineLiveTask::default();
+        owner.attach(tokio::spawn(async move {
+            let _drop_notice = DropNotice(Some(live_dropped_tx));
+            live_started_tx.send(()).expect("signal live task started");
+            pending::<()>().await;
+        }));
+        owner.attach_companion(tokio::task::spawn_blocking(move || {
+            companion_started_tx
+                .send(())
+                .expect("signal companion task started");
+            companion_release_rx
+                .recv()
+                .expect("release blocking companion task");
+        }));
+
+        live_started_rx.await.expect("live task started");
+        companion_started_rx
+            .recv()
+            .expect("companion blocking task started");
+
+        let retirement = owner.begin_retirement();
+        let wait = retirement.wait();
+        tokio::pin!(wait);
+        // Live task is aborted, but retirement must wait until the companion
+        // task also finishes joining.
+        assert!(futures_util::poll!(&mut wait).is_pending());
+
+        companion_release_tx
+            .send(())
+            .expect("release blocking companion task");
+        wait.await;
+        live_dropped_rx.await.expect("live task future was dropped");
+    }
+
+    #[tokio::test]
+    async fn drop_aborts_both_live_and_companion_tasks() {
+        let (live_started_tx, live_started_rx) = oneshot::channel();
+        let (live_dropped_tx, live_dropped_rx) = oneshot::channel();
+        let (companion_started_tx, companion_started_rx) = oneshot::channel();
+        let (companion_dropped_tx, companion_dropped_rx) = oneshot::channel();
+
+        let mut owner = TimelineLiveTask::default();
+        owner.attach(tokio::spawn(async move {
+            let _drop_notice = DropNotice(Some(live_dropped_tx));
+            live_started_tx.send(()).expect("signal live task started");
+            pending::<()>().await;
+        }));
+        owner.attach_companion(tokio::spawn(async move {
+            let _drop_notice = DropNotice(Some(companion_dropped_tx));
+            companion_started_tx
+                .send(())
+                .expect("signal companion task started");
+            pending::<()>().await;
+        }));
+
+        live_started_rx.await.expect("live task started");
+        companion_started_rx.await.expect("companion task started");
+
+        drop(owner);
+        live_dropped_rx
+            .await
+            .expect("dropping owner aborted live task");
+        companion_dropped_rx
+            .await
+            .expect("dropping owner aborted companion task");
+    }
+
+    #[tokio::test]
+    async fn projection_updates_delivers_members_synced_signal() {
+        let (barrier, barrier_requests) = TimelineProjectionBarrier::new();
+        barrier.notify_members_synced();
+
+        let mut events = Box::pin(projection_updates(
+            stream::pending::<()>(),
+            barrier_requests,
+        ));
+        assert!(matches!(
+            events.next().await,
+            Some(ProjectionDriverEvent::MembersSynced)
+        ));
     }
 }
