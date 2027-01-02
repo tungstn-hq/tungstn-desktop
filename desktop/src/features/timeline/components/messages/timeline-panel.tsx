@@ -790,25 +790,33 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         JUMP_TO_PRESENT_STABILITY_DELAY_MS,
     );
 
+    const firstCommitMarkedKeyRef = useRef<string | null>(null);
+    const settledMarkedKeyRef = useRef<string | null>(null);
+    const roomSwitchMarkKey = `${presentationGeneration}:${roomId}:${viewKey}`;
+
     useLayoutEffect(() => {
-        if (initialPresentationPending) return;
+        if (items.length === 0 && initialPresentationPending) return;
+        if (firstCommitMarkedKeyRef.current === roomSwitchMarkKey) return;
+        firstCommitMarkedKeyRef.current = roomSwitchMarkKey;
         markRoomSwitchPhase("timeline-first-commit", {
             ...currentRoomSwitchIdentity(roomId),
             generation: presentationGeneration,
             roomId,
             rowCount: items.length,
         });
-    }, [initialPresentationPending, items.length, presentationGeneration, roomId, viewKey]);
+    }, [initialPresentationPending, items.length, presentationGeneration, roomId, roomSwitchMarkKey]);
 
     useEffect(() => {
         if (initialPresentationPending) return;
+        if (settledMarkedKeyRef.current === roomSwitchMarkKey) return;
+        settledMarkedKeyRef.current = roomSwitchMarkKey;
         markRoomSwitchPhase("timeline-settled", {
             ...currentRoomSwitchIdentity(roomId),
             generation: presentationGeneration,
             roomId,
             rowCount: items.length,
         });
-    }, [initialPresentationPending, items.length, presentationGeneration, roomId, viewKey]);
+    }, [initialPresentationPending, items.length, presentationGeneration, roomId, roomSwitchMarkKey]);
 
     return (
         <div

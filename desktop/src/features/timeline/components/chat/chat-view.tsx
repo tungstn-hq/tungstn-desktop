@@ -555,14 +555,27 @@ export function ChatView({
         [activeClientId, clientId, messageEditing.editMembers, events, ownProfile],
     );
 
+    const composerReadyMarkedKeyRef = useRef<string | null>(null);
+
     useLayoutEffect(() => {
-        const detail = {
+        markRoomSwitchPhase("room-chrome-committed", {
             generation: presentationGeneration,
             roomId,
-        };
-        markRoomSwitchPhase("room-chrome-committed", detail);
-        markRoomSwitchPhase("composer-ready", detail);
+        });
     }, [presentationGeneration, roomId]);
+
+    const composerReady = room?.membership === "Joined" && composerAccess !== "checking";
+
+    useLayoutEffect(() => {
+        if (!composerReady) return;
+        const markKey = `${presentationGeneration}:${roomId}`;
+        if (composerReadyMarkedKeyRef.current === markKey) return;
+        composerReadyMarkedKeyRef.current = markKey;
+        markRoomSwitchPhase("composer-ready", {
+            generation: presentationGeneration,
+            roomId,
+        });
+    }, [composerReady, presentationGeneration, roomId]);
 
     // ── Render ────────────────────────────────────────────────
 

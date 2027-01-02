@@ -8,6 +8,7 @@ import { dateDivider, item, textEvent } from "./message-panel-test-utils";
 import { ScrollPanelScrollStateController } from "./scroll-panel-scroll-state";
 import { ScrollPanel } from "./scroll-panel";
 import { setAppLanguage } from "@/i18n";
+import { ROOM_SWITCH_MARK_PREFIX, resetRoomSwitchPerformanceForTests } from "@/core/performance/room-switch-performance";
 import { useTimelineReadMarker } from "./use-timeline-read-marker";
 
 function embeddedReplyEvent(event: ReturnType<typeof textEvent>) {
@@ -746,5 +747,157 @@ describe("TimelinePanel live handover", () => {
             await cleanupTimelinePanelFixture(fixture);
             vi.restoreAllMocks(); vi.useRealTimers();
         }
+    });
+});
+
+describe("TimelinePanel room-switch performance marks", () => {
+    let fixture: TimelinePanelFixture;
+
+    afterEach(async () => {
+        if (fixture) await cleanupTimelinePanelFixture(fixture);
+        resetRoomSwitchPerformanceForTests();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it("marks timeline-first-commit when items mount while pending, separates timeline-settled, and never re-fires for the same key", async () => {
+        vi.useFakeTimers();
+        resetRoomSwitchPerformanceForTests();
+        fixture = createTimelinePanelFixture();
+        const frames = installFrameHarness();
+        const markSpy = vi.spyOn(performance, "mark");
+        const firstCommitCalls = () => markSpy.mock.calls.filter(
+            ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}timeline-first-commit`,
+        );
+        const settledCalls = () => markSpy.mock.calls.filter(
+            ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}timeline-settled`,
+        );
+
+        const firstEvent = textEvent({ id: "$first" });
+        const secondEvent = textEvent({ id: "$second" });
+
+        // Empty + pending: neither mark should fire yet.
+        renderPanel(fixture, panelProps({
+            events: [],
+            eventById: new Map(),
+            items: [],
+            presentationPending: true,
+            presentationGeneration: 7,
+            viewKey: "!room:example.com:live",
+        }));
+        expect(firstCommitCalls()).toHaveLength(0);
+        expect(settledCalls()).toHaveLength(0);
+
+        // Items mount while initialPresentationPending is still true:
+        // timeline-first-commit fires immediately, timeline-settled stays pending.
+        renderPanel(fixture, panelProps({
+            events: [firstEvent],
+            eventById: new Map([[firstEvent.remote_event_id!, firstEvent]]),
+            items: [item(firstEvent)],
+            presentationPending: true,
+            presentationGeneration: 7,
+            viewKey: "!room:example.com:live",
+        }));
+        expect(firstCommitCalls()).toHaveLength(1);
+        expect(firstCommitCalls()[0]?.[1]).toEqual({
+            detail: {
+                generation: 7,
+                roomId: "!room:example.com",
+                rowCount: 1,
+            },
+        });
+        expect(settledCalls()).toHaveLength(0);
+
+        // Once initialPresentationPending clears, timeline-settled fires once and timeline-first-commit does not re-fire.
+        renderPanel(fixture, panelProps({
+            events: [firstEvent],
+            eventById: new Map([[firstEvent.remote_event_id!, firstEvent]]),
+            items: [item(firstEvent)],
+            presentationPending: false,
+            presentationGeneration: 7,
+            viewKey: "!room:example.com:live",
+        }));
+        await frames.flushWork(6);
+
+        expect(firstCommitCalls()).toHaveLength(1);
+        expect(settledCalls()).toHaveLength(1);
+        expect(settledCalls()[0]?.[1]).toEqual({
+            detail: {
+                generation: 7,
+                roomId: "!room:example.com",
+                rowCount: 1,
+            },
+        });
+
+        // Subsequent item updates for the same (presentationGeneration, roomId, viewKey) must not re-fire either mark.
+        renderPanel(fixture, panelProps({
+            events: [firstEvent, secondEvent],
+            eventById: new Map([
+                [firstEvent.remote_event_id!, firstEvent],
+                [secondEvent.remote_event_id!, secondEvent],
+            ]),
+            items: [item(firstEvent), item(secondEvent)],
+            presentationPending: false,
+            presentationGeneration: 7,
+            viewKey: "!room:example.com:live",
+        }));
+        await frames.flushWork(2);
+
+        expect(firstCommitCalls()).toHaveLength(1);
+        expect(settledCalls()).toHaveLength(1);
+    });
+
+    it("marks timeline-first-commit and timeline-settled once when an empty room settles", async () => {
+        vi.useFakeTimers();
+        resetRoomSwitchPerformanceForTests();
+        fixture = createTimelinePanelFixture();
+        const frames = installFrameHarness();
+        const markSpy = vi.spyOn(performance, "mark");
+        const firstCommitCalls = () => markSpy.mock.calls.filter(
+            ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}timeline-first-commit`,
+        );
+        const settledCalls = () => markSpy.mock.calls.filter(
+            ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}timeline-settled`,
+        );
+
+        renderPanel(fixture, panelProps({
+            events: [],
+            eventById: new Map(),
+            items: [],
+            presentationPending: true,
+            presentationGeneration: 8,
+            roomId: "!empty:example.com",
+            viewKey: "!empty:example.com:live",
+        }));
+        expect(firstCommitCalls()).toHaveLength(0);
+        expect(settledCalls()).toHaveLength(0);
+
+        renderPanel(fixture, panelProps({
+            events: [],
+            eventById: new Map(),
+            items: [],
+            presentationPending: false,
+            presentationGeneration: 8,
+            roomId: "!empty:example.com",
+            viewKey: "!empty:example.com:live",
+        }));
+        await frames.flushWork(6);
+
+        expect(firstCommitCalls()).toHaveLength(1);
+        expect(firstCommitCalls()[0]?.[1]).toEqual({
+            detail: {
+                generation: 8,
+                roomId: "!empty:example.com",
+                rowCount: 0,
+            },
+        });
+        expect(settledCalls()).toHaveLength(1);
+        expect(settledCalls()[0]?.[1]).toEqual({
+            detail: {
+                generation: 8,
+                roomId: "!empty:example.com",
+                rowCount: 0,
+            },
+        });
     });
 });

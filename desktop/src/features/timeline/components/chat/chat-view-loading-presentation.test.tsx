@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreCommandError } from "@/core/bridge/common";
 import type { TimelineEventData, TimelineSubscription } from "@/core/types";
 import { openFocusedEvent, useEventNavigation, useNavigationStore } from "@/features/navigation";
+import { resetRoomPermissionsCache } from "@/features/permissions";
+import { ROOM_SWITCH_MARK_PREFIX, resetRoomSwitchPerformanceForTests } from "@/core/performance/room-switch-performance";
 import { useClientStore } from "@/stores/client-store";
 import { useRoomStore } from "@/stores/room-store";
 import { useSpaceStore } from "@/stores/space-store";
@@ -21,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   closeThread: vi.fn(async () => {}),
   resolveThreadRoot: vi.fn(),
   resolveEventNavigation: vi.fn(),
+  getRoomPermissions: vi.fn(),
   paginateBackward: vi.fn(),
   paginateForward: vi.fn(),
 }));
@@ -41,7 +44,7 @@ vi.mock("@/core/bridge/rooms", async (original) => ({
   sendTypingNotice: vi.fn(async () => {}),
   listRoomPins: vi.fn(async () => []),
   getRoomPinPreview: vi.fn(async () => textEvent({ id: "$pin" })),
-  getRoomPermissions: vi.fn(async () => ({ can_send_message: true })),
+  getRoomPermissions: mocks.getRoomPermissions,
   sendFullyReadMarker: vi.fn(async () => {}),
   sendTimelineReadReceipt: vi.fn(async () => {}),
   paginateBackward: mocks.paginateBackward,
@@ -77,6 +80,9 @@ describe("ChatView loading presentation and deadlock regressions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRoomPermissionsCache();
+    resetRoomSwitchPerformanceForTests();
+    mocks.getRoomPermissions.mockResolvedValue({ can_send_message: true });
     mocks.paginateBackward.mockImplementation(async (clientId: string, roomId: string, options: { requestId?: string }) => ({
       view: { clientId, roomId, scope: { kind: "room" } },
       generation: 1,
@@ -267,5 +273,98 @@ describe("ChatView loading presentation and deadlock regressions", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("gates composer-ready on joined room permissions and marks at most once per presentation generation", async () => {
+    const room = launchRoom({ room_id: "!composer-gate:example.org" });
+    mocks.open.mockResolvedValue(roomSnapshot(room.client_id, room.room_id, [textEvent({ id: "$m1" })], 1));
+
+    let resolvePermissions!: (value: { can_send_message: boolean }) => void;
+    mocks.getRoomPermissions.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePermissions = resolve; }),
+    );
+
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    const markSpy = vi.spyOn(performance, "mark");
+    const composerReadyCalls = () => markSpy.mock.calls.filter(
+      ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}composer-ready`,
+    );
+    const chromeCommittedCalls = () => markSpy.mock.calls.filter(
+      ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}room-chrome-committed`,
+    );
+
+    await act(async () => root.render(
+      <ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} presentationGeneration={3} />,
+    ));
+
+    expect(chromeCommittedCalls()).toHaveLength(1);
+    expect(chromeCommittedCalls()[0]?.[1]).toEqual({
+      detail: { generation: 3, roomId: room.room_id },
+    });
+    expect(composerReadyCalls()).toHaveLength(0);
+
+    await act(async () => {
+      resolvePermissions({ can_send_message: true });
+    });
+
+    await vi.waitFor(() => {
+      expect(composerReadyCalls()).toHaveLength(1);
+    });
+    expect(composerReadyCalls()[0]?.[1]).toEqual({
+      detail: { generation: 3, roomId: room.room_id },
+    });
+
+    // Subsequent re-renders for the same (presentationGeneration, roomId) must not re-fire.
+    await act(async () => root.render(
+      <ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} presentationGeneration={3} />,
+    ));
+    expect(composerReadyCalls()).toHaveLength(1);
+
+    // A new presentation generation with restricted (read-only) permissions marks once after resolving.
+    resetRoomPermissionsCache();
+    let resolveRestrictedPermissions!: (value: { can_send_message: boolean }) => void;
+    mocks.getRoomPermissions.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRestrictedPermissions = resolve; }),
+    );
+    await act(async () => root.render(
+      <ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} presentationGeneration={4} />,
+    ));
+    expect(composerReadyCalls()).toHaveLength(1);
+
+    await act(async () => {
+      resolveRestrictedPermissions({ can_send_message: false });
+    });
+    await vi.waitFor(() => {
+      expect(composerReadyCalls()).toHaveLength(2);
+    });
+    expect(composerReadyCalls()[1]?.[1]).toEqual({
+      detail: { generation: 4, roomId: room.room_id },
+    });
+  });
+
+  it("does not mark composer-ready when the room is missing or Invited", async () => {
+    const invitedRoom = launchRoom({ room_id: "!invited:example.org", membership: "Invited" });
+    useClientStore.setState({ activeClientId: invitedRoom.client_id, clientIds: [invitedRoom.client_id] });
+    useRoomStore.setState({ rooms: [], activeRoomId: "!missing:example.org", hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    const markSpy = vi.spyOn(performance, "mark");
+    const composerReadyCalls = () => markSpy.mock.calls.filter(
+      ([name]) => name === `${ROOM_SWITCH_MARK_PREFIX}composer-ready`,
+    );
+
+    await act(async () => root.render(
+      <ChatView roomId="!missing:example.org" onOpenRoomSettings={() => {}} presentationGeneration={1} />,
+    ));
+    expect(composerReadyCalls()).toHaveLength(0);
+
+    useRoomStore.setState({ rooms: [invitedRoom], activeRoomId: invitedRoom.room_id, hasInitialized: true });
+    await act(async () => root.render(
+      <ChatView roomId={invitedRoom.room_id} onOpenRoomSettings={() => {}} presentationGeneration={2} />,
+    ));
+    expect(composerReadyCalls()).toHaveLength(0);
   });
 });
