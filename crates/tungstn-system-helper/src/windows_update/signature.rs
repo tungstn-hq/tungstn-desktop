@@ -207,10 +207,7 @@ pub(super) fn is_own_binary_signed() -> Result<bool> {
     unsafe {
         WinVerifyTrust(ptr::null_mut(), &mut policy, (&raw mut trust).cast());
     }
-    if status == TRUST_E_NOSIGNATURE_STATUS && last_error == TRUST_E_NOSIGNATURE_STATUS as u32 {
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(status != TRUST_E_NOSIGNATURE_STATUS || last_error != TRUST_E_NOSIGNATURE_STATUS as u32)
 }
 
 struct VersionResource(Vec<u32>);

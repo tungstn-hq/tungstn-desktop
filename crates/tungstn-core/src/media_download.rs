@@ -1657,7 +1657,7 @@ enum SinkFile {
     Ephemeral(NamedTempFile),
     Resumable {
         file: fs::File,
-        meta: ResumableMetaSnapshot,
+        meta: Box<ResumableMetaSnapshot>,
     },
 }
 
@@ -1717,7 +1717,10 @@ impl PlaintextSink {
                 remove_regular_file_if_exists(&meta.plan.meta_path);
                 let file =
                     create_or_truncate_part_nofollow(&meta.plan.part_path).map_err(map_io_error)?;
-                SinkFile::Resumable { file, meta }
+                SinkFile::Resumable {
+                    file,
+                    meta: Box::new(meta),
+                }
             }
             None => {
                 let temp_file = tempfile::Builder::new()
@@ -1782,7 +1785,10 @@ impl PlaintextSink {
         Ok(Self {
             writer: BufWriter::with_capacity(
                 STREAM_CHUNK_BYTES,
-                SinkFile::Resumable { file, meta },
+                SinkFile::Resumable {
+                    file,
+                    meta: Box::new(meta),
+                },
             ),
             hasher,
             written_bytes: resume_offset,
