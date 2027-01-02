@@ -13,13 +13,20 @@ pub(in crate::commands::rooms) async fn get_room_emoticon_state(
     state: &AppState,
     client_id: String,
     room_id: String,
+    local_only: bool,
 ) -> Result<RoomEmoticonState> {
     let clients = state.app.clients().clone();
     let emoji_healing = state.app.emoji_healing().clone();
     let lookup_client_id = client_id.clone();
     let lookup_room_id = room_id.clone();
     with_visible_joined_room_and_client(state, &client_id, &room_id, |client, handle| async move {
-        let mut emoticon_state = handle.emoticons().state().await.map_err(|e| {
+        let emoticons = handle.emoticons();
+        let mut emoticon_state = if local_only {
+            emoticons.local_state().await
+        } else {
+            emoticons.state().await
+        }
+        .map_err(|e| {
             map_command_error(
                 e,
                 "Failed to get room emoticons",

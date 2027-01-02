@@ -4,7 +4,8 @@ use super::{handlers, requests};
 
 crate::command_registry::declare_mixed_commands! {
     GET_ROOM_EMOTICON_STATE {
-        visibility: Public, id: "get_room_emoticon_state", request: requests::ClientRoomRequest,
+        visibility: Public, id: "get_room_emoticon_state",
+        request: requests::GetRoomEmoticonStateRequest,
         response: tungstn_core::emoticons::RoomEmoticonState,
         handler: Async(handlers::handle_get_room_emoticon_state)
     },

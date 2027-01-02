@@ -254,6 +254,7 @@ impl ClientRuntime {
             self.client_id(),
             &homeserver,
         );
+        crate::room::Timeline::clear_pins_miss_cache_for_client(self.client_id(), &homeserver);
         (
             self.verification.close_and_take(),
             self.verification_lifecycle.close_and_take(),

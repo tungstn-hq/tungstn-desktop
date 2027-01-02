@@ -471,3 +471,41 @@ async fn room_emoticon_state_includes_closest_first_parent_space_packs_isolates_
 
     fixture.cleanup();
 }
+
+#[tokio::test]
+async fn room_emoticon_state_local_only_skips_room_state_http_and_includes_parent_space_packs() {
+    let fixture = RoomResolutionFixture::new().await;
+    sync_space_hierarchy_and_packs(&fixture).await;
+
+    // With `localOnly: true`, ZERO `/state` HTTP requests may fire for the target room or ancestors.
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/state$"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&fixture.primary_server)
+        .await;
+
+    let response = dispatch(
+        &fixture.state,
+        "get_room_emoticon_state",
+        json!({
+            "clientId": fixture.primary_client_id,
+            "roomId": CHILD_ROOM_ID,
+            "localOnly": true,
+        }),
+    )
+    .await
+    .expect("localOnly get_room_emoticon_state should succeed without HTTP");
+
+    assert_eq!(response["packs"].as_array().expect("packs array").len(), 1);
+    assert_eq!(response["packs"][0]["state_key"], "room-pack");
+    let parent_room_ids: Vec<&str> = response["parent_space_packs"]
+        .as_array()
+        .expect("parent_space_packs array")
+        .iter()
+        .map(|entry| entry["room_id"].as_str().expect("room_id string"))
+        .collect();
+    assert_eq!(parent_room_ids, vec![SUB_SPACE_ID, ROOT_SPACE_ID]);
+
+    fixture.cleanup();
+}

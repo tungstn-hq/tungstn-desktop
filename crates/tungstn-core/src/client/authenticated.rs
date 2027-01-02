@@ -141,6 +141,17 @@ impl AuthenticatedClient {
             .unwrap_or_else(|| crate::sync::inactive_status(self.client_id().to_owned()))
     }
 
+    /// Whether this exact runtime generation's room-list sync has completed
+    /// its initial load.
+    pub fn is_room_list_loaded(&self) -> bool {
+        self.runtime.sync_service().is_some_and(|sync_service| {
+            matches!(
+                sync_service.client_sync_status().room_list,
+                crate::sync::RoomListStatus::Loaded { .. }
+            )
+        })
+    }
+
     /// Subscribe this exact runtime generation to active-room updates.
     pub async fn subscribe_to_active_room(
         &self,

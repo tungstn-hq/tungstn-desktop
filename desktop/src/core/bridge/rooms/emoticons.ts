@@ -13,8 +13,15 @@ import { rethrowCommandError, unwrap } from "../common";
 export async function getRoomEmoticonState(
   clientId: string,
   roomId: string,
+  options?: { localOnly?: boolean },
 ): Promise<RoomEmoticonState> {
-  return unwrap(await commands.getRoomEmoticonState(clientId, roomId));
+  return unwrap(
+    await commands.getRoomEmoticonState(
+      clientId,
+      roomId,
+      options?.localOnly === true ? true : undefined,
+    ),
+  );
 }
 
 export async function createRoomEmoticonPack(

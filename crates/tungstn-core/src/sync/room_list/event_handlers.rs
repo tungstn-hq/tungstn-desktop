@@ -205,16 +205,25 @@ impl RoomListObserver {
                             .flatten()
                             .as_deref()
                             == Some("")
-                        && let Ok(event_ids) =
+                    {
+                        let room_id = room.room_id().to_string();
+                        let homeserver = room.client().homeserver().to_string();
+                        crate::room::Timeline::clear_pins_miss_cache(
+                            &client_id,
+                            &homeserver,
+                            &room_id,
+                        );
+                        if let Ok(event_ids) =
                             crate::room::Timeline::from_matrix_room(client_id.clone(), room.clone())
                                 .list_room_pins()
                                 .await
-                    {
-                        events.emit(AppEvent::RoomPinsChanged {
-                            client_id,
-                            room_id: room.room_id().to_string(),
-                            event_ids,
-                        });
+                        {
+                            events.emit(AppEvent::RoomPinsChanged {
+                                client_id,
+                                room_id,
+                                event_ids,
+                            });
+                        }
                     }
                 }
             },

@@ -7,8 +7,8 @@ use tungstn_core::emoticons::{RoomEmoticonState, TungstnEmojiRepairRequest};
 use super::super::requests::{
     ClientRoomEmojiIdRequest, ClientRoomMetadataRequest, ClientRoomRepairRequest,
     ClientRoomRequest, ClientRoomStateKeyRequest, CreateRoomEmoticonPackRequest,
-    DeleteRoomEmoticonRequest, PublishRoomRepairLocationRequest, RecordRoomEmoticonRequest,
-    RelinkRoomEmoticonMetadataRequest,
+    DeleteRoomEmoticonRequest, GetRoomEmoticonStateRequest, PublishRoomRepairLocationRequest,
+    RecordRoomEmoticonRequest, RelinkRoomEmoticonMetadataRequest,
 };
 use crate::commands::rooms::emoticons::packs::{
     CreateRoomEmoticonPackFileRequest, UpdateRoomEmoticonPackFileRequest,
@@ -23,9 +23,15 @@ use crate::state::AppState;
 
 pub(in crate::commands::rooms::routing) async fn handle_get_room_emoticon_state(
     state: &Arc<AppState>,
-    request: ClientRoomRequest,
+    request: GetRoomEmoticonStateRequest,
 ) -> Result<RoomEmoticonState> {
-    crate::commands::rooms::get_room_emoticon_state(state, request.client_id, request.room_id).await
+    crate::commands::rooms::get_room_emoticon_state(
+        state,
+        request.client_id,
+        request.room_id,
+        request.local_only,
+    )
+    .await
 }
 
 pub(in crate::commands::rooms::routing) async fn handle_create_room_emoticon_pack(

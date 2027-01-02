@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
 use matrix_sdk::ruma::events::StateEventType;
 use mime::Mime;
@@ -83,12 +84,13 @@ impl RoomMembers {
         }
     }
 
-    async fn local_state_content(&self, event_type: &str) -> Result<Option<Value>> {
+    async fn local_state_event_and_content(&self, event_type: &str) -> Result<(Option<Value>, bool)> {
         let event = self
             .room
             .get_state_event(StateEventType::from(event_type), "")
             .await?;
-        Ok(event.and_then(raw_state_content))
+        let is_stripped = matches!(event, Some(RawAnySyncOrStrippedState::Stripped(_)));
+        Ok((event.and_then(raw_state_content), is_stripped))
     }
 
     async fn remote_state_content(&self, event_type: &str) -> Result<Option<Value>> {
@@ -115,12 +117,22 @@ impl RoomMembers {
 
     /// Read room power-level tags from local state or fall back to the homeserver once per session.
     pub async fn power_level_tags(&self) -> Result<RoomPowerLevelTags> {
+        self.power_level_tags_with_sync_status(false).await
+    }
+
+    /// Read room power-level tags from local state, skipping the remote 404 fallback
+    /// once the room list is loaded and this joined room's state has already been at
+    /// least partially synced (never skipping when local state is stripped or unsynced).
+    pub async fn power_level_tags_with_sync_status(
+        &self,
+        room_list_loaded: bool,
+    ) -> Result<RoomPowerLevelTags> {
         let can_edit = self.can_edit_power_level_tags().await;
-        let local_cinny = self
-            .local_state_content(CINNY_POWER_LEVEL_TAGS_EVENT_TYPE)
+        let (local_cinny, cinny_stripped) = self
+            .local_state_event_and_content(CINNY_POWER_LEVEL_TAGS_EVENT_TYPE)
             .await?;
-        let local_msc = self
-            .local_state_content(MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE)
+        let (local_msc, msc_stripped) = self
+            .local_state_event_and_content(MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE)
             .await?;
         let (local_source, local_tags) =
             resolve_power_level_tags_from_values(local_cinny.as_ref(), local_msc.as_ref());
@@ -132,8 +144,21 @@ impl RoomMembers {
             });
         }
 
+        let has_stripped_state = cinny_stripped || msc_stripped;
         let cache_key = self.tag_miss_cache_key();
-        if POWER_LEVEL_TAGS_MISS_CACHE.lock().contains(&cache_key) {
+        if !has_stripped_state && POWER_LEVEL_TAGS_MISS_CACHE.lock().contains(&cache_key) {
+            return Ok(RoomPowerLevelTags {
+                source: PowerLevelTagSource::None,
+                tags: Vec::new(),
+                can_edit,
+            });
+        }
+
+        if room_list_loaded
+            && !has_stripped_state
+            && self.room.state() == matrix_sdk::RoomState::Joined
+            && self.room.is_state_partially_or_fully_synced()
+        {
             return Ok(RoomPowerLevelTags {
                 source: PowerLevelTagSource::None,
                 tags: Vec::new(),
@@ -167,7 +192,9 @@ impl RoomMembers {
             });
         }
 
-        POWER_LEVEL_TAGS_MISS_CACHE.lock().insert(cache_key);
+        if !has_stripped_state {
+            POWER_LEVEL_TAGS_MISS_CACHE.lock().insert(cache_key);
+        }
         Ok(RoomPowerLevelTags {
             source: PowerLevelTagSource::None,
             tags: Vec::new(),

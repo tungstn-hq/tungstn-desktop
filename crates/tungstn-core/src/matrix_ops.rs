@@ -1,10 +1,8 @@
 use matrix_sdk::room::Room as MatrixRoom;
-use matrix_sdk::ruma::events::StateEventType;
 
 use crate::error::Result;
 use crate::models::member::MemberInfo;
 use crate::models::permissions::Permissions;
-use crate::room::ROOM_IMAGE_PACK_EVENT_TYPES;
 use crate::room::members::{permissions_from_power_levels, room_members_from_matrix_room};
 
 #[expect(
@@ -39,12 +37,6 @@ impl MatrixRoomOps for MatrixRoom {
             self.encryption_state().is_encrypted(),
         );
         permissions.can_pin_events &= self.state() == matrix_sdk::RoomState::Joined;
-
-        if let Ok(Some(member)) = self.get_member(self.own_user_id()).await {
-            permissions.can_edit_emoticons = ROOM_IMAGE_PACK_EVENT_TYPES
-                .iter()
-                .any(|event_type| member.can_send_state(StateEventType::from(*event_type)));
-        }
 
         permissions
     }
@@ -171,5 +163,80 @@ mod tests {
             client.get_joined_room_ids(),
             vec!["!a:example.org", "!b:example.org"]
         );
+    }
+
+    #[tokio::test]
+    async fn matrix_room_permissions_reads_local_power_levels_without_syncing_members() {
+        use matrix_sdk::{
+            ruma::{
+                RoomVersionId,
+                events::{AnySyncStateEvent, room::member::MembershipState},
+                room_id,
+                serde::Raw,
+            },
+            test_utils::mocks::MatrixMockServer,
+        };
+        use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, event_factory::EventFactory};
+        use serde_json::json;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client
+            .user_id()
+            .expect("mock client should have user id")
+            .to_owned();
+
+        // Fail the test if `permissions()` ever triggers `GET /members`.
+        server.mock_get_members().ok(vec![]).expect(0).mount().await;
+
+        let joined_id = room_id!("!perms-joined:example.org");
+        let events = EventFactory::new().room(joined_id).sender(&own_user_id);
+        let power_levels: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.power_levels",
+            "state_key": "",
+            "event_id": "$pl-joined",
+            "sender": own_user_id,
+            "origin_server_ts": 1,
+            "content": {
+                "users_default": 0,
+                "state_default": 50,
+                "events": {
+                    "im.ponies.room_emotes": 10,
+                    "m.room.pinned_events": 10
+                },
+                "users": {
+                    own_user_id.as_str(): 10
+                }
+            }
+        }))
+        .expect("valid power levels event");
+
+        let joined_room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(joined_id)
+                    .add_state_event(events.create(&own_user_id, RoomVersionId::V11))
+                    .add_state_event(
+                        events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(power_levels),
+            )
+            .await;
+
+        assert!(!joined_room.are_members_synced());
+        let perms = room_permissions_via_ops(&joined_room).await;
+        assert!(perms.can_edit_emoticons);
+        assert!(perms.can_pin_events);
+        assert!(!perms.can_edit_name);
+
+        // Invited rooms must also never sync members and must disallow pinning.
+        let invited_id = room_id!("!perms-invited:example.org");
+        let invited_room = server
+            .sync_room(&client, InvitedRoomBuilder::new(invited_id))
+            .await;
+        let invited_perms = room_permissions_via_ops(&invited_room).await;
+        assert!(!invited_perms.can_pin_events);
     }
 }

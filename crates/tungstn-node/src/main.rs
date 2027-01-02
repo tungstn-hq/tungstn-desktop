@@ -1534,9 +1534,9 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
-    async getRoomEmoticonState(clientId: string, roomId: string): Promise<Result<RoomEmoticonState, CommandError>> {
+    async getRoomEmoticonState(clientId: string, roomId: string, localOnly?: boolean): Promise<Result<RoomEmoticonState, CommandError>> {
         try {
-            return { status: "ok", data: await invoke("get_room_emoticon_state", { clientId, roomId }) };
+            return { status: "ok", data: await invoke("get_room_emoticon_state", { clientId, roomId, localOnly }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };

@@ -163,10 +163,12 @@ pub async fn get_local_emoticon_packs(handle: &RoomEmoticons) -> Result<Vec<Emot
         .collect())
 }
 
-pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
-    let state_events = read_emoticon_state_events(handle).await?;
-    let image_packs_with_type = image_packs_with_event_type_from_state_events(&state_events);
-    let sidecars = sidecars_from_state_events(&state_events);
+async fn build_emoticon_state(
+    handle: &RoomEmoticons,
+    state_events: &[ParsedStateEvent],
+) -> RoomEmoticonState {
+    let image_packs_with_type = image_packs_with_event_type_from_state_events(state_events);
+    let sidecars = sidecars_from_state_events(state_events);
 
     let room_id = handle.room_id();
     let room_name = handle.room.name();
@@ -200,7 +202,7 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
 
     let orphaned_meta = detect_orphaned_meta(&room_id, &image_packs, &sidecars.emoji_meta);
 
-    Ok(RoomEmoticonState {
+    RoomEmoticonState {
         can_edit: events::can_edit_emoticons(handle).await,
         can_repair: can_repair_emoticons(handle).await,
         packs,
@@ -211,7 +213,19 @@ pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonSt
         missing_sidecars,
         orphaned_meta,
         parent_space_packs: Vec::new(),
-    })
+    }
+}
+
+/// Build emoticon state strictly from the local Matrix state store with no
+/// homeserver `/state` or `/members` HTTP requests.
+pub async fn get_local_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
+    let state_events = read_local_emoticon_state_events(handle).await?;
+    Ok(build_emoticon_state(handle, &state_events).await)
+}
+
+pub async fn get_emoticon_state(handle: &RoomEmoticons) -> Result<RoomEmoticonState> {
+    let state_events = read_emoticon_state_events(handle).await?;
+    Ok(build_emoticon_state(handle, &state_events).await)
 }
 
 #[cfg(test)]
@@ -349,5 +363,151 @@ mod characterization {
         );
         assert_eq!(fallback.name, "Room Emotes");
         assert!(fallback.avatar_url.is_none());
+    }
+
+    #[tokio::test]
+    async fn local_state_reads_synced_state_without_http_while_remote_state_fetches_server() {
+        use matrix_sdk::{
+            ruma::{
+                RoomVersionId,
+                events::{AnySyncStateEvent, room::member::MembershipState},
+                room_id,
+                serde::Raw,
+            },
+            test_utils::mocks::MatrixMockServer,
+        };
+        use matrix_sdk_test::{
+            InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder, event_factory::EventFactory,
+        };
+        use serde_json::json;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client
+            .user_id()
+            .expect("mock client should have user id")
+            .to_owned();
+
+        // Neither local_state nor remote state nor permission checks may trigger `GET /members`.
+        server.mock_get_members().ok(vec![]).expect(0).mount().await;
+
+        let joined_id = room_id!("!emoticon-local-joined:example.org");
+        let events = EventFactory::new().room(joined_id).sender(&own_user_id);
+        let power_levels: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.power_levels",
+            "state_key": "",
+            "event_id": "$pl-emote",
+            "sender": own_user_id,
+            "origin_server_ts": 1,
+            "content": {
+                "users_default": 0,
+                "state_default": 50,
+                "events": {
+                    "m.room.image_pack": 20,
+                    "com.tungstn.emoji.repair": 20
+                },
+                "users": {
+                    own_user_id.as_str(): 20
+                }
+            }
+        }))
+        .expect("valid power levels event");
+        let local_pack: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.image_pack",
+            "state_key": "local-pack",
+            "event_id": "$pack-local",
+            "sender": own_user_id,
+            "origin_server_ts": 2,
+            "content": {
+                "pack": { "display_name": "Local Pack", "usage": ["emoticon"] },
+                "images": {
+                    "wave": { "url": "mxc://example.org/local-wave" }
+                }
+            }
+        }))
+        .expect("valid local image pack event");
+
+        let joined_room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(joined_id)
+                    .add_state_event(events.create(&own_user_id, RoomVersionId::V11))
+                    .add_state_event(
+                        events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join),
+                    )
+                    .add_state_event(power_levels)
+                    .add_state_event(local_pack),
+            )
+            .await;
+
+        // Mount a `/state` mock expecting EXACTLY 1 request (from `state()`, NEVER from `local_state()`).
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/_matrix/client/v3/rooms/.*emoticon-local-joined.*/state$",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {
+                    "type": "m.room.image_pack",
+                    "state_key": "remote-pack",
+                    "event_id": "$pack-remote",
+                    "sender": own_user_id,
+                    "origin_server_ts": 3,
+                    "content": {
+                        "pack": { "display_name": "Remote Pack", "usage": ["emoticon"] },
+                        "images": {
+                            "sparkle": { "url": "mxc://example.org/remote-sparkle" }
+                        }
+                    }
+                }
+            ])))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let joined_handle = RoomEmoticons::from_matrix_room("c1".into(), joined_room);
+        let local = joined_handle
+            .local_state()
+            .await
+            .expect("local_state should read synced state without HTTP");
+        assert!(local.can_edit);
+        assert!(local.can_repair);
+        assert_eq!(local.packs.len(), 1);
+        assert_eq!(local.packs[0].state_key, "local-pack");
+
+        let remote = joined_handle
+            .state()
+            .await
+            .expect("state() must remain remote-first");
+        assert!(remote.can_edit);
+        assert!(remote.can_repair);
+        assert_eq!(remote.packs.len(), 1);
+        assert_eq!(remote.packs[0].state_key, "remote-pack");
+
+        // Invited and Left rooms must return `false` for can_edit/can_repair without syncing members.
+        let invited_room = server
+            .sync_room(
+                &client,
+                InvitedRoomBuilder::new(room_id!("!emoticon-invited:example.org")),
+            )
+            .await;
+        let invited_handle = RoomEmoticons::from_matrix_room("c1".into(), invited_room);
+        assert!(!events::can_edit_emoticons(&invited_handle).await);
+        assert!(!can_repair_emoticons(&invited_handle).await);
+
+        let left_room = server
+            .sync_room(
+                &client,
+                LeftRoomBuilder::new(room_id!("!emoticon-left:example.org")),
+            )
+            .await;
+        let left_handle = RoomEmoticons::from_matrix_room("c1".into(), left_room);
+        assert!(!events::can_edit_emoticons(&left_handle).await);
+        assert!(!can_repair_emoticons(&left_handle).await);
     }
 }

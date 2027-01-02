@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
+use matrix_sdk::room::Room as MatrixRoom;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::{
     RoomPowerLevels, RoomPowerLevelsEventContent, UserPowerLevel,
 };
 use matrix_sdk::ruma::events::{StateEventType, TimelineEventType};
 use matrix_sdk::ruma::{Int, OwnedUserId, UserId};
 
-use super::{RoomMembers, build_member_map_for_room, privileged_creator_user_ids};
+use super::{RoomMembers, privileged_creator_user_ids};
 use crate::error::{CoreError, Result};
 use crate::room::{
     RoomPowerLevelDefaults, RoomPowerLevelDefaultsPatch, RoomPowerLevelEvent, RoomPowerLevelState,
@@ -17,10 +19,21 @@ impl RoomMembers {
     pub async fn power_level_state(&self) -> Result<RoomPowerLevelState> {
         let power_levels = self.room.power_levels_or_default().await;
         let creator_user_ids = privileged_creator_user_ids(&self.room);
+        let creator_set: HashSet<&UserId> = creator_user_ids
+            .iter()
+            .map(OwnedUserId::as_ref)
+            .collect();
+        let target_user_ids: Vec<&UserId> = power_levels
+            .users
+            .keys()
+            .map(OwnedUserId::as_ref)
+            .filter(|user_id| !creator_set.contains(user_id))
+            .collect();
+        let member_map = build_member_map_for_users(&self.room, &target_user_ids).await;
         Ok(power_level_state_from_parts(
             self.room.own_user_id(),
             power_levels,
-            build_member_map_for_room(&self.room).await,
+            member_map,
             creator_user_ids,
         ))
     }
@@ -197,10 +210,46 @@ fn ensure_can_edit_power_levels(power_levels: &RoomPowerLevels, user_id: &UserId
     }
 }
 
+async fn build_member_map_for_users(
+    room: &MatrixRoom,
+    user_ids: &[&UserId],
+) -> HashMap<String, (Option<String>, Option<String>)> {
+    let mut member_map = HashMap::new();
+    for &user_id in user_ids {
+        match room.get_member_no_sync(user_id).await {
+            Ok(Some(member))
+                if matches!(
+                    member.membership(),
+                    MembershipState::Join | MembershipState::Invite
+                ) =>
+            {
+                member_map.insert(
+                    member.user_id().to_string(),
+                    (
+                        member.display_name().map(str::to_owned),
+                        member.avatar_url().and_then(|url| {
+                            crate::media::validated_mxc(url.as_str()).map(str::to_owned)
+                        }),
+                    ),
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(
+                    room_id = %room.room_id(),
+                    user_id = %user_id,
+                    "Failed to look up cached room member for power-level state: {error}"
+                );
+            }
+        }
+    }
+    member_map
+}
+
 fn power_level_state_from_parts(
     own_user_id: &UserId,
     power_levels: RoomPowerLevels,
-    member_map: HashMap<String, (String, Option<String>)>,
+    member_map: HashMap<String, (Option<String>, Option<String>)>,
     creators: Vec<OwnedUserId>,
 ) -> RoomPowerLevelState {
     let can_edit = power_levels.user_can_send_state(own_user_id, StateEventType::RoomPowerLevels);
@@ -232,7 +281,7 @@ fn power_level_state_from_parts(
             let user_id_string = user_id.to_string();
             let (display_name, avatar_url) = member_map
                 .get(&user_id_string)
-                .map(|(name, avatar_url)| (Some(name.clone()), avatar_url.clone()))
+                .cloned()
                 .unwrap_or((None, None));
             RoomPowerLevelUser {
                 user_id: user_id_string,
@@ -303,7 +352,10 @@ mod tests {
             power_levels,
             HashMap::from([(
                 alice.to_string(),
-                ("Alice".to_owned(), Some("mxc://avatar".to_owned())),
+                (
+                    Some("Alice".to_owned()),
+                    Some("mxc://avatar".to_owned()),
+                ),
             )]),
             Vec::new(),
         );
@@ -439,5 +491,124 @@ mod tests {
         .expect("v12 creator can promote non-creator to PL 100");
         assert_eq!(power_levels.users.get(&alice), Some(&int!(100)));
         assert!(power_levels_content(power_levels).is_ok());
+    }
+
+    #[tokio::test]
+    async fn power_level_state_resolves_explicit_users_via_targeted_no_sync_lookups() {
+        use matrix_sdk::{
+            ruma::{
+                RoomVersionId,
+                events::{AnySyncStateEvent, room::member::MembershipState},
+                room_id,
+                serde::Raw,
+            },
+            test_utils::mocks::MatrixMockServer,
+        };
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+        use serde_json::json;
+
+        use super::RoomMembers;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let own_user_id = client
+            .user_id()
+            .expect("mock client should have user id")
+            .to_owned();
+        let alice = owned_user_id!("@alice:example.org");
+        let bob = owned_user_id!("@bob:example.org");
+        let ghost = owned_user_id!("@ghost:example.org");
+        let room_id = room_id!("!pl-targeted-members:example.org");
+
+        // Fail if `power_level_state()` ever falls back to `GET /members`.
+        server.mock_get_members().ok(vec![]).expect(0).mount().await;
+
+        let events = EventFactory::new().room(room_id).sender(&own_user_id);
+        let power_levels: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.power_levels",
+            "state_key": "",
+            "event_id": "$pl-targeted",
+            "sender": own_user_id,
+            "origin_server_ts": 1,
+            "content": {
+                "users_default": 0,
+                "state_default": 50,
+                "users": {
+                    own_user_id.as_str(): 100,
+                    alice.as_str(): 50,
+                    bob.as_str(): 25,
+                    ghost.as_str(): 10
+                }
+            }
+        }))
+        .expect("valid power levels event");
+
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(events.create(&own_user_id, RoomVersionId::V11))
+                    .add_state_event(
+                        events
+                            .member(&own_user_id)
+                            .membership(MembershipState::Join)
+                            .display_name("Owner"),
+                    )
+                    .add_state_event(
+                        EventFactory::new()
+                            .room(room_id)
+                            .sender(&alice)
+                            .member(&alice)
+                            .membership(MembershipState::Join)
+                            .display_name("Alice")
+                            .avatar_url(matrix_sdk::ruma::mxc_uri!("mxc://example.org/alice")),
+                    )
+                    .add_state_event(
+                        EventFactory::new()
+                            .room(room_id)
+                            .sender(&bob)
+                            .member(&bob)
+                            .membership(MembershipState::Leave)
+                            .display_name("Bob Left"),
+                    )
+                    .add_state_event(power_levels),
+            )
+            .await;
+
+        assert!(!room.are_members_synced());
+        let state = RoomMembers::from_matrix_room("c1".into(), room)
+            .power_level_state()
+            .await
+            .expect("power_level_state should succeed without syncing members");
+
+        let alice_entry = state
+            .users
+            .iter()
+            .find(|u| u.user_id == alice.as_str())
+            .expect("alice listed");
+        assert_eq!(alice_entry.display_name.as_deref(), Some("Alice"));
+        assert_eq!(
+            alice_entry.avatar_url.as_deref(),
+            Some("mxc://example.org/alice")
+        );
+        assert_eq!(alice_entry.power_level, 50);
+
+        // Left user retains explicit PL entry with no active member profile.
+        let bob_entry = state
+            .users
+            .iter()
+            .find(|u| u.user_id == bob.as_str())
+            .expect("bob listed");
+        assert_eq!(bob_entry.display_name, None);
+        assert_eq!(bob_entry.avatar_url, None);
+
+        // Uncached user retains explicit PL entry with no profile and triggers zero HTTP calls.
+        let ghost_entry = state
+            .users
+            .iter()
+            .find(|u| u.user_id == ghost.as_str())
+            .expect("ghost listed");
+        assert_eq!(ghost_entry.display_name, None);
+        assert_eq!(ghost_entry.avatar_url, None);
     }
 }

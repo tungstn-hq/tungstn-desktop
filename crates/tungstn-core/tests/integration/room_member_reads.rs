@@ -27,15 +27,14 @@ async fn all_member_list_boundaries_preserve_the_exact_active_projection() {
 }
 
 #[tokio::test]
-async fn room_permission_boundaries_preserve_every_field_and_legacy_emoticon_fallback() {
+async fn room_permission_boundaries_preserve_every_field_without_member_lookup() {
     for api in RoomPermissionApi::ALL {
         let fixture = MemberReadFixture::joined_space().await;
-        fixture.mock_members_ok().await;
         let permissions = api.read(&fixture).await;
 
         assert_eq!(permissions, expected_permissions(), "{api:?}");
         assert!(permissions.can_edit_emoticons, "{api:?}");
-        assert_eq!(fixture.member_request_count().await, 1, "{api:?}");
+        assert_eq!(fixture.member_request_count().await, 0, "{api:?}");
     }
 }
 
@@ -54,7 +53,6 @@ async fn can_edit_emoticons_accepts_each_of_the_three_room_image_pack_types() {
             v119_pl, msc2545_pl, ponies_pl,
         )
         .await;
-        fixture.mock_members_ok().await;
 
         let room_permissions = fixture.room_handle.room_members().permissions().await;
         assert_eq!(
@@ -66,18 +64,19 @@ async fn can_edit_emoticons_accepts_each_of_the_three_room_image_pack_types() {
             space_permissions.can_edit_emoticons, expected,
             "space permissions ({label})"
         );
+        assert_eq!(fixture.member_request_count().await, 0, "{label}");
     }
 }
 
 #[tokio::test]
-async fn room_permission_boundaries_swallow_matrix_member_errors_after_projection() {
+async fn room_permission_boundaries_do_not_trigger_member_requests_even_if_endpoint_fails() {
     for api in RoomPermissionApi::ALL {
         let fixture = MemberReadFixture::joined_space().await;
-        fixture.mock_members_error(1).await;
+        fixture.mock_members_error(0).await;
         let permissions = api.read(&fixture).await;
 
         assert_eq!(permissions, expected_permissions(), "{api:?}");
-        assert_eq!(fixture.member_request_count().await, 1, "{api:?}");
+        assert_eq!(fixture.member_request_count().await, 0, "{api:?}");
     }
 }
 

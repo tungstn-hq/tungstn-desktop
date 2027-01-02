@@ -16,6 +16,44 @@ fn repeated_strings_and_optional_values_map_to_exact_invocation_slots() {
         ("room-client".into(), "room-id".into())
     );
 
+    let default_state: GetRoomEmoticonStateRequest = serde_json::from_value(json!({
+        "clientId": "room-client",
+        "roomId": "room-id"
+    }))
+    .expect("default get_room_emoticon_state request");
+    assert!(!default_state.local_only);
+
+    let local_state: GetRoomEmoticonStateRequest = serde_json::from_value(json!({
+        "clientId": "room-client",
+        "roomId": "room-id",
+        "localOnly": true
+    }))
+    .expect("localOnly get_room_emoticon_state request");
+    assert!(local_state.local_only);
+
+    let null_local_state: GetRoomEmoticonStateRequest = serde_json::from_value(json!({
+        "clientId": "room-client",
+        "roomId": "room-id",
+        "localOnly": null
+    }))
+    .expect("null localOnly defaults to false");
+    assert!(!null_local_state.local_only);
+
+    let positional_state: GetRoomEmoticonStateRequest =
+        serde_json::from_value(json!(["room-client", "room-id"]))
+            .expect("positional get_room_emoticon_state request");
+    assert!(!positional_state.local_only);
+
+    assert!(
+        serde_json::from_value::<GetRoomEmoticonStateRequest>(json!({
+            "clientId": "room-client",
+            "roomId": "room-id",
+            "localOnly": "yes"
+        }))
+        .is_err(),
+        "non-boolean localOnly must fail deserialization"
+    );
+
     let create: CreateRoomEmoticonPackRequest = serde_json::from_value(json!([
         "pack-client",
         "pack-room",

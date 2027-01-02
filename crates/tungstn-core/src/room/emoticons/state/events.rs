@@ -65,14 +65,15 @@ struct RankSlot {
 }
 
 pub(super) async fn can_edit_emoticons(handle: &RoomEmoticons) -> bool {
-    let user_id = handle.room.own_user_id();
-    let Ok(Some(member)) = handle.room.get_member(user_id).await else {
+    if handle.room.state() != matrix_sdk::RoomState::Joined {
         return false;
-    };
+    }
+    let user_id = handle.room.own_user_id();
+    let power_levels = handle.room.power_levels_or_default().await;
 
-    ROOM_IMAGE_PACK_EVENT_TYPES
-        .iter()
-        .any(|event_type| member.can_send_state(StateEventType::from(*event_type)))
+    ROOM_IMAGE_PACK_EVENT_TYPES.iter().any(|event_type| {
+        power_levels.user_can_send_state(user_id, StateEventType::from(*event_type))
+    })
 }
 
 pub(in crate::room::emoticons) async fn preferred_create_pack_event_type(

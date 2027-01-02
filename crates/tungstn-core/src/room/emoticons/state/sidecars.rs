@@ -20,13 +20,15 @@ pub(super) struct EmoticonSidecars {
 }
 
 pub(in crate::room::emoticons) async fn can_repair_emoticons(handle: &RoomEmoticons) -> bool {
-    let user_id = handle.room.own_user_id();
-    let Ok(Some(member)) = handle.room.get_member(user_id).await else {
+    if handle.room.state() != matrix_sdk::RoomState::Joined {
         return false;
-    };
-    member.can_send_state(matrix_sdk::ruma::events::StateEventType::from(
-        TUNGSTN_EMOJI_REPAIR_EVENT_TYPE,
-    ))
+    }
+    let user_id = handle.room.own_user_id();
+    let power_levels = handle.room.power_levels_or_default().await;
+    power_levels.user_can_send_state(
+        user_id,
+        matrix_sdk::ruma::events::StateEventType::from(TUNGSTN_EMOJI_REPAIR_EVENT_TYPE),
+    )
 }
 
 fn parse_string(value: &Map<String, Value>, key: &str) -> Option<String> {

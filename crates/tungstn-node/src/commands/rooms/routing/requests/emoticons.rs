@@ -1,5 +1,37 @@
 //! Room-emoticon wire contracts and directly testable invocation mappings.
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct GetRoomEmoticonStateOptions {
+    local_only: Option<bool>,
+}
+
+pub(in crate::commands::rooms::routing) struct GetRoomEmoticonStateRequest {
+    pub client_id: String,
+    pub room_id: String,
+    pub local_only: bool,
+}
+
+// Keep legacy positional arity (`[clientId, roomId]`) and error diagnostics intact;
+// `localOnly` extends only the named object form.
+impl<'de> serde::Deserialize<'de> for GetRoomEmoticonStateRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(decoder)?;
+        let room =
+            super::ClientRoomRequest::deserialize(&value).map_err(serde::de::Error::custom)?;
+        let options = if value.is_object() {
+            GetRoomEmoticonStateOptions::deserialize(value).map_err(serde::de::Error::custom)?
+        } else {
+            GetRoomEmoticonStateOptions::default()
+        };
+        Ok(Self {
+            client_id: room.client_id,
+            room_id: room.room_id,
+            local_only: options.local_only.unwrap_or(false),
+        })
+    }
+}
+
 mod create_pack {
     use tungstn_core::emoticons::EmoticonUsage;
 

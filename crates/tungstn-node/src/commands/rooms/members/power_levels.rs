@@ -109,16 +109,23 @@ pub(in crate::commands::rooms) async fn get_room_power_level_tags(
     client_id: String,
     room_id: String,
 ) -> Result<RoomPowerLevelTags> {
-    with_known_room_handle(state, &client_id, &room_id, |handle| async move {
-        handle.room_members().power_level_tags().await.map_err(|e| {
+    let client = crate::commands::helpers::find_authenticated_client(state, Some(&client_id))?;
+    let handle = client
+        .known_room(&room_id)
+        .map_err(|_| CommandError::invalid_arguments("Invalid room ID"))?
+        .ok_or_else(|| CommandError::new(ErrorKind::RoomNotFound, "Room not found"))?;
+    let room_list_loaded = client.is_room_list_loaded();
+    handle
+        .room_members()
+        .power_level_tags_with_sync_status(room_list_loaded)
+        .await
+        .map_err(|e| {
             map_command_error(
                 e,
                 "Failed to get room power level tags",
                 "Failed to load role names",
             )
         })
-    })
-    .await
 }
 
 fn map_power_level_tag_write_error(

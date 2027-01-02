@@ -602,3 +602,166 @@ async fn migrates_msc3949_unknown_fields_on_write_and_grants_v12_creator_can_edi
         .expect("v12 creator should read tags");
     assert!(tags.can_edit);
 }
+
+#[tokio::test]
+async fn synced_room_skips_404_when_room_list_loaded_while_unsynced_and_stripped_still_fetch() {
+    use matrix_sdk::{
+        deserialized_responses::RawAnySyncOrStrippedState,
+        ruma::events::{AnyStrippedStateEvent, StateEventType},
+    };
+    use matrix_sdk_test::InvitedRoomBuilder;
+
+    // 1. Synced joined room with `room_list_loaded = true` skips remote 404 fallback.
+    let fixture = setup_room(100, None, None, None).await;
+    {
+        let _no_cinny = Mock::given(method("GET"))
+            .and(path_regex(CINNY_STATE_PATH))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "Not found"
+            })))
+            .expect(0)
+            .mount_as_scoped(&fixture.server)
+            .await;
+        let _no_msc = Mock::given(method("GET"))
+            .and(path_regex(MSC3949_STATE_PATH))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND",
+                "error": "Not found"
+            })))
+            .expect(0)
+            .mount_as_scoped(&fixture.server)
+            .await;
+
+        let skipped = fixture
+            .handle
+            .room_members()
+            .power_level_tags_with_sync_status(true)
+            .await
+            .expect("loaded + synced room skips 404 fallback");
+        assert_eq!(skipped.source, PowerLevelTagSource::None);
+        assert!(skipped.tags.is_empty());
+    }
+
+    // Same room with `room_list_loaded = false` MUST still fall back remotely.
+    {
+        let _fetch_cinny = Mock::given(method("GET"))
+            .and(path_regex(CINNY_STATE_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "50": { "name": "Mod" }
+            })))
+            .expect(1)
+            .mount_as_scoped(&fixture.server)
+            .await;
+
+        let fetched = fixture
+            .handle
+            .room_members()
+            .power_level_tags_with_sync_status(false)
+            .await
+            .expect("unloaded room list must still fetch");
+        assert_eq!(fetched.source, PowerLevelTagSource::Cinny);
+        assert_eq!(fetched.tags.len(), 1);
+        assert_eq!(fetched.tags[0].name, "Mod");
+    }
+
+    // 2. Newly joined room (`SyncInfo::NoState`) MUST still fetch even when `room_list_loaded = true`.
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let own_user_id = client.user_id().expect("user id").to_owned();
+    let unsynced_room_id = room_id!("!tags-newly-joined:example.org");
+    let unsynced_room = {
+        let _join = Mock::given(method("POST"))
+            .and(path_regex(r"^/_matrix/client/(?:v3|r0)/rooms/[^/]*/join$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": unsynced_room_id
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        client
+            .join_room_by_id(unsynced_room_id)
+            .await
+            .expect("join room by id")
+    };
+    assert!(
+        !unsynced_room.is_state_partially_or_fully_synced(),
+        "newly joined room must have NoState before sync"
+    );
+    let unsynced_handle = RoomHandle::from_matrix_room("client-tags-unsynced", unsynced_room);
+    {
+        let _fetch_cinny = Mock::given(method("GET"))
+            .and(path_regex(CINNY_STATE_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "50": { "name": "NewlyJoinedMod" }
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let fetched = unsynced_handle
+            .room_members()
+            .power_level_tags_with_sync_status(true)
+            .await
+            .expect("unsynced joined room must still fetch");
+        assert_eq!(fetched.source, PowerLevelTagSource::Cinny);
+        assert_eq!(fetched.tags[0].name, "NewlyJoinedMod");
+    }
+
+    // 3. Accepted invite retaining local `Stripped(_)` state MUST still fetch even when `room_list_loaded = true`.
+    let stripped_room_id = room_id!("!tags-stripped:example.org");
+    let stripped_tag_event: Raw<AnyStrippedStateEvent> = serde_json::from_value(json!({
+        "type": "in.cinny.room.power_level_tags",
+        "state_key": "",
+        "sender": own_user_id,
+        "content": null
+    }))
+    .expect("valid stripped state event");
+    let invited_room = server
+        .sync_room(
+            &client,
+            InvitedRoomBuilder::new(stripped_room_id).add_state_event(stripped_tag_event),
+        )
+        .await;
+    {
+        let _join = Mock::given(method("POST"))
+            .and(path_regex(r"^/_matrix/client/(?:v3|r0)/rooms/[^/]*/join$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": stripped_room_id
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        invited_room.join().await.expect("accept invite");
+    }
+    let accepted_room = client.get_room(stripped_room_id).expect("accepted room");
+    assert!(
+        matches!(
+            accepted_room
+                .get_state_event(StateEventType::from("in.cinny.room.power_level_tags"), "")
+                .await
+                .expect("read local state"),
+            Some(RawAnySyncOrStrippedState::Stripped(_))
+        ),
+        "accepted invite before sync retains stripped tag state"
+    );
+    let stripped_handle = RoomHandle::from_matrix_room("client-tags-stripped", accepted_room);
+    {
+        let _fetch_cinny = Mock::given(method("GET"))
+            .and(path_regex(CINNY_STATE_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "75": { "name": "FreshAfterInvite" }
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+
+        let fetched = stripped_handle
+            .room_members()
+            .power_level_tags_with_sync_status(true)
+            .await
+            .expect("stripped room must never skip remote fallback");
+        assert_eq!(fetched.source, PowerLevelTagSource::Cinny);
+        assert_eq!(fetched.tags[0].name, "FreshAfterInvite");
+    }
+}

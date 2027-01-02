@@ -17,14 +17,28 @@ pub(in crate::commands::rooms::routing) async fn handle_list_room_pins(
     state: &Arc<AppState>,
     request: ClientRoomRequest,
 ) -> Result<Vec<String>> {
-    let handle = crate::commands::helpers::find_visible_non_space_room_handle(
-        state,
-        &request.client_id,
-        &request.room_id,
-    )?;
-    Box::pin(handle.timeline().list_room_pins()).await.map_err(
-        crate::commands::error_projection::sanitize_err("Failed to load pinned messages"),
+    let (client, handle) = state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(&request.client_id))
+        .ok()
+        .and_then(|client| {
+            let handle = client.visible_non_space_room(&request.room_id)?;
+            Some((client, handle))
+        })
+        .ok_or_else(|| {
+            crate::error::CommandError::new(tungstn_ipc_types::ErrorKind::RoomNotFound, "Room not found")
+        })?;
+    let room_list_loaded = client.is_room_list_loaded();
+    Box::pin(
+        handle
+            .timeline()
+            .list_room_pins_with_sync_status(room_list_loaded),
     )
+    .await
+    .map_err(crate::commands::error_projection::sanitize_err(
+        "Failed to load pinned messages",
+    ))
 }
 
 pub(in crate::commands::rooms::routing) async fn handle_set_room_pin(

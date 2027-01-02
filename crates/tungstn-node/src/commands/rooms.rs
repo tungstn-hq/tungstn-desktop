@@ -497,8 +497,9 @@ async fn get_room_emoticon_state(
     state: &AppState,
     client_id: String,
     room_id: String,
+    local_only: bool,
 ) -> Result<RoomEmoticonState> {
-    emoticons::get_room_emoticon_state(state, client_id, room_id).await
+    emoticons::get_room_emoticon_state(state, client_id, room_id, local_only).await
 }
 
 fn record_room_emoticon_fetch_failure(
