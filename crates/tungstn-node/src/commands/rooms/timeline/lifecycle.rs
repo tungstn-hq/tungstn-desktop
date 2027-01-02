@@ -146,11 +146,17 @@ async fn open_room_timeline_inner(
             .await
         }
         None => {
-            Box::pin(state.app.timelines().open_reserved_timeline_with_options(
-                reservation,
-                room,
-                force_refresh,
-            ))
+            Box::pin(
+                state
+                    .app
+                    .timelines()
+                    .open_reserved_timeline_with_options_and_events(
+                        reservation,
+                        room,
+                        force_refresh,
+                        !items_only,
+                    ),
+            )
             .await
         }
     }
