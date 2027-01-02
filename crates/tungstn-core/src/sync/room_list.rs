@@ -37,7 +37,9 @@ mod event_handlers;
 mod notifications;
 
 const ROOM_LIST_OBSERVER_PAGE_SIZE: usize = 10_000;
-const MAX_STICKY_SUBSCRIPTIONS: usize = 8;
+pub(crate) const MAX_ACTIVE_ROOM_SUBSCRIPTIONS: usize = 7;
+pub(crate) const MAX_SPACE_WORKING_SET_SUBSCRIPTIONS: usize = 6;
+const VOIP_ROOM_TYPE: &str = "org.matrix.msc3417.call";
 const DEFERRED_SEARCH_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 const NOTIFICATION_MODES_DEBOUNCE: Duration = Duration::from_millis(120);
 
@@ -68,9 +70,15 @@ impl ActiveRoomSubscription {
 
 #[derive(Default)]
 struct StickyRoomSubscriptions {
-    /// Most-recently-used first: index 0 is the current active room, followed by recent visited
-    /// joined rooms up to `MAX_STICKY_SUBSCRIPTIONS`.
-    lru: VecDeque<OwnedRoomId>,
+    /// Currently active room pinned at slot 0 of the desired subscription set.
+    active_room: Option<OwnedRoomId>,
+    /// Most-recently-visited rooms first, capped at `MAX_ACTIVE_ROOM_SUBSCRIPTIONS`.
+    visited_lru: VecDeque<OwnedRoomId>,
+    /// Ranked joined non-hidden space text rooms from Tier 0 working-set updates,
+    /// capped at `MAX_SPACE_WORKING_SET_SUBSCRIPTIONS`.
+    space_working_set: Vec<OwnedRoomId>,
+    /// Latest computed desired order (used for SDK updates and deterministic test checks).
+    desired_order: Vec<OwnedRoomId>,
     /// Exact room set last pushed to `RoomListService::set_room_subscriptions`.
     applied: HashSet<OwnedRoomId>,
 }
@@ -148,6 +156,7 @@ pub(super) struct RoomListObserver {
     notification_live_since_ms: Arc<AtomicU64>,
     observing: AtomicBool,
     sticky_subscriptions: AsyncMutex<StickyRoomSubscriptions>,
+    applied_subscriptions: parking_lot::RwLock<HashSet<OwnedRoomId>>,
     #[cfg(test)]
     set_room_subscriptions_calls: AtomicUsize,
     event_handlers: event_handlers::SyncEventHandlers,
@@ -176,6 +185,7 @@ impl RoomListObserver {
             notification_live_since_ms: Arc::new(AtomicU64::new(0)),
             observing: AtomicBool::new(false),
             sticky_subscriptions: AsyncMutex::new(StickyRoomSubscriptions::default()),
+            applied_subscriptions: parking_lot::RwLock::new(HashSet::new()),
             #[cfg(test)]
             set_room_subscriptions_calls: AtomicUsize::new(0),
             event_handlers: event_handlers::SyncEventHandlers::new(),
@@ -238,18 +248,129 @@ impl RoomListObserver {
                 .is_some_and(|room| room.state() == RoomState::Joined)
     }
 
+    fn is_retainable_space_text_room(&self, room_id: &RoomId) -> bool {
+        !self.session.is_hidden_vault_room(room_id)
+            && self.session.client.get_room(room_id).is_some_and(|room| {
+                room.state() == RoomState::Joined
+                    && !room.is_space()
+                    && room.room_type().as_ref().map(|rt| rt.as_str()) != Some(VOIP_ROOM_TYPE)
+            })
+    }
+
+    fn build_desired_subscriptions(&self, sticky: &StickyRoomSubscriptions) -> Vec<OwnedRoomId> {
+        let mut desired = Vec::with_capacity(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
+        let mut seen = HashSet::with_capacity(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
+
+        if let Some(active) = &sticky.active_room
+            && !self.session.is_hidden_vault_room(active)
+            && seen.insert(active.clone())
+        {
+            desired.push(active.clone());
+        }
+
+        let mut space_added = 0usize;
+        for room_id in &sticky.space_working_set {
+            if desired.len() >= MAX_ACTIVE_ROOM_SUBSCRIPTIONS
+                || space_added >= MAX_SPACE_WORKING_SET_SUBSCRIPTIONS
+            {
+                break;
+            }
+            if self.is_retainable_space_text_room(room_id) && seen.insert(room_id.clone()) {
+                desired.push(room_id.clone());
+                space_added += 1;
+            }
+        }
+
+        for room_id in &sticky.visited_lru {
+            if desired.len() >= MAX_ACTIVE_ROOM_SUBSCRIPTIONS {
+                break;
+            }
+            if self.is_retainable_sticky_room(room_id) && seen.insert(room_id.clone()) {
+                desired.push(room_id.clone());
+            }
+        }
+
+        desired
+    }
+
     async fn sync_sticky_subscriptions(&self, sticky: &mut StickyRoomSubscriptions) -> bool {
-        let desired_set: HashSet<OwnedRoomId> = sticky.lru.iter().cloned().collect();
+        let desired = self.build_desired_subscriptions(sticky);
+        let desired_set: HashSet<OwnedRoomId> = desired.iter().cloned().collect();
+        sticky.desired_order = desired;
         if desired_set == sticky.applied {
             return false;
         }
-        let desired_refs: Vec<&RoomId> = sticky.lru.iter().map(OwnedRoomId::as_ref).collect();
+        let desired_refs: Vec<&RoomId> = sticky
+            .desired_order
+            .iter()
+            .map(OwnedRoomId::as_ref)
+            .collect();
         self.room_list.set_room_subscriptions(&desired_refs).await;
         #[cfg(test)]
         self.set_room_subscriptions_calls
             .fetch_add(1, Ordering::Relaxed);
-        sticky.applied = desired_set;
+        sticky.applied = desired_set.clone();
+        *self.applied_subscriptions.write() = desired_set;
         true
+    }
+
+    pub(super) fn is_room_subscribed(&self, room_id: &RoomId) -> bool {
+        self.applied_subscriptions.read().contains(room_id)
+    }
+
+    pub(super) async fn set_space_working_set(
+        &self,
+        active_room_id: Option<&RoomId>,
+        space_room_ids: &[OwnedRoomId],
+    ) -> bool {
+        if !self.observing.load(Ordering::Acquire) {
+            return false;
+        }
+
+        let mut sticky = self.sticky_subscriptions.lock().await;
+        if !self.observing.load(Ordering::Acquire) {
+            return false;
+        }
+
+        let retainable_active = active_room_id
+            .filter(|room_id| self.is_retainable_sticky_room(room_id))
+            .map(ToOwned::to_owned);
+        sticky.active_room = retainable_active.clone();
+        sticky
+            .visited_lru
+            .retain(|existing| self.is_retainable_sticky_room(existing));
+        if let Some(active) = retainable_active {
+            sticky.visited_lru.retain(|existing| existing != &active);
+            sticky.visited_lru.push_front(active);
+            sticky.visited_lru.truncate(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
+        }
+
+        let mut next_space_rooms = Vec::with_capacity(MAX_SPACE_WORKING_SET_SUBSCRIPTIONS);
+        let mut seen = HashSet::with_capacity(MAX_SPACE_WORKING_SET_SUBSCRIPTIONS);
+        for room_id in space_room_ids {
+            if next_space_rooms.len() >= MAX_SPACE_WORKING_SET_SUBSCRIPTIONS {
+                break;
+            }
+            if sticky.active_room.as_deref() == Some(room_id.as_ref()) {
+                continue;
+            }
+            if self.is_retainable_space_text_room(room_id) && seen.insert(room_id.clone()) {
+                next_space_rooms.push(room_id.clone());
+            }
+        }
+        sticky.space_working_set = next_space_rooms;
+
+        let changed = self.sync_sticky_subscriptions(&mut sticky).await;
+        let subscribed_count = sticky.applied.len();
+        drop(sticky);
+
+        tracing::debug!(
+            client_id = %self.client_id,
+            subscribed_count,
+            changed,
+            "Updated Tier 0 sliding-sync space working set"
+        );
+        changed
     }
 
     pub(super) async fn subscribe_to_active_room(
@@ -271,11 +392,12 @@ impl RoomListObserver {
         }
 
         let was_subscribed = sticky.applied.contains(room_id);
+        sticky.active_room = Some(room_id.to_owned());
         sticky
-            .lru
+            .visited_lru
             .retain(|existing| existing != room_id && self.is_retainable_sticky_room(existing));
-        sticky.lru.push_front(room_id.to_owned());
-        sticky.lru.truncate(MAX_STICKY_SUBSCRIPTIONS);
+        sticky.visited_lru.push_front(room_id.to_owned());
+        sticky.visited_lru.truncate(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
 
         let changed = self.sync_sticky_subscriptions(&mut sticky).await;
         let subscribed_count = sticky.applied.len();
@@ -310,11 +432,24 @@ impl RoomListObserver {
             return;
         }
         let mut sticky = self.sticky_subscriptions.lock().await;
-        let before_len = sticky.lru.len();
+        let active_removed = sticky
+            .active_room
+            .as_ref()
+            .is_some_and(|active| room_ids.iter().any(|evict| evict == active));
+        if active_removed {
+            sticky.active_room = None;
+        }
+        let before_lru_len = sticky.visited_lru.len();
         sticky
-            .lru
+            .visited_lru
             .retain(|existing| !room_ids.iter().any(|evict| evict == existing));
-        if sticky.lru.len() == before_len
+        let before_space_len = sticky.space_working_set.len();
+        sticky
+            .space_working_set
+            .retain(|existing| !room_ids.iter().any(|evict| evict == existing));
+        if !active_removed
+            && sticky.visited_lru.len() == before_lru_len
+            && sticky.space_working_set.len() == before_space_len
             && !room_ids.iter().any(|evict| sticky.applied.contains(evict))
         {
             return;
@@ -334,9 +469,19 @@ impl RoomListObserver {
 
     async fn prune_non_joined_subscriptions(&self) {
         let mut sticky = self.sticky_subscriptions.lock().await;
+        if sticky
+            .active_room
+            .as_ref()
+            .is_some_and(|active| !self.is_retainable_sticky_room(active))
+        {
+            sticky.active_room = None;
+        }
         sticky
-            .lru
+            .visited_lru
             .retain(|existing| self.is_retainable_sticky_room(existing));
+        sticky
+            .space_working_set
+            .retain(|existing| self.is_retainable_space_text_room(existing));
         let changed = self.sync_sticky_subscriptions(&mut sticky).await;
         let remaining = sticky.applied.len();
         drop(sticky);
@@ -350,14 +495,13 @@ impl RoomListObserver {
     }
 
     #[cfg(test)]
+    pub(super) fn set_observing(&self, observing: bool) {
+        self.observing.store(observing, Ordering::Release);
+    }
+
+    #[cfg(test)]
     pub(super) async fn sticky_subscription_ids(&self) -> Vec<OwnedRoomId> {
-        self.sticky_subscriptions
-            .lock()
-            .await
-            .lru
-            .iter()
-            .cloned()
-            .collect()
+        self.sticky_subscriptions.lock().await.desired_order.clone()
     }
 
     #[cfg(test)]

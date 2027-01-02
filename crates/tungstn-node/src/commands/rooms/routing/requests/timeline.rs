@@ -88,6 +88,16 @@ pub(in crate::commands::rooms::routing) struct WarmRoomIntentRequest {
     pub intent: tungstn_ipc_types::WarmRoomIntentKind,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::commands::rooms::routing) struct SetWarmingContextRequest {
+    pub client_id: String,
+    pub context_seq: u64,
+    pub scope_key: String,
+    pub active_room_id: Option<String>,
+    pub candidates: Vec<tungstn_ipc_types::WarmingCandidate>,
+}
+
 mod open_room_timeline_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]

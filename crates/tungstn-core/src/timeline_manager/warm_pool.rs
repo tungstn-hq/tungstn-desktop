@@ -1,11 +1,18 @@
-//! Bounded in-memory pool of recently unsubscribed live room `Timeline` handles.
+//! Bounded in-memory pool of detached live room `Timeline` handles across three
+//! explicit lanes.
 //!
-//! Keeping a small LRU of warm live room timelines across brief view switches
-//! (such as collapsing and reopening the voice chat drawer) prevents
-//! `matrix-sdk-ui` from rebuilding and shrinking the room back to its initial
-//! tail window on every reopen. Explicit room closes, client teardown,
-//! `force_refresh`, focused opens, TTL expiry, and item-count limits always
-//! evict handles promptly.
+//! Total parked capacity is hard-capped at `<= 6` live `Timeline` instances
+//! (`<= 30` idle SDK background tasks):
+//! - **Visited lane (`3` slots, `120s` TTL):** recently unsubscribed rooms
+//!   preserving fast cross-space back-navigation.
+//! - **Space-Predictive lane (`2` slots, `90s` TTL):** rooms proactively warmed
+//!   for the active space by `SpaceWarmCoordinator` and evicted immediately on
+//!   space switch.
+//! - **Hover-Intent lane (`1` slot, `120s` TTL):** single-room pointer hover or
+//!   press intent warm isolated from the visited and predictive lanes.
+//!
+//! Explicit room closes, client teardown, `force_refresh`, focused opens, TTL
+//! expiry, and item-count limits always evict handles promptly.
 
 use std::{
     collections::HashMap,
@@ -16,14 +23,46 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use tokio::{task::AbortHandle, time::Instant};
+use tokio::{sync::Notify, task::AbortHandle, time::Instant};
 
 use super::generation_registry::TimelineKey;
 
-pub(super) const MAX_WARM_TIMELINES: usize = 8;
-pub(super) const WARM_TTL: Duration = Duration::from_secs(120);
+pub(super) const MAX_VISITED_WARM_TIMELINES: usize = 3;
+pub(super) const VISITED_WARM_TTL: Duration = Duration::from_secs(120);
+pub(super) const MAX_PREDICTIVE_WARM_TIMELINES: usize = 2;
+pub(super) const PREDICTIVE_WARM_TTL: Duration = Duration::from_secs(90);
+pub(super) const INTENT_WARM_TTL: Duration = Duration::from_secs(120);
 pub(super) const MAX_WARM_ITEMS: usize = 500;
 pub(super) const WARM_ITEM_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Lane inside [`WarmTimelinePool`] from which a parked handle was reclaimed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WarmPoolLane {
+    Visited,
+    Predictive,
+    Intent,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WarmLaneConfig {
+    max_visited: usize,
+    visited_ttl: Duration,
+    max_predictive: usize,
+    predictive_ttl: Duration,
+    intent_ttl: Duration,
+}
+
+impl Default for WarmLaneConfig {
+    fn default() -> Self {
+        Self {
+            max_visited: MAX_VISITED_WARM_TIMELINES,
+            visited_ttl: VISITED_WARM_TTL,
+            max_predictive: MAX_PREDICTIVE_WARM_TIMELINES,
+            predictive_ttl: PREDICTIVE_WARM_TTL,
+            intent_ttl: INTENT_WARM_TTL,
+        }
+    }
+}
 
 type OversizedCheckFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
 type OversizedCheck<T> = Arc<dyn Fn(&T) -> OversizedCheckFuture + Send + Sync>;
@@ -35,12 +74,14 @@ struct WarmEntry<T> {
 }
 
 struct WarmPoolState<T> {
-    entries: HashMap<TimelineKey, WarmEntry<T>>,
+    visited: HashMap<TimelineKey, WarmEntry<T>>,
+    predictive: HashMap<TimelineKey, WarmEntry<T>>,
     intent_slot: Option<(TimelineKey, WarmEntry<T>)>,
     next_lru_order: u64,
     invalidation_seq: u64,
     global_invalidated_at: u64,
     client_invalidated_at: HashMap<String, u64>,
+    predictive_client_invalidated_at: HashMap<String, u64>,
     key_invalidated_at: HashMap<TimelineKey, u64>,
     sweeper: Option<(u64, AbortHandle)>,
     next_sweeper_id: u64,
@@ -49,12 +90,14 @@ struct WarmPoolState<T> {
 impl<T> WarmPoolState<T> {
     fn new() -> Self {
         Self {
-            entries: HashMap::new(),
+            visited: HashMap::new(),
+            predictive: HashMap::new(),
             intent_slot: None,
             next_lru_order: 0,
             invalidation_seq: 0,
             global_invalidated_at: 0,
             client_invalidated_at: HashMap::new(),
+            predictive_client_invalidated_at: HashMap::new(),
             key_invalidated_at: HashMap::new(),
             sweeper: None,
             next_sweeper_id: 0,
@@ -62,7 +105,7 @@ impl<T> WarmPoolState<T> {
     }
 
     fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.intent_slot.is_none()
+        self.visited.is_empty() && self.predictive.is_empty() && self.intent_slot.is_none()
     }
 
     fn abort_sweeper(&mut self) {
@@ -92,45 +135,68 @@ impl<T> WarmPoolState<T> {
             .is_some_and(|&seq| seq > captured_seq)
     }
 
-    fn sweep_expired_entries_at(&mut self, now: Instant, ttl: Duration) -> Vec<T> {
+    fn is_predictive_invalidated(&self, key: &TimelineKey, captured_seq: u64) -> bool {
+        self.is_invalidated(key, captured_seq)
+            || self
+                .predictive_client_invalidated_at
+                .get(key.client_id())
+                .is_some_and(|&seq| seq > captured_seq)
+    }
+
+    fn sweep_expired_entries_at(&mut self, now: Instant, config: WarmLaneConfig) -> Vec<T> {
         let mut expired: Vec<T> = self
-            .entries
-            .extract_if(|_, entry| now.saturating_duration_since(entry.parked_at) >= ttl)
+            .visited
+            .extract_if(|_, entry| {
+                now.saturating_duration_since(entry.parked_at) >= config.visited_ttl
+            })
             .map(|(_, entry)| entry.value)
             .collect();
-        if self
-            .intent_slot
-            .as_ref()
-            .is_some_and(|(_, entry)| now.saturating_duration_since(entry.parked_at) >= ttl)
-            && let Some((_, entry)) = self.intent_slot.take()
+        expired.extend(
+            self.predictive
+                .extract_if(|_, entry| {
+                    now.saturating_duration_since(entry.parked_at) >= config.predictive_ttl
+                })
+                .map(|(_, entry)| entry.value),
+        );
+        if self.intent_slot.as_ref().is_some_and(|(_, entry)| {
+            now.saturating_duration_since(entry.parked_at) >= config.intent_ttl
+        }) && let Some((_, entry)) = self.intent_slot.take()
         {
             expired.push(entry.value);
         }
         expired
     }
 
-    fn sweep_expired_at(&mut self, now: Instant, ttl: Duration) -> Vec<T> {
-        let expired = self.sweep_expired_entries_at(now, ttl);
+    fn sweep_expired_at(&mut self, now: Instant, config: WarmLaneConfig) -> Vec<T> {
+        let expired = self.sweep_expired_entries_at(now, config);
         if self.is_empty() {
             self.abort_sweeper();
         }
         expired
     }
 
-    fn earliest_expiry(&self, ttl: Duration) -> Option<Instant> {
-        self.entries
+    fn earliest_expiry(&self, config: WarmLaneConfig) -> Option<Instant> {
+        let visited_min = self
+            .visited
             .values()
-            .chain(self.intent_slot.as_ref().map(|(_, entry)| entry))
-            .map(|entry| entry.parked_at + ttl)
-            .min()
+            .map(|entry| entry.parked_at + config.visited_ttl);
+        let predictive_min = self
+            .predictive
+            .values()
+            .map(|entry| entry.parked_at + config.predictive_ttl);
+        let intent_min = self
+            .intent_slot
+            .as_ref()
+            .map(|(_, entry)| entry.parked_at + config.intent_ttl);
+        visited_min.chain(predictive_min).chain(intent_min).min()
     }
 }
 
-/// Bounded, TTL-expiring LRU pool of detached live room timeline handles.
+/// Three-lane bounded, TTL-expiring pool of detached live room timeline handles.
 pub(super) struct WarmTimelinePool<T: Send + Sync + 'static> {
-    max_entries: usize,
-    ttl: Duration,
+    config: WarmLaneConfig,
     oversized_check: Option<(Duration, OversizedCheck<T>)>,
+    sweeper_notify: Arc<Notify>,
     state: Mutex<WarmPoolState<T>>,
 }
 
@@ -138,16 +204,16 @@ impl<T: Send + Sync + 'static> Drop for WarmTimelinePool<T> {
     fn drop(&mut self) {
         let state = self.state.get_mut();
         state.abort_sweeper();
-        state.entries.clear();
+        state.visited.clear();
+        state.predictive.clear();
         state.intent_slot = None;
     }
 }
 
 impl WarmTimelinePool<Arc<matrix_sdk_ui::timeline::Timeline>> {
     pub(super) fn with_defaults() -> Arc<Self> {
-        Self::with_oversized_check(
-            MAX_WARM_TIMELINES,
-            WARM_TTL,
+        Self::with_config_and_oversized_check(
+            WarmLaneConfig::default(),
             WARM_ITEM_CHECK_INTERVAL,
             |timeline| {
                 let timeline = Arc::clone(timeline);
@@ -159,18 +225,40 @@ impl WarmTimelinePool<Arc<matrix_sdk_ui::timeline::Timeline>> {
 
 impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
     #[cfg(test)]
-    pub(super) fn new(max_entries: usize, ttl: Duration) -> Arc<Self> {
+    pub(super) fn new(max_visited: usize, visited_ttl: Duration) -> Arc<Self> {
+        Self::with_lanes(
+            max_visited,
+            visited_ttl,
+            MAX_PREDICTIVE_WARM_TIMELINES,
+            PREDICTIVE_WARM_TTL,
+            visited_ttl,
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_lanes(
+        max_visited: usize,
+        visited_ttl: Duration,
+        max_predictive: usize,
+        predictive_ttl: Duration,
+        intent_ttl: Duration,
+    ) -> Arc<Self> {
         Arc::new(Self {
-            max_entries: max_entries.max(1),
-            ttl,
+            config: WarmLaneConfig {
+                max_visited: max_visited.max(1),
+                visited_ttl,
+                max_predictive: max_predictive.max(1),
+                predictive_ttl,
+                intent_ttl,
+            },
             oversized_check: None,
+            sweeper_notify: Arc::new(Notify::new()),
             state: Mutex::new(WarmPoolState::new()),
         })
     }
 
-    pub(super) fn with_oversized_check<F>(
-        max_entries: usize,
-        ttl: Duration,
+    fn with_config_and_oversized_check<F>(
+        config: WarmLaneConfig,
         item_check_interval: Duration,
         check: F,
     ) -> Arc<Self>
@@ -178,23 +266,51 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         F: Fn(&T) -> OversizedCheckFuture + Send + Sync + 'static,
     {
         Arc::new(Self {
-            max_entries: max_entries.max(1),
-            ttl,
+            config: WarmLaneConfig {
+                max_visited: config.max_visited.max(1),
+                max_predictive: config.max_predictive.max(1),
+                ..config
+            },
             oversized_check: Some((
                 item_check_interval.max(Duration::from_millis(1)),
                 Arc::new(check),
             )),
+            sweeper_notify: Arc::new(Notify::new()),
             state: Mutex::new(WarmPoolState::new()),
         })
     }
 
-    /// Snapshot the current invalidation watermark before awaiting retirement.
+    #[cfg(test)]
+    pub(super) fn with_oversized_check<F>(
+        max_visited: usize,
+        visited_ttl: Duration,
+        item_check_interval: Duration,
+        check: F,
+    ) -> Arc<Self>
+    where
+        F: Fn(&T) -> OversizedCheckFuture + Send + Sync + 'static,
+    {
+        Self::with_config_and_oversized_check(
+            WarmLaneConfig {
+                max_visited,
+                visited_ttl,
+                max_predictive: MAX_PREDICTIVE_WARM_TIMELINES,
+                predictive_ttl: PREDICTIVE_WARM_TTL,
+                intent_ttl: visited_ttl,
+            },
+            item_check_interval,
+            check,
+        )
+    }
+
+    /// Snapshot the current invalidation watermark before awaiting retirement
+    /// or speculative timeline construction.
     pub(super) fn current_invalidation_seq(&self) -> u64 {
         self.state.lock().invalidation_seq
     }
 
-    /// Park a live room handle unless an eviction, close, or reopen invalidated
-    /// `key` (or its client) after `captured_seq`.
+    /// Park a live room handle into the Visited LRU lane unless an eviction,
+    /// close, or reopen invalidated `key` (or its client) after `captured_seq`.
     pub(super) fn park_if_uninvalidated(
         self: &Arc<Self>,
         key: TimelineKey,
@@ -217,7 +333,7 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         let mut dropped = Vec::new();
         let parked = {
             let mut state = self.state.lock();
-            dropped.extend(state.sweep_expired_at(now, self.ttl));
+            dropped.extend(state.sweep_expired_at(now, self.config));
             if state.is_invalidated(&key, captured_seq) {
                 false
             } else {
@@ -229,22 +345,92 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                 {
                     dropped.push(displaced_intent.value);
                 }
+                if let Some(displaced_predictive) = state.predictive.remove(&key) {
+                    dropped.push(displaced_predictive.value);
+                }
 
-                if !state.entries.contains_key(&key)
-                    && state.entries.len() >= self.max_entries
+                if !state.visited.contains_key(&key)
+                    && state.visited.len() >= self.config.max_visited
                     && let Some(lru_key) = state
-                        .entries
+                        .visited
                         .iter()
                         .min_by_key(|(_, entry)| entry.lru_order)
                         .map(|(candidate_key, _)| candidate_key.clone())
-                    && let Some(evicted) = state.entries.remove(&lru_key)
+                    && let Some(evicted) = state.visited.remove(&lru_key)
                 {
                     dropped.push(evicted.value);
                 }
 
                 state.next_lru_order = state.next_lru_order.saturating_add(1);
                 let lru_order = state.next_lru_order;
-                if let Some(previous) = state.entries.insert(
+                if let Some(previous) = state.visited.insert(
+                    key,
+                    WarmEntry {
+                        value,
+                        parked_at: now,
+                        lru_order,
+                    },
+                ) {
+                    dropped.push(previous.value);
+                }
+                self.ensure_sweeper_locked(&mut state);
+                true
+            }
+        };
+        drop(dropped);
+        parked
+    }
+
+    /// Park a proactively warmed live room handle into the bounded
+    /// Space-Predictive lane without disturbing the visited or intent lanes,
+    /// unless invalidated after `captured_seq` or already present in a
+    /// higher-priority lane.
+    pub(super) fn park_predictive_if_uninvalidated(
+        self: &Arc<Self>,
+        key: TimelineKey,
+        value: T,
+        captured_seq: u64,
+    ) -> bool {
+        self.park_predictive_if_uninvalidated_at(key, value, captured_seq, Instant::now())
+    }
+
+    pub(super) fn park_predictive_if_uninvalidated_at(
+        self: &Arc<Self>,
+        key: TimelineKey,
+        value: T,
+        captured_seq: u64,
+        now: Instant,
+    ) -> bool {
+        if !key.scope.is_room() {
+            return false;
+        }
+        let mut dropped = Vec::new();
+        let parked = {
+            let mut state = self.state.lock();
+            dropped.extend(state.sweep_expired_at(now, self.config));
+            let already_higher = state.visited.contains_key(&key)
+                || state
+                    .intent_slot
+                    .as_ref()
+                    .is_some_and(|(intent_key, _)| intent_key == &key);
+            if state.is_predictive_invalidated(&key, captured_seq) || already_higher {
+                false
+            } else {
+                if !state.predictive.contains_key(&key)
+                    && state.predictive.len() >= self.config.max_predictive
+                    && let Some(lru_key) = state
+                        .predictive
+                        .iter()
+                        .min_by_key(|(_, entry)| entry.lru_order)
+                        .map(|(candidate_key, _)| candidate_key.clone())
+                    && let Some(evicted) = state.predictive.remove(&lru_key)
+                {
+                    dropped.push(evicted.value);
+                }
+
+                state.next_lru_order = state.next_lru_order.saturating_add(1);
+                let lru_order = state.next_lru_order;
+                if let Some(previous) = state.predictive.insert(
                     key,
                     WarmEntry {
                         value,
@@ -263,8 +449,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
     }
 
     /// Park a speculatively warmed live room handle into the dedicated 1-room
-    /// intent slot without disturbing the visited LRU lane, unless invalidated
-    /// after `captured_seq` or already present in the visited LRU lane.
+    /// hover-intent lane without disturbing the visited or predictive lanes,
+    /// unless invalidated after `captured_seq` or already present in another lane.
     pub(super) fn park_intent_if_uninvalidated(
         self: &Arc<Self>,
         key: TimelineKey,
@@ -287,8 +473,11 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         let mut dropped = Vec::new();
         let parked = {
             let mut state = self.state.lock();
-            dropped.extend(state.sweep_expired_at(now, self.ttl));
-            if state.is_invalidated(&key, captured_seq) || state.entries.contains_key(&key) {
+            dropped.extend(state.sweep_expired_at(now, self.config));
+            if state.is_invalidated(&key, captured_seq)
+                || state.visited.contains_key(&key)
+                || state.predictive.contains_key(&key)
+            {
                 false
             } else {
                 state.next_lru_order = state.next_lru_order.saturating_add(1);
@@ -311,31 +500,48 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         parked
     }
 
-    /// Take a live, unexpired handle for `key` from either the visited LRU lane
-    /// or the dedicated 1-room intent slot, invalidating any older in-flight
-    /// retirement or intent warm for the same key so it cannot park behind the reopen.
-    pub(super) fn take(&self, key: &TimelineKey) -> Option<T> {
-        self.take_at(key, Instant::now())
+    /// Take a live, unexpired handle for `key` checking visited → intent →
+    /// predictive, returning both the handle and the lane that matched.
+    ///
+    /// Invalidates any older in-flight retirement, intent warm, or predictive
+    /// warm for the same key so it cannot park behind the reopen.
+    pub(super) fn take_with_lane(&self, key: &TimelineKey) -> Option<(T, WarmPoolLane)> {
+        self.take_with_lane_at(key, Instant::now())
     }
 
-    pub(super) fn take_at(&self, key: &TimelineKey, now: Instant) -> Option<T> {
+    pub(super) fn take_with_lane_at(
+        &self,
+        key: &TimelineKey,
+        now: Instant,
+    ) -> Option<(T, WarmPoolLane)> {
         let mut expired = Vec::new();
         let taken = {
             let mut state = self.state.lock();
-            expired.extend(state.sweep_expired_at(now, self.ttl));
+            expired.extend(state.sweep_expired_at(now, self.config));
             let seq = state.bump_invalidation_seq();
             state.key_invalidated_at.insert(key.clone(), seq);
             let removed = state
-                .entries
+                .visited
                 .remove(key)
-                .map(|entry| entry.value)
+                .map(|entry| (entry.value, WarmPoolLane::Visited))
                 .or_else(|| {
                     state
                         .intent_slot
                         .as_ref()
                         .is_some_and(|(intent_key, _)| intent_key == key)
-                        .then(|| state.intent_slot.take().map(|(_, entry)| entry.value))
+                        .then(|| {
+                            state
+                                .intent_slot
+                                .take()
+                                .map(|(_, entry)| (entry.value, WarmPoolLane::Intent))
+                        })
                         .flatten()
+                })
+                .or_else(|| {
+                    state
+                        .predictive
+                        .remove(key)
+                        .map(|entry| (entry.value, WarmPoolLane::Predictive))
                 });
             if state.is_empty() {
                 state.abort_sweeper();
@@ -346,16 +552,29 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         taken
     }
 
-    /// Immediately evict `key` from both lanes and fence out any concurrent
-    /// retirement or intent warm for it.
+    #[cfg(test)]
+    pub(super) fn take(&self, key: &TimelineKey) -> Option<T> {
+        self.take_with_lane(key).map(|(value, _)| value)
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_at(&self, key: &TimelineKey, now: Instant) -> Option<T> {
+        self.take_with_lane_at(key, now).map(|(value, _)| value)
+    }
+
+    /// Immediately evict `key` from all three lanes and fence out any
+    /// concurrent retirement, intent warm, or predictive warm for it.
     pub(super) fn evict_key(&self, key: &TimelineKey) {
         let mut dropped = Vec::new();
         {
             let mut state = self.state.lock();
-            dropped.extend(state.sweep_expired_at(Instant::now(), self.ttl));
+            dropped.extend(state.sweep_expired_at(Instant::now(), self.config));
             let seq = state.bump_invalidation_seq();
             state.key_invalidated_at.insert(key.clone(), seq);
-            if let Some(removed) = state.entries.remove(key) {
+            if let Some(removed) = state.visited.remove(key) {
+                dropped.push(removed.value);
+            }
+            if let Some(removed) = state.predictive.remove(key) {
                 dropped.push(removed.value);
             }
             if state
@@ -378,7 +597,46 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         self.evict_key(&TimelineKey::new(client_id, room_id));
     }
 
-    /// Immediately evict every warm timeline belonging to `client_id`.
+    /// Immediately evict all Space-Predictive entries belonging to `client_id`
+    /// and fence stale predictive parks for that client without disturbing its
+    /// visited or hover-intent lanes.
+    pub(super) fn evict_predictive_for_client(&self, client_id: &str) {
+        let mut dropped = Vec::new();
+        {
+            let mut state = self.state.lock();
+            let seq = state.bump_invalidation_seq();
+            state
+                .predictive_client_invalidated_at
+                .insert(client_id.to_owned(), seq);
+            dropped.extend(
+                state
+                    .predictive
+                    .extract_if(|key, _| key.client_id() == client_id)
+                    .map(|(_, entry)| entry.value),
+            );
+            if state.is_empty() {
+                state.abort_sweeper();
+            }
+        }
+        drop(dropped);
+    }
+
+    /// Returns `true` if any unexpired Space-Predictive entry exists for `client_id`.
+    pub(super) fn has_predictive_for_client(&self, client_id: &str) -> bool {
+        let mut expired = Vec::new();
+        let has_any = {
+            let mut state = self.state.lock();
+            expired.extend(state.sweep_expired_at(Instant::now(), self.config));
+            state
+                .predictive
+                .keys()
+                .any(|key| key.client_id() == client_id)
+        };
+        drop(expired);
+        has_any
+    }
+
+    /// Immediately evict every warm timeline belonging to `client_id` across all three lanes.
     pub(super) fn evict_client(&self, client_id: &str) {
         let mut dropped = Vec::new();
         {
@@ -387,12 +645,19 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
             state
                 .client_invalidated_at
                 .insert(client_id.to_owned(), seq);
+            state.predictive_client_invalidated_at.remove(client_id);
             state
                 .key_invalidated_at
                 .retain(|key, _| key.client_id() != client_id);
             dropped.extend(
                 state
-                    .entries
+                    .visited
+                    .extract_if(|key, _| key.client_id() == client_id)
+                    .map(|(_, entry)| entry.value),
+            );
+            dropped.extend(
+                state
+                    .predictive
                     .extract_if(|key, _| key.client_id() == client_id)
                     .map(|(_, entry)| entry.value),
             );
@@ -411,7 +676,7 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         drop(dropped);
     }
 
-    /// Immediately evict every warm timeline across all clients.
+    /// Immediately evict every warm timeline across all clients and all three lanes.
     pub(super) fn evict_all(&self) {
         let mut dropped = Vec::new();
         {
@@ -419,8 +684,10 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
             let seq = state.bump_invalidation_seq();
             state.global_invalidated_at = seq;
             state.client_invalidated_at.clear();
+            state.predictive_client_invalidated_at.clear();
             state.key_invalidated_at.clear();
-            dropped.extend(state.entries.drain().map(|(_, entry)| entry.value));
+            dropped.extend(state.visited.drain().map(|(_, entry)| entry.value));
+            dropped.extend(state.predictive.drain().map(|(_, entry)| entry.value));
             if let Some((_, removed)) = state.intent_slot.take() {
                 dropped.push(removed.value);
             }
@@ -432,12 +699,22 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         let state = self.state.lock();
-        state.entries.len() + usize::from(state.intent_slot.is_some())
+        state.visited.len() + state.predictive.len() + usize::from(state.intent_slot.is_some())
     }
 
     #[cfg(test)]
     pub(super) fn visited_len(&self) -> usize {
-        self.state.lock().entries.len()
+        self.state.lock().visited.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn predictive_len(&self) -> usize {
+        self.state.lock().predictive.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_predictive(&self, key: &TimelineKey) -> bool {
+        self.state.lock().predictive.contains_key(key)
     }
 
     #[cfg(test)]
@@ -453,7 +730,7 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
     pub(super) fn sweep_expired_at(&self, now: Instant) -> usize {
         let dropped = {
             let mut state = self.state.lock();
-            state.sweep_expired_at(now, self.ttl)
+            state.sweep_expired_at(now, self.config)
         };
         let count = dropped.len();
         drop(dropped);
@@ -461,7 +738,11 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
     }
 
     fn ensure_sweeper_locked(self: &Arc<Self>, state: &mut WarmPoolState<T>) {
-        if state.sweeper.is_some() || state.is_empty() {
+        if state.is_empty() {
+            return;
+        }
+        if state.sweeper.is_some() {
+            self.sweeper_notify.notify_one();
             return;
         }
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
@@ -470,8 +751,9 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
         state.next_sweeper_id = state.next_sweeper_id.saturating_add(1);
         let sweeper_id = state.next_sweeper_id;
         let weak: Weak<Self> = Arc::downgrade(self);
-        let ttl = self.ttl;
+        let config = self.config;
         let oversized_check = self.oversized_check.clone();
+        let notify = Arc::clone(&self.sweeper_notify);
         let task =
             handle.spawn(async move {
                 let mut next_item_check = oversized_check
@@ -492,8 +774,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                             {
                                 return;
                             }
-                            let expired = state.sweep_expired_entries_at(now, ttl);
-                            let earliest_expiry = state.earliest_expiry(ttl);
+                            let expired = state.sweep_expired_entries_at(now, config);
+                            let earliest_expiry = state.earliest_expiry(config);
                             if earliest_expiry.is_none() {
                                 state.sweeper = None;
                                 (expired, None, Vec::new())
@@ -501,12 +783,17 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                                 let checks = match (&oversized_check, next_item_check) {
                                     (Some((_, check)), Some(due_at)) if now >= due_at => {
                                         let mut checks: Vec<_> = state
-                                            .entries
+                                            .visited
                                             .iter()
                                             .map(|(key, entry)| {
                                                 (key.clone(), entry.lru_order, check(&entry.value))
                                             })
                                             .collect();
+                                        checks.extend(state.predictive.iter().map(
+                                            |(key, entry)| {
+                                                (key.clone(), entry.lru_order, check(&entry.value))
+                                            },
+                                        ));
                                         if let Some((key, entry)) = state.intent_slot.as_ref() {
                                             checks.push((
                                                 key.clone(),
@@ -557,9 +844,15 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                                     }
                                     let mut dropped = Vec::new();
                                     for (key, expected_lru_order) in oversized {
-                                        if state.entries.get(&key).is_some_and(|entry| {
+                                        if state.visited.get(&key).is_some_and(|entry| {
                                             entry.lru_order == expected_lru_order
-                                        }) && let Some(removed) = state.entries.remove(&key)
+                                        }) && let Some(removed) = state.visited.remove(&key)
+                                        {
+                                            dropped.push(removed.value);
+                                        }
+                                        if state.predictive.get(&key).is_some_and(|entry| {
+                                            entry.lru_order == expected_lru_order
+                                        }) && let Some(removed) = state.predictive.remove(&key)
                                         {
                                             dropped.push(removed.value);
                                         }
@@ -591,7 +884,10 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
                         Some(check_at) => next_deadline.min(check_at),
                         None => next_deadline,
                     };
-                    tokio::time::sleep_until(sleep_until).await;
+                    tokio::select! {
+                        () = tokio::time::sleep_until(sleep_until) => {}
+                        () = notify.notified() => {}
+                    }
                 }
             });
         state.sweeper = Some((sweeper_id, task.abort_handle()));
@@ -599,8 +895,8 @@ impl<T: Send + Sync + 'static> WarmTimelinePool<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> WarmTimelinePool<T> {
-    /// Non-destructively clone an unexpired handle from either lane without
-    /// bumping invalidation watermarks.
+    /// Non-destructively clone an unexpired handle from any lane without
+    /// bumping invalidation watermarks (checking visited → intent → predictive).
     pub(super) fn peek_cloned(&self, key: &TimelineKey) -> Option<T> {
         self.peek_cloned_at(key, Instant::now())
     }
@@ -609,9 +905,9 @@ impl<T: Clone + Send + Sync + 'static> WarmTimelinePool<T> {
         let mut expired = Vec::new();
         let found = {
             let mut state = self.state.lock();
-            expired.extend(state.sweep_expired_at(now, self.ttl));
+            expired.extend(state.sweep_expired_at(now, self.config));
             state
-                .entries
+                .visited
                 .get(key)
                 .map(|entry| entry.value.clone())
                 .or_else(|| {
@@ -621,6 +917,7 @@ impl<T: Clone + Send + Sync + 'static> WarmTimelinePool<T> {
                         .filter(|(intent_key, _)| intent_key == key)
                         .map(|(_, entry)| entry.value.clone())
                 })
+                .or_else(|| state.predictive.get(key).map(|entry| entry.value.clone()))
         };
         drop(expired);
         found
@@ -638,7 +935,10 @@ mod tests {
     use tokio::time::Instant;
     use tungstn_ipc_types::TimelineScope;
 
-    use super::{TimelineKey, WarmTimelinePool};
+    use super::{
+        INTENT_WARM_TTL, MAX_PREDICTIVE_WARM_TIMELINES, MAX_VISITED_WARM_TIMELINES,
+        PREDICTIVE_WARM_TTL, TimelineKey, VISITED_WARM_TTL, WarmPoolLane, WarmTimelinePool,
+    };
 
     struct DropCounter {
         id: &'static str,
@@ -675,14 +975,20 @@ mod tests {
         assert!(pool.park_if_uninvalidated_at(k3.clone(), "t3", seq, t0));
         assert_eq!(pool.len(), 2);
         assert_eq!(pool.take_at(&k1, t0), None);
-        assert_eq!(pool.take_at(&k2, t0), Some("t2"));
-        assert_eq!(pool.take_at(&k3, t0), Some("t3"));
+        assert_eq!(
+            pool.take_with_lane_at(&k2, t0),
+            Some(("t2", WarmPoolLane::Visited))
+        );
+        assert_eq!(
+            pool.take_with_lane_at(&k3, t0),
+            Some(("t3", WarmPoolLane::Visited))
+        );
         assert_eq!(pool.len(), 0);
     }
 
     #[test]
-    fn rejects_thread_scoped_keys() {
-        let pool = WarmTimelinePool::<&'static str>::new(4, Duration::from_secs(60));
+    fn rejects_thread_scoped_keys_across_all_lanes() {
+        let pool = WarmTimelinePool::<&'static str>::new(3, Duration::from_secs(60));
         let thread_key = TimelineKey::scoped(
             "c1",
             "!r1:example.org",
@@ -691,14 +997,278 @@ mod tests {
             },
         );
         let seq = pool.current_invalidation_seq();
-        assert!(!pool.park_if_uninvalidated_at(thread_key, "thread", seq, Instant::now()));
+        let now = Instant::now();
+        assert!(!pool.park_if_uninvalidated_at(thread_key.clone(), "visited", seq, now));
+        assert!(!pool.park_predictive_if_uninvalidated_at(
+            thread_key.clone(),
+            "predictive",
+            seq,
+            now
+        ));
+        assert!(!pool.park_intent_if_uninvalidated_at(thread_key, "intent", seq, now));
         assert_eq!(pool.len(), 0);
+    }
+
+    #[test]
+    fn three_lane_default_caps_enforce_three_visited_two_predictive_one_intent_total_six() {
+        assert_eq!(MAX_VISITED_WARM_TIMELINES, 3);
+        assert_eq!(MAX_PREDICTIVE_WARM_TIMELINES, 2);
+        assert_eq!(VISITED_WARM_TTL, Duration::from_secs(120));
+        assert_eq!(PREDICTIVE_WARM_TTL, Duration::from_secs(90));
+        assert_eq!(INTENT_WARM_TTL, Duration::from_secs(120));
+
+        let pool = WarmTimelinePool::<usize>::with_lanes(
+            MAX_VISITED_WARM_TIMELINES,
+            VISITED_WARM_TTL,
+            MAX_PREDICTIVE_WARM_TIMELINES,
+            PREDICTIVE_WARM_TTL,
+            INTENT_WARM_TTL,
+        );
+        let t0 = Instant::now();
+        let seq = pool.current_invalidation_seq();
+
+        // Fill visited lane (3 slots) + overflow by 1 -> evicts !v0.
+        for i in 0..4 {
+            let key = TimelineKey::new("c1", format!("!v{i}:example.org"));
+            assert!(pool.park_if_uninvalidated_at(key, i, seq, t0));
+        }
+        assert_eq!(pool.visited_len(), 3);
+
+        // Fill space-predictive lane (2 slots) + overflow by 1 -> evicts !p0 without touching visited.
+        for i in 0..3 {
+            let key = TimelineKey::new("c1", format!("!p{i}:example.org"));
+            assert!(pool.park_predictive_if_uninvalidated_at(key, 100 + i, seq, t0));
+        }
+        assert_eq!(pool.predictive_len(), 2);
+        assert_eq!(pool.visited_len(), 3);
+
+        // Fill hover-intent lane (1 slot) + overflow by 1 -> replaces !i0 without touching visited or predictive.
+        let i0 = TimelineKey::new("c1", "!i0:example.org");
+        let i1 = TimelineKey::new("c1", "!i1:example.org");
+        assert!(pool.park_intent_if_uninvalidated_at(i0.clone(), 200, seq, t0));
+        assert!(pool.park_intent_if_uninvalidated_at(i1.clone(), 201, seq, t0));
+
+        // Hard total cap = 3 + 2 + 1 = 6.
+        assert_eq!(pool.len(), 6);
+        assert_eq!(pool.visited_len(), 3);
+        assert_eq!(pool.predictive_len(), 2);
+        assert!(pool.has_intent(&i1));
+        assert!(!pool.has_intent(&i0));
+
+        // Verify evicted keys are absent and remaining keys return the right WarmPoolLane.
+        assert_eq!(
+            pool.take_with_lane_at(&TimelineKey::new("c1", "!v0:example.org"), t0),
+            None
+        );
+        assert_eq!(
+            pool.take_with_lane_at(&TimelineKey::new("c1", "!p0:example.org"), t0),
+            None
+        );
+        assert_eq!(pool.take_with_lane_at(&i0, t0), None);
+
+        for i in 1..=3 {
+            let key = TimelineKey::new("c1", format!("!v{i}:example.org"));
+            assert_eq!(
+                pool.take_with_lane_at(&key, t0),
+                Some((i, WarmPoolLane::Visited))
+            );
+        }
+        for i in 1..=2 {
+            let key = TimelineKey::new("c1", format!("!p{i}:example.org"));
+            assert_eq!(
+                pool.take_with_lane_at(&key, t0),
+                Some((100 + i, WarmPoolLane::Predictive))
+            );
+        }
+        assert_eq!(
+            pool.take_with_lane_at(&i1, t0),
+            Some((201, WarmPoolLane::Intent))
+        );
+        assert_eq!(pool.len(), 0);
+    }
+
+    #[test]
+    fn predictive_ttl_90s_expires_before_visited_and_intent_ttl_120s() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let pool = WarmTimelinePool::<DropCounter>::with_lanes(
+            MAX_VISITED_WARM_TIMELINES,
+            VISITED_WARM_TTL,
+            MAX_PREDICTIVE_WARM_TIMELINES,
+            PREDICTIVE_WARM_TTL,
+            INTENT_WARM_TTL,
+        );
+        let t0 = Instant::now();
+        let k_visited = TimelineKey::new("c1", "!visited:example.org");
+        let k_predictive = TimelineKey::new("c1", "!predictive:example.org");
+        let k_intent = TimelineKey::new("c1", "!intent:example.org");
+        let seq = pool.current_invalidation_seq();
+
+        assert!(pool.park_if_uninvalidated_at(k_visited, DropCounter::new("v", &drops), seq, t0,));
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            k_predictive.clone(),
+            DropCounter::new("p", &drops),
+            seq,
+            t0,
+        ));
+        assert!(pool.park_intent_if_uninvalidated_at(
+            k_intent.clone(),
+            DropCounter::new("i", &drops),
+            seq,
+            t0,
+        ));
+        assert_eq!(pool.len(), 3);
+
+        // At t0 + 90s, predictive expires while visited and intent remain valid.
+        let t90 = t0 + Duration::from_secs(90);
+        assert_eq!(pool.sweep_expired_at(t90), 1);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(!pool.has_predictive(&k_predictive));
+        assert_eq!(pool.visited_len(), 1);
+        assert!(pool.has_intent(&k_intent));
+
+        // At t0 + 119s, visited and intent are still live.
+        let t119 = t0 + Duration::from_secs(119);
+        assert_eq!(pool.sweep_expired_at(t119), 0);
+        assert_eq!(pool.len(), 2);
+
+        // At t0 + 120s, visited and intent expire.
+        let t120 = t0 + Duration::from_secs(120);
+        assert_eq!(pool.sweep_expired_at(t120), 2);
+        assert_eq!(drops.load(Ordering::SeqCst), 3);
+        assert_eq!(pool.len(), 0);
+    }
+
+    #[test]
+    fn evict_predictive_for_client_is_client_scoped_preserves_visited_and_fences_stale_parks() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let pool = WarmTimelinePool::<DropCounter>::new(3, Duration::from_secs(120));
+        let t0 = Instant::now();
+        let c1_visited = TimelineKey::new("c1", "!v1:example.org");
+        let c1_intent = TimelineKey::new("c1", "!i1:example.org");
+        let c1_pred = TimelineKey::new("c1", "!p1:example.org");
+        let c2_pred = TimelineKey::new("c2", "!p2:example.org");
+
+        let seq_before = pool.current_invalidation_seq();
+        assert!(pool.park_if_uninvalidated_at(
+            c1_visited,
+            DropCounter::new("c1-v", &drops),
+            seq_before,
+            t0,
+        ));
+        assert!(pool.park_intent_if_uninvalidated_at(
+            c1_intent.clone(),
+            DropCounter::new("c1-i", &drops),
+            seq_before,
+            t0,
+        ));
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            c1_pred.clone(),
+            DropCounter::new("c1-p", &drops),
+            seq_before,
+            t0,
+        ));
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            c2_pred.clone(),
+            DropCounter::new("c2-p", &drops),
+            seq_before,
+            t0,
+        ));
+
+        // Space switch on c1 evicts only c1's predictive entries.
+        pool.evict_predictive_for_client("c1");
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(!pool.has_predictive(&c1_pred));
+        assert!(pool.has_predictive(&c2_pred));
+        assert_eq!(pool.visited_len(), 1);
+        assert!(pool.has_intent(&c1_intent));
+
+        // Stale predictive park captured before evict_predictive_for_client is fenced out.
+        assert!(!pool.park_predictive_if_uninvalidated_at(
+            c1_pred.clone(),
+            DropCounter::new("c1-stale-p", &drops),
+            seq_before,
+            t0,
+        ));
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+
+        // Visited park with seq_before still succeeds (space switch did not invalidate visited).
+        let c1_visited_2 = TimelineKey::new("c1", "!v2:example.org");
+        assert!(pool.park_if_uninvalidated_at(
+            c1_visited_2,
+            DropCounter::new("c1-v2", &drops),
+            seq_before,
+            t0,
+        ));
+
+        // Fresh predictive park after evict_predictive_for_client succeeds.
+        let seq_after = pool.current_invalidation_seq();
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            c1_pred.clone(),
+            DropCounter::new("c1-fresh-p", &drops),
+            seq_after,
+            t0,
+        ));
+        assert!(pool.has_predictive(&c1_pred));
+    }
+
+    #[test]
+    fn duplicate_key_deduplicates_across_lanes_and_promotes_to_visited() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let pool = WarmTimelinePool::<DropCounter>::new(3, Duration::from_secs(120));
+        let t0 = Instant::now();
+        let key = TimelineKey::new("c1", "!dup:example.org");
+        let seq = pool.current_invalidation_seq();
+
+        // Park in predictive first.
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            key.clone(),
+            DropCounter::new("pred", &drops),
+            seq,
+            t0,
+        ));
+        assert!(pool.has_predictive(&key));
+
+        // Intent does not duplicate an already-predictive key.
+        assert!(!pool.park_intent_if_uninvalidated_at(
+            key.clone(),
+            DropCounter::new("intent-dup", &drops),
+            seq,
+            t0,
+        ));
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+        // Parking into visited displaces predictive copy so the room only exists once.
+        assert!(pool.park_if_uninvalidated_at(
+            key.clone(),
+            DropCounter::new("visited", &drops),
+            seq,
+            t0,
+        ));
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+        assert!(!pool.has_predictive(&key));
+        assert_eq!(pool.visited_len(), 1);
+        assert_eq!(pool.len(), 1);
+
+        // Predictive does not overwrite an already-visited key.
+        assert!(!pool.park_predictive_if_uninvalidated_at(
+            key.clone(),
+            DropCounter::new("pred-dup", &drops),
+            seq,
+            t0,
+        ));
+        assert_eq!(drops.load(Ordering::SeqCst), 3);
+
+        let (taken, lane) = pool.take_with_lane_at(&key, t0).expect("visited entry");
+        assert_eq!(lane, WarmPoolLane::Visited);
+        assert_eq!(taken.id, "visited");
+        drop(taken);
+        assert_eq!(drops.load(Ordering::SeqCst), 4);
     }
 
     #[test]
     fn ttl_expires_entries_lazily_on_take_and_sweep() {
         let drops = Arc::new(AtomicUsize::new(0));
-        let pool = WarmTimelinePool::<DropCounter>::new(4, Duration::from_secs(120));
+        let pool = WarmTimelinePool::<DropCounter>::new(3, Duration::from_secs(120));
         let t0 = Instant::now();
         let k1 = TimelineKey::new("c1", "!r1:example.org");
         let k2 = TimelineKey::new("c1", "!r2:example.org");
@@ -729,10 +1299,11 @@ mod tests {
     #[test]
     fn evictions_immediately_drop_matching_entries_and_fence_stale_parks() {
         let drops = Arc::new(AtomicUsize::new(0));
-        let pool = WarmTimelinePool::<DropCounter>::new(4, Duration::from_secs(120));
+        let pool = WarmTimelinePool::<DropCounter>::new(3, Duration::from_secs(120));
         let t0 = Instant::now();
         let c1_r1 = TimelineKey::new("c1", "!r1:example.org");
         let c1_r2 = TimelineKey::new("c1", "!r2:example.org");
+        let c1_p1 = TimelineKey::new("c1", "!p1:example.org");
         let c2_r1 = TimelineKey::new("c2", "!r1:example.org");
 
         let stale_seq = pool.current_invalidation_seq();
@@ -745,6 +1316,12 @@ mod tests {
         assert!(pool.park_if_uninvalidated_at(
             c1_r2.clone(),
             DropCounter::new("c1-r2", &drops),
+            stale_seq,
+            t0,
+        ));
+        assert!(pool.park_predictive_if_uninvalidated_at(
+            c1_p1.clone(),
+            DropCounter::new("c1-p1", &drops),
             stale_seq,
             t0,
         ));
@@ -766,77 +1343,81 @@ mod tests {
         ));
         assert_eq!(drops.load(Ordering::SeqCst), 2);
 
-        // evict_client drops remaining c1 entries without touching c2.
+        // evict_client drops remaining c1 entries (both visited and predictive) without touching c2.
         pool.evict_client("c1");
-        assert_eq!(drops.load(Ordering::SeqCst), 3);
+        assert_eq!(drops.load(Ordering::SeqCst), 4);
         assert!(!pool.park_if_uninvalidated_at(
             c1_r2,
             DropCounter::new("stale-client-park", &drops),
             stale_seq,
             t0,
         ));
-        assert_eq!(drops.load(Ordering::SeqCst), 4);
+        assert!(!pool.park_predictive_if_uninvalidated_at(
+            c1_p1,
+            DropCounter::new("stale-client-pred", &drops),
+            stale_seq,
+            t0,
+        ));
+        assert_eq!(drops.load(Ordering::SeqCst), 6);
         assert_eq!(pool.len(), 1);
 
         // evict_all clears c2 and fences stale_seq globally.
         pool.evict_all();
-        assert_eq!(drops.load(Ordering::SeqCst), 5);
+        assert_eq!(drops.load(Ordering::SeqCst), 7);
         assert!(!pool.park_if_uninvalidated_at(
             c2_r1,
             DropCounter::new("stale-global-park", &drops),
             stale_seq,
             t0,
         ));
-        assert_eq!(drops.load(Ordering::SeqCst), 6);
+        assert_eq!(drops.load(Ordering::SeqCst), 8);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn background_sweeper_drops_entries_after_ttl_without_new_opens() {
+    async fn background_sweeper_wakes_for_shorter_predictive_ttl_and_drops_without_new_opens() {
         let drops = Arc::new(AtomicUsize::new(0));
-        let pool = WarmTimelinePool::<DropCounter>::new(4, Duration::from_secs(120));
-        let key = TimelineKey::new("c1", "!swept:example.org");
+        let pool = WarmTimelinePool::<DropCounter>::with_lanes(
+            MAX_VISITED_WARM_TIMELINES,
+            VISITED_WARM_TTL,
+            MAX_PREDICTIVE_WARM_TIMELINES,
+            PREDICTIVE_WARM_TTL,
+            INTENT_WARM_TTL,
+        );
+        let k_visited = TimelineKey::new("c1", "!visited-swept:example.org");
+        let k_pred = TimelineKey::new("c1", "!pred-swept:example.org");
         let seq = pool.current_invalidation_seq();
 
-        assert!(pool.park_if_uninvalidated(key, DropCounter::new("swept", &drops), seq));
-        assert_eq!(pool.len(), 1);
-        assert_eq!(drops.load(Ordering::SeqCst), 0);
-
-        tokio::time::advance(Duration::from_secs(121)).await;
+        assert!(pool.park_if_uninvalidated(k_visited, DropCounter::new("visited", &drops), seq,));
         tokio::task::yield_now().await;
 
-        assert_eq!(pool.len(), 0);
+        // Park a predictive entry with shorter 90s TTL after sweeper is already sleeping for 120s.
+        assert!(pool.park_predictive_if_uninvalidated(
+            k_pred.clone(),
+            DropCounter::new("pred", &drops),
+            seq,
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(pool.len(), 2);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+        tokio::time::advance(Duration::from_secs(91)).await;
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!pool.has_predictive(&k_pred));
+        assert_eq!(pool.visited_len(), 1);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
-    }
 
-    #[test]
-    fn default_capacity_retains_eight_timelines_and_evicts_ninth_lru() {
-        assert_eq!(super::MAX_WARM_TIMELINES, 8);
-        let pool = WarmTimelinePool::<usize>::new(super::MAX_WARM_TIMELINES, super::WARM_TTL);
-        let t0 = Instant::now();
-        let seq = pool.current_invalidation_seq();
-
-        for i in 0..8 {
-            let key = TimelineKey::new("c1", format!("!r{i}:example.org"));
-            assert!(pool.park_if_uninvalidated_at(key, i, seq, t0));
+        tokio::time::advance(Duration::from_secs(30)).await;
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
         }
-        assert_eq!(pool.len(), 8);
-
-        // Parking a 9th room evicts !r0 (oldest LRU) while keeping !r1..=!r8.
-        let ninth = TimelineKey::new("c1", "!r8:example.org");
-        assert!(pool.park_if_uninvalidated_at(ninth, 8, seq, t0));
-        assert_eq!(pool.len(), 8);
-        assert_eq!(
-            pool.take_at(&TimelineKey::new("c1", "!r0:example.org"), t0),
-            None
-        );
-        for i in 1..=8 {
-            let key = TimelineKey::new("c1", format!("!r{i}:example.org"));
-            assert_eq!(pool.take_at(&key, t0), Some(i));
-        }
+        assert_eq!(pool.len(), 0);
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn async_sweeper_evicts_parked_entry_that_grows_beyond_max_warm_items() {
+    async fn async_sweeper_evicts_oversized_entries_across_all_three_lanes() {
         struct GrowableEntry {
             id: &'static str,
             items: Arc<AtomicUsize>,
@@ -850,11 +1431,13 @@ mod tests {
         }
 
         let drops = Arc::new(AtomicUsize::new(0));
-        let growing_items = Arc::new(AtomicUsize::new(10));
+        let growing_visited = Arc::new(AtomicUsize::new(10));
+        let growing_predictive = Arc::new(AtomicUsize::new(10));
+        let growing_intent = Arc::new(AtomicUsize::new(10));
         let steady_items = Arc::new(AtomicUsize::new(10));
         let pool = WarmTimelinePool::<GrowableEntry>::with_oversized_check(
-            super::MAX_WARM_TIMELINES,
-            super::WARM_TTL,
+            MAX_VISITED_WARM_TIMELINES,
+            VISITED_WARM_TTL,
             super::WARM_ITEM_CHECK_INTERVAL,
             |entry| {
                 let items = Arc::clone(&entry.items);
@@ -865,15 +1448,35 @@ mod tests {
             },
         );
 
-        let k_growing = TimelineKey::new("c1", "!growing:example.org");
+        let k_visited = TimelineKey::new("c1", "!growing-v:example.org");
+        let k_predictive = TimelineKey::new("c1", "!growing-p:example.org");
+        let k_intent = TimelineKey::new("c1", "!growing-i:example.org");
         let k_steady = TimelineKey::new("c1", "!steady:example.org");
         let seq = pool.current_invalidation_seq();
 
         assert!(pool.park_if_uninvalidated(
-            k_growing.clone(),
+            k_visited.clone(),
             GrowableEntry {
-                id: "growing",
-                items: Arc::clone(&growing_items),
+                id: "growing-v",
+                items: Arc::clone(&growing_visited),
+                drops: Arc::clone(&drops),
+            },
+            seq,
+        ));
+        assert!(pool.park_predictive_if_uninvalidated(
+            k_predictive.clone(),
+            GrowableEntry {
+                id: "growing-p",
+                items: Arc::clone(&growing_predictive),
+                drops: Arc::clone(&drops),
+            },
+            seq,
+        ));
+        assert!(pool.park_intent_if_uninvalidated(
+            k_intent.clone(),
+            GrowableEntry {
+                id: "growing-i",
+                items: Arc::clone(&growing_intent),
                 drops: Arc::clone(&drops),
             },
             seq,
@@ -888,26 +1491,30 @@ mod tests {
             seq,
         ));
 
-        // First periodic check: both entries are within MAX_WARM_ITEMS.
+        // First periodic check: all entries are within MAX_WARM_ITEMS.
         tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
         for _ in 0..4 {
             tokio::task::yield_now().await;
         }
-        assert_eq!(pool.len(), 2);
+        assert_eq!(pool.len(), 4);
         assert_eq!(drops.load(Ordering::SeqCst), 0);
 
-        // One parked timeline grows beyond MAX_WARM_ITEMS before the next check.
-        growing_items.store(super::MAX_WARM_ITEMS + 1, Ordering::SeqCst);
+        // Grow one entry in each of the 3 lanes beyond MAX_WARM_ITEMS.
+        growing_visited.store(super::MAX_WARM_ITEMS + 1, Ordering::SeqCst);
+        growing_predictive.store(super::MAX_WARM_ITEMS + 1, Ordering::SeqCst);
+        growing_intent.store(super::MAX_WARM_ITEMS + 1, Ordering::SeqCst);
         tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
-        for _ in 0..4 {
+        for _ in 0..6 {
             tokio::task::yield_now().await;
         }
 
         assert_eq!(pool.len(), 1);
-        assert_eq!(drops.load(Ordering::SeqCst), 1);
-        assert!(pool.take(&k_growing).is_none());
+        assert_eq!(drops.load(Ordering::SeqCst), 3);
+        assert!(pool.take(&k_visited).is_none());
+        assert!(pool.take(&k_predictive).is_none());
+        assert!(pool.take(&k_intent).is_none());
         assert_eq!(pool.take(&k_steady).map(|entry| entry.id), Some("steady"));
-        assert_eq!(drops.load(Ordering::SeqCst), 2);
+        assert_eq!(drops.load(Ordering::SeqCst), 4);
     }
 
     #[tokio::test(start_paused = true)]
@@ -921,8 +1528,8 @@ mod tests {
         let release_check_rx = Arc::new(parking_lot::Mutex::new(Some(release_check_rx)));
 
         let pool = WarmTimelinePool::<DropCounter>::with_oversized_check(
-            super::MAX_WARM_TIMELINES,
-            super::WARM_TTL,
+            MAX_VISITED_WARM_TIMELINES,
+            VISITED_WARM_TTL,
             super::WARM_ITEM_CHECK_INTERVAL,
             move |entry| {
                 let is_old = entry.id == "old";
@@ -950,7 +1557,7 @@ mod tests {
 
         let key = TimelineKey::new("c1", "!reparked:example.org");
         let seq = pool.current_invalidation_seq();
-        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("old", &drops), seq,));
+        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("old", &drops), seq));
 
         // Wake the periodic sweeper and pause inside the async check for "old".
         tokio::time::advance(super::WARM_ITEM_CHECK_INTERVAL).await;
@@ -966,7 +1573,7 @@ mod tests {
         assert_eq!(drops.load(Ordering::SeqCst), 1);
 
         let seq2 = pool.current_invalidation_seq();
-        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("fresh", &drops), seq2,));
+        assert!(pool.park_if_uninvalidated(key.clone(), DropCounter::new("fresh", &drops), seq2));
 
         // Release the in-flight stale check (which reports "old" as oversized).
         release_check_tx
@@ -1040,19 +1647,22 @@ mod tests {
         assert!(pool.has_intent(&intent_2));
         assert_eq!(drops.load(Ordering::SeqCst), 2);
 
-        // take() finds the intent slot AND all visited entries remain intact.
+        // take_with_lane() finds the intent slot AND all visited entries remain intact.
         assert_eq!(
-            pool.take_at(&intent_2, t0).map(|entry| entry.id),
-            Some("i2")
+            pool.take_with_lane_at(&intent_2, t0)
+                .map(|(entry, lane)| (entry.id, lane)),
+            Some(("i2", WarmPoolLane::Intent))
         );
         assert!(!pool.has_intent(&intent_2));
         assert_eq!(
-            pool.take_at(&visited_a, t0).map(|entry| entry.id),
-            Some("va")
+            pool.take_with_lane_at(&visited_a, t0)
+                .map(|(entry, lane)| (entry.id, lane)),
+            Some(("va", WarmPoolLane::Visited))
         );
         assert_eq!(
-            pool.take_at(&visited_b, t0).map(|entry| entry.id),
-            Some("vb")
+            pool.take_with_lane_at(&visited_b, t0)
+                .map(|(entry, lane)| (entry.id, lane)),
+            Some(("vb", WarmPoolLane::Visited))
         );
         assert_eq!(pool.len(), 0);
         assert_eq!(drops.load(Ordering::SeqCst), 5);
@@ -1061,7 +1671,7 @@ mod tests {
     #[test]
     fn intent_slot_respects_invalidation_seq_and_evictions() {
         let drops = Arc::new(AtomicUsize::new(0));
-        let pool = WarmTimelinePool::<DropCounter>::new(4, Duration::from_secs(120));
+        let pool = WarmTimelinePool::<DropCounter>::new(3, Duration::from_secs(120));
         let t0 = Instant::now();
         let k1 = TimelineKey::new("c1", "!intent-k1:example.org");
         let k2 = TimelineKey::new("c2", "!intent-k2:example.org");
@@ -1109,7 +1719,7 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         let items = Arc::new(AtomicUsize::new(10));
         let pool = WarmTimelinePool::<DropCounter>::with_oversized_check(
-            super::MAX_WARM_TIMELINES,
+            MAX_VISITED_WARM_TIMELINES,
             Duration::from_secs(120),
             super::WARM_ITEM_CHECK_INTERVAL,
             {

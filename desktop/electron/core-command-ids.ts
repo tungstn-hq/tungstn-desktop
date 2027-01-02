@@ -116,6 +116,7 @@ export const CORE_COMMAND_IDS = [
   "get_timeline_event_raw_json",
   "touch_active_room_subscription",
   "warm_room_intent",
+  "set_warming_context",
   "open_room_timeline",
   "open_room_timeline_around_event",
   "close_room_timeline",

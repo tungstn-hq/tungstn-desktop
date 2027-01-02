@@ -347,7 +347,7 @@ pub(super) fn is_chat_visible_sdk_content(content: &TimelineItemContent) -> bool
 /// SDK `TimelineBuilder::event_filter` preventing unconditionally hidden
 /// signaling/verification events (e.g. MatrixRTC `m.call.member` bursts) from
 /// polluting the timeline vector, orphan date dividers, or initial `SkipCount`.
-pub(in crate::timeline_manager) fn timeline_event_filter(
+pub(crate) fn timeline_event_filter(
     event: &AnySyncTimelineEvent,
     rules: &RoomVersionRules,
 ) -> bool {

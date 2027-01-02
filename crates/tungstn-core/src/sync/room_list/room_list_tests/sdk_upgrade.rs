@@ -254,7 +254,7 @@ async fn sticky_lru_evicts_least_recently_used_room_when_cap_exceeded() -> crate
         server.sync_joined_room(&client, room_id).await;
     }
 
-    for room_id in &room_ids[..MAX_STICKY_SUBSCRIPTIONS] {
+    for room_id in &room_ids[..MAX_ACTIVE_ROOM_SUBSCRIPTIONS] {
         assert_eq!(
             observer.subscribe_to_active_room(room_id).await,
             ActiveRoomSubscription::NewlySubscribed
@@ -262,7 +262,7 @@ async fn sticky_lru_evicts_least_recently_used_room_when_cap_exceeded() -> crate
     }
     assert_eq!(
         observer.sticky_subscription_ids().await.len(),
-        MAX_STICKY_SUBSCRIPTIONS
+        MAX_ACTIVE_ROOM_SUBSCRIPTIONS
     );
     let calls_before_touch = observer.set_room_subscriptions_call_count();
 
@@ -276,30 +276,151 @@ async fn sticky_lru_evicts_least_recently_used_room_when_cap_exceeded() -> crate
         calls_before_touch
     );
 
-    // Subscribing to room 8 evicts room 1 (LRU), preserving room 0.
+    // Subscribing past the cap evicts room 1 (LRU), preserving room 0.
+    let overflow_first = &room_ids[MAX_ACTIVE_ROOM_SUBSCRIPTIONS];
     assert_eq!(
-        observer.subscribe_to_active_room(&room_ids[8]).await,
+        observer.subscribe_to_active_room(overflow_first).await,
         ActiveRoomSubscription::NewlySubscribed
     );
     let after_evict = observer.sticky_subscription_ids().await;
-    assert_eq!(after_evict.len(), MAX_STICKY_SUBSCRIPTIONS);
+    assert_eq!(after_evict.len(), MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
     assert!(after_evict.contains(&room_ids[0]));
-    assert!(after_evict.contains(&room_ids[8]));
+    assert!(after_evict.contains(overflow_first));
     assert!(!after_evict.contains(&room_ids[1]));
 
-    // Subscribing to room 9 evicts room 2.
+    // Subscribing to the next room evicts room 2.
+    let overflow_second = &room_ids[MAX_ACTIVE_ROOM_SUBSCRIPTIONS + 1];
     assert_eq!(
-        observer.subscribe_to_active_room(&room_ids[9]).await,
+        observer.subscribe_to_active_room(overflow_second).await,
         ActiveRoomSubscription::NewlySubscribed
     );
     let after_second_evict = observer.sticky_subscription_ids().await;
-    assert_eq!(after_second_evict.len(), MAX_STICKY_SUBSCRIPTIONS);
+    assert_eq!(after_second_evict.len(), MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
     assert!(!after_second_evict.contains(&room_ids[2]));
 
     // Re-visiting evicted room 1 counts as newly subscribed again.
     assert_eq!(
         observer.subscribe_to_active_room(&room_ids[1]).await,
         ActiveRoomSubscription::NewlySubscribed
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn space_working_set_holds_active_plus_six_space_rooms_skips_noops_and_respects_evictions()
+-> crate::Result<()> {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (observer, _events) = test_service(client.clone()).await?;
+    observer.observing.store(true, Ordering::Release);
+
+    let active = room_id!("!tier0-active:example.org");
+    let visited_old = room_id!("!tier0-visited-old:example.org");
+    let hidden_vault = room_id!("!tier0-vault:example.org");
+    let invited = room_id!("!tier0-invited:example.org");
+    server.sync_joined_room(&client, active).await;
+    server.sync_joined_room(&client, visited_old).await;
+    server.sync_joined_room(&client, hidden_vault).await;
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(invited))
+        .await;
+    let _vault_guard = observer
+        .session
+        .pin_pending_vault_room(hidden_vault.to_owned());
+
+    let space_rooms: Vec<OwnedRoomId> = (0..8)
+        .map(|i| OwnedRoomId::try_from(format!("!tier0-space-{i}:example.org")).expect("room id"))
+        .collect();
+    for room_id in &space_rooms {
+        server.sync_joined_room(&client, room_id).await;
+    }
+
+    // Visit an older room first so sticky LRU has a fallback entry.
+    assert_eq!(
+        observer.subscribe_to_active_room(visited_old).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    assert!(observer.is_room_subscribed(visited_old));
+
+    // Apply a small space working set (2 space rooms + 1 active) -> visited_old fills remaining slot.
+    let small_changed = observer
+        .set_space_working_set(
+            Some(active),
+            &[
+                hidden_vault.to_owned(),
+                invited.to_owned(),
+                space_rooms[0].clone(),
+                space_rooms[1].clone(),
+            ],
+        )
+        .await;
+    assert!(small_changed);
+    let ids = observer.sticky_subscription_ids().await;
+    assert_eq!(
+        ids,
+        vec![
+            active.to_owned(),
+            space_rooms[0].clone(),
+            space_rooms[1].clone(),
+            visited_old.to_owned(),
+        ]
+    );
+    assert!(observer.is_room_subscribed(active));
+    assert!(observer.is_room_subscribed(&space_rooms[0]));
+    assert!(observer.is_room_subscribed(&space_rooms[1]));
+    assert!(observer.is_room_subscribed(visited_old));
+    assert!(!observer.is_room_subscribed(hidden_vault));
+    assert!(!observer.is_room_subscribed(invited));
+
+    // Repeating the same space working set is an exact no-op (zero SDK calls).
+    let calls_before_noop = observer.set_room_subscriptions_call_count();
+    let noop_changed = observer
+        .set_space_working_set(
+            Some(active),
+            &[space_rooms[0].clone(), space_rooms[1].clone()],
+        )
+        .await;
+    assert!(!noop_changed);
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        calls_before_noop
+    );
+
+    // Apply 8 space rooms + 1 active -> hard cap 7 total (active + 6 space rooms).
+    assert!(
+        observer
+            .set_space_working_set(Some(active), &space_rooms)
+            .await
+    );
+    let full_ids = observer.sticky_subscription_ids().await;
+    assert_eq!(full_ids.len(), MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
+    assert_eq!(full_ids[0], active);
+    for space_room in &space_rooms[..MAX_SPACE_WORKING_SET_SUBSCRIPTIONS] {
+        assert!(observer.is_room_subscribed(space_room));
+    }
+    assert!(!observer.is_room_subscribed(&space_rooms[6]));
+    assert!(!observer.is_room_subscribed(&space_rooms[7]));
+
+    // Opening one of the Tier 0 space rooms hits AlreadySubscribed with ZERO SDK call!
+    let calls_before_open = observer.set_room_subscriptions_call_count();
+    assert_eq!(
+        observer.subscribe_to_active_room(&space_rooms[0]).await,
+        ActiveRoomSubscription::AlreadySubscribed
+    );
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        calls_before_open
+    );
+
+    // Leaving a Tier 0 space room evicts it cleanly.
+    observer.evict_room_subscription(&space_rooms[1]).await;
+    assert!(!observer.is_room_subscribed(&space_rooms[1]));
+    assert!(
+        !observer
+            .sticky_subscription_ids()
+            .await
+            .contains(&space_rooms[1])
     );
 
     Ok(())

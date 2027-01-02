@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use matrix_sdk::ruma::{RoomId, events::StateEventType};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, events::StateEventType};
 use matrix_sdk_ui::sync_service::SyncService as NativeSyncService;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
@@ -173,8 +173,43 @@ impl SyncService {
         self.room_list.subscribe_to_active_room(room_id).await
     }
 
+    /// Update the Tier 0 sliding-sync space working set (`[active_room] ∪ up to 6
+    /// joined non-hidden space text rooms`, hard cap `7` total with recent visited
+    /// rooms filling any remaining slots).
+    pub async fn set_space_working_set(
+        &self,
+        active_room_id: Option<&RoomId>,
+        space_room_ids: &[OwnedRoomId],
+    ) -> bool {
+        self.room_list
+            .set_space_working_set(active_room_id, space_room_ids)
+            .await
+    }
+
+    /// Returns `true` if `room_id` is currently included in the applied
+    /// sliding-sync room subscription set.
+    pub fn is_room_subscribed(&self, room_id: &RoomId) -> bool {
+        self.room_list.is_room_subscribed(room_id)
+    }
+
     pub(crate) async fn evict_room_subscription(&self, room_id: &RoomId) {
         self.room_list.evict_room_subscription(room_id).await;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_sync_status(&self, lifecycle: SyncLifecycle, room_list: RoomListStatus) {
+        self.room_list.set_sync_lifecycle(lifecycle, None);
+        self.room_list.status.set_room_list(room_list);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_observing(&self, observing: bool) {
+        self.room_list.set_observing(observing);
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn sticky_subscription_ids_for_test(&self) -> Vec<OwnedRoomId> {
+        self.room_list.sticky_subscription_ids().await
     }
 
     pub(crate) async fn start(self: &Arc<Self>) -> Result<()> {

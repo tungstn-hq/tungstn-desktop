@@ -797,5 +797,40 @@ impl WarmRoomIntentResult {
     }
 }
 
+/// Room kind for a ranked space-context warming candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WarmingCandidateKind {
+    Text,
+    Voice,
+}
+
+/// Ranked room candidate submitted when updating the active space warming context.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WarmingCandidate {
+    pub room_id: String,
+    pub kind: WarmingCandidateKind,
+    pub score: f64,
+    pub member_count: u64,
+    pub last_event_ts: Option<u64>,
+}
+
+/// Result of updating the space-context warming working set.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SetWarmingContextResult {
+    /// Whether the warming context was accepted and scheduled.
+    pub accepted: bool,
+    /// Up to 24 distinct locally cached `mxc://` sender avatar URLs across the
+    /// top text candidates for immediate frontend thumbnail preloading.
+    pub sender_avatar_urls: Vec<String>,
+}
+
+impl SetWarmingContextResult {
+    pub fn skipped() -> Self {
+        Self::default()
+    }
+}
+
 #[cfg(test)]
 mod timeline_tests;

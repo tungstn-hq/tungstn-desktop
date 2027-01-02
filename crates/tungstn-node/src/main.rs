@@ -452,9 +452,9 @@ mod tests {
         RoomVersionsCapability, RoomVisibility, RtcCallIntent, SearchContextEvent, SearchIndexJob,
         SearchIndexJobState, SearchIndexRoomKind, SearchIndexRoomStats, SearchIndexStatus,
         SearchResponse, SearchResult, SearchResultSource, SearchScope, SearchWarning,
-        SessionRestoreReport, SharedSoundboardPackResult, SoundboardAudioResponse,
-        SoundboardEntranceRef, SoundboardFavoriteRef, SoundboardItem, SoundboardPack,
-        SoundboardPackScope, SoundboardPickerCatalog, SoundboardPickerRoomGroup,
+        SessionRestoreReport, SetWarmingContextResult, SharedSoundboardPackResult,
+        SoundboardAudioResponse, SoundboardEntranceRef, SoundboardFavoriteRef, SoundboardItem,
+        SoundboardPack, SoundboardPackScope, SoundboardPickerCatalog, SoundboardPickerRoomGroup,
         SoundboardPickerRoomKind, SoundboardPickerSection, SoundboardPickerSectionKind,
         SoundboardPickerSound, SoundboardPreferences, SoundboardPrefetchItem,
         SoundboardPrefetchResult, SoundboardShareInviteFailure, SoundboardStopResult,
@@ -478,7 +478,7 @@ mod tests {
         VoipScreenCaptureMemoryPath, VoipScreenCaptureSourceKind, VoipScreenShareCapabilities,
         VoipScreenShareConfig, VoipScreenShareRuntime, VoipVideoAcceleration, VoipVideoCodec,
         VoipVideoStreamDirection, VoipVideoStreamStats, VoipVoiceConnectionStats,
-        WarmRoomIntentKind, WarmRoomIntentResult,
+        WarmRoomIntentKind, WarmRoomIntentResult, WarmingCandidate, WarmingCandidateKind,
     };
 
     /// Command stubs for the Electron bridge.
@@ -975,6 +975,14 @@ export const commands = {
     async warmRoomIntent(clientId: string, roomId: string, intent: WarmRoomIntentKind): Promise<Result<WarmRoomIntentResult, CommandError>> {
         try {
             return { status: "ok", data: await invoke("warm_room_intent", { clientId, roomId, intent }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async setWarmingContext(clientId: string, contextSeq: number, scopeKey: string, activeRoomId: string | null, candidates: WarmingCandidate[]): Promise<Result<SetWarmingContextResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_warming_context", { clientId, contextSeq, scopeKey, activeRoomId, candidates }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -3025,6 +3033,9 @@ export type Result<T, E> =
             .register::<TimelineSubscription>()
             .register::<WarmRoomIntentKind>()
             .register::<WarmRoomIntentResult>()
+            .register::<WarmingCandidateKind>()
+            .register::<WarmingCandidate>()
+            .register::<SetWarmingContextResult>()
             .register::<TimelinePaginationDirection>()
             .register::<TimelinePaginationReason>()
             .register::<TimelinePaginationOptions>()
@@ -3196,6 +3207,14 @@ export type Result<T, E> =
         assert!(rendered.contains("export type WarmRoomIntentKind = \"hover\" | \"press\""));
         assert!(rendered.contains("export type WarmRoomIntentResult ="));
         assert!(rendered.contains("await invoke(\"warm_room_intent\""));
+    }
+    #[test]
+    fn bindings_typescript_renders_set_warming_context_contract() {
+        let rendered = bindings_typescript();
+        assert!(rendered.contains("export type WarmingCandidateKind = \"text\" | \"voice\""));
+        assert!(rendered.contains("export type WarmingCandidate ="));
+        assert!(rendered.contains("export type SetWarmingContextResult ="));
+        assert!(rendered.contains("await invoke(\"set_warming_context\""));
     }
     #[test]
     fn export_bindings() {

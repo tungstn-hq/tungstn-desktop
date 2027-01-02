@@ -59,6 +59,12 @@ crate::command_registry::declare_mixed_commands! {
         response: tungstn_ipc_types::WarmRoomIntentResult,
         handler: Async(handlers::handle_warm_room_intent)
     },
+    SET_WARMING_CONTEXT {
+        visibility: Public, id: "set_warming_context",
+        request: requests::SetWarmingContextRequest,
+        response: tungstn_ipc_types::SetWarmingContextResult,
+        handler: Async(handlers::handle_set_warming_context)
+    },
     OPEN_ROOM_TIMELINE {
         visibility: Public, id: "open_room_timeline", request: requests::OpenRoomTimelineRequest,
         response: tungstn_ipc_types::TimelineSubscription,

@@ -20,9 +20,9 @@ use crate::{
 };
 
 use super::{
-    MAX_STICKY_SUBSCRIPTIONS, NotificationCatchUpGateDecision, NotificationCatchUpSuppression,
-    RoomListObserver, notification_catch_up_gate_decision,
-    room_list_status_from_room_list_loading_state,
+    MAX_ACTIVE_ROOM_SUBSCRIPTIONS, MAX_SPACE_WORKING_SET_SUBSCRIPTIONS,
+    NotificationCatchUpGateDecision, NotificationCatchUpSuppression, RoomListObserver,
+    notification_catch_up_gate_decision, room_list_status_from_room_list_loading_state,
 };
 
 mod latest_event_backfill;

@@ -488,6 +488,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async setWarmingContext(clientId: string, contextSeq: number, scopeKey: string, activeRoomId: string | null, candidates: WarmingCandidate[]): Promise<Result<SetWarmingContextResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("set_warming_context", { clientId, contextSeq, scopeKey, activeRoomId, candidates }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openRoomTimeline(clientId: string, roomId: string, anchorEventId: string | null = null, scope?: TimelineScope, parentGeneration?: number, itemsOnly?: boolean, forceRefresh?: boolean): Promise<Result<TimelineSubscription, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_room_timeline", { clientId, roomId, anchorEventId, scope, parentGeneration, itemsOnly, forceRefresh }) };
@@ -3408,6 +3416,21 @@ remote_backup: RemoteBackupState;
 export type SessionRestoreReport = { client_ids: string[]; needs_retry: boolean; soft_logout_client_ids?: string[] }
 
 /**
+ * Result of updating the space-context warming working set.
+ */
+export type SetWarmingContextResult = {
+/**
+ * Whether the warming context was accepted and scheduled.
+ */
+accepted: boolean;
+/**
+ * Up to 24 distinct locally cached `mxc://` sender avatar URLs across the
+ * top text candidates for immediate frontend thumbnail preloading.
+ */
+sender_avatar_urls: string[];
+}
+
+/**
  * Result returned when sharing a personal soundboard pack via a dedicated shareable room.
  */
 export type SharedSoundboardPackResult = { created_room: boolean; failed_invites: SoundboardShareInviteFailure[]; invited_user_ids: string[]; pack_key: string; room_id: string }
@@ -4299,3 +4322,13 @@ sender_avatar_urls?: string[];
  */
 warmed: boolean;
 }
+
+/**
+ * Ranked room candidate submitted when updating the active space warming context.
+ */
+export type WarmingCandidate = { kind: WarmingCandidateKind; lastEventTs: number | null; memberCount: number; roomId: string; score: number }
+
+/**
+ * Room kind for a ranked space-context warming candidate.
+ */
+export type WarmingCandidateKind = "text" | "voice"

@@ -233,6 +233,28 @@ pub(in crate::commands::rooms::routing) async fn handle_warm_room_intent(
     .await)
 }
 
+pub(in crate::commands::rooms::routing) async fn handle_set_warming_context(
+    state: &Arc<AppState>,
+    request: super::super::requests::SetWarmingContextRequest,
+) -> Result<tungstn_ipc_types::SetWarmingContextResult> {
+    let Ok(client) = state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(&request.client_id))
+    else {
+        return Ok(tungstn_ipc_types::SetWarmingContextResult::skipped());
+    };
+    Ok(Box::pin(client.set_warming_context(
+        state.app.background_budget().clone(),
+        state.app.timelines().clone(),
+        request.context_seq,
+        request.scope_key,
+        request.active_room_id,
+        request.candidates,
+    ))
+    .await)
+}
+
 pub(in crate::commands::rooms::routing) async fn handle_open_room_timeline(
     state: &Arc<AppState>,
     request: OpenRoomTimelineRequest,

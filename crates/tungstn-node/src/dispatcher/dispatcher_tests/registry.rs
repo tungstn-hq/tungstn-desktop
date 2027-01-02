@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 324);
+    assert_eq!(declared.len(), 325);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -77,7 +77,7 @@ fn command_ids_preserve_the_public_and_private_contract() {
     let core = CORE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
     let private_ids = PRIVATE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
 
-    assert_eq!(CORE_COMMAND_IDS.len(), 296);
+    assert_eq!(CORE_COMMAND_IDS.len(), 297);
     assert_eq!(
         core.len(),
         CORE_COMMAND_IDS.len(),
@@ -495,6 +495,146 @@ async fn warm_room_intent_returns_ok_skipped_for_unknown_client_or_room_and_vali
     )
     .await
     .expect_err("invalid intent kind must fail argument decoding");
+    assert!(matches!(err.kind, ErrorKind::InvalidArguments));
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn set_warming_context_returns_ok_skipped_for_unknown_client_stale_seq_and_validates_args() {
+    use matrix_sdk::{
+        ruma::{device_id, user_id},
+        test_utils::mocks::{LoginResponseTemplate200, MatrixMockServer},
+    };
+    use tungstn_ipc_types::LoginResult;
+
+    let (state, data_dir) = test_state("set-warming-context-dispatch");
+
+    // 1. Unknown client returns Ok(skipped), never Err.
+    let value = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 1,
+            "scopeKey": "space:!space:example.org",
+            "activeRoomId": "!active:example.org",
+            "candidates": [
+                {
+                    "roomId": "!room1:example.org",
+                    "kind": "text",
+                    "score": 250,
+                    "memberCount": 12,
+                    "lastEventTs": 1700000000000_u64
+                },
+                {
+                    "roomId": "!voice1:example.org",
+                    "kind": "voice",
+                    "score": 100,
+                    "memberCount": 4,
+                    "lastEventTs": null
+                }
+            ]
+        }),
+    )
+    .await
+    .expect("set_warming_context must return Ok(skipped) on unknown client");
+    assert_eq!(
+        value,
+        json!({
+            "accepted": false,
+            "sender_avatar_urls": []
+        })
+    );
+
+    // 2. Authenticated client with inactive sync / stale contextSeq returns Ok(skipped), never Err.
+    let server = MatrixMockServer::new().await;
+    server.mock_versions().ok().mount().await;
+    server
+        .mock_login()
+        .ok_with(LoginResponseTemplate200::new(
+            "1234",
+            device_id!("WARMDEV"),
+            user_id!("@warm:localhost"),
+        ))
+        .mount()
+        .await;
+    server.mock_upload_keys().ok().mount().await;
+    server.mock_query_keys().ok().mount().await;
+    let homeserver_url =
+        tungstn_core::testing::loopback_fixture::endpoint(*server.server().address(), false);
+    let client_id = match state
+        .app
+        .clients()
+        .login_password(&homeserver_url, "warm", "secret")
+        .await
+        .expect("login mock client")
+    {
+        LoginResult::Success { client_id } => client_id,
+        other => panic!("unexpected login result: {other:?}"),
+    };
+
+    // Advance contextSeq to 10 (inactive sync -> Ok(skipped)).
+    let seq10 = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_id,
+            "contextSeq": 10,
+            "scopeKey": "space:!s1:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("set_warming_context returns Ok(skipped) when sync is inactive");
+    assert_eq!(
+        seq10,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+
+    // Stale contextSeq <= 10 also returns Ok(skipped).
+    let stale_seq = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_id,
+            "contextSeq": 9,
+            "scopeKey": "space:!s2:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("set_warming_context returns Ok(skipped) on stale contextSeq");
+    assert_eq!(
+        stale_seq,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+
+    // 3. Invalid candidate kind fails argument decoding with InvalidArguments.
+    let err = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 2,
+            "scopeKey": "home",
+            "activeRoomId": null,
+            "candidates": [
+                {
+                    "roomId": "!room1:example.org",
+                    "kind": "invalid_kind",
+                    "score": 100,
+                    "memberCount": 1,
+                    "lastEventTs": null
+                }
+            ]
+        }),
+    )
+    .await
+    .expect_err("invalid candidate kind must fail argument decoding");
     assert!(matches!(err.kind, ErrorKind::InvalidArguments));
 
     drop(state);

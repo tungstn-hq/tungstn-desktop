@@ -22,9 +22,12 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::{ClientSession, space_rail::SpaceRailObserver};
+use crate::background_budget::HomeserverBackgroundBudget;
 use crate::error::Result;
 use crate::event_bus::{AppEvent, EventBus};
+use crate::space_warming::SpaceWarmCoordinator;
 use crate::sync::SyncService;
+use crate::timeline_manager::TimelineManager;
 use crate::verification::{
     RetiredVerificationLifecycle, RetiredVerificationResets, VerificationCoordinator,
     VerificationLifecycleCoordinator,
@@ -56,6 +59,12 @@ pub(crate) fn parent_space_ids_from_filters(
 enum SpaceServiceState {
     Uninitialized,
     Ready(ReadySpaceService),
+    Closed,
+}
+
+enum SpaceWarmingState {
+    Uninitialized,
+    Active(Arc<SpaceWarmCoordinator>),
     Closed,
 }
 
@@ -141,9 +150,20 @@ pub(crate) struct ClientRuntime {
     sync_service: RwLock<Option<Arc<SyncService>>>,
     retracted_knocks: RwLock<HashMap<OwnedRoomId, broadcast::Receiver<RoomUpdate>>>,
     space_service: AsyncMutex<SpaceServiceState>,
+    space_warming: parking_lot::Mutex<SpaceWarmingState>,
     events: Arc<EventBus>,
     verification: VerificationCoordinator,
     verification_lifecycle: Arc<VerificationLifecycleCoordinator>,
+}
+
+impl Drop for ClientRuntime {
+    fn drop(&mut self) {
+        if let SpaceWarmingState::Active(coordinator) =
+            std::mem::replace(self.space_warming.get_mut(), SpaceWarmingState::Closed)
+        {
+            coordinator.retire();
+        }
+    }
 }
 
 impl ClientRuntime {
@@ -163,6 +183,7 @@ impl ClientRuntime {
             sync_service: RwLock::new(None),
             retracted_knocks: RwLock::new(HashMap::new()),
             space_service: AsyncMutex::new(SpaceServiceState::Uninitialized),
+            space_warming: parking_lot::Mutex::new(SpaceWarmingState::Uninitialized),
             events,
             verification: VerificationCoordinator::new(),
             verification_lifecycle: Arc::new(VerificationLifecycleCoordinator::new()),
@@ -245,10 +266,71 @@ impl ClientRuntime {
         &self.verification_lifecycle
     }
 
+    pub(crate) fn space_warming(&self) -> Option<Arc<SpaceWarmCoordinator>> {
+        if self.retired.is_cancelled() {
+            return None;
+        }
+        match &*self.space_warming.lock() {
+            SpaceWarmingState::Active(coordinator) => Some(Arc::clone(coordinator)),
+            SpaceWarmingState::Uninitialized | SpaceWarmingState::Closed => None,
+        }
+    }
+
+    pub(crate) fn get_or_init_space_warming(
+        &self,
+        background_budget: Arc<HomeserverBackgroundBudget>,
+        timelines: Arc<TimelineManager>,
+    ) -> Option<Arc<SpaceWarmCoordinator>> {
+        let mut slot = self.space_warming.lock();
+        if self.retired.is_cancelled() {
+            if let SpaceWarmingState::Active(coordinator) =
+                std::mem::replace(&mut *slot, SpaceWarmingState::Closed)
+            {
+                drop(slot);
+                coordinator.retire();
+            } else {
+                *slot = SpaceWarmingState::Closed;
+            }
+            return None;
+        }
+        match &*slot {
+            SpaceWarmingState::Active(coordinator) => Some(Arc::clone(coordinator)),
+            SpaceWarmingState::Closed => None,
+            SpaceWarmingState::Uninitialized => {
+                let coordinator = Arc::new(SpaceWarmCoordinator::new(
+                    self.session.clone(),
+                    self.events.clone(),
+                    background_budget,
+                    timelines,
+                ));
+                *slot = SpaceWarmingState::Active(Arc::clone(&coordinator));
+                Some(coordinator)
+            }
+        }
+    }
+
+    pub(crate) async fn close_space_warming(&self) {
+        let coordinator =
+            match std::mem::replace(&mut *self.space_warming.lock(), SpaceWarmingState::Closed) {
+                SpaceWarmingState::Active(coordinator) => Some(coordinator),
+                SpaceWarmingState::Uninitialized | SpaceWarmingState::Closed => None,
+            };
+        if let Some(coordinator) = coordinator {
+            coordinator.close().await;
+        }
+    }
+
     pub(crate) fn retire_observers(
         &self,
     ) -> (RetiredVerificationResets, RetiredVerificationLifecycle) {
         self.retired.cancel();
+        let active_warming = match &*self.space_warming.lock() {
+            SpaceWarmingState::Active(coordinator) => Some(Arc::clone(coordinator)),
+            SpaceWarmingState::Uninitialized | SpaceWarmingState::Closed => None,
+        };
+        if let Some(coordinator) = active_warming {
+            coordinator.retire();
+        }
         let homeserver = self.session.client.homeserver().to_string();
         crate::room::members::clear_power_level_tags_miss_cache_for_client(
             self.client_id(),
@@ -670,6 +752,7 @@ impl ClientRuntime {
     }
 
     pub(crate) async fn take_and_close_space_service(&self) -> Option<Arc<SpaceService>> {
+        self.close_space_warming().await;
         let mut state = self.space_service.lock().await;
         match std::mem::replace(&mut *state, SpaceServiceState::Closed) {
             SpaceServiceState::Ready(ready) => {

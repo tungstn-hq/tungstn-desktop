@@ -7,8 +7,11 @@ import {
   commands,
   type ImageMetadataRemoval,
   type JsonValue,
+  type SetWarmingContextResult,
   type WarmRoomIntentKind,
   type WarmRoomIntentResult,
+  type WarmingCandidate,
+  type WarmingCandidateKind,
 } from "../../../generated/bindings";
 import { getElectronApi } from "../../platform/electron-api";
 import type {
@@ -402,7 +405,21 @@ export async function touchActiveRoomSubscription(
   unwrap(await commands.touchActiveRoomSubscription(clientId, roomId));
 }
 
-export type { WarmRoomIntentKind, WarmRoomIntentResult };
+export type {
+  SetWarmingContextResult,
+  WarmRoomIntentKind,
+  WarmRoomIntentResult,
+  WarmingCandidate,
+  WarmingCandidateKind,
+};
+
+export interface SetWarmingContextParams {
+  clientId: string;
+  contextSeq: number;
+  scopeKey: string;
+  activeRoomId: string | null;
+  candidates: WarmingCandidate[];
+}
 
 export async function warmRoomIntent(
   clientId: string,
@@ -410,6 +427,20 @@ export async function warmRoomIntent(
   intent: WarmRoomIntentKind,
 ): Promise<WarmRoomIntentResult> {
   return unwrap(await commands.warmRoomIntent(clientId, roomId, intent));
+}
+
+export async function setWarmingContext(
+  params: SetWarmingContextParams,
+): Promise<SetWarmingContextResult> {
+  return unwrap(
+    await commands.setWarmingContext(
+      params.clientId,
+      params.contextSeq,
+      params.scopeKey,
+      params.activeRoomId,
+      params.candidates,
+    ),
+  );
 }
 
 export async function listRoomPins(clientId: string, roomId: string) {

@@ -2,10 +2,78 @@ use serde_json::json;
 
 use super::{
     EventContent, LocalSendFailureAction, LocalSendFailureDescriptor, LocalSendFailureReason,
-    LocalSendFailureResolutionResult, LocalSendFailureScope, LocalSendState, TimelineEventData,
-    TimelineReplyDetails, TimelineReplyEventData, WarmRoomIntentKind, WarmRoomIntentResult,
+    LocalSendFailureResolutionResult, LocalSendFailureScope, LocalSendState,
+    SetWarmingContextResult, TimelineEventData, TimelineReplyDetails, TimelineReplyEventData,
+    WarmRoomIntentKind, WarmRoomIntentResult, WarmingCandidate, WarmingCandidateKind,
 };
 use crate::verification::VerificationFlowRef;
+
+#[test]
+fn set_warming_context_dtos_serialize_and_deserialize_wire_contracts() {
+    assert_eq!(
+        serde_json::to_value(WarmingCandidateKind::Text).expect("serialize text"),
+        json!("text")
+    );
+    assert_eq!(
+        serde_json::to_value(WarmingCandidateKind::Voice).expect("serialize voice"),
+        json!("voice")
+    );
+    assert_eq!(
+        serde_json::from_value::<WarmingCandidateKind>(json!("text")).expect("deserialize text"),
+        WarmingCandidateKind::Text
+    );
+    assert_eq!(
+        serde_json::from_value::<WarmingCandidateKind>(json!("voice")).expect("deserialize voice"),
+        WarmingCandidateKind::Voice
+    );
+    assert!(serde_json::from_value::<WarmingCandidateKind>(json!("space")).is_err());
+
+    let candidate = WarmingCandidate {
+        room_id: "!general:example.org".to_owned(),
+        kind: WarmingCandidateKind::Text,
+        score: 220.5,
+        member_count: 42,
+        last_event_ts: Some(1_700_000_000_000),
+    };
+    assert_eq!(
+        serde_json::to_value(&candidate).expect("serialize candidate"),
+        json!({
+            "roomId": "!general:example.org",
+            "kind": "text",
+            "score": 220.5,
+            "memberCount": 42,
+            "lastEventTs": 1_700_000_000_000_u64
+        })
+    );
+    let roundtrip_candidate: WarmingCandidate = serde_json::from_value(json!({
+        "roomId": "!voice:example.org",
+        "kind": "voice",
+        "score": -200,
+        "memberCount": 5,
+        "lastEventTs": null
+    }))
+    .expect("deserialize candidate with integer score and null lastEventTs");
+    assert_eq!(roundtrip_candidate.kind, WarmingCandidateKind::Voice);
+    assert_eq!(roundtrip_candidate.score, -200.0);
+    assert_eq!(roundtrip_candidate.last_event_ts, None);
+
+    let skipped = SetWarmingContextResult::skipped();
+    assert!(!skipped.accepted);
+    assert!(skipped.sender_avatar_urls.is_empty());
+    assert_eq!(
+        serde_json::to_value(&skipped).expect("serialize skipped"),
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+
+    let accepted = SetWarmingContextResult {
+        accepted: true,
+        sender_avatar_urls: vec!["mxc://example.org/alice".to_owned()],
+    };
+    let roundtrip_result: SetWarmingContextResult =
+        serde_json::from_value(serde_json::to_value(&accepted).expect("serialize accepted"))
+            .expect("deserialize accepted");
+    assert_eq!(roundtrip_result, accepted);
+}
 
 #[test]
 fn warm_room_intent_dtos_serialize_and_deserialize_wire_contracts() {

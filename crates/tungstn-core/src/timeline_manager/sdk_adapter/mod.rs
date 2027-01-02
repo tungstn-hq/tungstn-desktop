@@ -24,14 +24,13 @@ pub(super) use thread_redactions::{ThreadChanges, ThreadRelations, redact_thread
 #[cfg(test)]
 mod tests;
 
+pub(crate) use content::timeline_event_filter;
 use content::{
     ConvertedContent, LOCAL_ECHO_STALE_ERROR_MESSAGE, build_reaction_groups,
     collect_non_ready_profile_senders, convert_reply_details, convert_sdk_content,
     is_chat_visible_sdk_content, local_echo_has_timed_out, resolve_sender_profile,
 };
-pub(in crate::timeline_manager) use content::{
-    SenderProfileMap, should_hide_sdk_content, timeline_event_filter,
-};
+pub(in crate::timeline_manager) use content::{SenderProfileMap, should_hide_sdk_content};
 pub(super) use mirror::SdkTimelineMirror;
 
 #[cfg(test)]

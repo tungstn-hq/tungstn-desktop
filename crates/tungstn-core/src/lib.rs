@@ -58,6 +58,7 @@ pub(crate) mod soundboard_audio_bounds;
 pub mod soundboard_cache;
 pub mod soundboard_defaults;
 pub mod space;
+pub mod space_warming;
 mod storage_protection;
 pub mod store;
 pub mod subscription;

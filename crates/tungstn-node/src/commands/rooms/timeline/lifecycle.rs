@@ -3,6 +3,7 @@ use std::time::Duration;
 use tungstn_core::{
     event_bus::AppEvent,
     sync::{ActiveRoomSubscription, ClientSyncStatus, RoomListStatus, SyncLifecycle},
+    timeline_manager::TimelineOpenWarmContext,
 };
 use tungstn_ipc_types::{TimelineScope, TimelineSubscription, TimelineView};
 
@@ -96,6 +97,11 @@ async fn open_room_timeline_inner(
         .map_err(|_| "Invalid room ID".to_string())?
         .ok_or_else(|| "Room not found".to_string())?;
     let _foreground_guard = state.app.foreground_gate().enter_foreground();
+    let warm_context = if view.scope.is_room() {
+        client.timeline_open_warm_context(&room)
+    } else {
+        TimelineOpenWarmContext::default()
+    };
     let reservation = if view.scope.is_room() {
         let reservation = state.app.timelines().reserve_timeline(client_id, room_id);
         let mut sync_events = state.app.events().subscribe();
@@ -151,11 +157,12 @@ async fn open_room_timeline_inner(
                 state
                     .app
                     .timelines()
-                    .open_reserved_timeline_with_options_and_events(
+                    .open_reserved_timeline_with_warm_context(
                         reservation,
                         room,
                         force_refresh,
                         !items_only,
+                        warm_context,
                     ),
             )
             .await

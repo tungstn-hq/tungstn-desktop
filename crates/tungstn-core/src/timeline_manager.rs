@@ -75,6 +75,7 @@ use generation_registry::{
     TimelineActiveToken, TimelineGenerationRegistry, TimelineGenerationReservation, TimelineKey,
 };
 use projection::TimelineProjection;
+pub(crate) use sdk_adapter::timeline_event_filter;
 use sdk_adapter::{
     SdkTimelineItemMapper, SdkTimelineMirror, SdkVisibleEventSnapshot, SenderProfileMap,
     ThreadRelations, invalidate_cached_member_profiles_for_live_diffs,
@@ -87,7 +88,41 @@ use session::{
     TimelineSessionHandle, projection_updates,
 };
 use update_sink::{TimelineIndexWorker, TimelineUpdateSink};
-use warm_pool::{MAX_WARM_ITEMS, WarmTimelinePool};
+use warm_pool::{MAX_WARM_ITEMS, WarmPoolLane, WarmTimelinePool};
+
+/// Cache/warming tier observed when opening a room timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WarmHitTier {
+    Cold,
+    Tier0Sub,
+    Tier1Cache,
+    Tier2Visited,
+    Tier2Predictive,
+    Tier2Intent,
+}
+
+impl WarmHitTier {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cold => "cold",
+            Self::Tier0Sub => "tier0_sub",
+            Self::Tier1Cache => "tier1_cache",
+            Self::Tier2Visited => "tier2_visited",
+            Self::Tier2Predictive => "tier2_predictive",
+            Self::Tier2Intent => "tier2_intent",
+        }
+    }
+}
+
+/// Pre-open warming state captured before updating active-room subscriptions so
+/// `open_timeline_with_focus` can classify `warm_hit_tier` and update space
+/// warming visit telemetry accurately.
+#[derive(Clone, Default)]
+pub struct TimelineOpenWarmContext {
+    pub was_tier0_subscribed: bool,
+    pub was_tier1_cached: bool,
+    pub space_warming: Option<Arc<crate::space_warming::SpaceWarmCoordinator>>,
+}
 
 /// Initial timeline state plus the live subscription handle.
 pub struct TimelineOpen {
@@ -99,6 +134,7 @@ pub struct TimelineOpen {
     pub is_marked_unread: bool,
     pub read_receipts: HashMap<String, TimelineEventReadReceipts>,
     pub generation: u64,
+    pub warm_hit_tier: WarmHitTier,
     pub subscription: Subscription,
 }
 
@@ -250,7 +286,11 @@ fn is_intent_warm_eligible_room(room: &MatrixRoom) -> bool {
 
 fn collect_recent_sender_avatar_urls(
     items: &matrix_sdk_ui::eyeball_im::Vector<Arc<matrix_sdk_ui::timeline::TimelineItem>>,
+    max_avatars: usize,
 ) -> Vec<String> {
+    if max_avatars == 0 {
+        return Vec::new();
+    }
     let mut seen = HashSet::new();
     let mut urls = Vec::new();
     let mut scanned_events = 0usize;
@@ -271,7 +311,7 @@ fn collect_recent_sender_avatar_urls(
             && seen.insert(url.to_owned())
         {
             urls.push(url.to_owned());
-            if urls.len() >= INTENT_WARM_MAX_SENDER_AVATARS {
+            if urls.len() >= max_avatars {
                 break;
             }
         }
@@ -345,10 +385,11 @@ async fn build_local_intent_timeline(
     Some(Arc::new(timeline))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 struct TimelineOpenOptions {
     force_refresh: bool,
     include_events: bool,
+    warm_context: TimelineOpenWarmContext,
 }
 
 /// Manages live `Timeline` subscriptions for open rooms.
@@ -416,6 +457,112 @@ impl TimelineManager {
         self.warm_pool.evict_client(client_id);
     }
 
+    /// Evict all Space-Predictive warm timelines owned by `client_id` without
+    /// disturbing the visited or hover-intent lanes.
+    pub fn evict_predictive_for_client(&self, client_id: &str) {
+        self.warm_pool.evict_predictive_for_client(client_id);
+    }
+
+    /// Evict a single room across all warm lanes and cancel any matching
+    /// in-flight intent warm.
+    pub fn evict_room(&self, client_id: &str, room_id: &str) {
+        self.cancel_in_flight_intent_matching(|key| {
+            key.client_id() == client_id && key.room_id() == room_id
+        });
+        self.warm_pool.evict_room(client_id, room_id);
+    }
+
+    /// Returns `true` if a detached warm live timeline is currently parked for
+    /// `(client_id, room_id)` in any lane.
+    pub fn has_warm_timeline(&self, client_id: &str, room_id: &str) -> bool {
+        self.warm_pool
+            .peek_cloned(&TimelineKey::new(client_id, room_id))
+            .is_some()
+    }
+
+    /// Returns `true` if any Space-Predictive warm timeline is parked for `client_id`.
+    pub fn has_predictive_for_client(&self, client_id: &str) -> bool {
+        self.warm_pool.has_predictive_for_client(client_id)
+    }
+
+    /// Read up to `max_avatars` distinct `mxc://` sender avatar URLs from an
+    /// already-warm timeline without performing network I/O or mutating pool state.
+    pub(crate) async fn warm_timeline_sender_avatars(
+        &self,
+        client_id: &str,
+        room_id: &str,
+        max_avatars: usize,
+    ) -> Vec<String> {
+        let key = TimelineKey::new(client_id, room_id);
+        let Some(timeline) = self.warm_pool.peek_cloned(&key) else {
+            return Vec::new();
+        };
+        let items = timeline.items().await;
+        collect_recent_sender_avatar_urls(&items, max_avatars)
+    }
+
+    /// Proactively build a detached live `Timeline` strictly outside
+    /// `TimelineGenerationRegistry` and park it into the Space-Predictive lane
+    /// fenced with `invalidation_seq`.
+    ///
+    /// Returns `true` only when a fresh timeline was built and parked.
+    pub(crate) async fn prewarm_matrix_live_timeline(
+        &self,
+        client_id: &str,
+        room: MatrixRoom,
+        cancel: CancellationToken,
+    ) -> bool {
+        if cancel.is_cancelled() || !is_intent_warm_eligible_room(&room) {
+            return false;
+        }
+        let key = TimelineKey::new(client_id, room.room_id().as_str());
+        if self.sessions.active_generation(&key).is_some()
+            || self.warm_pool.peek_cloned(&key).is_some()
+        {
+            return false;
+        }
+        let intent_building_same_room = self
+            .in_flight_intent
+            .lock()
+            .current
+            .as_ref()
+            .is_some_and(|intent| intent.key == key && !intent.cancel.is_cancelled());
+        if intent_building_same_room {
+            return false;
+        }
+
+        let invalidation_seq = self.warm_pool.current_invalidation_seq();
+        #[cfg(test)]
+        let hook = self.intent_build_hook.lock().clone();
+        let Some(timeline) = build_local_intent_timeline(
+            room.clone(),
+            cancel.clone(),
+            #[cfg(test)]
+            hook,
+        )
+        .await
+        else {
+            return false;
+        };
+
+        let items = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return false,
+            items = timeline.items() => items,
+        };
+
+        if cancel.is_cancelled()
+            || !is_intent_warm_eligible_room(&room)
+            || self.sessions.active_generation(&key).is_some()
+            || items.len() > MAX_WARM_ITEMS
+        {
+            return false;
+        }
+
+        self.warm_pool
+            .park_predictive_if_uninvalidated(key, timeline, invalidation_seq)
+    }
+
     fn cancel_in_flight_intent_matching(&self, predicate: impl FnOnce(&TimelineKey) -> bool) {
         let cancelled = {
             let mut state = self.in_flight_intent.lock();
@@ -472,7 +619,10 @@ impl TimelineManager {
             let items = warm_timeline.items().await;
             return WarmRoomIntentResult {
                 warmed: false,
-                sender_avatar_urls: collect_recent_sender_avatar_urls(&items),
+                sender_avatar_urls: collect_recent_sender_avatar_urls(
+                    &items,
+                    INTENT_WARM_MAX_SENDER_AVATARS,
+                ),
             };
         }
 
@@ -539,7 +689,10 @@ impl TimelineManager {
                 let items = timeline.items().await;
                 WarmRoomIntentResult {
                     warmed: false,
-                    sender_avatar_urls: collect_recent_sender_avatar_urls(&items),
+                    sender_avatar_urls: collect_recent_sender_avatar_urls(
+                        &items,
+                        INTENT_WARM_MAX_SENDER_AVATARS,
+                    ),
                 }
             }
             IntentSlotAcquisition::Started {
@@ -560,7 +713,10 @@ impl TimelineManager {
                         if !adopted.load(Ordering::Acquire) && !cancel.is_cancelled() =>
                     {
                         let items = timeline.items().await;
-                        let sender_avatar_urls = collect_recent_sender_avatar_urls(&items);
+                        let sender_avatar_urls = collect_recent_sender_avatar_urls(
+                            &items,
+                            INTENT_WARM_MAX_SENDER_AVATARS,
+                        );
                         let warmed = if !adopted.load(Ordering::Acquire)
                             && !cancel.is_cancelled()
                             && is_intent_warm_eligible_room(&room)
@@ -683,6 +839,7 @@ impl TimelineManager {
             own_user_id,
             force_refresh,
             true,
+            TimelineOpenWarmContext::default(),
         )
         .await
     }
@@ -694,6 +851,7 @@ impl TimelineManager {
         own_user_id: String,
         force_refresh: bool,
         include_events: bool,
+        warm_context: TimelineOpenWarmContext,
     ) -> Result<TimelineOpen> {
         let focus = match &reservation.inner.key().scope {
             TimelineScope::Room => TimelineFocus::Live {
@@ -712,6 +870,7 @@ impl TimelineManager {
             TimelineOpenOptions {
                 force_refresh,
                 include_events,
+                warm_context,
             },
         ))
         .await
@@ -781,6 +940,7 @@ impl TimelineManager {
             TimelineOpenOptions {
                 force_refresh,
                 include_events: true,
+                warm_context: TimelineOpenWarmContext::default(),
             },
         ))
         .await
@@ -815,6 +975,13 @@ impl TimelineManager {
             }
             _ => None,
         };
+        if options.force_refresh
+            && let Some(space_warming) = options.warm_context.space_warming.as_ref()
+        {
+            space_warming.invalidate_all();
+        }
+        let build_start = std::time::Instant::now();
+        let opened_room_id = room.room_id().to_owned();
         let can_reuse_warm = is_live
             && key.scope.is_room()
             && live_anchor.is_none()
@@ -825,13 +992,14 @@ impl TimelineManager {
             let adopted = match adopted_intent {
                 Some(intent_future) => intent_future
                     .await
-                    .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined),
+                    .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined)
+                    .map(|warm| (warm, WarmPoolLane::Intent)),
                 None => None,
             };
             let pooled = self
                 .warm_pool
-                .take(&key)
-                .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined);
+                .take_with_lane(&key)
+                .filter(|(warm, _)| warm.room().state() == matrix_sdk::RoomState::Joined);
             adopted.or(pooled)
         } else {
             if key.scope.is_room() {
@@ -839,13 +1007,20 @@ impl TimelineManager {
             }
             None
         };
-        let timeline = match reused_warm {
-            Some(warm_timeline) => warm_timeline,
+        let (timeline, warm_hit_tier) = match reused_warm {
+            Some((warm_timeline, lane)) => {
+                let tier = match lane {
+                    WarmPoolLane::Visited => WarmHitTier::Tier2Visited,
+                    WarmPoolLane::Predictive => WarmHitTier::Tier2Predictive,
+                    WarmPoolLane::Intent => WarmHitTier::Tier2Intent,
+                };
+                (warm_timeline, tier)
+            }
             None => {
                 #[cfg(test)]
                 self.foreground_builds_started
                     .fetch_add(1, Ordering::SeqCst);
-                Arc::new(
+                let built = Arc::new(
                     Box::pin(
                         matrix_sdk_ui::timeline::TimelineBuilder::new(&room)
                             .with_focus(focus)
@@ -857,9 +1032,20 @@ impl TimelineManager {
                     )
                     .await
                     .map_err(sdk_adapter::timeline_open_error)?,
-                )
+                );
+                let tier = if options.force_refresh || !key.scope.is_room() {
+                    WarmHitTier::Cold
+                } else if options.warm_context.was_tier1_cached {
+                    WarmHitTier::Tier1Cache
+                } else if options.warm_context.was_tier0_subscribed {
+                    WarmHitTier::Tier0Sub
+                } else {
+                    WarmHitTier::Cold
+                };
+                (built, tier)
             }
         };
+        let timeline_build_ms = build_start.elapsed().as_millis() as u64;
         if let Some(anchor) = live_anchor {
             live_handover::prepare_live_anchor(&timeline, anchor, &reservation.inner).await?;
         }
@@ -1097,6 +1283,24 @@ impl TimelineManager {
             retirement.wait().await;
         }
 
+        let initial_visible_count = initial_items
+            .iter()
+            .filter(|item| matches!(item, TimelineItemData::Event { .. }))
+            .count();
+        if key.scope.is_room()
+            && let Some(space_warming) = options.warm_context.space_warming.as_ref()
+        {
+            space_warming.record_room_opened(&opened_room_id, warm_hit_tier);
+        }
+        tracing::debug!(
+            client_id = %key.client_id(),
+            room_id = %key.room_id(),
+            warm_hit_tier = warm_hit_tier.as_str(),
+            timeline_build_ms,
+            initial_visible_count,
+            "Opened timeline"
+        );
+
         Ok(TimelineOpen {
             view: key,
             initial_items,
@@ -1106,6 +1310,7 @@ impl TimelineManager {
             is_marked_unread,
             read_receipts: initial_read_receipts,
             generation: generation.value(),
+            warm_hit_tier,
             subscription,
         })
     }

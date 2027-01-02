@@ -8,8 +8,11 @@ use super::{
     ClientManager, ClientRuntime, capabilities::HomeserverCapabilitiesHandle, media::MediaHandle,
     profile::ProfileHandle, space_directory::SpaceDirectoryHandle,
 };
+use crate::background_budget::HomeserverBackgroundBudget;
 use crate::error::Result;
 use crate::room::RoomHandle;
+use crate::space_warming::SpaceWarmCoordinator;
+use crate::timeline_manager::TimelineManager;
 
 /// Internal short-lived Matrix OpenID token proving account identity to a verifying service.
 ///
@@ -169,6 +172,79 @@ impl AuthenticatedClient {
         sync_service
             .subscribe_to_active_room(room.matrix_room().room_id())
             .await
+    }
+
+    /// Whether `room` is currently in the applied Tier 0 sliding-sync room
+    /// subscription set for this runtime generation.
+    pub fn is_room_subscribed(&self, room: &RoomHandle) -> bool {
+        self.runtime
+            .sync_service()
+            .is_some_and(|sync| sync.is_room_subscribed(room.matrix_room().room_id()))
+    }
+
+    /// Borrow the active space-warming coordinator owned by this runtime
+    /// generation, if initialized.
+    pub fn space_warming(&self) -> Option<Arc<SpaceWarmCoordinator>> {
+        self.runtime.space_warming()
+    }
+
+    /// Capture pre-open warming state for `room` before modifying active-room
+    /// sliding-sync subscriptions.
+    pub fn timeline_open_warm_context(
+        &self,
+        room: &RoomHandle,
+    ) -> crate::timeline_manager::TimelineOpenWarmContext {
+        let space_warming = self.runtime.space_warming();
+        let matrix_room = room.matrix_room();
+        let room_id = matrix_room.room_id();
+        let was_tier0_subscribed = self
+            .runtime
+            .sync_service()
+            .is_some_and(|sync| sync.is_room_subscribed(room_id));
+        let was_tier1_cached = space_warming
+            .as_ref()
+            .is_some_and(|coordinator| coordinator.has_tier1_room(room_id));
+        crate::timeline_manager::TimelineOpenWarmContext {
+            was_tier0_subscribed,
+            was_tier1_cached,
+            space_warming,
+        }
+    }
+
+    /// Clear any active Tier 1 guards and Space-Predictive warm timelines for
+    /// this runtime generation.
+    pub fn invalidate_space_warming(&self) {
+        if let Some(coordinator) = self.runtime.space_warming() {
+            coordinator.invalidate_all();
+        }
+    }
+
+    /// Update the bounded space-context warming working set for this exact
+    /// authenticated runtime generation.
+    pub async fn set_warming_context(
+        &self,
+        background_budget: Arc<HomeserverBackgroundBudget>,
+        timelines: Arc<TimelineManager>,
+        context_seq: u64,
+        scope_key: String,
+        active_room_id: Option<String>,
+        candidates: Vec<tungstn_ipc_types::WarmingCandidate>,
+    ) -> tungstn_ipc_types::SetWarmingContextResult {
+        let Some(coordinator) = self
+            .runtime
+            .get_or_init_space_warming(background_budget, timelines)
+        else {
+            return tungstn_ipc_types::SetWarmingContextResult::skipped();
+        };
+        let sync_service = self.runtime.sync_service();
+        Box::pin(coordinator.set_warming_context(
+            sync_service,
+            context_seq,
+            scope_key,
+            active_room_id,
+            candidates,
+        ))
+        .await
     }
 
     /// Access media fetch operations for this exact client generation.
