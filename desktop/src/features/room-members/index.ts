@@ -27,8 +27,10 @@ export {
   clearRoomPowerLevelTagsForClient,
   handleRoomPowerLevelTagsResync,
   handleRoomPowerLevelTagsRoomUpdated,
+  hasCachedRoomPowerLevelTagsMeta,
   invalidateRoomPowerLevelTags,
   resetRoomPowerLevelTagsCache,
+  warmRoomPowerLevelTagsMeta,
 } from "./state/room-power-level-tags-store";
 export {
   ADMIN_POWER_LEVEL,

@@ -560,4 +560,19 @@ export function handleRoomPowerLevelTagsResync(): void {
   useRoomPowerLevelTagsStore.getState().handleResyncNeeded();
 }
 
+export function hasCachedRoomPowerLevelTagsMeta(clientId: string, roomId: string): boolean {
+  const key = roomPowerLevelTagsKey(clientId, roomId);
+  return Boolean(useRoomPowerLevelTagsStore.getState().entries[key]?.hasMeta);
+}
+
+export function warmRoomPowerLevelTagsMeta(clientId: string, roomId: string): Promise<void> {
+  if (hasCachedRoomPowerLevelTagsMeta(clientId, roomId)) {
+    return Promise.resolve();
+  }
+  return useRoomPowerLevelTagsStore.getState().ensureLoaded(clientId, roomId, {
+    kind: "room",
+    includeMembers: false,
+  });
+}
+
 registerActiveWorkspaceResetter("room-power-level-tags", resetRoomPowerLevelTagsCache);

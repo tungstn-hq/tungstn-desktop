@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { create } from "zustand";
 import { ChevronDown, Inbox, MessagesSquare, Plus, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -17,12 +18,39 @@ import {
 import { RoomType, type MemberInfo, type RoomSummary } from "@/core/types";
 import { directRoomPartnerKey } from "@/features/direct-messages";
 import { cn } from "@/lib/utils";
+import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
 import {
     CollapsedSidebarTooltipContent,
     CollapsedSidebarTooltipContext,
 } from "./collapsed-sidebar-tooltip";
 import { RoomRow } from "./room-row";
 import type { VoiceSidebarParticipant } from "../room-list/use-voice-participants";
+
+export interface RoomListSectionsState {
+    roomsOpen: boolean;
+    voiceOpen: boolean;
+    toggleRoomsOpen: () => void;
+    toggleVoiceOpen: () => void;
+    setRoomsOpen: (open: boolean) => void;
+    setVoiceOpen: (open: boolean) => void;
+    reset: () => void;
+}
+
+export const useRoomListSectionsStore = create<RoomListSectionsState>((set) => ({
+    roomsOpen: true,
+    voiceOpen: true,
+    toggleRoomsOpen: () => set((state) => ({ roomsOpen: !state.roomsOpen })),
+    toggleVoiceOpen: () => set((state) => ({ voiceOpen: !state.voiceOpen })),
+    setRoomsOpen: (roomsOpen) => set({ roomsOpen }),
+    setVoiceOpen: (voiceOpen) => set({ voiceOpen }),
+    reset: () => set({ roomsOpen: true, voiceOpen: true }),
+}));
+
+export function resetRoomListSectionsState(): void {
+    useRoomListSectionsStore.getState().reset();
+}
+
+registerActiveWorkspaceResetter("room-list-sections", resetRoomListSectionsState);
 
 type RoomListSection = "rooms" | "voice";
 
@@ -255,8 +283,10 @@ export function RoomListBody({
     enableRoomContextActions?: boolean;
 }) {
     const { t } = useTranslation();
-    const [roomsOpen, setRoomsOpen] = useState(true);
-    const [voiceOpen, setVoiceOpen] = useState(true);
+    const roomsOpen = useRoomListSectionsStore((state) => state.roomsOpen);
+    const voiceOpen = useRoomListSectionsStore((state) => state.voiceOpen);
+    const toggleRoomsOpen = useRoomListSectionsStore((state) => state.toggleRoomsOpen);
+    const toggleVoiceOpen = useRoomListSectionsStore((state) => state.toggleVoiceOpen);
 
     const showSectionHeaders = !isHomeMode;
     const directLayout = isHomeMode ? "large" : "compact";
@@ -345,9 +375,7 @@ export function RoomListBody({
                 );
             case "section": {
                 const isOpen = item.section === "rooms" ? roomsOpen : voiceOpen;
-                const toggle = item.section === "rooms"
-                    ? () => setRoomsOpen((value) => !value)
-                    : () => setVoiceOpen((value) => !value);
+                const toggle = item.section === "rooms" ? toggleRoomsOpen : toggleVoiceOpen;
 
                 return (
                     <RoomSectionHeader

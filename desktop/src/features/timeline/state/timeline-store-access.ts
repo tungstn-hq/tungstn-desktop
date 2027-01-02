@@ -272,3 +272,27 @@ export function subscribeTimelineFocus(listener: () => void): () => void {
     if (state.focusRequests !== previous.focusRequests) listener();
   });
 }
+
+export interface WarmTimelineSnapshot {
+  warmRoomKeys: ReadonlySet<string>;
+  recentRoomIds: readonly string[];
+}
+
+export function getWarmTimelineSnapshot(clientId: string): WarmTimelineSnapshot {
+  const state = useTimelineStore.getState();
+  const prefix = `${clientId}:`;
+  const warmRoomKeys = new Set<string>();
+  for (const [key, timeline] of Object.entries(state.timelines)) {
+    if (timeline.lifecycle === "ready" && !timeline.openError && key.startsWith(prefix)) {
+      warmRoomKeys.add(key);
+    }
+  }
+  const recentRoomIds: string[] = [];
+  for (let index = state.roomOrder.length - 1; index >= 0; index -= 1) {
+    const key = state.roomOrder[index];
+    if (key && key.startsWith(prefix)) {
+      recentRoomIds.push(key.slice(prefix.length));
+    }
+  }
+  return { warmRoomKeys, recentRoomIds };
+}
