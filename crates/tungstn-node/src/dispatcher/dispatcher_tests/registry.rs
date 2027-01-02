@@ -37,7 +37,7 @@ fn command_catalog_matches_every_domain_spec_once() {
         .map(|spec| spec.id)
         .collect::<BTreeSet<_>>();
 
-    assert_eq!(declared.len(), 323);
+    assert_eq!(declared.len(), 324);
     assert_eq!(
         declared_ids.len(),
         declared.len(),
@@ -77,7 +77,7 @@ fn command_ids_preserve_the_public_and_private_contract() {
     let core = CORE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
     let private_ids = PRIVATE_COMMAND_IDS.iter().copied().collect::<BTreeSet<_>>();
 
-    assert_eq!(CORE_COMMAND_IDS.len(), 295);
+    assert_eq!(CORE_COMMAND_IDS.len(), 296);
     assert_eq!(
         core.len(),
         CORE_COMMAND_IDS.len(),
@@ -457,4 +457,46 @@ fn dispatch_future_stays_pointer_sized() {
         std::mem::size_of::<crate::command_registry::DispatchFuture<'_>>(),
         2 * std::mem::size_of::<usize>()
     );
+}
+
+#[tokio::test]
+async fn warm_room_intent_returns_ok_skipped_for_unknown_client_or_room_and_validates_args() {
+    let (state, data_dir) = test_state("warm-room-intent-dispatch");
+
+    for intent in ["hover", "press"] {
+        let value = dispatch(
+            &state,
+            "warm_room_intent",
+            json!({
+                "clientId": "unknown-client",
+                "roomId": "!unknown:example.org",
+                "intent": intent
+            }),
+        )
+        .await
+        .expect("warm_room_intent must return Ok(skipped) instead of Err on unknown client/room");
+        assert_eq!(
+            value,
+            json!({
+                "warmed": false,
+                "sender_avatar_urls": []
+            })
+        );
+    }
+
+    let err = dispatch(
+        &state,
+        "warm_room_intent",
+        json!({
+            "clientId": "unknown-client",
+            "roomId": "!unknown:example.org",
+            "intent": "invalid"
+        }),
+    )
+    .await
+    .expect_err("invalid intent kind must fail argument decoding");
+    assert!(matches!(err.kind, ErrorKind::InvalidArguments));
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
 }

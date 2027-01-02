@@ -3,9 +3,47 @@ use serde_json::json;
 use super::{
     EventContent, LocalSendFailureAction, LocalSendFailureDescriptor, LocalSendFailureReason,
     LocalSendFailureResolutionResult, LocalSendFailureScope, LocalSendState, TimelineEventData,
-    TimelineReplyDetails, TimelineReplyEventData,
+    TimelineReplyDetails, TimelineReplyEventData, WarmRoomIntentKind, WarmRoomIntentResult,
 };
 use crate::verification::VerificationFlowRef;
+
+#[test]
+fn warm_room_intent_dtos_serialize_and_deserialize_wire_contracts() {
+    assert_eq!(
+        serde_json::to_value(WarmRoomIntentKind::Hover).expect("serialize hover"),
+        json!("hover")
+    );
+    assert_eq!(
+        serde_json::to_value(WarmRoomIntentKind::Press).expect("serialize press"),
+        json!("press")
+    );
+    assert_eq!(
+        serde_json::from_value::<WarmRoomIntentKind>(json!("hover")).expect("deserialize hover"),
+        WarmRoomIntentKind::Hover
+    );
+    assert_eq!(
+        serde_json::from_value::<WarmRoomIntentKind>(json!("press")).expect("deserialize press"),
+        WarmRoomIntentKind::Press
+    );
+    assert!(serde_json::from_value::<WarmRoomIntentKind>(json!("focus")).is_err());
+
+    let skipped = WarmRoomIntentResult::skipped();
+    assert!(!skipped.warmed);
+    assert!(skipped.sender_avatar_urls.is_empty());
+    assert_eq!(
+        serde_json::to_value(&skipped).expect("serialize skipped"),
+        json!({ "warmed": false, "sender_avatar_urls": [] })
+    );
+
+    let warmed = WarmRoomIntentResult {
+        warmed: true,
+        sender_avatar_urls: vec!["mxc://example.org/alice".to_owned()],
+    };
+    let roundtrip: WarmRoomIntentResult =
+        serde_json::from_value(serde_json::to_value(&warmed).expect("serialize warmed"))
+            .expect("deserialize warmed");
+    assert_eq!(roundtrip, warmed);
+}
 
 #[test]
 fn legacy_timeline_events_default_missing_reply_details_to_none() {

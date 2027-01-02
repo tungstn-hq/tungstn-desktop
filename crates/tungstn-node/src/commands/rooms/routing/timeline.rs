@@ -53,6 +53,12 @@ crate::command_registry::declare_mixed_commands! {
         response: (),
         handler: Async(handlers::handle_touch_active_room_subscription)
     },
+    WARM_ROOM_INTENT {
+        visibility: Public, id: "warm_room_intent",
+        request: requests::WarmRoomIntentRequest,
+        response: tungstn_ipc_types::WarmRoomIntentResult,
+        handler: Async(handlers::handle_warm_room_intent)
+    },
     OPEN_ROOM_TIMELINE {
         visibility: Public, id: "open_room_timeline", request: requests::OpenRoomTimelineRequest,
         response: tungstn_ipc_types::TimelineSubscription,

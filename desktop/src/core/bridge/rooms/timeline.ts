@@ -7,6 +7,8 @@ import {
   commands,
   type ImageMetadataRemoval,
   type JsonValue,
+  type WarmRoomIntentKind,
+  type WarmRoomIntentResult,
 } from "../../../generated/bindings";
 import { getElectronApi } from "../../platform/electron-api";
 import type {
@@ -398,6 +400,16 @@ export async function touchActiveRoomSubscription(
   roomId: string,
 ): Promise<void> {
   unwrap(await commands.touchActiveRoomSubscription(clientId, roomId));
+}
+
+export type { WarmRoomIntentKind, WarmRoomIntentResult };
+
+export async function warmRoomIntent(
+  clientId: string,
+  roomId: string,
+  intent: WarmRoomIntentKind,
+): Promise<WarmRoomIntentResult> {
+  return unwrap(await commands.warmRoomIntent(clientId, roomId, intent));
 }
 
 export async function listRoomPins(clientId: string, roomId: string) {

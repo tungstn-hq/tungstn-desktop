@@ -104,7 +104,7 @@ pub use timeline::{
     TimelinePaginationDirection, TimelinePaginationOptions, TimelinePaginationReason,
     TimelinePaginationResult, TimelineReadReceiptDelta, TimelineReadReceiptEntry,
     TimelineReceiptType, TimelineReplyDetails, TimelineReplyEventData, TimelineScope,
-    TimelineSubscription, TimelineView,
+    TimelineSubscription, TimelineView, WarmRoomIntentKind, WarmRoomIntentResult,
 };
 pub use verification::{
     CrossSigningAuthError, CrossSigningAuthFlow, CrossSigningAuthRequired,

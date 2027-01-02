@@ -1,3 +1,5 @@
+use tungstn_ipc_types::WarmRoomIntentResult;
+
 use crate::{error::Result, room::RoomHandle};
 
 use super::{TimelineManager, TimelineOpen, TimelineOpenReservation};
@@ -101,5 +103,20 @@ impl TimelineManager {
             num_context_events,
         )
         .await
+    }
+
+    /// Best-effort, purely local single-room intent warming for pointer hover/press.
+    ///
+    /// Never touches `TimelineGenerationRegistry` and performs zero network requests.
+    pub async fn warm_room_intent(
+        &self,
+        client_id: &str,
+        room: RoomHandle,
+    ) -> WarmRoomIntentResult {
+        if room.client_id != client_id {
+            return WarmRoomIntentResult::skipped();
+        }
+        self.warm_matrix_room_intent(client_id, room.matrix_room())
+            .await
     }
 }

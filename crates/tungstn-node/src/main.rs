@@ -478,6 +478,7 @@ mod tests {
         VoipScreenCaptureMemoryPath, VoipScreenCaptureSourceKind, VoipScreenShareCapabilities,
         VoipScreenShareConfig, VoipScreenShareRuntime, VoipVideoAcceleration, VoipVideoCodec,
         VoipVideoStreamDirection, VoipVideoStreamStats, VoipVoiceConnectionStats,
+        WarmRoomIntentKind, WarmRoomIntentResult,
     };
 
     /// Command stubs for the Electron bridge.
@@ -966,6 +967,14 @@ export const commands = {
     async touchActiveRoomSubscription(clientId: string, roomId: string): Promise<Result<null, CommandError>> {
         try {
             return { status: "ok", data: await invoke("touch_active_room_subscription", { clientId, roomId }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
+    async warmRoomIntent(clientId: string, roomId: string, intent: WarmRoomIntentKind): Promise<Result<WarmRoomIntentResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("warm_room_intent", { clientId, roomId, intent }) };
         } catch (e) {
             if (e instanceof Error) throw e;
             else return { status: "error", error: e as any };
@@ -3014,6 +3023,8 @@ export type Result<T, E> =
             .register::<RoomThreadPage>()
             .register::<ResolvedEventNavigation>()
             .register::<TimelineSubscription>()
+            .register::<WarmRoomIntentKind>()
+            .register::<WarmRoomIntentResult>()
             .register::<TimelinePaginationDirection>()
             .register::<TimelinePaginationReason>()
             .register::<TimelinePaginationOptions>()
@@ -3178,6 +3189,13 @@ export type Result<T, E> =
         assert!(rendered.contains("is_replacement?: boolean;"));
         assert!(rendered.contains("rtc_raw_type?: string | null;"));
         assert!(rendered.contains("await invoke(\"get_timeline_event_raw_json\""));
+    }
+    #[test]
+    fn bindings_typescript_renders_warm_room_intent_contract() {
+        let rendered = bindings_typescript();
+        assert!(rendered.contains("export type WarmRoomIntentKind = \"hover\" | \"press\""));
+        assert!(rendered.contains("export type WarmRoomIntentResult ="));
+        assert!(rendered.contains("await invoke(\"warm_room_intent\""));
     }
     #[test]
     fn export_bindings() {

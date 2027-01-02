@@ -209,6 +209,30 @@ pub(in crate::commands::rooms::routing) async fn handle_touch_active_room_subscr
     Ok(())
 }
 
+pub(in crate::commands::rooms::routing) async fn handle_warm_room_intent(
+    state: &Arc<AppState>,
+    request: super::super::requests::WarmRoomIntentRequest,
+) -> Result<tungstn_ipc_types::WarmRoomIntentResult> {
+    let _intent = request.intent;
+    let Ok(client) = state
+        .app
+        .clients()
+        .resolve_authenticated_client(Some(&request.client_id))
+    else {
+        return Ok(tungstn_ipc_types::WarmRoomIntentResult::skipped());
+    };
+    let Some(room) = client.visible_non_space_room(&request.room_id) else {
+        return Ok(tungstn_ipc_types::WarmRoomIntentResult::skipped());
+    };
+    Ok(Box::pin(
+        state
+            .app
+            .timelines()
+            .warm_room_intent(&request.client_id, room),
+    )
+    .await)
+}
+
 pub(in crate::commands::rooms::routing) async fn handle_open_room_timeline(
     state: &Arc<AppState>,
     request: OpenRoomTimelineRequest,

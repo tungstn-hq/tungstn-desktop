@@ -5,21 +5,29 @@
 //! This replaces raw `room.messages()` pulls for rooms actively open in the UI.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
 use crate::error::Result;
-use futures_util::{FutureExt, StreamExt, future::Either, stream};
+use futures_util::{
+    FutureExt, StreamExt,
+    future::{Either, Shared},
+    stream,
+};
 use matrix_sdk::Room as MatrixRoom;
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk_ui::timeline::{
     TimelineEventFocusThreadMode, TimelineFocus, TimelineReadReceiptTracking,
 };
 use tokio_util::sync::CancellationToken;
-use tungstn_ipc_types::{TimelinePaginationReason, TimelineScope, TimelineView};
+use tungstn_ipc_types::{
+    TimelinePaginationReason, TimelineScope, TimelineView, WarmRoomIntentResult,
+};
 
 use crate::event_bus::EventBus;
 use crate::room::{RoomUploadedAttachment, build_uploaded_attachment_content};
@@ -152,6 +160,189 @@ const MAX_ROOM_BACKWARD_HIDDEN_PAGE_ATTEMPTS_VIEWPORT_FILL: usize = 4;
 const MAX_ROOM_BACKWARD_HIDDEN_PAGE_ATTEMPTS_INTERACTIVE: usize = 8;
 const ROOM_BACKWARD_SCAN_BUDGET_VIEWPORT_FILL: Duration = Duration::from_millis(400);
 const ROOM_BACKWARD_SCAN_BUDGET_INTERACTIVE: Duration = Duration::from_millis(1_200);
+const INTENT_WARM_RECENT_EVENT_SCAN_LIMIT: usize = 15;
+const INTENT_WARM_MAX_SENDER_AVATARS: usize = 12;
+const VOIP_ROOM_TYPE: &str = "org.matrix.msc3417.call";
+
+type IntentBuildFuture =
+    Shared<Pin<Box<dyn Future<Output = Option<Arc<matrix_sdk_ui::timeline::Timeline>>> + Send>>>;
+
+#[cfg(test)]
+type IntentBuildHook = Arc<dyn Fn(&str) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+struct InFlightIntent {
+    id: u64,
+    key: TimelineKey,
+    cancel: CancellationToken,
+    adopted: Arc<AtomicBool>,
+    future: IntentBuildFuture,
+}
+
+#[derive(Default)]
+struct InFlightIntentState {
+    next_id: u64,
+    current: Option<InFlightIntent>,
+}
+
+enum IntentSlotAcquisition {
+    Started {
+        slot_id: u64,
+        cancel: CancellationToken,
+        adopted: Arc<AtomicBool>,
+        future: IntentBuildFuture,
+        invalidation_seq: u64,
+    },
+    Coalesced {
+        future: IntentBuildFuture,
+    },
+}
+
+struct InFlightIntentGuard<'a> {
+    slot: &'a parking_lot::Mutex<InFlightIntentState>,
+    slot_id: u64,
+    disarmed: bool,
+}
+
+impl InFlightIntentGuard<'_> {
+    fn complete(mut self) {
+        self.disarmed = true;
+        let mut state = self.slot.lock();
+        if state
+            .current
+            .as_ref()
+            .is_some_and(|intent| intent.id == self.slot_id)
+        {
+            state.current = None;
+        }
+    }
+}
+
+impl Drop for InFlightIntentGuard<'_> {
+    fn drop(&mut self) {
+        if self.disarmed {
+            return;
+        }
+        let cancelled = {
+            let mut state = self.slot.lock();
+            if state
+                .current
+                .as_ref()
+                .is_some_and(|intent| intent.id == self.slot_id)
+            {
+                state.current.take()
+            } else {
+                None
+            }
+        };
+        if let Some(intent) = cancelled {
+            intent.cancel.cancel();
+        }
+    }
+}
+
+fn is_intent_warm_eligible_room(room: &MatrixRoom) -> bool {
+    room.state() == matrix_sdk::RoomState::Joined
+        && !room.is_space()
+        && !room.encryption_state().is_unknown()
+        && room.room_type().as_ref().map(|rt| rt.as_str()) != Some(VOIP_ROOM_TYPE)
+}
+
+fn collect_recent_sender_avatar_urls(
+    items: &matrix_sdk_ui::eyeball_im::Vector<Arc<matrix_sdk_ui::timeline::TimelineItem>>,
+) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut urls = Vec::new();
+    let mut scanned_events = 0usize;
+
+    for item in items.iter().rev() {
+        let Some(event) = item.as_event() else {
+            continue;
+        };
+        if sdk_adapter::should_hide_sdk_content(event.content()) {
+            continue;
+        }
+        scanned_events += 1;
+        if let matrix_sdk_ui::timeline::TimelineDetails::Ready(profile) = event.sender_profile()
+            && let Some(url) = profile
+                .avatar_url
+                .as_ref()
+                .and_then(|url| crate::media::validated_mxc(url.as_str()))
+            && seen.insert(url.to_owned())
+        {
+            urls.push(url.to_owned());
+            if urls.len() >= INTENT_WARM_MAX_SENDER_AVATARS {
+                break;
+            }
+        }
+        if scanned_events >= INTENT_WARM_RECENT_EVENT_SCAN_LIMIT {
+            break;
+        }
+    }
+
+    urls
+}
+
+async fn build_local_intent_timeline(
+    room: MatrixRoom,
+    cancel: CancellationToken,
+    #[cfg(test)] hook: Option<IntentBuildHook>,
+) -> Option<Arc<matrix_sdk_ui::timeline::Timeline>> {
+    if cancel.is_cancelled() || !is_intent_warm_eligible_room(&room) {
+        return None;
+    }
+
+    let client = room.client();
+    let _room_cache_guard = if let Some(event_cache) = client.event_cache() {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return None,
+            res = event_cache.room(room.room_id()) => res.ok(),
+        }
+    } else {
+        None
+    };
+
+    #[cfg(test)]
+    if let Some(hook) = hook {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return None,
+            () = hook(room.room_id().as_str()) => {}
+        }
+    }
+
+    let build_fut = Box::pin(
+        matrix_sdk_ui::timeline::TimelineBuilder::new(&room)
+            .with_focus(TimelineFocus::Live {
+                hide_threaded_events: true,
+            })
+            .event_filter(sdk_adapter::timeline_event_filter)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
+            .build(),
+    );
+
+    let timeline = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return None,
+        res = build_fut => match res {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                tracing::debug!(
+                    room_id = %room.room_id(),
+                    %error,
+                    "Ignoring local intent timeline warm failure"
+                );
+                return None;
+            }
+        },
+    };
+
+    if cancel.is_cancelled() || !is_intent_warm_eligible_room(&room) {
+        return None;
+    }
+
+    Some(Arc::new(timeline))
+}
 
 #[derive(Clone, Copy)]
 struct TimelineOpenOptions {
@@ -163,11 +354,24 @@ struct TimelineOpenOptions {
 pub struct TimelineManager {
     sessions: Arc<TimelineGenerationRegistry<TimelineSession>>,
     warm_pool: Arc<WarmTimelinePool<Arc<matrix_sdk_ui::timeline::Timeline>>>,
+    in_flight_intent: parking_lot::Mutex<InFlightIntentState>,
+    #[cfg(test)]
+    intent_build_hook: parking_lot::Mutex<Option<IntentBuildHook>>,
+    #[cfg(test)]
+    foreground_builds_started: AtomicUsize,
     send_remediation: SendRemediationService,
     thread_submissions: keyed_locks::KeyedLocks<uuid::Uuid>,
     pin_edits: keyed_locks::KeyedLocks<matrix_sdk::ruma::OwnedRoomId>,
     events: Arc<EventBus>,
     index_worker: TimelineIndexWorker,
+}
+
+impl Drop for TimelineManager {
+    fn drop(&mut self) {
+        if let Some(intent) = self.in_flight_intent.get_mut().current.take() {
+            intent.cancel.cancel();
+        }
+    }
 }
 
 impl TimelineManager {
@@ -176,6 +380,11 @@ impl TimelineManager {
         Self {
             send_remediation: SendRemediationService::new(sessions.clone()),
             warm_pool: WarmTimelinePool::with_defaults(),
+            in_flight_intent: parking_lot::Mutex::new(InFlightIntentState::default()),
+            #[cfg(test)]
+            intent_build_hook: parking_lot::Mutex::new(None),
+            #[cfg(test)]
+            foreground_builds_started: AtomicUsize::new(0),
             thread_submissions: Default::default(),
             pin_edits: Default::default(),
             sessions,
@@ -186,7 +395,180 @@ impl TimelineManager {
 
     /// Evict all warm detached room timelines owned by `client_id`.
     pub fn evict_client(&self, client_id: &str) {
+        self.cancel_in_flight_intent_matching(|key| key.client_id() == client_id);
         self.warm_pool.evict_client(client_id);
+    }
+
+    fn cancel_in_flight_intent_matching(&self, predicate: impl FnOnce(&TimelineKey) -> bool) {
+        let cancelled = {
+            let mut state = self.in_flight_intent.lock();
+            if state
+                .current
+                .as_ref()
+                .is_some_and(|intent| predicate(&intent.key))
+            {
+                state.current.take()
+            } else {
+                None
+            }
+        };
+        if let Some(intent) = cancelled {
+            intent.cancel.cancel();
+        }
+    }
+
+    fn take_or_cancel_in_flight_intent(
+        &self,
+        key: &TimelineKey,
+        can_adopt: bool,
+    ) -> Option<IntentBuildFuture> {
+        let slot = self.in_flight_intent.lock().current.take()?;
+        if can_adopt && slot.key == *key {
+            slot.adopted.store(true, Ordering::Release);
+            Some(slot.future)
+        } else {
+            slot.cancel.cancel();
+            None
+        }
+    }
+
+    /// Speculatively warm a single joined text room strictly from local SQLite
+    /// state into the dedicated 1-room intent slot.
+    ///
+    /// Never touches `TimelineGenerationRegistry` and emits zero network calls.
+    pub(crate) async fn warm_matrix_room_intent(
+        &self,
+        client_id: &str,
+        room: MatrixRoom,
+    ) -> WarmRoomIntentResult {
+        if !is_intent_warm_eligible_room(&room) {
+            return WarmRoomIntentResult::skipped();
+        }
+
+        let key = TimelineKey::new(client_id, room.room_id().as_str());
+        if self.sessions.active_generation(&key).is_some() {
+            return WarmRoomIntentResult::skipped();
+        }
+
+        if let Some(warm_timeline) = self.warm_pool.peek_cloned(&key) {
+            self.cancel_in_flight_intent_matching(|existing| existing != &key);
+            let items = warm_timeline.items().await;
+            return WarmRoomIntentResult {
+                warmed: false,
+                sender_avatar_urls: collect_recent_sender_avatar_urls(&items),
+            };
+        }
+
+        let acquisition = {
+            let mut state = self.in_flight_intent.lock();
+            if let Some(existing) = state.current.as_ref()
+                && existing.key == key
+                && !existing.cancel.is_cancelled()
+            {
+                IntentSlotAcquisition::Coalesced {
+                    future: existing.future.clone(),
+                }
+            } else {
+                let displaced = state.current.take();
+                let invalidation_seq = self.warm_pool.current_invalidation_seq();
+                state.next_id = state.next_id.saturating_add(1);
+                let slot_id = state.next_id;
+                let cancel = CancellationToken::new();
+                let adopted = Arc::new(AtomicBool::new(false));
+                let build_room = room.clone();
+                let build_cancel = cancel.clone();
+                #[cfg(test)]
+                let hook = self.intent_build_hook.lock().clone();
+                let future: IntentBuildFuture = async move {
+                    build_local_intent_timeline(
+                        build_room,
+                        build_cancel,
+                        #[cfg(test)]
+                        hook,
+                    )
+                    .await
+                }
+                .boxed()
+                .shared();
+                state.current = Some(InFlightIntent {
+                    id: slot_id,
+                    key: key.clone(),
+                    cancel: cancel.clone(),
+                    adopted: Arc::clone(&adopted),
+                    future: future.clone(),
+                });
+                drop(state);
+                if let Some(previous) = displaced {
+                    previous.cancel.cancel();
+                }
+                IntentSlotAcquisition::Started {
+                    slot_id,
+                    cancel,
+                    adopted,
+                    future,
+                    invalidation_seq,
+                }
+            }
+        };
+
+        match acquisition {
+            IntentSlotAcquisition::Coalesced { future } => {
+                let Some(timeline) = future.await else {
+                    return WarmRoomIntentResult::skipped();
+                };
+                if self.sessions.active_generation(&key).is_some() {
+                    return WarmRoomIntentResult::skipped();
+                }
+                let items = timeline.items().await;
+                WarmRoomIntentResult {
+                    warmed: false,
+                    sender_avatar_urls: collect_recent_sender_avatar_urls(&items),
+                }
+            }
+            IntentSlotAcquisition::Started {
+                slot_id,
+                cancel,
+                adopted,
+                future,
+                invalidation_seq,
+            } => {
+                let guard = InFlightIntentGuard {
+                    slot: &self.in_flight_intent,
+                    slot_id,
+                    disarmed: false,
+                };
+                let built = future.await;
+                let result = match built {
+                    Some(timeline)
+                        if !adopted.load(Ordering::Acquire) && !cancel.is_cancelled() =>
+                    {
+                        let items = timeline.items().await;
+                        let sender_avatar_urls = collect_recent_sender_avatar_urls(&items);
+                        let warmed = if !adopted.load(Ordering::Acquire)
+                            && !cancel.is_cancelled()
+                            && is_intent_warm_eligible_room(&room)
+                            && self.sessions.active_generation(&key).is_none()
+                            && items.len() <= MAX_WARM_ITEMS
+                        {
+                            self.warm_pool.park_intent_if_uninvalidated(
+                                key,
+                                timeline,
+                                invalidation_seq,
+                            )
+                        } else {
+                            false
+                        };
+                        WarmRoomIntentResult {
+                            warmed,
+                            sender_avatar_urls,
+                        }
+                    }
+                    _ => WarmRoomIntentResult::skipped(),
+                };
+                guard.complete();
+                result
+            }
+        }
     }
 
     /// Serialize replacements of the same room state, including edits by two local accounts.
@@ -416,15 +798,24 @@ impl TimelineManager {
             }
             _ => None,
         };
-        let reused_warm = if is_live && key.scope.is_room() && live_anchor.is_none() {
-            if options.force_refresh || room.state() != matrix_sdk::RoomState::Joined {
-                self.warm_pool.evict_key(&key);
-                None
-            } else {
-                self.warm_pool
-                    .take(&key)
-                    .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined)
-            }
+        let can_reuse_warm = is_live
+            && key.scope.is_room()
+            && live_anchor.is_none()
+            && !options.force_refresh
+            && room.state() == matrix_sdk::RoomState::Joined;
+        let adopted_intent = self.take_or_cancel_in_flight_intent(&key, can_reuse_warm);
+        let reused_warm = if can_reuse_warm {
+            let adopted = match adopted_intent {
+                Some(intent_future) => intent_future
+                    .await
+                    .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined),
+                None => None,
+            };
+            let pooled = self
+                .warm_pool
+                .take(&key)
+                .filter(|warm| warm.room().state() == matrix_sdk::RoomState::Joined);
+            adopted.or(pooled)
         } else {
             if key.scope.is_room() {
                 self.warm_pool.evict_key(&key);
@@ -433,19 +824,24 @@ impl TimelineManager {
         };
         let timeline = match reused_warm {
             Some(warm_timeline) => warm_timeline,
-            None => Arc::new(
-                Box::pin(
-                    matrix_sdk_ui::timeline::TimelineBuilder::new(&room)
-                        .with_focus(focus)
-                        .event_filter(sdk_adapter::timeline_event_filter)
-                        .track_read_marker_and_receipts(
-                            TimelineReadReceiptTracking::MessageLikeEvents,
-                        )
-                        .build(),
+            None => {
+                #[cfg(test)]
+                self.foreground_builds_started
+                    .fetch_add(1, Ordering::SeqCst);
+                Arc::new(
+                    Box::pin(
+                        matrix_sdk_ui::timeline::TimelineBuilder::new(&room)
+                            .with_focus(focus)
+                            .event_filter(sdk_adapter::timeline_event_filter)
+                            .track_read_marker_and_receipts(
+                                TimelineReadReceiptTracking::MessageLikeEvents,
+                            )
+                            .build(),
+                    )
+                    .await
+                    .map_err(sdk_adapter::timeline_open_error)?,
                 )
-                .await
-                .map_err(sdk_adapter::timeline_open_error)?,
-            ),
+            }
         };
         if let Some(anchor) = live_anchor {
             live_handover::prepare_live_anchor(&timeline, anchor, &reservation.inner).await?;
@@ -733,6 +1129,9 @@ impl TimelineManager {
 
     /// Close a room through a new generation barrier and join its live task.
     pub async fn close_timeline(&self, client_id: &str, room_id: &str) -> u64 {
+        self.cancel_in_flight_intent_matching(|key| {
+            key.client_id() == client_id && key.room_id() == room_id
+        });
         self.warm_pool.evict_room(client_id, room_id);
         let (barrier, retired) = self
             .sessions
@@ -745,6 +1144,9 @@ impl TimelineManager {
 
     pub async fn close_scoped_timeline(&self, view: &TimelineView, generation: Option<u64>) -> u64 {
         if view.scope.is_room() {
+            self.cancel_in_flight_intent_matching(|key| {
+                key.client_id() == view.client_id && key.room_id() == view.room_id
+            });
             self.warm_pool.evict_room(&view.client_id, &view.room_id);
         }
         if let Some(generation) = generation {
@@ -766,6 +1168,7 @@ impl TimelineManager {
 
     /// Close and join every live timeline before application shutdown.
     pub async fn close_all_timelines(&self) {
+        self.cancel_in_flight_intent_matching(|_| true);
         self.warm_pool.evict_all();
         let retirements = self
             .sessions

@@ -92,6 +92,7 @@ pub(super) const EXPECTED: &[CommandSpec] = &[
     public("fetch_reply_details"),
     public("get_timeline_event_raw_json"),
     public("touch_active_room_subscription"),
+    public("warm_room_intent"),
     public("open_room_timeline"),
     public("open_room_timeline_around_event"),
     public("close_room_timeline"),

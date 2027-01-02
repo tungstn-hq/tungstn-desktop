@@ -1045,3 +1045,428 @@ async fn include_events_false_still_indexes_encrypted_room_initial_events() {
     assert_eq!(results.results.len(), 1);
     assert_eq!(results.results[0].event_id, ev.as_str());
 }
+
+#[tokio::test]
+async fn warm_room_intent_is_local_only_extracts_avatars_and_never_touches_generation_registry() {
+    use matrix_sdk::ruma::{OwnedMxcUri, OwnedUserId, events::room::member::MembershipState};
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    use crate::room::RoomHandle;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid = room_id!("!intent-local:example.org");
+    let room = server.sync_joined_room(&client, rid).await;
+
+    let f = EventFactory::new().room(rid);
+    let mut builder = JoinedRoomBuilder::new(rid);
+    // Sync 14 distinct senders (15 messages with 1 duplicate sender) to verify
+    // the 12-avatar cap and deduplication purely from local synced profiles.
+    for i in 0..14u32 {
+        let user: OwnedUserId = format!("@user{i}:example.org").try_into().expect("user id");
+        let mxc: OwnedMxcUri = format!("mxc://example.org/avatar-{i}").into();
+        let event_id: matrix_sdk::ruma::OwnedEventId =
+            format!("$ev-{i}:example.org").try_into().expect("event id");
+        builder = builder
+            .add_state_event(
+                f.member(&user)
+                    .membership(MembershipState::Join)
+                    .display_name(format!("User {i}"))
+                    .avatar_url(mxc),
+            )
+            .add_timeline_event(
+                f.text_msg(format!("msg {i}"))
+                    .sender(&user)
+                    .event_id(event_id),
+            );
+    }
+    // Repeat the latest sender to ensure deduplication keeps distinct URLs.
+    let latest_user: OwnedUserId = "@user13:example.org".try_into().expect("user id");
+    builder = builder.add_timeline_event(
+        f.text_msg("duplicate sender")
+            .sender(&latest_user)
+            .event_id(event_id!("$ev-dup:example.org")),
+    );
+    server.sync_room(&client, builder).await;
+    // Mark encryption state as locally known (as sliding sync does via required_state)
+    // before asserting zero speculative HTTP traffic during warm_room_intent.
+    {
+        let _enc_guard = server
+            .mock_room_state_encryption()
+            .plain()
+            .mount_as_scoped()
+            .await;
+        let _ = room.latest_encryption_state().await;
+    }
+    assert!(!room.encryption_state().is_unknown());
+
+    // Strictly enforce ZERO speculative HTTP requests during intent warming.
+    let manager = test_timeline_manager("intent-local");
+    let key = TimelineKey::new("client-1", rid.as_str());
+
+    // Reserve a pending foreground open BEFORE warming to prove warm_room_intent
+    // never touches TimelineGenerationRegistry or supersedes pending reservations.
+    let pending_reservation = manager.reserve_timeline("client-1", rid.as_str());
+
+    let result = {
+        let mut _guards = Vec::new();
+        for pattern in [
+            r"^/_matrix/client/v3/rooms/.*/members$",
+            r"^/_matrix/client/v3/rooms/.*/messages$",
+            r"^/_matrix/client/v3/rooms/.*/state",
+        ] {
+            _guards.push(
+                Mock::given(method("GET"))
+                    .and(path_regex(pattern))
+                    .respond_with(ResponseTemplate::new(200))
+                    .expect(0)
+                    .mount_as_scoped(server.server())
+                    .await,
+            );
+        }
+
+        let first = manager
+            .warm_room_intent(
+                "client-1",
+                RoomHandle::from_matrix_room("client-1", room.clone()),
+            )
+            .await;
+        assert!(first.warmed);
+        assert_eq!(first.sender_avatar_urls.len(), 12);
+        assert_eq!(
+            first.sender_avatar_urls[0], "mxc://example.org/avatar-13",
+            "most recent sender avatar appears first"
+        );
+        assert_eq!(
+            first
+                .sender_avatar_urls
+                .iter()
+                .collect::<HashSet<_>>()
+                .len(),
+            12,
+            "avatar URLs must be deduplicated"
+        );
+        assert!(manager.warm_pool.has_intent(&key));
+        assert!(manager.sessions.active_generation(&key).is_none());
+
+        // Calling warm_room_intent again while already parked skips TimelineBuilder::build
+        // (warmed = false) yet still returns the cached local sender avatars.
+        let second = manager
+            .warm_room_intent(
+                "client-1",
+                RoomHandle::from_matrix_room("client-1", room.clone()),
+            )
+            .await;
+        assert!(!second.warmed);
+        assert_eq!(second.sender_avatar_urls, first.sender_avatar_urls);
+        assert!(manager.warm_pool.has_intent(&key));
+
+        first
+    };
+    assert!(result.warmed);
+
+    // Pending foreground reservation was NEVER superseded and now reuses the warm intent!
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/members$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "chunk": [] })))
+        .mount(server.server())
+        .await;
+    let opened = manager
+        .open_reserved_timeline(
+            pending_reservation,
+            RoomHandle::from_matrix_room("client-1", room.clone()),
+        )
+        .await
+        .expect("pending reservation remains valid and reuses warmed intent");
+    assert_eq!(manager.foreground_builds_started.load(Ordering::SeqCst), 0);
+    assert!(!manager.warm_pool.has_intent(&key));
+
+    // While active, warm_room_intent skips without rebuilding or parking.
+    let while_active = manager
+        .warm_room_intent("client-1", RoomHandle::from_matrix_room("client-1", room))
+        .await;
+    assert!(!while_active.warmed);
+    assert!(while_active.sender_avatar_urls.is_empty());
+    assert!(!manager.warm_pool.has_intent(&key));
+
+    opened.subscription.shutdown().await;
+}
+
+#[tokio::test]
+async fn warm_room_intent_skips_non_joined_space_and_voip_rooms() {
+    use matrix_sdk::ruma::{
+        RoomVersionId, events::room::create::RoomCreateEventContent,
+        room::RoomType as MatrixRoomType,
+    };
+    use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, event_factory::EventFactory};
+
+    use crate::room::RoomHandle;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let uid = client.user_id().expect("client has user_id");
+
+    let invited_id = room_id!("!invited-intent:example.org");
+    let invited_room = server
+        .sync_room(&client, InvitedRoomBuilder::new(invited_id))
+        .await;
+
+    let space_id = room_id!("!space-intent:example.org");
+    let space_factory = EventFactory::new().room(space_id).sender(uid);
+    let space_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(space_id).add_state_event(
+                space_factory
+                    .create(uid, RoomVersionId::V11)
+                    .with_space_type(),
+            ),
+        )
+        .await;
+
+    let voip_id = room_id!("!voip-intent:example.org");
+    let voip_factory = EventFactory::new().room(voip_id).sender(uid);
+    let mut voip_create = RoomCreateEventContent::new_v11();
+    voip_create.room_type = Some(MatrixRoomType::from("org.matrix.msc3417.call"));
+    let voip_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(voip_id)
+                .add_state_event(voip_factory.event(voip_create).state_key("")),
+        )
+        .await;
+    let unknown_enc_id = room_id!("!unknown-enc-intent:example.org");
+    let unknown_enc_room = server.sync_joined_room(&client, unknown_enc_id).await;
+    assert!(space_room.is_space());
+    assert_eq!(
+        voip_room.room_type().as_ref().map(|rt| rt.as_str()),
+        Some("org.matrix.msc3417.call")
+    );
+    assert!(unknown_enc_room.encryption_state().is_unknown());
+
+    let manager = test_timeline_manager("intent-skips");
+
+    for room in [invited_room, space_room, voip_room, unknown_enc_room] {
+        let key = TimelineKey::new("client-1", room.room_id().as_str());
+        let res = manager
+            .warm_room_intent("client-1", RoomHandle::from_matrix_room("client-1", room))
+            .await;
+        assert!(!res.warmed);
+        assert!(res.sender_avatar_urls.is_empty());
+        assert!(!manager.warm_pool.has_intent(&key));
+    }
+}
+
+#[tokio::test]
+async fn warm_room_intent_is_adopted_by_matching_foreground_open_and_cancelled_by_other_rooms() {
+    use tokio::sync::{Notify, oneshot};
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    use crate::room::RoomHandle;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let rid_a = room_id!("!intent-adopt-a:example.org");
+    let rid_b = room_id!("!intent-adopt-b:example.org");
+    let room_a = server.sync_joined_room(&client, rid_a).await;
+    let room_b = server.sync_joined_room(&client, rid_b).await;
+    server.mock_room_state_encryption().plain().mount().await;
+    let _ = room_a.latest_encryption_state().await;
+    let _ = room_b.latest_encryption_state().await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/_matrix/client/v3/rooms/.*/members$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "chunk": [] })))
+        .mount(server.server())
+        .await;
+
+    // Case 1: Matching foreground live open adopts the in-flight intent build
+    // directly without running a duplicate foreground TimelineBuilder.
+    let manager = Arc::new(test_timeline_manager("intent-adopt"));
+    let (started_tx, started_rx) = oneshot::channel::<()>();
+    let release = Arc::new(Notify::new());
+    let started_tx = Arc::new(parking_lot::Mutex::new(Some(started_tx)));
+    {
+        let release = Arc::clone(&release);
+        *manager.intent_build_hook.lock() = Some(Arc::new(move |room_id| {
+            let release = Arc::clone(&release);
+            let started = if room_id == rid_a.as_str() {
+                started_tx.lock().take()
+            } else {
+                None
+            };
+            Box::pin(async move {
+                if let Some(tx) = started {
+                    let _ = tx.send(());
+                    release.notified().await;
+                }
+            })
+        }));
+    }
+
+    let warm_manager = Arc::clone(&manager);
+    let warm_room_a = room_a.clone();
+    let warm_task = tokio::spawn(async move {
+        warm_manager
+            .warm_room_intent(
+                "client-1",
+                RoomHandle::from_matrix_room("client-1", warm_room_a),
+            )
+            .await
+    });
+    started_rx.await.expect("intent warm paused in flight");
+
+    let open_manager = Arc::clone(&manager);
+    let open_room_a = room_a.clone();
+    let open_task = tokio::spawn(async move {
+        open_manager
+            .open_timeline(
+                "client-1",
+                open_room_a.clone(),
+                open_room_a.own_user_id().to_string(),
+            )
+            .await
+    });
+    // Let open_timeline enter and adopt the in-flight slot before releasing the build.
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    release.notify_waiters();
+
+    let opened_a = timeout(Duration::from_secs(5), open_task)
+        .await
+        .expect("open completes")
+        .expect("open task succeeds")
+        .expect("open_timeline succeeds");
+    let warm_res = timeout(Duration::from_secs(5), warm_task)
+        .await
+        .expect("warm completes")
+        .expect("warm task succeeds");
+    assert!(
+        !warm_res.warmed,
+        "adopted warm does not also park into pool"
+    );
+    assert_eq!(
+        manager.foreground_builds_started.load(Ordering::SeqCst),
+        0,
+        "foreground open adopted in-flight intent without duplicate TimelineBuilder"
+    );
+    assert!(
+        !manager
+            .warm_pool
+            .has_intent(&TimelineKey::new("client-1", rid_a.as_str()))
+    );
+    opened_a.subscription.shutdown().await;
+    manager.warm_pool.evict_all();
+
+    // Case 2: Hovering Room B cancels an in-flight intent for Room A immediately.
+    let (started_a2_tx, started_a2_rx) = oneshot::channel::<()>();
+    let started_a2_tx = Arc::new(parking_lot::Mutex::new(Some(started_a2_tx)));
+    let never_release = Arc::new(Notify::new());
+    {
+        let never_release = Arc::clone(&never_release);
+        *manager.intent_build_hook.lock() = Some(Arc::new(move |room_id| {
+            let never_release = Arc::clone(&never_release);
+            let started = if room_id == rid_a.as_str() {
+                started_a2_tx.lock().take()
+            } else {
+                None
+            };
+            Box::pin(async move {
+                if let Some(tx) = started {
+                    let _ = tx.send(());
+                    never_release.notified().await;
+                }
+            })
+        }));
+    }
+
+    let warm_a2 = {
+        let manager = Arc::clone(&manager);
+        let room_a = room_a.clone();
+        tokio::spawn(async move {
+            manager
+                .warm_room_intent("client-1", RoomHandle::from_matrix_room("client-1", room_a))
+                .await
+        })
+    };
+    started_a2_rx
+        .await
+        .expect("room A intent warm paused in flight");
+
+    let res_b = manager
+        .warm_room_intent(
+            "client-1",
+            RoomHandle::from_matrix_room("client-1", room_b.clone()),
+        )
+        .await;
+    assert!(res_b.warmed);
+    let res_a2 = timeout(Duration::from_secs(2), warm_a2)
+        .await
+        .expect("cancelled intent A finishes immediately without waiting on hook")
+        .expect("task join");
+    assert!(!res_a2.warmed);
+    assert!(
+        manager
+            .warm_pool
+            .has_intent(&TimelineKey::new("client-1", rid_b.as_str()))
+    );
+    manager.warm_pool.evict_all();
+
+    // Case 3: Foreground open of Room B cancels an in-flight intent for Room A immediately.
+    let (started_a3_tx, started_a3_rx) = oneshot::channel::<()>();
+    let started_a3_tx = Arc::new(parking_lot::Mutex::new(Some(started_a3_tx)));
+    {
+        let never_release = Arc::clone(&never_release);
+        *manager.intent_build_hook.lock() = Some(Arc::new(move |room_id| {
+            let never_release = Arc::clone(&never_release);
+            let started = if room_id == rid_a.as_str() {
+                started_a3_tx.lock().take()
+            } else {
+                None
+            };
+            Box::pin(async move {
+                if let Some(tx) = started {
+                    let _ = tx.send(());
+                    never_release.notified().await;
+                }
+            })
+        }));
+    }
+
+    let warm_a3 = {
+        let manager = Arc::clone(&manager);
+        let room_a = room_a.clone();
+        tokio::spawn(async move {
+            manager
+                .warm_room_intent("client-1", RoomHandle::from_matrix_room("client-1", room_a))
+                .await
+        })
+    };
+    started_a3_rx
+        .await
+        .expect("room A intent warm paused in flight");
+
+    let opened_b = manager
+        .open_timeline("client-1", room_b.clone(), room_b.own_user_id().to_string())
+        .await
+        .expect("foreground open B succeeds");
+    let res_a3 = timeout(Duration::from_secs(2), warm_a3)
+        .await
+        .expect("foreground open B cancelled intent A immediately")
+        .expect("task join");
+    assert!(!res_a3.warmed);
+    assert!(
+        !manager
+            .warm_pool
+            .has_intent(&TimelineKey::new("client-1", rid_a.as_str()))
+    );
+    opened_b.subscription.shutdown().await;
+}

@@ -773,5 +773,29 @@ pub struct TimelinePaginationResult {
     pub generation: u64,
 }
 
+/// User interaction kind that triggered speculative single-room local warming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WarmRoomIntentKind {
+    Hover,
+    Press,
+}
+
+/// Result of a best-effort local single-room intent warm.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WarmRoomIntentResult {
+    /// Whether a detached local `Timeline` was freshly built and parked in the intent slot.
+    pub warmed: bool,
+    /// Up to 12 distinct `mxc://` sender avatar URLs extracted locally from recent timeline items.
+    #[serde(default)]
+    pub sender_avatar_urls: Vec<String>,
+}
+
+impl WarmRoomIntentResult {
+    pub fn skipped() -> Self {
+        Self::default()
+    }
+}
+
 #[cfg(test)]
 mod timeline_tests;

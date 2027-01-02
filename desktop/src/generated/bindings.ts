@@ -480,6 +480,14 @@ export const commands = {
             else return { status: "error", error: e as any };
         }
     },
+    async warmRoomIntent(clientId: string, roomId: string, intent: WarmRoomIntentKind): Promise<Result<WarmRoomIntentResult, CommandError>> {
+        try {
+            return { status: "ok", data: await invoke("warm_room_intent", { clientId, roomId, intent }) };
+        } catch (e) {
+            if (e instanceof Error) throw e;
+            else return { status: "error", error: e as any };
+        }
+    },
     async openRoomTimeline(clientId: string, roomId: string, anchorEventId: string | null = null, scope?: TimelineScope, parentGeneration?: number, itemsOnly?: boolean, forceRefresh?: boolean): Promise<Result<TimelineSubscription, CommandError>> {
         try {
             return { status: "ok", data: await invoke("open_room_timeline", { clientId, roomId, anchorEventId, scope, parentGeneration, itemsOnly, forceRefresh }) };
@@ -4272,3 +4280,22 @@ total_inter_frame_delay_micros: number | null;
  * exclude the raw RTC statistics graph from the IPC contract.
  */
 export type VoipVoiceConnectionStats = { latency_ms: number | null; packet_loss_percent: number | null; session_id: string }
+
+/**
+ * User interaction kind that triggered speculative single-room local warming.
+ */
+export type WarmRoomIntentKind = "hover" | "press"
+
+/**
+ * Result of a best-effort local single-room intent warm.
+ */
+export type WarmRoomIntentResult = {
+/**
+ * Up to 12 distinct `mxc://` sender avatar URLs extracted locally from recent timeline items.
+ */
+sender_avatar_urls?: string[];
+/**
+ * Whether a detached local `Timeline` was freshly built and parked in the intent slot.
+ */
+warmed: boolean;
+}

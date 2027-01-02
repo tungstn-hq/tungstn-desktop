@@ -80,6 +80,14 @@ pub(in crate::commands::rooms::routing) struct SetRoomMarkedUnreadRequest {
     pub unread: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::commands::rooms::routing) struct WarmRoomIntentRequest {
+    pub client_id: String,
+    pub room_id: String,
+    pub intent: tungstn_ipc_types::WarmRoomIntentKind,
+}
+
 mod open_room_timeline_request {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -673,5 +681,36 @@ mod tests {
         assert_eq!(reaction.room_id, "reaction-room");
         assert_eq!(reaction.event_id, "reaction-event");
         assert_eq!(reaction.key, "reaction-key");
+    }
+
+    #[test]
+    fn warm_room_intent_request_enforces_strict_contract() {
+        use tungstn_ipc_types::WarmRoomIntentKind;
+
+        let hover: WarmRoomIntentRequest = serde_json::from_value(json!({
+            "clientId": "client-1",
+            "roomId": "!room:example.org",
+            "intent": "hover"
+        }))
+        .expect("hover request decodes");
+        assert_eq!(hover.client_id, "client-1");
+        assert_eq!(hover.room_id, "!room:example.org");
+        assert_eq!(hover.intent, WarmRoomIntentKind::Hover);
+
+        let press: WarmRoomIntentRequest = serde_json::from_value(json!({
+            "clientId": "client-1",
+            "roomId": "!room:example.org",
+            "intent": "press"
+        }))
+        .expect("press request decodes");
+        assert_eq!(press.intent, WarmRoomIntentKind::Press);
+
+        for invalid in [
+            json!({ "clientId": "client-1", "roomId": "!room:example.org" }),
+            json!({ "clientId": "client-1", "roomId": "!room:example.org", "intent": "click" }),
+            json!({ "clientId": "client-1", "roomId": "!room:example.org", "intent": "hover", "extra": true }),
+        ] {
+            assert!(serde_json::from_value::<WarmRoomIntentRequest>(invalid).is_err());
+        }
     }
 }

@@ -26,6 +26,7 @@ import { useIgnoredUsersStore } from "@/stores/ignored-users-store";
 import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { CollapsedSidebarTooltipContent } from "./collapsed-sidebar-tooltip";
 import type { VoiceSidebarParticipant } from "../room-list/use-voice-participants";
+import { useRoomRowIntentWarming } from "./use-room-row-intent-warming";
 import { VoiceSidebarParticipantList } from "./voice-sidebar-participant-list";
 
 function getRoomButtonSizeClass(useLargeDirectLayout: boolean): string {
@@ -113,6 +114,7 @@ export function RoomRow({
     enableRoomContextActions = false,
 }: RoomRowProps) {
     const { t } = useTranslation();
+    const intentHandlers = useRoomRowIntentWarming(room, isActive);
     const hasDraft = useDraftStore((state) => state.roomIds[room.client_id]?.includes(room.room_id) ?? false);
     const [ignoreDialogOpen, setIgnoreDialogOpen] = useState(false);
     const [ignorePending, setIgnorePending] = useState(false);
@@ -259,6 +261,11 @@ export function RoomRow({
                                 <SidebarMenuButton
                                     type="button"
                                     onClick={onSelect}
+                                    onPointerDown={intentHandlers.onPointerDown}
+                                    onPointerEnter={intentHandlers.onPointerEnter}
+                                    onPointerLeave={intentHandlers.onPointerLeave}
+                                    onFocus={intentHandlers.onFocus}
+                                    onBlur={intentHandlers.onBlur}
                                     data-room-id={room.room_id}
                                     aria-current={isActive ? "page" : undefined}
                                     aria-label={room.display_name}
