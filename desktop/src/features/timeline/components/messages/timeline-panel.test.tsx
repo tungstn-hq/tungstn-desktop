@@ -540,14 +540,16 @@ describe("TimelinePanel destination placement", () => {
         expect(content.querySelector('[data-timeline-remote-event-id="$event"]')).toBeTruthy();
     });
 
-    it("pins an SDK live timeline after layout and corrects it on the next frame", async () => {
+    it("pins an SDK live timeline synchronously on frame 1 and runs a non-blocking follow-up frame", async () => {
         vi.useFakeTimers();
         fixture = createTimelinePanelFixture();
         const frames = installFrameHarness();
+        const reconcile = vi.spyOn(ScrollPanel.prototype, "reconcileHeightAndAnchorSync");
         const scrollToBottom = vi.spyOn(ScrollPanelScrollStateController.prototype, "scrollToBottom");
 
         renderPanel(fixture, panelProps({
             isViewingHistory: false,
+            presentationPending: true,
             presentationGeneration: 4,
             viewKey: "!room:example.com:live",
         }));
@@ -575,9 +577,16 @@ describe("TimelinePanel destination placement", () => {
             fixture.container.querySelector("[data-timeline-loading-overlay]")?.className,
         ).toContain("opacity-100");
 
-        await frames.flushWork(6);
+        // Once the snapshot commits, frame-1 layout reconciles height and pins to bottom synchronously before reveal.
+        renderPanel(fixture, panelProps({
+            isViewingHistory: false,
+            presentationPending: false,
+            presentationGeneration: 4,
+            viewKey: "!room:example.com:live",
+        }));
 
-        expect(scrollToBottom).toHaveBeenCalledTimes(2);
+        expect(reconcile).toHaveBeenCalledWith("initial-pin");
+        expect(scrollToBottom).toHaveBeenCalledTimes(1);
         expect(presentation()?.getAttribute("aria-busy")).toBe("false");
         expect(contentLayer()?.className).toContain("opacity-100");
         expect(contentLayer()?.className).toContain("transition-opacity");
@@ -585,6 +594,14 @@ describe("TimelinePanel destination placement", () => {
         expect(
             fixture.container.querySelector("[data-timeline-loading-overlay]")?.className,
         ).toContain("opacity-0");
+
+        // One non-blocking post-paint follow-up frame re-pins while still stuck at bottom.
+        await frames.flushWork(1);
+
+        expect(reconcile).toHaveBeenCalledWith("initial-pin-followup");
+        expect(scrollToBottom).toHaveBeenCalledTimes(2);
+        expect(presentation()?.getAttribute("aria-busy")).toBe("false");
+        expect(contentLayer()?.className).toContain("opacity-100");
 
         renderPanel(fixture, panelProps({
             presentationPending: true,
@@ -613,6 +630,33 @@ describe("TimelinePanel destination placement", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 
         expect(scrollToBottom).toHaveBeenCalledTimes(2);
+    });
+
+    it("skips the post-paint follow-up bottom pin if the user scrolled away from bottom", async () => {
+        vi.useFakeTimers();
+        fixture = createTimelinePanelFixture();
+        const frames = installFrameHarness();
+        const scrollToBottom = vi.spyOn(ScrollPanelScrollStateController.prototype, "scrollToBottom");
+
+        renderPanel(fixture, panelProps({
+            isViewingHistory: false,
+            presentationGeneration: 41,
+            viewKey: "!room:example.com:live-user-scroll",
+        }));
+
+        expect(scrollToBottom).toHaveBeenCalledTimes(1);
+        const viewport = fixture.container.querySelector<HTMLElement>(".mx_ScrollPanel")!;
+        Object.defineProperties(viewport, {
+            clientHeight: { configurable: true, value: 600 },
+            scrollHeight: { configurable: true, value: 1_800 },
+            scrollTop: { configurable: true, value: 400, writable: true },
+        });
+        act(() => {
+            viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+        });
+
+        await frames.flushWork(2);
+        expect(scrollToBottom).toHaveBeenCalledTimes(1);
     });
 
     it("mounts the real viewport without requesting pagination during initial loading", () => {
@@ -675,12 +719,21 @@ describe("TimelinePanel destination placement", () => {
             focusedEventId: "$event",
             isLiveTimeline: false,
             isViewingHistory: true,
+            positionBlocked: true,
             presentationGeneration: 7,
             viewKey: "!room:example.com:event:$event",
         }));
         expect(jumpToPresent()).toBeUndefined();
 
-        await frames.flushWork(3);
+        renderPanel(fixture, panelProps({
+            focusedEventId: "$event",
+            isLiveTimeline: false,
+            isViewingHistory: true,
+            positionBlocked: false,
+            presentationGeneration: 7,
+            viewKey: "!room:example.com:event:$event",
+        }));
+        await frames.flushWork(2);
         expect(jumpToPresent()).toBeDefined();
 
         renderPanel(fixture, panelProps({
@@ -690,6 +743,8 @@ describe("TimelinePanel destination placement", () => {
             viewKey: "!room:example.com:live",
         }));
 
+        expect(jumpToPresent()).toBeUndefined();
+        await frames.flushWork(2);
         expect(jumpToPresent()).toBeUndefined();
     });
 });

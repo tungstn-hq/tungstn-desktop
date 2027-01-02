@@ -24,6 +24,7 @@ import { useWindowActive } from "@/hooks/use-window-active";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { RoomHeader, type RoomHeaderVariant } from "./room-header";
 import { TimelinePanel, type TimelinePanelHandle, type TimelinePredecessor, type TimelineUnreadThreadsNotice, type UnreadThreadNoticeItem } from "../messages/timeline-panel";
+import { isFocusTargetAtTimelineTail } from "../messages/initial-timeline-presentation";
 import { useTimelineReadMarker } from "../messages/use-timeline-read-marker";
 import { Composer, type ComposerHandle } from "../composer/composer";
 import { UserInfoPopoverProvider } from "@/features/user-info-popover";
@@ -384,6 +385,29 @@ export function ChatView({
         thread.unavailable, messageEditing.editingEventId, openThreadRootId, updatedCards, unreadThreadMap),
     [renderItems, ignoredUserIds, activeFocusRequest, focusedEventId, thread.unavailable, messageEditing.editingEventId, openThreadRootId, updatedCards, unreadThreadMap]);
 
+    const warmRestoreLatestAtBottom = useMemo(() => Boolean(
+        !presentationPending
+        && timelineMode.kind === "live"
+        && !isViewingHistory
+        && activeFocusRequest?.restoreLatest === true
+        && !activeFocusRequest.exact
+        && isFocusTargetAtTimelineTail({
+            items: threadProjection.items,
+            events: renderEvents,
+            targetEventId: activeFocusRequest.eventId,
+            showStateEvents: developerMode.value,
+            ignoredUserIds,
+        }),
+    ), [
+        activeFocusRequest,
+        developerMode.value,
+        ignoredUserIds,
+        isViewingHistory,
+        presentationPending,
+        renderEvents,
+        threadProjection.items,
+        timelineMode.kind,
+    ]);
     const isLocalFullyReadRef = useRef<(eventId: string) => boolean>(() => false);
     const isLocalFullyRead = useCallback((eventId: string) => isLocalFullyReadRef.current(eventId), []);
     const readMarkerReady = timelineReady && !isRefreshing && !presentationPending && !openError;
@@ -685,9 +709,9 @@ export function ChatView({
                             {t("inbox.missingEvent", { defaultValue: "That message is unavailable. Your reading position could not be restored." })}
                         </StatusPanel>}
                         <TimelinePanel
-                            positionBlocked={Boolean(activeFocusRequest) || focus.unavailable || focus.failed || openError}
+                            positionBlocked={(Boolean(activeFocusRequest) && !warmRestoreLatestAtBottom) || focus.unavailable || focus.failed || openError}
                             suppressLoadingIndicator={focus.unavailable || focus.failed || openError}
-                            captureBlocked={isRefreshing}
+                            captureBlocked={isRefreshing || !timelineReady || Boolean(activeFocusRequest)}
                             onRenderReady={handleRenderReady}
                             onPositionReady={setPositionReady}
                             ref={timelinePanelRef}

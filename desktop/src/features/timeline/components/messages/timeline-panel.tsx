@@ -274,6 +274,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
     const focusNavigation = useRef(positionBlocked);
     if (positionBlocked) focusNavigation.current = true;
     const presentationKey = `${presentationGeneration}:${viewKey}`;
+    const [viewportReadyPresentationKey, setViewportReadyPresentationKey] = useState<string | null>(null);
     const [fillSettledPresentationKey, setFillSettledPresentationKey] = useState<string | null>(null);
     const [redactionRequest, setRedactionRequest] = useState<MessageRedactionRequest | null>(null);
     const panelElement = useRef<HTMLDivElement>(null);
@@ -446,8 +447,26 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         pickerState,
         selectReaction,
     } = useTimelineReactionPicker(togglePickedReaction);
+    const maskInitialFill = !readOnly || (Boolean(threadRootId) && isLiveTimeline && !isViewingHistory);
+    const noInitialFillNeeded = hitStart && (!allowForwardFill || hitEnd);
+    const initialFillSettled =
+        !maskInitialFill
+        || suspendRoomScroll
+        || noInitialFillNeeded
+        || fillSettledPresentationKey === presentationKey;
+    const initialFillPending =
+        maskInitialFill
+        && !suspendRoomScroll
+        && !noInitialFillNeeded
+        && viewportReadyPresentationKey !== presentationKey
+        && fillSettledPresentationKey !== presentationKey;
+    const suppressInitialLookaheadSpinner =
+        !initialFillSettled
+        && isLiveTimeline
+        && !isViewingHistory
+        && !isFarFromBottom;
     const showBackPaginationSpinner = useDelayedTrue(
-        backPaginating && !hitStart,
+        backPaginating && !hitStart && !suppressInitialLookaheadSpinner,
         CHAT_SKELETON.revealDelayMs,
     );
     const showForwardPaginationSpinner = useDelayedTrue(
@@ -509,6 +528,22 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
 
     const scrollToBottom = useCallback(() => {
         scrollPanelRef.current?.scrollToBottom();
+        markAtBottom();
+    }, [markAtBottom]);
+
+    const pinBottomSync = useCallback(() => {
+        const panel = scrollPanelRef.current;
+        if (!panel) return;
+        panel.reconcileHeightAndAnchorSync("initial-pin");
+        panel.scrollToBottom();
+        markAtBottom();
+    }, [markAtBottom]);
+
+    const followUpPinBottom = useCallback(() => {
+        const panel = scrollPanelRef.current;
+        if (!panel || !panel.getScrollState().stuckAtBottom) return;
+        panel.reconcileHeightAndAnchorSync("initial-pin-followup");
+        panel.scrollToBottom();
         markAtBottom();
     }, [markAtBottom]);
 
@@ -625,10 +660,16 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         showStateEvents,
     ]);
 
-    const maskInitialFill = !readOnly || (Boolean(threadRootId) && isLiveTimeline && !isViewingHistory);
-    const initialFillPending = maskInitialFill && !suspendRoomScroll && fillSettledPresentationKey !== presentationKey;
     useLayoutEffect(() => { onRenderReady?.(); }, [items, listItems, initialFillPending, onRenderReady]);
+    const handleViewportReady = useCallback(() => {
+        setViewportReadyPresentationKey((current) => current === presentationKey
+            ? current
+            : presentationKey);
+    }, [presentationKey]);
     const handleFillStateSettled = useCallback(() => {
+        setViewportReadyPresentationKey((current) => current === presentationKey
+            ? current
+            : presentationKey);
         setFillSettledPresentationKey((current) => current === presentationKey
             ? current
             : presentationKey);
@@ -637,7 +678,8 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         placementBlocked: presentationPending || initialFillPending || revealBlocked,
         isLiveTimeline: isLiveTimeline && !focusNavigation.current,
         presentationGeneration,
-        scrollToBottom,
+        pinBottomSync,
+        followUpPinBottom,
         viewKey,
     });
     const initialPresentationPending = useInitialTimelinePresentation({
@@ -850,6 +892,7 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
                     listClassName="m-0 list-none p-0 pb-4"
                     onFillRequest={handleFillRequest}
                     onFillStateSettled={handleFillStateSettled}
+                    onViewportReady={handleViewportReady}
                     onScroll={handleScroll}
                     onUnfillRequest={handleUnfillRequest}
                     startAtBottom={followBottom && !focusNavigation.current}

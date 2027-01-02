@@ -13,6 +13,8 @@ import { useSpaceStore } from "@/stores/space-store";
 import { launchRoom } from "@/test/launch-fixtures";
 import { textEvent } from "../messages/message-panel-test-utils";
 import { closeThread, useThreadReader } from "../../state/thread-reader";
+import { readPosition, savePosition } from "../../state/reading-position";
+import { liveTimelineMode, roomTimelineFromItems } from "../../state/timeline-room-state";
 import { timelineRoomKey, useTimelineStore } from "../../state/timeline-store";
 import { ChatView } from "./chat-view";
 
@@ -26,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   getRoomPermissions: vi.fn(),
   paginateBackward: vi.fn(),
   paginateForward: vi.fn(),
+  sendFullyReadMarker: vi.fn(async () => {}),
+  sendTimelineReadReceipt: vi.fn(async () => {}),
 }));
 
 vi.mock("@/core/bridge/rooms", async (original) => ({
@@ -45,8 +49,8 @@ vi.mock("@/core/bridge/rooms", async (original) => ({
   listRoomPins: vi.fn(async () => []),
   getRoomPinPreview: vi.fn(async () => textEvent({ id: "$pin" })),
   getRoomPermissions: mocks.getRoomPermissions,
-  sendFullyReadMarker: vi.fn(async () => {}),
-  sendTimelineReadReceipt: vi.fn(async () => {}),
+  sendFullyReadMarker: mocks.sendFullyReadMarker,
+  sendTimelineReadReceipt: mocks.sendTimelineReadReceipt,
   paginateBackward: mocks.paginateBackward,
   paginateForward: mocks.paginateForward,
 }));
@@ -123,6 +127,7 @@ describe("ChatView loading presentation and deadlock regressions", () => {
     if (activeThread) closeThread(activeThread.target);
     useTimelineStore.getState().clearAll();
     useEventNavigation.setState({ request: null, returning: null });
+    localStorage.clear();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -366,5 +371,139 @@ describe("ChatView loading presentation and deadlock regressions", () => {
       <ChatView roomId={invitedRoom.room_id} onOpenRoomSettings={() => {}} presentationGeneration={2} />,
     ));
     expect(composerReadyCalls()).toHaveLength(0);
+  });
+
+  it("reveals warm-refreshing live cache hits at opacity-100 on frame 0 while blocking read markers, receipts, and durable capture until ready", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const room = launchRoom({ room_id: "!warm-live:example.org" });
+    const key = timelineRoomKey(room.client_id, room.room_id);
+    const older = textEvent({ id: "$older", senderId: "@alice:example.org" });
+    const latest = textEvent({ id: "$latest", senderId: "@alice:example.org" });
+    const cachedTimeline = roomTimelineFromItems({
+      items: [
+        { type: "Event", event: older },
+        { type: "ReadMarker", timeline_item_id: "cached-marker" },
+        { type: "Event", event: latest },
+      ],
+      hitStart: true,
+      hitEnd: true,
+      mode: liveTimelineMode(),
+    });
+    savePosition(room.client_id, room.room_id, {
+      version: 1,
+      eventId: "$preserved-saved",
+      viewportOffset: 12,
+      mode: "history",
+      latestTimestamp: 1,
+    });
+    useTimelineStore.setState({
+      timelines: { [key]: cachedTimeline },
+      roomOrder: [key],
+    });
+    // Saved restoreLatest focus pointing at the cached tail must NOT hide warm-refreshing live reveal.
+    useTimelineStore.getState().requestEventFocus(room.client_id, room.room_id, "$latest", 12, true);
+
+    let resolveWarmOpen!: (value: TimelineSubscription) => void;
+    mocks.open.mockReturnValueOnce(new Promise((resolve) => {
+      resolveWarmOpen = resolve;
+    }));
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    await act(async () => root.render(
+      <ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} presentationGeneration={5} />,
+    ));
+
+    expect(useTimelineStore.getState().timelines[key]?.lifecycle).toBe("warm-refreshing");
+    const contentLayer = container.querySelector<HTMLElement>("[data-room-main] [data-timeline-content-layer]");
+    expect(contentLayer?.className).toContain("opacity-100");
+    expect(contentLayer?.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector('[data-room-main] [data-timeline-presentation-settled="true"]')).toBeTruthy();
+
+    // Even while visible during warm-refreshing, read markers, read receipts, and durable position capture stay strictly blocked.
+    expect(container.querySelector('[data-timeline-read-marker="true"]')).toBeNull();
+    const scrollNode = container.querySelector<HTMLElement>(".mx_ScrollPanel")!;
+    await act(async () => {
+      scrollNode.dispatchEvent(new Event("scroll", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(mocks.sendTimelineReadReceipt).not.toHaveBeenCalled();
+    expect(mocks.sendFullyReadMarker).not.toHaveBeenCalled();
+    expect(readPosition(room.client_id, room.room_id)?.eventId).toBe("$preserved-saved");
+
+    // Resolving the refresh transitions to ready and lets focus restoration finish cleanly.
+    await act(async () => {
+      resolveWarmOpen(roomSnapshot(room.client_id, room.room_id, [older, latest], 1));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32);
+    });
+    expect(useTimelineStore.getState().timelines[key]?.lifecycle).toBe("ready");
+    expect(useTimelineStore.getState().focusRequests[key]).toBeUndefined();
+  });
+
+  it.each([
+    { label: "history", restoreLatest: false, exact: undefined, targetId: "$older" },
+    { label: "exact", restoreLatest: undefined, exact: true, targetId: "$latest" },
+  ])("keeps warm-refreshing cache hits concealed at opacity-0 when restoring a $label focus request", async ({
+    restoreLatest,
+    exact,
+    targetId,
+  }) => {
+    vi.useFakeTimers();
+    const room = launchRoom({ room_id: `!warm-${restoreLatest === false ? "history" : "exact"}:example.org` });
+    const key = timelineRoomKey(room.client_id, room.room_id);
+    const older = textEvent({ id: "$older" });
+    const latest = textEvent({ id: "$latest" });
+    useTimelineStore.setState({
+      timelines: {
+        [key]: roomTimelineFromItems({
+          items: [{ type: "Event", event: older }, { type: "Event", event: latest }],
+          hitStart: true,
+          hitEnd: true,
+          mode: liveTimelineMode(),
+        }),
+      },
+      roomOrder: [key],
+    });
+    useTimelineStore.getState().requestEventFocus(
+      room.client_id,
+      room.room_id,
+      targetId,
+      exact ? undefined : 12,
+      restoreLatest,
+      exact,
+    );
+
+    let resolveWarmOpen!: (value: TimelineSubscription) => void;
+    mocks.open.mockReturnValueOnce(new Promise((resolve) => {
+      resolveWarmOpen = resolve;
+    }));
+    useClientStore.setState({ activeClientId: room.client_id, clientIds: [room.client_id] });
+    useRoomStore.setState({ rooms: [room], activeRoomId: room.room_id, hasInitialized: true });
+    useSpaceStore.setState({ spaces: [], hasInitialized: true, activeSpaceId: null });
+
+    await act(async () => root.render(
+      <ChatView roomId={room.room_id} onOpenRoomSettings={() => {}} presentationGeneration={6} />,
+    ));
+
+    expect(useTimelineStore.getState().timelines[key]?.lifecycle).toBe("warm-refreshing");
+    const contentLayer = () => container.querySelector<HTMLElement>("[data-room-main] [data-timeline-content-layer]");
+    expect(contentLayer()?.className).toContain("opacity-0");
+    expect(contentLayer()?.hasAttribute("inert")).toBe(true);
+
+    // Only after the fresh snapshot resolves and focus places the target should the panel reveal.
+    await act(async () => {
+      resolveWarmOpen(roomSnapshot(room.client_id, room.room_id, [older, latest], 1));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(64);
+    });
+
+    expect(useTimelineStore.getState().focusRequests[key]).toBeUndefined();
+    expect(contentLayer()?.className).toContain("opacity-100");
+    expect(contentLayer()?.hasAttribute("inert")).toBe(false);
   });
 });

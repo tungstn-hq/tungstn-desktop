@@ -176,6 +176,7 @@ function createMountedScrollPanelFixture({
   fillEnabled = true,
   onFillRequest,
   onFillStateSettled,
+  onViewportReady,
   rows: initialRows,
   startAtBottom = false,
   stickyBottom = true,
@@ -188,6 +189,7 @@ function createMountedScrollPanelFixture({
     context?: import("./scroll-panel-types").ScrollPanelFillRequestContext,
   ) => Promise<boolean> | boolean;
   onFillStateSettled?: () => void;
+  onViewportReady?: () => void;
   rows: RowSpec[];
   startAtBottom?: boolean;
   stickyBottom?: boolean;
@@ -326,6 +328,7 @@ function createMountedScrollPanelFixture({
             fillEnabled,
             onFillRequest,
             onFillStateSettled,
+            onViewportReady,
             startAtBottom,
             stickyBottom,
             ...extraProps,
@@ -389,6 +392,7 @@ function createMountedScrollPanelFixture({
               fillEnabled,
               onFillRequest,
               onFillStateSettled,
+              onViewportReady,
               startAtBottom,
               stickyBottom,
               ...extraProps,
@@ -846,6 +850,122 @@ describe("ScrollPanel viewport mechanics", () => {
       await fixture.flushFrames(3);
       await vi.advanceTimersByTimeAsync(2);
       expect(contexts[0]).toEqual({ backwards: true, depth: 0, trigger: "initial" });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("fires onViewportReady at >= 1x viewport while keeping trigger='initial' for 1x-2x lookahead until onFillStateSettled", async () => {
+    vi.useFakeTimers();
+    let resolveLookahead!: (value: boolean) => void;
+    const triggers: string[] = [];
+    const onFillRequest = vi.fn((backwards: boolean, context?: { trigger: string }) => {
+      if (!backwards) return Promise.resolve(false);
+      triggers.push(context?.trigger ?? "missing");
+      if (triggers.length === 1) {
+        return new Promise<boolean>((resolve) => {
+          resolveLookahead = resolve;
+        });
+      }
+      return Promise.resolve(false);
+    });
+    const onViewportReady = vi.fn();
+    const onFillStateSettled = vi.fn();
+    const fixture = createMountedScrollPanelFixture({
+      fillEnabled: true,
+      onFillRequest,
+      onFillStateSettled,
+      onViewportReady,
+      rows: [
+        { token: "$older", height: 400 },
+        { token: "$latest", height: 400 },
+      ],
+      startAtBottom: true,
+      viewportHeight: 600,
+    });
+    try {
+      await fixture.flushFrames(2);
+      await vi.advanceTimersByTimeAsync(2);
+
+      // 800px >= 600px (1x viewport) reveals immediately while 1x-2x lookahead is still in flight.
+      expect(onViewportReady).toHaveBeenCalledTimes(1);
+      expect(onFillStateSettled).not.toHaveBeenCalled();
+      expect(triggers).toEqual(["initial"]);
+
+      // Recursive continuation after early reveal must STILL carry trigger="initial" so MAX_INITIAL_FILL_PAGES stays enforced.
+      resolveLookahead(true);
+      await fixture.flushFrames(3);
+      await vi.advanceTimersByTimeAsync(2);
+
+      expect(triggers).toEqual(["initial", "initial"]);
+      expect(onViewportReady).toHaveBeenCalledTimes(1);
+      expect(onFillStateSettled).toHaveBeenCalledTimes(1);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("holds onViewportReady while content is < 1x viewport until pagination fills >= 1x, then reveals before lookahead finishes", async () => {
+    vi.useFakeTimers();
+    let resolvePage1!: (value: boolean) => void;
+    let resolvePage2!: (value: boolean) => void;
+    const triggers: string[] = [];
+    const onFillRequest = vi.fn((backwards: boolean, context?: { trigger: string }) => {
+      if (!backwards) return Promise.resolve(false);
+      triggers.push(context?.trigger ?? "missing");
+      if (triggers.length === 1) {
+        return new Promise<boolean>((resolve) => {
+          resolvePage1 = resolve;
+        });
+      }
+      if (triggers.length === 2) {
+        return new Promise<boolean>((resolve) => {
+          resolvePage2 = resolve;
+        });
+      }
+      return Promise.resolve(false);
+    });
+    const onViewportReady = vi.fn();
+    const onFillStateSettled = vi.fn();
+    const fixture = createMountedScrollPanelFixture({
+      fillEnabled: true,
+      onFillRequest,
+      onFillStateSettled,
+      onViewportReady,
+      rows: [{ token: "$latest", height: 200 }],
+      startAtBottom: true,
+      viewportHeight: 600,
+    });
+    try {
+      await fixture.flushFrames(2);
+      await vi.advanceTimersByTimeAsync(2);
+
+      // 200px < 600px: stays hidden while page 1 is loading.
+      expect(onViewportReady).not.toHaveBeenCalled();
+      expect(onFillStateSettled).not.toHaveBeenCalled();
+      expect(triggers).toEqual(["initial"]);
+
+      // Page 1 commits 700px total (>= 1x viewport, < 2x viewport = 1200px): reveals synchronously on commit!
+      fixture.rerenderWithLayoutBeforeCommit([
+        { token: "$page1", height: 500 },
+        { token: "$latest", height: 200 },
+      ]);
+      expect(onViewportReady).toHaveBeenCalledTimes(1);
+      expect(onFillStateSettled).not.toHaveBeenCalled();
+
+      // Page 2 lookahead STILL gets trigger="initial".
+      resolvePage1(true);
+      await fixture.flushFrames(3);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(triggers).toEqual(["initial", "initial"]);
+      expect(onFillStateSettled).not.toHaveBeenCalled();
+
+      resolvePage2(false);
+      await fixture.flushFrames(2);
+      await vi.advanceTimersByTimeAsync(2);
+
+      expect(onViewportReady).toHaveBeenCalledTimes(1);
+      expect(onFillStateSettled).toHaveBeenCalledTimes(1);
     } finally {
       await fixture.cleanup();
     }

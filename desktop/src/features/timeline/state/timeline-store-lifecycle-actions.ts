@@ -77,11 +77,12 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
     bumpTimelineOpenVersion(key);
   };
 
-  const cancelPendingTimelineClose = (roomId: string): void => {
+  const cancelPendingTimelineClose = (roomId: string): boolean => {
     const timer = pendingCloseTimers.get(roomId);
-    if (!timer) return;
+    if (!timer) return false;
     clearTimeout(timer);
     pendingCloseTimers.delete(roomId);
+    return true;
   };
 
   const scheduleTimelineClose = (clientId: string, roomId: string) => {
@@ -140,9 +141,32 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
   ): Promise<TimelineOpenOutcome> => {
     const key = options.timelineRoomKey(clientId, roomId);
     roomIdentityByKey.set(key, { clientId, roomId });
-    cancelPendingTimelineClose(key);
+    const cancelledPendingClose = cancelPendingTimelineClose(key);
     const inFlightOpen = liveOpenPromises.get(key);
     if (inFlightOpen) return inFlightOpen;
+
+    const existingBeforeOpen = options.getTimelines()[key];
+    const requestedForceRefresh = actionOptions?.forceRefresh === true;
+    const requestedPreserveHistory = actionOptions?.preserveHistory === true;
+    if (
+      cancelledPendingClose
+      && timelineSubscriptionIds.has(key)
+      && !focusedOpens.has(key)
+      && existingBeforeOpen?.lifecycle === "ready"
+      && !existingBeforeOpen.openError
+      && existingBeforeOpen.mode.kind === "live"
+      && existingBeforeOpen.hitEnd
+      && existingBeforeOpen.generation !== undefined
+      && !requestedForceRefresh
+      && !requestedPreserveHistory
+    ) {
+      options.setTimelineState((state) => (
+        state.roomOrder.at(-1) === key
+          ? state
+          : { roomOrder: touchRoomOrder(state.roomOrder, key) }
+      ));
+      return "opened";
+    }
 
     const openPromise = (async (): Promise<TimelineOpenOutcome> => {
       const existing = options.getTimelines()[key];

@@ -398,4 +398,153 @@ describe("TimelinePanel loading overlay and suspended fill", () => {
             expect.objectContaining({ reason: "Wheel", includeStateEvents: false }),
         );
     });
+
+    it("reveals >= 1x viewport items on first layout commit, preserves MAX_INITIAL_FILL_PAGES = 3 lookahead cap, and suppresses top spinner while pinned at bottom", async () => {
+        vi.useFakeTimers();
+        fixture = createTimelinePanelFixture();
+        const frames = installFrameHarness();
+        const contentLayer = () => fixture.container.querySelector<HTMLElement>("[data-timeline-content-layer]");
+        const topSpinner = () => fixture.container.querySelector<HTMLElement>('[data-scroll-tokens="pagination:top"]');
+
+        let currentEvents = [textEvent({ id: "$msg-0" }), textEvent({ id: "$msg-1" })];
+        let pageNumber = 0;
+        const paginateReasons: Array<string | undefined> = [];
+        let resolvePendingPage: (() => void) | null = null;
+
+        const renderCurrent = (overrides: Partial<TimelinePanelProps> = {}) => {
+            renderPanel(fixture, panelProps({
+                events: currentEvents,
+                eventById: new Map(currentEvents.map((event) => [event.remote_event_id!, event])),
+                items: currentEvents.map(item),
+                hitStart: false,
+                paginateBackward,
+                presentationGeneration: 30,
+                viewKey: "!room:example.com:early-reveal-lookahead",
+                ...overrides,
+            }));
+        };
+        const paginateBackward = vi.fn(async (
+            _clientId: string,
+            _roomId: string,
+            options?: { reason?: string },
+        ) => {
+            paginateReasons.push(options?.reason);
+            pageNumber += 1;
+            if (pageNumber === 1) {
+                renderCurrent({ backPaginating: true });
+                await new Promise<void>((resolve) => {
+                    resolvePendingPage = resolve;
+                });
+            }
+            const older = textEvent({ id: `$lookahead-${pageNumber}` });
+            currentEvents = [older, ...currentEvents];
+            renderCurrent({ backPaginating: false });
+            return true;
+        });
+
+        // Start in cold-opening so we can wire realistic 1.4x viewport geometry (>= 1x, < 2x) before commit.
+        renderCurrent({ presentationPending: true });
+        const viewport = fixture.container.querySelector<HTMLElement>(".mx_ScrollPanel")!;
+        const scrollHeightPx = 840;
+        let scrollTopPx = 240;
+        Object.defineProperties(viewport, {
+            clientHeight: { configurable: true, value: 600 },
+            scrollHeight: { configurable: true, get: () => scrollHeightPx },
+            scrollTop: {
+                configurable: true,
+                get: () => scrollTopPx,
+                set: (value: number) => {
+                    scrollTopPx = Math.max(0, Math.min(value, scrollHeightPx - 600));
+                },
+            },
+        });
+        expect(contentLayer()?.className).toContain("opacity-0");
+
+        // Snapshot commits (>= 1x viewport): reveals immediately on first layout commit without waiting for lookahead!
+        renderCurrent({ presentationPending: false });
+        expect(contentLayer()?.className).toContain("opacity-100");
+        expect(contentLayer()?.hasAttribute("inert")).toBe(false);
+        expect(fixture.container.querySelector('[data-timeline-presentation-settled="true"]')).toBeTruthy();
+
+        // Post-paint triggers silent 1x-2x lookahead page 1.
+        await frames.flushWork(3);
+        expect(paginateBackward).toHaveBeenCalledTimes(1);
+
+        // Even past the spinner reveal delay, silent initial lookahead while pinned at bottom must NOT show the top spinner.
+        act(() => vi.advanceTimersByTime(500));
+        expect(topSpinner()).toBeNull();
+
+        // Complete page 1 and let pages 2 & 3 finish: lookahead stays capped strictly at MAX_INITIAL_FILL_PAGES = 3.
+        expect(resolvePendingPage).not.toBeNull();
+        await act(async () => {
+            resolvePendingPage?.();
+        });
+        await frames.flushWork(16);
+
+        expect(paginateBackward).toHaveBeenCalledTimes(3);
+        expect(paginateReasons).toEqual(["ViewportFill", "ViewportFill", "ViewportFill"]);
+        expect(topSpinner()).toBeNull();
+
+        // After initial fill settles, a subsequent back-pagination renders the top spinner normally after reveal delay.
+        renderCurrent({ backPaginating: true });
+        act(() => vi.advanceTimersByTime(500));
+        expect(topSpinner()).not.toBeNull();
+    });
+
+    it("keeps initialFillPending active when snapshot is shorter than 1x viewport until pagination fills >= 1x", async () => {
+        vi.useFakeTimers();
+        fixture = createTimelinePanelFixture();
+        const frames = installFrameHarness();
+        const contentLayer = () => fixture.container.querySelector<HTMLElement>("[data-timeline-content-layer]");
+
+        let currentEvents = [textEvent({ id: "$short-0" })];
+        let currentScrollHeight = 200;
+        let resolvePage1!: () => void;
+
+        const renderCurrent = (overrides: Partial<TimelinePanelProps> = {}) => {
+            renderPanel(fixture, panelProps({
+                events: currentEvents,
+                eventById: new Map(currentEvents.map((event) => [event.remote_event_id!, event])),
+                items: currentEvents.map(item),
+                hitStart: false,
+                paginateBackward,
+                presentationGeneration: 31,
+                viewKey: "!room:example.com:short-initial",
+                ...overrides,
+            }));
+        };
+        const paginateBackward = vi.fn(async () => {
+            await new Promise<void>((resolve) => {
+                resolvePage1 = resolve;
+            });
+            currentScrollHeight = 900;
+            currentEvents = [textEvent({ id: "$short-older" }), ...currentEvents];
+            renderCurrent();
+            return false;
+        });
+
+        renderCurrent({ presentationPending: true });
+        const viewport = fixture.container.querySelector<HTMLElement>(".mx_ScrollPanel")!;
+        Object.defineProperties(viewport, {
+            clientHeight: { configurable: true, value: 600 },
+            scrollHeight: { configurable: true, get: () => currentScrollHeight },
+            scrollTop: { configurable: true, value: 0, writable: true },
+        });
+
+        // Commit < 1x viewport height with !hitStart: stays concealed while initial fill runs.
+        renderCurrent({ presentationPending: false });
+        expect(contentLayer()?.className).toContain("opacity-0");
+        expect(fixture.container.querySelector('[data-timeline-presentation-settled="false"]')).toBeTruthy();
+
+        await frames.flushWork(3);
+        expect(paginateBackward).toHaveBeenCalledTimes(1);
+        expect(contentLayer()?.className).toContain("opacity-0");
+
+        // Once page 1 fills >= 1x viewport, panel reveals immediately.
+        await act(async () => {
+            resolvePage1();
+        });
+        expect(contentLayer()?.className).toContain("opacity-100");
+        expect(fixture.container.querySelector('[data-timeline-presentation-settled="true"]')).toBeTruthy();
+    });
 });

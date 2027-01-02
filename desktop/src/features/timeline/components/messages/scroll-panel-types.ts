@@ -28,6 +28,7 @@ export interface ScrollPanelHandle {
     getScrollState: () => TimelineScrollState;
     isAtBottom: () => boolean;
     preventShrinking: () => void;
+    reconcileHeightAndAnchorSync: (reason?: string) => void;
     requestFill: (backwards: boolean) => Promise<void>;
     resetScrollState: () => void;
     scrollToBottom: () => void;
@@ -54,6 +55,7 @@ export interface ScrollPanelProps {
         context?: ScrollPanelFillRequestContext,
     ) => Promise<boolean> | boolean;
     onFillStateSettled?: () => void;
+    onViewportReady?: () => void;
     onScroll?: (event: UIEvent<HTMLDivElement>) => void;
     onUnfillRequest?: (backwards: boolean, scrollToken: string) => void;
     startAtBottom?: boolean;

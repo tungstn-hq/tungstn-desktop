@@ -3,7 +3,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
-import { deriveInitialTimelinePresentation } from "./initial-timeline-presentation";
+import {
+    deriveInitialTimelinePresentation,
+    isFocusTargetAtTimelineTail,
+} from "./initial-timeline-presentation";
+import { item, textEvent } from "./message-panel-test-utils";
 import { useInitialTimelinePresentation } from "./use-initial-timeline-presentation";
 
 function PresentationProbe({
@@ -103,5 +107,41 @@ describe("useInitialTimelinePresentation", () => {
 
         act(() => root.unmount());
         container.remove();
+    });
+});
+
+describe("isFocusTargetAtTimelineTail", () => {
+    it("matches the live tail or an omitted threaded reply whose root sits at the tail", () => {
+        const older = textEvent({ id: "$older" });
+        const root = textEvent({ id: "$root" });
+        const reply = { ...textEvent({ id: "$reply" }), thread_root_event_id: "$root" };
+
+        expect(isFocusTargetAtTimelineTail({
+            items: [item(older), item(root)],
+            events: [older, root],
+            targetEventId: "$root",
+            showStateEvents: false,
+        })).toBe(true);
+
+        expect(isFocusTargetAtTimelineTail({
+            items: [item(older), item(root)],
+            events: [older, root, reply],
+            targetEventId: "$reply",
+            showStateEvents: false,
+        })).toBe(true);
+
+        expect(isFocusTargetAtTimelineTail({
+            items: [item(older), item(root)],
+            events: [older, root],
+            targetEventId: "$older",
+            showStateEvents: false,
+        })).toBe(false);
+
+        expect(isFocusTargetAtTimelineTail({
+            items: [],
+            events: [],
+            targetEventId: "$root",
+            showStateEvents: false,
+        })).toBe(false);
     });
 });

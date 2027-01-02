@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TimelineEventData } from "@/core/types";
 import {
   bridgeMocks,
@@ -10,6 +10,9 @@ import {
 import { timelineRoomKey, useTimelineStore } from "./timeline-store";
 
 beforeEach(setupTimelineStoreTest);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("timeline opening", () => {
   it("opens empty ordered snapshots for live and focused rooms", async () => {
@@ -593,5 +596,146 @@ describe("timeline opening", () => {
     expect(useTimelineStore.getState().timelines[key]?.events.map((event) => event.event_or_transaction_id)).toEqual([
       "$warm",
     ]);
+  });
+
+  it("reuses the still-live subscription on <1s switch-back without calling openRoomTimeline or unsubscribe", async () => {
+    vi.useFakeTimers();
+    bridgeMocks.unsubscribe.mockClear();
+    const keyA = timelineRoomKey("client-1", "!room-a:example.com");
+    const keyB = timelineRoomKey("client-1", "!room-b:example.com");
+    const eventA = textEvent("$a1", "Synced", "room a");
+    const eventB = textEvent("$b1", "Synced", "room b");
+
+    bridgeMocks.openRoomTimeline
+      .mockResolvedValueOnce({
+        subscriptionId: "sub-a",
+        generation: 11,
+        initialItems: [{ type: "Event", event: eventA }],
+        initialEvents: [],
+      })
+      .mockResolvedValueOnce({
+        subscriptionId: "sub-b",
+        generation: 12,
+        initialItems: [{ type: "Event", event: eventB }],
+        initialEvents: [],
+      });
+
+    expect(await useTimelineStore.getState().openTimeline("client-1", "!room-a:example.com")).toBe("opened");
+    await useTimelineStore.getState().closeTimeline("client-1", "!room-a:example.com");
+    expect(await useTimelineStore.getState().openTimeline("client-1", "!room-b:example.com")).toBe("opened");
+    expect(useTimelineStore.getState().roomOrder).toEqual([keyA, keyB]);
+
+    // Switch back to room A within the 1s close-grace window: zero IPC reopen or teardown.
+    vi.advanceTimersByTime(500);
+    expect(await useTimelineStore.getState().openTimeline("client-1", "!room-a:example.com")).toBe("opened");
+
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(2);
+    expect(bridgeMocks.unsubscribe).not.toHaveBeenCalled();
+    expect(useTimelineStore.getState().timelines[keyA]?.lifecycle).toBe("ready");
+    expect(useTimelineStore.getState().timelines[keyA]?.generation).toBe(11);
+    expect(useTimelineStore.getState().roomOrder).toEqual([keyB, keyA]);
+
+    // The cancelled close timer must never unsubscribe sub-a later.
+    vi.advanceTimersByTime(2_000);
+    expect(bridgeMocks.unsubscribe).not.toHaveBeenCalledWith("sub-a");
+  });
+
+  it("reopens instead of reusing on forceRefresh, openError, event mode, or after the 1s grace timer expires", async () => {
+    vi.useFakeTimers();
+    const roomId = "!room-guards:example.com";
+    const key = timelineRoomKey("client-1", roomId);
+    const msg = textEvent("$m1", "Synced", "hello");
+
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-1",
+      generation: 1,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId);
+    await useTimelineStore.getState().closeTimeline("client-1", roomId);
+    vi.advanceTimersByTime(400);
+
+    // 1. forceRefresh: true during <1s grace MUST tear down and reopen.
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-2",
+      generation: 2,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId, { forceRefresh: true });
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(2);
+    expect(bridgeMocks.unsubscribe).toHaveBeenCalledWith("sub-1");
+
+    // 2. openError: true during <1s grace MUST reopen.
+    useTimelineStore.setState((state) => ({
+      timelines: {
+        ...state.timelines,
+        [key]: { ...state.timelines[key]!, openError: true },
+      },
+    }));
+    await useTimelineStore.getState().closeTimeline("client-1", roomId);
+    vi.advanceTimersByTime(400);
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-3",
+      generation: 3,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId);
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(3);
+    expect(bridgeMocks.unsubscribe).toHaveBeenCalledWith("sub-2");
+
+    // 3. event focus mode during <1s grace MUST reopen live timeline.
+    bridgeMocks.openRoomTimelineAroundEvent.mockResolvedValueOnce({
+      subscriptionId: "sub-event",
+      generation: 4,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimelineAroundEvent("client-1", roomId, "$m1");
+    await useTimelineStore.getState().closeTimeline("client-1", roomId);
+    vi.advanceTimersByTime(400);
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-5",
+      generation: 5,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId);
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(4);
+    expect(bridgeMocks.unsubscribe).toHaveBeenCalledWith("sub-event");
+
+    // 4. Unfilled bottom (hitEnd === false) during <1s grace MUST reopen cleanly.
+    useTimelineStore.setState((state) => ({
+      timelines: {
+        ...state.timelines,
+        [key]: { ...state.timelines[key]!, hitEnd: false },
+      },
+    }));
+    await useTimelineStore.getState().closeTimeline("client-1", roomId);
+    vi.advanceTimersByTime(400);
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-5b",
+      generation: 6,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId);
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(5);
+    expect(bridgeMocks.unsubscribe).toHaveBeenCalledWith("sub-5");
+
+    // 5. After the 1s close-grace timer fires, subscription is unsubscribed and reopen calls openRoomTimeline.
+    await useTimelineStore.getState().closeTimeline("client-1", roomId);
+    vi.advanceTimersByTime(1_000);
+    expect(bridgeMocks.unsubscribe).toHaveBeenCalledWith("sub-5b");
+    bridgeMocks.openRoomTimeline.mockResolvedValueOnce({
+      subscriptionId: "sub-6",
+      generation: 7,
+      initialItems: [{ type: "Event", event: msg }],
+      initialEvents: [],
+    });
+    await useTimelineStore.getState().openTimeline("client-1", roomId);
+    expect(bridgeMocks.openRoomTimeline).toHaveBeenCalledTimes(6);
   });
 });

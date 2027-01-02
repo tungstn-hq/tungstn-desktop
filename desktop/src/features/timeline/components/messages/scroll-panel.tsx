@@ -74,7 +74,8 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
     private scrollTimeout?: Timer;
     private isFilling = false;
     private queuedFillTrigger: ScrollPanelFillTrigger | null = null;
-    private hasSettledFillForPresentation = false;
+    private hasSettledInitialFill = false;
+    private hasReportedViewportReady = false;
     private readonly preventShrinkingController = new ScrollPanelPreventShrinkingController();
     private readonly scrollStateController: ScrollPanelScrollStateController;
     private readonly unfillController: ScrollPanelUnfillController;
@@ -121,6 +122,9 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
         this.installResizeObserver();
         this.syncResizeObservedRows();
         this.listDomSignature = this.captureListDomSignature();
+        if (this.props.fillEnabled !== false) {
+            this.maybeNotifyViewportReady();
+        }
         void this.checkScroll();
     }
 
@@ -134,7 +138,8 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
         const presentationGenerationChanged =
             previousProps.presentationGeneration !== this.props.presentationGeneration;
         if (presentationGenerationChanged) {
-            this.hasSettledFillForPresentation = false;
+            this.hasSettledInitialFill = false;
+            this.hasReportedViewportReady = false;
         }
         const fillPolicyChanged = previousProps.fillEnabled !== this.props.fillEnabled
             || presentationGenerationChanged;
@@ -147,10 +152,16 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
                 this.postUpdateScrollCheckFrame = null;
             }
             this.reconcileListUpdateSync("component-update");
+            if (this.props.fillEnabled !== false) {
+                this.maybeNotifyViewportReady();
+            }
             void this.schedulePostPaintFillCheck();
             return;
         }
 
+        if (fillPolicyChanged && this.props.fillEnabled !== false) {
+            this.maybeNotifyViewportReady();
+        }
         this.schedulePostUpdateScrollCheck();
     }
 
@@ -214,7 +225,7 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
         }
     }
 
-    private reconcileHeightAndAnchorSync(reason: string): void {
+    public reconcileHeightAndAnchorSync(reason = "sync"): void {
         if (this.unmounted) return;
         this.scrollStateController.updateHeightSync();
         if (!this.getScrollState().stuckAtBottom) {
@@ -265,9 +276,59 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
         return contentHeight - (unclippedScrollTop + 2 * scrollNode.clientHeight) - UNPAGINATION_PADDING;
     }
 
+    private measureContentRows(): { hasContent: boolean; rowsHeight: number; matchesFullList: boolean } {
+        const itemlist = this.itemlist.current;
+        const children = itemlist?.children;
+        if (!itemlist || !children || children.length === 0) {
+            return { hasContent: false, rowsHeight: 0, matchesFullList: false };
+        }
+        let firstContent: HTMLElement | null = null;
+        let lastContent: HTMLElement | null = null;
+        for (let index = 0; index < children.length; index += 1) {
+            const child = children[index];
+            if (!(child instanceof HTMLElement)) continue;
+            const tokens = child.dataset.scrollTokens;
+            if (tokens === "pagination:top" || tokens === "pagination:bottom") continue;
+            if (child.dataset.timelineLoadOlder !== undefined) continue;
+            if (!firstContent) firstContent = child;
+            lastContent = child;
+        }
+        if (!firstContent || !lastContent) {
+            return { hasContent: false, rowsHeight: 0, matchesFullList: false };
+        }
+        return {
+            hasContent: true,
+            rowsHeight: lastContent.offsetTop + lastContent.clientHeight - firstContent.offsetTop,
+            matchesFullList:
+                firstContent === itemlist.firstElementChild
+                && lastContent === itemlist.lastElementChild,
+        };
+    }
+
+    private isViewportFilled(): boolean {
+        const scrollNode = this.getScrollNode();
+        if (!scrollNode) return false;
+        const { hasContent, rowsHeight, matchesFullList } = this.measureContentRows();
+        if (!hasContent) return false;
+        const viewportHeight = scrollNode.clientHeight;
+        if (viewportHeight <= 0) return false;
+        if (rowsHeight > 0) {
+            const contentHeight = matchesFullList ? this.getMessagesHeight() : rowsHeight;
+            return contentHeight >= viewportHeight && scrollNode.scrollHeight >= viewportHeight;
+        }
+        return scrollNode.scrollHeight >= viewportHeight;
+    }
+
+    private maybeNotifyViewportReady(): void {
+        if (this.unmounted || this.hasReportedViewportReady || this.props.fillEnabled === false) return;
+        if (!this.isViewportFilled()) return;
+        this.hasReportedViewportReady = true;
+        this.props.onViewportReady?.();
+    }
+
     private resolveFillTrigger(requestedTrigger: ScrollPanelFillTrigger): ScrollPanelFillTrigger {
         if (requestedTrigger === "manual") return "manual";
-        if (!this.hasSettledFillForPresentation) return "initial";
+        if (!this.hasSettledInitialFill) return "initial";
         return requestedTrigger;
     }
 
@@ -318,6 +379,7 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
                 this.reconcileHeightAndAnchorSync("fill-reconcile");
                 firstTile = this.itemlist.current?.firstElementChild as HTMLElement | undefined;
             }
+            this.maybeNotifyViewportReady();
             const fillPromises: Promise<void>[] = [];
             const effectiveScrollTop = this.getScrollState().stuckAtBottom
                 ? Math.max(0, scrollNode.scrollHeight - scrollNode.clientHeight)
@@ -353,7 +415,11 @@ export class ScrollPanel extends React.Component<ScrollPanelProps> implements Sc
         }
 
         if (!this.unmounted && !this.pendingFillRequests.b && !this.pendingFillRequests.f) {
-            this.hasSettledFillForPresentation = true;
+            this.hasSettledInitialFill = true;
+            if (!this.hasReportedViewportReady) {
+                this.hasReportedViewportReady = true;
+                this.props.onViewportReady?.();
+            }
             this.props.onFillStateSettled?.();
         }
     };
