@@ -8,12 +8,6 @@ import type {
 } from "@/core/types";
 import type { ScreenCaptureAudioMode } from "../media/screen-capture-platform";
 
-export type AsyncData<T> =
-  | { status: "uninitialized" }
-  | { status: "loading"; clientId: string; roomId: string }
-  | { status: "success"; data: T }
-  | { status: "failure"; error: string };
-
 export interface VoiceJoinAttemptContext {
   attemptId: string;
   clientId: string;

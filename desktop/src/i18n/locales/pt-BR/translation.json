@@ -841,10 +841,6 @@
     "fields": {
       "roomOrSpaceAddress": "Endereço da sala ou do espaço"
     },
-    "joinDialog": {
-      "description": "Digite um endereço de sala como #geral:matrix.org ou um ID de sala",
-      "title": "Entrar em sala ou espaço"
-    },
     "kinds": {
       "room": "Sala",
       "space": "Espaço"
@@ -903,9 +899,6 @@
         "muted": ""
       },
       "reorder": "Reordenar {{name}}"
-    },
-    "status": {
-      "joining": "Entrando…"
     },
     "sync": {
       "loading": "Carregando salas…",
@@ -3765,7 +3758,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

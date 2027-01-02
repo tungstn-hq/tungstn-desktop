@@ -4,8 +4,6 @@ import { takeUploadGrant } from "../../platform/upload-files";
 import type {
   EmoticonUsage,
   RoomEmoticonState,
-  TungstnEmojiMeta,
-  TungstnEmojiRepair,
   TungstnEmojiRepairRequest,
 } from "../../types";
 import { rethrowCommandError, unwrap } from "../common";
@@ -274,38 +272,6 @@ export async function deleteRoomEmoticon(
   unwrap(await commands.deleteRoomEmoticon(clientId, roomId, stateKey, shortcode));
 }
 
-export async function upsertRoomEmoticonMetadata(
-  clientId: string,
-  roomId: string,
-  metadata: TungstnEmojiMeta,
-): Promise<void> {
-  unwrap(await commands.upsertRoomEmoticonMetadata(clientId, roomId, metadata));
-}
-
-export async function deleteRoomEmoticonMetadata(
-  clientId: string,
-  roomId: string,
-  emojiId: string,
-): Promise<void> {
-  unwrap(await commands.deleteRoomEmoticonMetadata(clientId, roomId, emojiId));
-}
-
-export async function upsertRoomEmoticonRepair(
-  clientId: string,
-  roomId: string,
-  repair: TungstnEmojiRepair,
-): Promise<void> {
-  unwrap(await commands.upsertRoomEmoticonRepair(clientId, roomId, repair));
-}
-
-export async function deleteRoomEmoticonRepair(
-  clientId: string,
-  roomId: string,
-  emojiId: string,
-): Promise<void> {
-  unwrap(await commands.deleteRoomEmoticonRepair(clientId, roomId, emojiId));
-}
-
 export async function requestRoomEmoticonRepair(
   clientId: string,
   roomId: string,
@@ -332,24 +298,6 @@ export async function synthesizeRoomMissingEmoticonSidecars(
 ): Promise<number> {
   return unwrap(
     await commands.synthesizeRoomMissingEmoticonSidecars(clientId, roomId),
-  );
-}
-
-export async function publishRoomRepairLocation(
-  clientId: string,
-  roomId: string,
-  emojiId: string,
-  mxcUrl: string,
-  mirrors: string[],
-): Promise<void> {
-  unwrap(
-    await commands.publishRoomRepairLocation(
-      clientId,
-      roomId,
-      emojiId,
-      mxcUrl,
-      mirrors,
-    ),
   );
 }
 

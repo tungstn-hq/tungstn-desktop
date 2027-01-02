@@ -5,7 +5,6 @@ import type {
   VoipAudioDeviceInfo,
   VoipAudioProcessingConfig,
   VoipAudioSessionConfig,
-  VoipE2eeStatus,
   VoipFocusResolution,
   VoipJoinResult,
   VoipScreenShareCapabilities,
@@ -201,13 +200,6 @@ export async function setRoomVoiceScreenSharePreviewEnabled(
 
 export async function getNativeScreenShareCapabilities(): Promise<VoipScreenShareCapabilities> {
   return unwrap(await commands.getNativeScreenShareCapabilities());
-}
-
-export async function getRoomVoiceE2eeStatus(
-  clientId: string,
-  roomId: string,
-): Promise<VoipE2eeStatus> {
-  return unwrap(await commands.getRoomVoiceE2eeStatus(clientId, roomId));
 }
 
 export async function getDirectCallEligibility(

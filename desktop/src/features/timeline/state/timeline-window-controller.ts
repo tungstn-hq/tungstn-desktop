@@ -27,7 +27,6 @@ export {
   timelineWindowReachesLoadedEnd,
   timelineWindowReachesLoadedStart,
   type TimelineWindowCacheServeResult,
-  type TimelineWindowReadDirection,
   type TimelineWindowRow,
   type TimelineWindowState,
   type TimelineWindowUpdateOptions,
@@ -313,27 +312,6 @@ export function removeTimelineWindowItems(
     activeEvents,
     itemsById: buildItemMap(activeItems),
     eventsById: buildEventMap(activeEvents),
-    sequence: state.sequence + 1,
-  };
-}
-
-export function replaceTimelineWindowItems(
-  state: TimelineWindowState,
-  items: TimelineItemData[],
-): TimelineWindowState {
-  const replaced = createTimelineWindowState({
-    items,
-    hitStart: state.hitStart,
-    hitEnd: state.hitEnd,
-  });
-
-  return {
-    ...replaced,
-    loadingBefore: state.loadingBefore,
-    loadingAfter: state.loadingAfter,
-    queuedBefore: state.queuedBefore,
-    queuedAfter: state.queuedAfter,
-    mutationMode: state.mutationMode,
     sequence: state.sequence + 1,
   };
 }

@@ -23,12 +23,12 @@ interface SpaceSettingsRoute {
   readonly spaceId: SpaceSummary["space_id"];
 }
 
-export type SettingsOverlayRoute =
+type SettingsOverlayRoute =
   | AccountSettingsRoute
   | RoomSettingsRoute
   | SpaceSettingsRoute;
 
-export interface SettingsOverlayState {
+interface SettingsOverlayState {
   readonly settingsOverlayStack: readonly SettingsOverlayRoute[];
   readonly settingsOverlayClosing: boolean;
 }

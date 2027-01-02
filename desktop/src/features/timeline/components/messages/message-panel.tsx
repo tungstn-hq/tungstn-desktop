@@ -7,8 +7,6 @@ import { EventTile, timelineEventMatches } from "./event-tile";
 import { buildMessagePanelRows, type SenderDisplayCache } from "./message-panel-rows";
 import { TimelineDivider, useTimelineDateLabels } from "./timeline-divider";
 
-export { buildMessageListBaseItems, buildMessagePanelRows } from "./message-panel-rows";
-
 function TimelineStart({
     hasPredecessor,
     scrollToken,

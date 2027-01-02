@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 
 export const SETTINGS_SUBHEADING_SCROLL_PADDING = 16;
 
-export interface UseSettingsScrollPaddingOptions {
+interface UseSettingsScrollPaddingOptions {
   alignTarget?: "subheading" | "section";
 }
 

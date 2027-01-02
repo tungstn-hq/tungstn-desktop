@@ -43,40 +43,6 @@ export interface NativeVideoFrameMetadata {
   zeroCpuReadback: boolean;
 }
 
-export function isNativeVideoFrameMetadata(
-  value: unknown,
-): value is NativeVideoFrameMetadata {
-  if (typeof value !== "object" || value === null) return false;
-  const metadata = value as Partial<NativeVideoFrameMetadata>;
-  return typeof metadata.deadlineFallback === "boolean"
-    && Number.isSafeInteger(metadata.decodeOutputMonotonicUs)
-    && Number.isSafeInteger(metadata.decodeOutputEpochUs)
-    && Number.isSafeInteger(metadata.decodeOutputWebrtcClockUs)
-    && typeof metadata.electronDeliveryMeasurementUnavailable === "boolean"
-    && Number.isSafeInteger(metadata.electronDeliveryUs)
-    && Number.isSafeInteger(metadata.electronImportUs)
-    && Number.isSafeInteger(metadata.electronQueueWaitUs)
-    && Number.isSafeInteger(metadata.electronSendMonotonicUs)
-    && typeof metadata.frameId === "string"
-    && (metadata.formatNamespace === "corevideo" || metadata.formatNamespace === "drm" || metadata.formatNamespace === "cpu" || metadata.formatNamespace === "dxgi")
-    && metadata.kind === NATIVE_VIDEO_FRAME_KIND
-    && Number.isSafeInteger(metadata.nativeBridgeElapsedUs)
-    && Number.isSafeInteger(metadata.nativeReceiveMonotonicUs)
-    && isNonNegativeSafeInteger(metadata.preparationDurationUs)
-    && isNativeVideoPreparationPath(metadata.preparationPath)
-    && typeof metadata.presentationEpoch === "string"
-    && metadata.protocolVersion === PRESENTATION_PROTOCOL_VERSION
-    && Number.isSafeInteger(metadata.remainingRenderLeadUs)
-    && Number.isSafeInteger(metadata.renderLeadUs)
-    && Number.isSafeInteger(metadata.renderDeadlineEpochUs)
-    && typeof metadata.rotationDegrees === "number"
-    && isFourcc(metadata.sourcePixelFormat)
-    && isFourcc(metadata.surfacePixelFormat)
-    && typeof metadata.trackId === "string"
-    && Number.isSafeInteger(metadata.webrtcRenderDeadlineUs)
-    && typeof metadata.zeroCpuReadback === "boolean";
-}
-
 export function formatPixelFormatFourcc(value: number, namespace: "corevideo" | "drm" | "cpu" | "dxgi" = "corevideo"): string {
   if (!isFourcc(value)) return "invalid";
   if (namespace === "cpu") return value === 1 ? "I420 (CPU)" : `unknown CPU layout ${value}`;
@@ -91,21 +57,6 @@ function isFourcc(value: unknown): value is number {
   return Number.isSafeInteger(value)
     && (value as number) >= 0
     && (value as number) <= 0xffff_ffff;
-}
-
-function isNonNegativeSafeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
-
-function isNativeVideoPreparationPath(
-  value: unknown,
-): value is NativeVideoPreparationPath {
-  return value === "direct"
-    || value === "native-pixel-transfer"
-    || value === "cpu-upload"
-    || value === "cpu-frame"
-    || value === "cpu-readback"
-    || value === "gpu-conversion";
 }
 
 export function adjustRemainingRenderLead(

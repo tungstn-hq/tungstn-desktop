@@ -43,7 +43,7 @@ export function cancelSettingsScroll(scroller: HTMLElement): void {
   active.cleanup();
 }
 
-export interface AnimateSettingsScrollOptions {
+interface AnimateSettingsScrollOptions {
   behavior: ScrollBehavior;
   onComplete?: () => void;
 }

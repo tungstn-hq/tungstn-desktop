@@ -3,7 +3,6 @@ import { Ban, Copy, HeadphoneOff, MessageCircle, MicOff, ScreenShare, ShieldChec
 import { useTranslation } from "react-i18next";
 import {
   UserContextMenuContext,
-  type RemoteCaptureAudioMenuContext,
   type VoiceParticipantMenuContext,
 } from "@/components/user-context-menu";
 import { Button } from "@/components/ui/button";
@@ -37,7 +36,7 @@ import {
   useParticipantContextActions,
 } from "./participant-context-actions";
 
-export type { RemoteCaptureAudioMenuContext, VoiceParticipantMenuContext };
+export type { VoiceParticipantMenuContext };
 
 function VolumeSliderMenuItem({
   label,

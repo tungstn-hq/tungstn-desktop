@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TimelineEventData, TimelineItemData } from "@/core/types";
 import type { TimelineWindowRow } from "@/features/timeline/state/timeline-window-controller";
 import { createSkeletonRange } from "./skeleton-item";
-import { buildMessageListBaseItems } from "./message-list";
+import { buildMessageListBaseItems } from "./message-panel-rows";
 
 function event(id: string, contentType: "Text" | "State" | "Redacted" = "Text"): TimelineEventData {
   return {

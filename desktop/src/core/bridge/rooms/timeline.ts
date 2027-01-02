@@ -300,15 +300,6 @@ export async function resolveLocalSendFailure(
   );
 }
 
-export async function sendReaction(
-  clientId: string,
-  roomId: string,
-  eventId: string,
-  key: string,
-): Promise<string> {
-  return unwrap(await commands.sendReaction(clientId, roomId, eventId, key));
-}
-
 export async function redactEvent(
   clientId: string,
   roomId: string,

@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { bannedMemberSummary, memberDisplayName } from "../../../model/member-role-options";
 import { MemberIdentityBlock, RowSelectionCheckbox } from "./member-row-primitives";
 
-export interface InvitedMemberRowProps {
+interface InvitedMemberRowProps {
   member: MemberInfo;
   clientId: string;
   kind: "room" | "space";
@@ -200,7 +200,7 @@ export function InvitedMemberRow({
   );
 }
 
-export interface MutedMemberRowProps {
+interface MutedMemberRowProps {
   member: RoomModerationMember;
   clientId: string;
   kind: "room" | "space";
@@ -396,7 +396,7 @@ export function MutedMemberRow({
   );
 }
 
-export interface BannedMemberRowProps {
+interface BannedMemberRowProps {
   member: RoomModerationMember;
   clientId: string;
   isPending: boolean;

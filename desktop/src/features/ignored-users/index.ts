@@ -1,4 +1,1 @@
-export {
-  IgnoreUserDialog,
-  type IgnoreUserDialogTarget,
-} from "./components/ignore-user-dialog";
+export { IgnoreUserDialog } from "./components/ignore-user-dialog";

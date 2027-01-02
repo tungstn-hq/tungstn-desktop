@@ -819,10 +819,6 @@
     "fields": {
       "roomOrSpaceAddress": "Kamer- of space-adres"
     },
-    "joinDialog": {
-      "description": "Voer een kameralias in zoals #algemeen:matrix.org of een kamer-ID",
-      "title": "Deelnemen aan kamer of space"
-    },
     "kinds": {
       "room": "Kamer",
       "space": "Space"
@@ -881,9 +877,6 @@
         "muted": ""
       },
       "reorder": "{{name}} verplaatsen"
-    },
-    "status": {
-      "joining": "Deelnemen…"
     },
     "sync": {
       "loading": "Kamers laden...",
@@ -3690,7 +3683,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

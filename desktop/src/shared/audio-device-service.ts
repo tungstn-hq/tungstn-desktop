@@ -36,10 +36,8 @@ export {
   SYSTEM_DEFAULT_VIDEO_DEVICE_ID,
   type AudioDeviceInventory,
   type AudioDeviceOption,
-  type AudioDevicePreference,
   type VideoDeviceInventory,
   type VideoDeviceOption,
-  type VideoDevicePreference,
 } from "./audio-device-types";
 export {
   getActiveAudioInputDeviceId,
@@ -50,10 +48,8 @@ export {
   getLiveKitVideoInputDeviceSelection,
   getPreferredAudioInputDeviceId,
   getPreferredAudioOutputDeviceId,
-  getPreferredVideoInputDeviceId,
   getVideoInputDeviceConstraint,
   isSystemDefaultAudioDeviceId,
-  isSystemDefaultVideoDeviceId,
   normalizeAudioDevicePreference,
   normalizeVideoDevicePreference,
   reconcileAudioInputDevices,
@@ -447,17 +443,6 @@ export async function listVideoInputDevices(): Promise<VideoDeviceInventory> {
     inputs: buildVideoOptions(devices),
     hasDeviceLabels,
   };
-}
-
-export async function requestAudioInputDevicePermission(): Promise<void> {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error("Media devices are unavailable");
-  }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: true,
-    video: false,
-  });
-  stream.getTracks().forEach((track) => track.stop());
 }
 
 export async function requestVideoInputDevicePermission(): Promise<void> {

@@ -12,11 +12,6 @@ import {
 import { markRoomRecentlyLeft } from "../calls/call-lifecycle";
 import type { VoiceJoinState } from "../model/voice-types";
 
-export type {
-  DetachedLiveKitSession,
-  DetachActiveLiveKitSessionOptions,
-} from "./active-livekit-session";
-
 interface VoiceSessionLifecycleActionsOptions {
   getJoinState: () => VoiceJoinState;
   setJoinState: (joinState: VoiceJoinState) => void;

@@ -24,8 +24,6 @@ import {
   ShortcutRowsHeader,
 } from "./shortcut-row-layout";
 
-export type { RecordingKeyboardShortcutTarget } from "./keyboard-shortcut-recording";
-
 interface KeyboardShortcutRowsProps {
   model: KeyboardShortcutRowsModel;
   state: KeyboardShortcutRowsState;

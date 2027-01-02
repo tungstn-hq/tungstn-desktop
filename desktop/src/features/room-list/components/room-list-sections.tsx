@@ -1,16 +1,13 @@
 import { scopedMediaUrl } from "@/shared/media-thumbnail-cache-url";
-import { useUserContextMenu } from "@/components/user-context-menu";
 import { useEffect, useState } from "react";
-import { BellOff, Settings } from "lucide-react";
+import { BellOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { CopyText } from "@/components/ui/copy-text";
 import {
     SidebarHeader,
     SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { RoomType, type RoomSummary, type SpaceSummary, type UserProfile } from "@/core/types";
+import { RoomType, type RoomSummary, type SpaceSummary } from "@/core/types";
 import { cn } from "@/lib/utils";
 import {
     getImageLoadStatus,
@@ -19,8 +16,7 @@ import {
     preloadImage,
 } from "@/shared/image-load-cache";
 import { SPACE_BANNER_ASPECT_CLASS } from "@/shared/space-banner";
-import { colorFor, localPart } from "@/shared/user-presentation";
-import { useClientStore } from "@/stores/client-store";
+import { colorFor } from "@/shared/user-presentation";
 import { spaceUnreadKey, useNotificationStore } from "@/stores/notification-store";
 import { SpaceContextMenu } from "@/features/spaces";
 import { SimpleTooltip } from "@/components/ui/tooltip";
@@ -189,82 +185,5 @@ export function RoomListHeader({
                 <SidebarTrigger className="h-9 w-9" />
             </div>
         </SidebarHeader>
-    );
-}
-
-export function UserStatusBar({
-    profile,
-    onSettingsClick,
-}: {
-    profile: UserProfile | null;
-    onSettingsClick?: () => void;
-}) {
-    const { t } = useTranslation();
-    const clientIds = useClientStore((s) => s.clientIds);
-    const activeClientId = useClientStore((s) => s.activeClientId);
-    const userId = profile?.user_id ?? activeClientId ?? clientIds[0] ?? "";
-    const displayName = profile?.display_name ?? localPart(userId);
-    const avatarUrl = profile?.avatar_url ?? null;
-    const onUserContextMenu = useUserContextMenu(activeClientId, profile?.user_id, displayName);
-    const initials = displayName.slice(0, 2).toUpperCase();
-
-    return (
-        <div className="flex shrink-0 items-center gap-2.5 border border-border/70 bg-background px-3 py-2.5 shadow-sm">
-            <div className="relative shrink-0">
-                {avatarUrl ? (
-                    <Avatar
-                        src={avatarUrl}
-                        alt={displayName}
-                        fallback={displayName}
-                        userId={profile?.user_id}
-                        fallbackText={initials}
-                        fallbackColor={colorFor(userId)}
-                        clientId={activeClientId}
-                        size="lg"
-                        shape="square"
-                        className="h-10 w-10 rounded-none after:hidden"
-                        fallbackClassName="text-xs font-bold text-white"
-                    />
-                ) : (
-                    <Avatar
-                        src={null}
-                        alt={displayName}
-                        fallback={displayName}
-                        userId={profile?.user_id}
-                        fallbackText={initials}
-                        fallbackColor={colorFor(userId)}
-                        clientId={activeClientId}
-                        size="md"
-                        shape="square"
-                        className="h-8 w-8 rounded-none after:hidden"
-                        fallbackClassName="text-xs font-bold text-white"
-                    />
-                )}
-                <span className="absolute -bottom-px -right-px h-3 w-3 rounded-full border-2 border-card bg-green-500" />
-            </div>
-
-            <div className="min-w-0 flex-1">
-                <p onContextMenu={onUserContextMenu} className="truncate text-sm font-semibold leading-snug text-foreground">{displayName}</p>
-                <CopyText
-                    text={userId}
-                    className="block max-w-full truncate text-xs leading-snug text-muted-foreground hover:text-foreground transition-none"
-                />
-            </div>
-
-            {onSettingsClick && (
-                <SimpleTooltip content={t("settings.layout.title", { defaultValue: "Settings" })}>
-                    <Button
-                        type="button"
-                        variant="sidebar"
-                        size="icon-md"
-                        onClick={onSettingsClick}
-                        aria-label={t("settings.layout.title", { defaultValue: "Settings" })}
-                        className="shrink-0 text-muted-foreground"
-                    >
-                        <Settings className="h-5 w-5" />
-                    </Button>
-                </SimpleTooltip>
-            )}
-        </div>
     );
 }

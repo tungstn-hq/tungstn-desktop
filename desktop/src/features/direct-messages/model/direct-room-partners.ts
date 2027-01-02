@@ -3,7 +3,7 @@ import { getRoomMembers } from "@/core/bridge/rooms";
 import type { MemberInfo, RoomSummary } from "@/core/types";
 import { preloadAvatar } from "@/shared/avatar-cache";
 
-export type DirectPartnerRoom = Pick<RoomSummary, "client_id" | "room_id">;
+type DirectPartnerRoom = Pick<RoomSummary, "client_id" | "room_id">;
 
 const DIRECT_PARTNER_CACHE_SEPARATOR = "\u0000";
 const directPartnerCache = new Map<string, MemberInfo | null>();

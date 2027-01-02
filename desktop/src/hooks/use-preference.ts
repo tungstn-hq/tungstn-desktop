@@ -6,8 +6,6 @@ import {
   subscribePreferenceCommits,
 } from "@/core/preferences/preference-commits";
 import {
-  accountScopedPreferenceKey,
-  isMachinePreferenceKey,
   preferenceKeys,
   preferenceStorageKey,
 } from "@/core/preferences/preference-keys";
@@ -23,11 +21,7 @@ import {
 } from "@/features/theming";
 import { useClientStore } from "@/stores/client-store";
 
-export {
-  accountScopedPreferenceKey,
-  isMachinePreferenceKey,
-  preferenceKeys,
-};
+export { preferenceKeys };
 
 function isSamePreferenceType(value: PreferenceValue, fallback: PreferenceValue): boolean {
   if (fallback === null) return true;

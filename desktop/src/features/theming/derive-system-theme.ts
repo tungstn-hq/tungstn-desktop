@@ -13,19 +13,19 @@ import {
   type ThemePresetId,
 } from "./presets";
 
-export interface OklchColor {
+interface OklchColor {
   l: number;
   c: number;
   h: number;
 }
 
-export interface RgbColor {
+interface RgbColor {
   r: number;
   g: number;
   b: number;
 }
 
-export interface ResolveThemeInput {
+interface ResolveThemeInput {
   presetId: ThemePresetId | (string & {});
   polarity: ThemePolarity;
   useSystemColors: boolean;
@@ -34,14 +34,14 @@ export interface ResolveThemeInput {
   systemSnapshot?: SystemThemeSnapshot | null;
 }
 
-export interface ResolveThemePolarityInput {
+interface ResolveThemePolarityInput {
   theme: string;
   followSystemTheme: boolean;
   useExternalThemeFile?: boolean;
   systemSnapshot?: SystemThemeSnapshot | null;
 }
 
-export interface ResolvedThemePolarity {
+interface ResolvedThemePolarity {
   polarity: ThemePolarity;
   themeSource: "system" | "light" | "dark";
   drivenByExternalFile: boolean;
@@ -73,7 +73,7 @@ function roundTo(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
-export function hexToRgb(hex: string): RgbColor | null {
+function hexToRgb(hex: string): RgbColor | null {
   if (!isValidHexColor(hex)) return null;
   const clean = hex.trim().slice(1);
   return {
@@ -83,7 +83,7 @@ export function hexToRgb(hex: string): RgbColor | null {
   };
 }
 
-export function rgbToHex(rgb: RgbColor): string {
+function rgbToHex(rgb: RgbColor): string {
   const toByte = (channel: number) =>
     Math.round(clamp(channel, 0, 1) * 255)
       .toString(16)
@@ -91,7 +91,7 @@ export function rgbToHex(rgb: RgbColor): string {
   return `#${toByte(rgb.r)}${toByte(rgb.g)}${toByte(rgb.b)}`;
 }
 
-export function rgbToCssTriplet(rgb: RgbColor): string {
+function rgbToCssTriplet(rgb: RgbColor): string {
   const toByte = (channel: number) => Math.round(clamp(channel, 0, 1) * 255);
   return `${toByte(rgb.r)}, ${toByte(rgb.g)}, ${toByte(rgb.b)}`;
 }
@@ -109,7 +109,7 @@ function linearToSrgb(channel: number): number {
     : 1.055 * clamped ** (1 / 2.4) - 0.055;
 }
 
-export function srgbToOklch(rgb: RgbColor): OklchColor {
+function srgbToOklch(rgb: RgbColor): OklchColor {
   const r = srgbToLinear(rgb.r);
   const g = srgbToLinear(rgb.g);
   const b = srgbToLinear(rgb.b);
@@ -182,7 +182,7 @@ export function clampOklchToSrgbGamut(color: OklchColor): OklchColor {
   return { l, c: low, h: color.h };
 }
 
-export function oklchToRgb(color: OklchColor): RgbColor {
+function oklchToRgb(color: OklchColor): RgbColor {
   const gamutMapped = clampOklchToSrgbGamut(color);
   const linear = oklchToLinearRgbRaw(gamutMapped);
   return {
@@ -192,7 +192,7 @@ export function oklchToRgb(color: OklchColor): RgbColor {
   };
 }
 
-export function oklchToHex(color: OklchColor): string {
+function oklchToHex(color: OklchColor): string {
   return rgbToHex(oklchToRgb(color));
 }
 
@@ -218,21 +218,21 @@ export function oklchStringToRgbTriplet(value: string, fallback: string): string
   return parsed ? rgbToCssTriplet(oklchToRgb(parsed)) : fallback;
 }
 
-export function formatOklch(color: OklchColor): string {
+function formatOklch(color: OklchColor): string {
   const l = roundTo(clamp(color.l, 0, 1), 4);
   const c = roundTo(Math.max(0, color.c), 4);
   const h = c === 0 ? 0 : roundTo(((color.h % 360) + 360) % 360, 2);
   return `oklch(${l} ${c} ${h})`;
 }
 
-export function relativeLuminance(rgb: RgbColor): number {
+function relativeLuminance(rgb: RgbColor): number {
   const r = srgbToLinear(clamp(rgb.r, 0, 1));
   const g = srgbToLinear(clamp(rgb.g, 0, 1));
   const b = srgbToLinear(clamp(rgb.b, 0, 1));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function wcagContrastRatio(a: RgbColor, b: RgbColor): number {
+function wcagContrastRatio(a: RgbColor, b: RgbColor): number {
   const lumA = relativeLuminance(a);
   const lumB = relativeLuminance(b);
   const lighter = Math.max(lumA, lumB);
@@ -255,7 +255,7 @@ function minPrimaryButtonContrast(primary: OklchColor, foreground: OklchColor): 
   return Math.min(...states.map((state) => contrastBetweenOklch(state, foreground)));
 }
 
-export interface DerivedPrimary {
+interface DerivedPrimary {
   primary: OklchColor;
   foreground: OklchColor;
   minContrast: number;
@@ -312,7 +312,7 @@ export function deriveAccessiblePrimary(
   return best;
 }
 
-export function deriveAccentTokensFromHex(
+function deriveAccentTokensFromHex(
   accentHex: string,
   polarity: ThemePolarity,
 ): Partial<ThemeColorTokens> | null {
@@ -431,7 +431,7 @@ function parseSurfaceRgb(value: string | undefined, backdrop: RgbColor): RgbColo
   };
 }
 
-export function deriveMacOsSurfaceOverrides(
+function deriveMacOsSurfaceOverrides(
   surfaces: SystemThemeSurfaces,
   polarity: ThemePolarity,
 ): { tokens: Partial<ThemeColorTokens>; windowBackgroundHex?: string } {
@@ -631,7 +631,7 @@ function formatSurfaceScrollbarColor(bg: OklchColor, isLightSurface: boolean): s
   return `oklch(${thumbL} ${thumbC} ${thumbH} / ${alpha}) transparent`;
 }
 
-export function deriveExternalThemeOverrides(
+function deriveExternalThemeOverrides(
   colorMap: ExternalThemeColorMap,
   polarity: ThemePolarity,
 ): {

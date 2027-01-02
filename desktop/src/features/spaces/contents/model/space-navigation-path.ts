@@ -17,9 +17,3 @@ export function pathContainsRoom(
 ): boolean {
   return path.includes(roomId);
 }
-
-export function parentSpacePath(
-  path: SpaceNavigationPath,
-): SpaceNavigationPath | null {
-  return path.length > 1 ? path.slice(0, -1) : null;
-}

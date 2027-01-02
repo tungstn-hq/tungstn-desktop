@@ -44,22 +44,22 @@ export interface UserTagLookup {
   get(userId: string): ResolvedTag | undefined;
 }
 
-export const EMPTY_USER_TAG_LOOKUP: UserTagLookup = {
+const EMPTY_USER_TAG_LOOKUP: UserTagLookup = {
   get: () => undefined,
 };
 
-export interface TagActor {
+interface TagActor {
   userId?: string;
   level: number | null;
   isCreator: boolean;
 }
 
-export interface MemberTagGroup {
+interface MemberTagGroup {
   tag: ResolvedTag;
   members: MemberInfo[];
 }
 
-export interface UntaggedLevelSummary {
+interface UntaggedLevelSummary {
   level: number;
   memberCount: number;
 }

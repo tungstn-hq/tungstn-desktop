@@ -19,10 +19,3 @@ export async function unignoreUser(
 ): Promise<IgnoredUsersState> {
   return unwrap(await commands.unignoreUser(clientId, userId));
 }
-
-export async function isUserIgnored(
-  clientId: string,
-  userId: string,
-): Promise<boolean> {
-  return unwrap(await commands.isUserIgnored(clientId, userId));
-}

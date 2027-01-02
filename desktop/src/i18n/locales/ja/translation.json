@@ -797,10 +797,6 @@
     "fields": {
       "roomOrSpaceAddress": "ルームまたはスペースのアドレス"
     },
-    "joinDialog": {
-      "description": "#general:matrix.org のようなルームエイリアス、またはルーム ID を入力してください。",
-      "title": "ルームまたはスペースに参加"
-    },
     "kinds": {
       "room": "ルーム",
       "space": "スペース"
@@ -859,9 +855,6 @@
         "muted": ""
       },
       "reorder": "{{name}} の並び替え"
-    },
-    "status": {
-      "joining": "参加中…"
     },
     "sync": {
       "loading": "ルームを読み込み中…",
@@ -3615,7 +3608,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

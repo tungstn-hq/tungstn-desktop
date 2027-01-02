@@ -10,7 +10,6 @@ export {
   ClipboardImageError,
   isClipboardImageError,
   MAX_CLIPBOARD_IMAGE_BYTES,
-  normalizeElectronClipboardImageError,
   type ClipboardImageErrorCode,
 } from "./clipboard-image-error";
 

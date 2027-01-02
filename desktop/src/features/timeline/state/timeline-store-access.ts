@@ -267,12 +267,6 @@ export function clearTimelineEventFocus(clientId: string, roomId: string): void 
   useTimelineStore.getState().clearEventFocusRequest(clientId, roomId);
 }
 
-export function subscribeTimelineFocus(listener: () => void): () => void {
-  return useTimelineStore.subscribe((state, previous) => {
-    if (state.focusRequests !== previous.focusRequests) listener();
-  });
-}
-
 export interface WarmTimelineSnapshot {
   warmRoomKeys: ReadonlySet<string>;
   recentRoomIds: readonly string[];

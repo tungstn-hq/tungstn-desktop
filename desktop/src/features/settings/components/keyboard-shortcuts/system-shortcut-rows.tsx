@@ -20,7 +20,6 @@ import {
 import { SystemShortcutSettingRow } from "./system-shortcut-setting-row";
 
 export {
-  systemRecordingTargetKey,
   type RecordingSystemShortcutTarget,
   type SystemShortcutRecordingError,
 } from "./system-shortcut-recording";

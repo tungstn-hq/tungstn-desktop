@@ -48,15 +48,6 @@ interface UseScreenShareDialogControllerOptions {
   onStart: (options: ScreenShareOptions, signal: AbortSignal) => Promise<void>;
 }
 
-export interface ScreenShareSelectOption {
-  value: string;
-  label: string;
-}
-
-export interface ApplicationAudioSelectOption extends ScreenShareSelectOption {
-  description: string;
-}
-
 function supportsNativeScreenAudio(backend: VoipScreenCaptureBackend): boolean {
   return (
     backend === "linux_portal_pipe_wire" ||

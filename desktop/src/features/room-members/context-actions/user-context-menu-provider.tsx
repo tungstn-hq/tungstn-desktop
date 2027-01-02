@@ -19,7 +19,7 @@ import {
 import type { ParticipantRoleChangeContext } from "./participant-context-actions";
 import { ParticipantMenuContents } from "./participant-context-menu";
 
-export type UserContextMenuVoiceHook = (params: {
+type UserContextMenuVoiceHook = (params: {
   clientId: string;
   userId: string;
   roomId?: string | null;

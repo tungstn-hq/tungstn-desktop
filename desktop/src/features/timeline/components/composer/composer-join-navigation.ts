@@ -1,5 +1,4 @@
 export {
-  focusHydratedTarget,
   focusJoinedRoomOrSpace,
   focusLocalRoomOrSpace,
   hydrateJoinedTarget,

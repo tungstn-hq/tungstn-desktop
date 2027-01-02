@@ -3,7 +3,6 @@ import { getElectronApi } from "../../platform/electron-api";
 import { takeUploadGrant } from "../../platform/upload-files";
 import type {
   MemberInfo,
-  MemberRole,
   Permissions,
   PowerLevelTagInput,
   RoomKnockRequests,
@@ -27,15 +26,6 @@ export async function getRoomMembers(
   roomId: string,
 ): Promise<MemberInfo[]> {
   return unwrap(await commands.getRoomMembers(clientId, roomId));
-}
-
-export async function setMemberRole(
-  clientId: string,
-  roomId: string,
-  userId: string,
-  role: MemberRole,
-): Promise<void> {
-  unwrap(await commands.setMemberRole(clientId, roomId, userId, role));
 }
 
 export async function getRoomPowerLevels(
@@ -255,12 +245,4 @@ export async function banKnockRequest(
   reason?: string | null,
 ): Promise<void> {
   unwrap(await commands.banKnockRequest(clientId, roomId, userId, reason ?? null));
-}
-
-export async function markKnockRequestSeen(
-  clientId: string,
-  roomId: string,
-  userId: string,
-): Promise<void> {
-  unwrap(await commands.markKnockRequestSeen(clientId, roomId, userId));
 }

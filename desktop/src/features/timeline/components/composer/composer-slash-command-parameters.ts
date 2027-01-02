@@ -7,21 +7,7 @@ import type {
   SlashCommandParameterValidation,
 } from "./composer-slash-command-types";
 
-export const MATRIX_USER_ID_PATTERN = /^@[A-Za-z0-9._=\-/+]+:[A-Za-z0-9.-]+(?::\d+)?$/;
-const MATRIX_SERVER_NAME_PATTERN_SOURCE = String.raw`(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d+)?`;
-const MATRIX_VIA_QUERY_PATTERN_SOURCE = String.raw`(?:\?via=${MATRIX_SERVER_NAME_PATTERN_SOURCE}(?:&via=${MATRIX_SERVER_NAME_PATTERN_SOURCE})*)?`;
-const MATRIX_ROOM_ID_PATTERN_SOURCE = String.raw`![^\s?]+${MATRIX_VIA_QUERY_PATTERN_SOURCE}`;
-const MATRIX_ROOM_ALIAS_PATTERN_SOURCE = String.raw`#[^\s:?]*:${MATRIX_SERVER_NAME_PATTERN_SOURCE}${MATRIX_VIA_QUERY_PATTERN_SOURCE}`;
-const MATRIX_ROOM_OR_ALIAS_PATTERN_SOURCE = String.raw`(?:${MATRIX_ROOM_ID_PATTERN_SOURCE}|${MATRIX_ROOM_ALIAS_PATTERN_SOURCE})`;
-
-export const MATRIX_ROOM_ADDRESS_PATTERN = new RegExp(
-  String.raw`^${MATRIX_ROOM_OR_ALIAS_PATTERN_SOURCE}$`,
-  "u",
-);
-export const MATRIX_TO_ROOM_ADDRESS_PATTERN = new RegExp(
-  String.raw`^https://matrix\.to/#/${MATRIX_ROOM_OR_ALIAS_PATTERN_SOURCE}$`,
-  "u",
-);
+const MATRIX_USER_ID_PATTERN = /^@[A-Za-z0-9._=\-/+]+:[A-Za-z0-9.-]+(?::\d+)?$/;
 
 type TextSource = string | (() => string);
 
@@ -150,23 +136,6 @@ export class MatrixRoomAddressSlashCommandParameter extends BaseSlashCommandPara
       state: "invalid",
       message: i18next.t("timeline.composer.slash.validation.invalidRoomAddress", {
         defaultValue: "Enter #room:server, !id:server, or a Matrix link.",
-      }),
-    };
-  }
-}
-
-export class NumberSlashCommandParameter extends BaseSlashCommandParameter {
-  constructor(options: BaseSlashCommandParameterOptions) {
-    super("number", options);
-  }
-
-  protected override validatePresentValue(value: string): SlashCommandParameterValidation {
-    if (Number.isFinite(Number(value))) return { state: "valid", message: null };
-    return {
-      state: "invalid",
-      message: i18next.t("timeline.composer.slash.validation.mustBeNumber", {
-        label: this.label,
-        defaultValue: "{{label}} must be a number.",
       }),
     };
   }

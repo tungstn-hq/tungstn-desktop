@@ -95,13 +95,3 @@ export function useLazyRoomMembers(clientId: string, roomId: string): LazyRoomMe
     loadMembers,
   };
 }
-
-export function useRoomMembers(clientId: string, roomId: string): MemberInfo[] {
-  const { members, loadMembers } = useLazyRoomMembers(clientId, roomId);
-
-  useEffect(() => {
-    void loadMembers();
-  }, [loadMembers]);
-
-  return members;
-}

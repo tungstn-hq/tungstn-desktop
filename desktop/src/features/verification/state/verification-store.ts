@@ -14,7 +14,7 @@ export type InteractiveVerificationState = Extract<
   { phase: "requested" | "ready" | "comparing_emojis" }
 >;
 
-export function verificationFlowKey(flow: VerificationFlowRef): string {
+function verificationFlowKey(flow: VerificationFlowRef): string {
   return JSON.stringify([flow.other_user_id, flow.flow_id]);
 }
 

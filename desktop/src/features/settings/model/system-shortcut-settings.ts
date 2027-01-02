@@ -6,7 +6,6 @@ import { nativeTriggerParts, xdgShortcutKeyName } from "./shortcut-triggers";
 export {
   defaultPushToTalkSystemShortcutSetting,
   defaultSystemShortcutSettings,
-  defaultSystemShortcutSettingsJson,
   parseSystemShortcutSettings,
   serializeSystemShortcutSettings,
   systemShortcutIsActive,

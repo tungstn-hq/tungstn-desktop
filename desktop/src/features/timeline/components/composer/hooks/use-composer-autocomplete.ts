@@ -20,7 +20,6 @@ import {
   type NativeEmojiAutocompleteSource,
 } from "./native-emoji-autocomplete";
 export {
-  detectAutocompleteState,
   optionKey,
 } from "../composer-autocomplete-model";
 export type {

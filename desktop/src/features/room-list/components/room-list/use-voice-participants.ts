@@ -17,7 +17,6 @@ import {
   selectVoiceParticipantsState,
   type VoiceParticipantSession,
   type VoiceParticipantsState,
-  type VoiceSidebarLiveMediaKind,
   type VoiceSidebarParticipant,
 } from "./voice-participant-model";
 
@@ -26,8 +25,6 @@ const VOICE_PARTICIPANT_REFRESH_INTERVAL_MS = 30_000;
 export {
   deriveVoiceSidebarParticipants,
   selectVoiceParticipantsState,
-  type VoiceParticipantsState,
-  type VoiceSidebarLiveMediaKind,
   type VoiceSidebarParticipant,
 };
 

@@ -819,10 +819,6 @@
     "fields": {
       "roomOrSpaceAddress": "Raum- oder Space-Adresse"
     },
-    "joinDialog": {
-      "description": "Gib einen Raum-Alias wie #allgemein:matrix.org oder eine Raum-ID ein",
-      "title": "Raum oder Space beitreten"
-    },
     "kinds": {
       "room": "Raum",
       "space": "Space"
@@ -881,9 +877,6 @@
         "muted": ""
       },
       "reorder": "{{name}} neu anordnen"
-    },
-    "status": {
-      "joining": "Beitritt läuft…"
     },
     "sync": {
       "loading": "Räume werden geladen…",
@@ -3690,7 +3683,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

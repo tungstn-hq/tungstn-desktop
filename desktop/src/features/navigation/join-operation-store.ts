@@ -27,21 +27,21 @@ import {
 const KNOCK_SUCCESS_DISMISS_MS = 5_000;
 const JOIN_SUCCESS_DISMISS_MS = 10_000;
 
-export interface StartJoinParams {
+interface StartJoinParams {
   clientId: string;
   address: string;
   preview?: RoomAccessPreview | null;
   waitTimeoutMs?: number;
 }
 
-export interface StartAcceptInviteParams {
+interface StartAcceptInviteParams {
   clientId: string;
   address: string;
   preview: RoomAccessPreview;
   waitTimeoutMs?: number;
 }
 
-export interface StartKnockParams {
+interface StartKnockParams {
   clientId: string;
   address: string;
   preview?: RoomAccessPreview | null;

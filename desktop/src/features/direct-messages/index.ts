@@ -5,5 +5,4 @@ export {
   directRoomPartnerKey,
   useDirectRoomPartners,
 } from "./model/direct-room-partners";
-export type { DirectPartnerRoom } from "./model/direct-room-partners";
 export { openOrCreateDirectMessage } from "./actions/open-direct-message";

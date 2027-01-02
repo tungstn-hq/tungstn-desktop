@@ -30,12 +30,6 @@ import * as roomBridge from "@/core/bridge/rooms";
 import * as voipBridge from "@/core/bridge/voip";
 import type { VoipMediaSessionSnapshot } from "@/core/types";
 import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
-import {
-  constrainCodecDetectionForPublication,
-  detectPreferredVoiceVideoCodec,
-  type CodecDetectionResult,
-} from "../codecs/codec-capabilities";
-import { constrainCodecDetectionForPublishPlatform } from "../codecs/codec-publish-platform-policy";
 import { VoiceCodecPreferenceController } from "../codecs/codec-preference-controller";
 import { VoiceConnectionStatsActions } from "../session/connection-stats-actions";
 import { createVoiceConnectionStatsCollector } from "../session/connection-stats-collector";
@@ -407,16 +401,6 @@ async function readActiveVoiceMediaPreferences(
   });
   _codecPreferences.setPlan(preferences.codecPlan);
   return preferences;
-}
-
-export async function detectAvailableVoiceVideoCodecs(): Promise<CodecDetectionResult> {
-  const detection = await detectPreferredVoiceVideoCodec();
-  const enabledPublishCodecs = getEnabledPublishVideoCodecs(
-    _activeLiveKitSession.getRoom(),
-  );
-  return constrainCodecDetectionForPublishPlatform(
-    constrainCodecDetectionForPublication(detection, enabledPublishCodecs),
-  );
 }
 
 interface LocalPreviewPauseState {

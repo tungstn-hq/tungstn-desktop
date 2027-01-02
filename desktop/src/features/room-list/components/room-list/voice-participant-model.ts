@@ -41,7 +41,7 @@ export interface VoiceParticipantsState {
   pendingDeafened: boolean;
 }
 
-export type VoiceSidebarLiveMediaKind = VoiceParticipantLiveMediaKind;
+type VoiceSidebarLiveMediaKind = VoiceParticipantLiveMediaKind;
 
 export interface VoiceSidebarParticipant {
   member: MemberInfo;

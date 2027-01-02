@@ -35,7 +35,7 @@ import { MemberRolePill } from "./member-role-pill";
 import { MemberIdentityBlock, RowSelectionCheckbox } from "./member-row-primitives";
 import type { RoleChoiceOption } from "./types";
 
-export interface ActiveMemberRowProps {
+interface ActiveMemberRowProps {
   member: MemberInfo;
   clientId: string;
   kind: "room" | "space";

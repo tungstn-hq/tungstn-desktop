@@ -49,7 +49,6 @@ import {
   type SpaceContentsCandidateRowProps,
   type SpaceContentsManageRowProps,
 } from "./space-contents-row-variants";
-export type { SpaceContentsCandidate } from "../model/space-contents-candidate";
 
 type SpaceContentsHomeRowProps = {
   variant: "home";

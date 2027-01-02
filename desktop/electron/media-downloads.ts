@@ -82,10 +82,7 @@ import {
 } from "./security";
 
 export { MEDIA_DOWNLOAD_SCHEME } from "./media-download-constants";
-export {
-  mediaDownloadResumeKey,
-  pruneAbandonedResumableDownloadWrites,
-} from "./media-download-registry";
+export { mediaDownloadResumeKey } from "./media-download-registry";
 
 const MAX_SOURCE_JSON_BYTES = 16 * 1024;
 const MAX_COLLISION_RETRIES = 1000;

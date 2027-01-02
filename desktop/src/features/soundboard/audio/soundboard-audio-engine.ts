@@ -9,7 +9,6 @@ import {
 
 export type { SoundboardAudioSource };
 
-export const SOUNDBOARD_MAX_CONCURRENT_PER_SENDER = 1;
 export const SOUNDBOARD_FADE_OUT_SECONDS = 0.04;
 export const SOUNDBOARD_FADE_TARGET_GAIN = 0.0001;
 export const SOUNDBOARD_MAX_PLAYBACK_DURATION_SECONDS = 15.0;
@@ -1066,7 +1065,3 @@ export class SoundboardAudioEngine {
 }
 
 export const soundboardAudioEngine = new SoundboardAudioEngine();
-
-export function getSoundboardAudioEngine(): SoundboardAudioEngine {
-  return soundboardAudioEngine;
-}

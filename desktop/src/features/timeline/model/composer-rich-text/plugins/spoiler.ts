@@ -1,10 +1,9 @@
 import type MarkdownIt from "markdown-it";
 import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
-import type Token from "markdown-it/lib/token.mjs";
 
 export const COMPOSER_SPOILER_TOKEN = "composer_spoiler";
 
-export interface ComposerSpoilerTokenMeta {
+interface ComposerSpoilerTokenMeta {
     start: number;
     end: number;
     raw: string;
@@ -82,13 +81,6 @@ function spoilerRule(state: StateInline, silent: boolean): boolean {
 
     state.pos = contentEnd + 2;
     return true;
-}
-
-export function readSpoilerTokenMeta(token: Token): ComposerSpoilerTokenMeta | null {
-    if (token.type !== COMPOSER_SPOILER_TOKEN) return null;
-    const meta = token.meta as ComposerSpoilerTokenMeta;
-    if (!meta?.raw) return null;
-    return meta;
 }
 
 export function composerSpoilerPlugin(md: MarkdownIt): void {

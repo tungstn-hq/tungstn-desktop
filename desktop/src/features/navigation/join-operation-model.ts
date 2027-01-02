@@ -19,8 +19,8 @@ export interface JoinNavigationOrigin {
   activeMetaSpace: ActiveMetaSpace | null;
 }
 
-export type JoinOperationKind = "join" | "accept-invite" | "knock";
-export type JoinOperationStatus = "running" | "succeeded" | "error";
+type JoinOperationKind = "join" | "accept-invite" | "knock";
+type JoinOperationStatus = "running" | "succeeded" | "error";
 
 export interface JoinOperationJob {
   operationId: string;

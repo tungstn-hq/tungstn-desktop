@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { scopedEmoticonUrl } from "@/shared/media-thumbnail-cache-url";
 import { roleForBuiltInIcon, type BuiltInTagIcon, type ResolvedTag } from "../model/power-level-tags";
 
-export interface PowerLevelTagIconProps {
+interface PowerLevelTagIconProps {
   clientId?: string | null;
   tag?: Pick<ResolvedTag, "icon" | "builtInIcon" | "name"> | null;
   icon?: TagIconDto | null;

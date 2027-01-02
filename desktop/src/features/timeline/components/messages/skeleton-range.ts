@@ -51,14 +51,6 @@ export const DEFAULT_SKELETON_HEIGHT_PROFILE: TimelineSkeletonHeightProfile = {
     tallWeight: 0.10,
 };
 
-export function skeletonWidth(seed: number, slot: number): string {
-    const r = seededRandom(seed * 7 + slot);
-    if (r < 0.25) return "w-1/3";
-    if (r < 0.5) return "w-1/2";
-    if (r < 0.75) return "w-3/4";
-    return "w-full max-w-md";
-}
-
 function normalizeProfile(profile: TimelineSkeletonHeightProfile): TimelineSkeletonHeightProfile {
     return {
         compactRowPx: Math.max(1, Math.round(profile.compactRowPx)),

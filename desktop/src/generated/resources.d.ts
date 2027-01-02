@@ -821,10 +821,6 @@ export default interface Resources {
       "fields": {
         "roomOrSpaceAddress": "Room or Space Address"
       },
-      "joinDialog": {
-        "description": "Enter a room alias like #general:matrix.org or a room ID",
-        "title": "Join Room or Space"
-      },
       "kinds": {
         "room": "Room",
         "space": "Space"
@@ -883,9 +879,6 @@ export default interface Resources {
           "muted": "Muted"
         },
         "reorder": "Reorder {{name}}"
-      },
-      "status": {
-        "joining": "Joining…"
       },
       "sync": {
         "loading": "Loading rooms...",
@@ -3693,7 +3686,6 @@ export default interface Resources {
             "invalidParameter": "Invalid slash command parameter.",
             "invalidRoomAddress": "Enter #room:server, !id:server, or a Matrix link.",
             "invalidUserId": "Enter a Matrix user ID like @alice:example.org.",
-            "mustBeNumber": "{{label}} must be a number.",
             "required": "{{label}} is required.",
             "unexpectedText": "Unexpected text: {{text}}",
             "userIdNotRoomAddress": "That's a user ID — enter #room:server, !id:server, or a Matrix link."

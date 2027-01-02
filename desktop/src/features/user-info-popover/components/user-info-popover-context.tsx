@@ -2,7 +2,6 @@ import { useCallback, useContext, useMemo, useState, type ReactNode } from "reac
 import { UserMenuRoomContext } from "@/components/user-context-menu";
 import {
   UserInfoPopoverContext,
-  useOptionalUserInfoPopover,
   useUserInfoPopover,
   type UserInfoPopoverContextValue,
   type UserInfoPopoverOpenOptions,
@@ -19,8 +18,7 @@ interface PopoverTarget {
   anchorRect: DOMRect;
 }
 
-export { useOptionalUserInfoPopover, useUserInfoPopover };
-export type { UserInfoPopoverContextValue, UserInfoPopoverOpenOptions };
+export { useUserInfoPopover };
 
 export function UserInfoPopoverProvider({
   children,

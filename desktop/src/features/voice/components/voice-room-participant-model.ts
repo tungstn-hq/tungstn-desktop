@@ -58,20 +58,6 @@ export function selectParticipantVideoTrack(
     );
 }
 
-export function selectParticipantVideoPublication(
-    participantId: string | readonly string[],
-    publications: VoiceVideoPublication[],
-): VoiceVideoPublication | null {
-    const participantPublications = publications.filter(
-        (publication) => identityMatches(participantId, publication.participantIdentity),
-    );
-    return (
-        participantPublications.find((publication) => publication.source === "screen_share") ??
-        participantPublications.find((publication) => publication.source === "camera") ??
-        null
-    );
-}
-
 export function selectParticipantAudioTracks(
     participantId: string | readonly string[],
     tracks: VoiceAudioTrack[],

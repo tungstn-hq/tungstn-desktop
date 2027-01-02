@@ -11,13 +11,13 @@ import type {
     SpaceNotificationMode,
 } from "@/core/types";
 
-export interface NotificationSubmenuPendingState {
+interface NotificationSubmenuPendingState {
     mode: RoomNotificationModeSetting;
     completedRooms: number;
     totalRooms: number;
 }
 
-export interface BuildNotificationSubmenuOptions {
+interface BuildNotificationSubmenuOptions {
     id: string;
     t: TFunction;
     mode?: SpaceNotificationMode;

@@ -84,11 +84,6 @@ export function StyledUserName({ clientId, userId, text, highlightQuery, highlig
   return <span ref={visibility.ref} onContextMenu={onContextMenu} className={[classes.name, NAME_BOX_CLASS, "overflow-hidden", afterBleedClass, interactionClass, presentation.fontClass, presentation.paintClass, presentation.animationClass, presentation.hoverClass].filter(Boolean).join(" ")} style={presentation.variables as CSSProperties} data-hover-text={presentation.hoverClass === classes.hoverShine ? text : undefined}>{content}</span>;
 }
 
-export function useUsernamePreviewMotion(enabled: boolean) {
-  const viewer = useUsernameViewerPolicy();
-  return useNameVisibility(enabled && !viewer.reduced && !viewer.forced && viewer.active, true);
-}
-
 export function useCachedProfile(client: string, user: string, observed = false): UserProfile | null {
   const generation = useSyncExternalStore(profileCache.subscribeGeneration, profileCache.getGeneration);
   const subscribe = useCallback((listener: () => void) => profileCache.subscribe(client, user, listener), [client, user, generation]);

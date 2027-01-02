@@ -50,19 +50,6 @@ export interface NativePresentedVideoFrame {
 
 type NativeVideoFrameListener = (frame: NativePresentedVideoFrame) => void;
 
-type WritableVideoTrack = MediaStreamTrack & {
-  writable: WritableStream<VideoFrame>;
-};
-
-interface WritableVideoTrackConstructor {
-  new(options: { kind: "video" }): WritableVideoTrack;
-}
-
-export interface NativeVideoStreamSubscription {
-  mediaStream: MediaStream;
-  release: () => void;
-}
-
 interface VideoFrameWriter {
   abort(reason?: unknown): Promise<void>;
   releaseLock(): void;
@@ -176,52 +163,10 @@ export function subscribeNativeVideoFrames(
   };
 }
 
-export function supportsNativeVideoStreamPlayback(): boolean {
-  return writableVideoTrackConstructor() !== null;
-}
-
 export function releasePresentedVideoFrame(presented: NativePresentedVideoFrame): void {
   presented.frame.close();
   presented.releaseImportedTexture?.();
   recordReleased(presented.trackId);
-}
-
-export function subscribeNativeVideoStream(
-  trackId: string,
-  options: {
-    onError?: (error: unknown) => void;
-    onFrame?: (frame: NativePresentedVideoFrame) => void;
-  } = {},
-): NativeVideoStreamSubscription {
-  const TrackGenerator = writableVideoTrackConstructor();
-  if (!TrackGenerator) {
-    throw new Error("Chromium MediaStreamTrackGenerator is unavailable");
-  }
-
-  const track = new TrackGenerator({ kind: "video" });
-  const writer = track.writable.getWriter();
-  let released = false;
-  const pump = new BoundedVideoFrameWriter(writer, (error) => {
-    options.onError?.(error);
-    console.debug("[native-video] Failed to schedule decoded frame:", error);
-  });
-  const unsubscribe = subscribeNativeVideoFrames(trackId, (presented) => {
-    options.onFrame?.(presented);
-    pump.submit(presented);
-  });
-
-  return {
-    mediaStream: new MediaStream([track]),
-    release() {
-      if (released) return;
-      released = true;
-      unsubscribe();
-      void pump.close().finally(() => {
-        writer.releaseLock();
-        track.stop();
-      });
-    },
-  };
 }
 
 function ensureListening(): void {
@@ -230,13 +175,6 @@ function ensureListening(): void {
   if (!subscribe) return;
   subscribe(handleImportedFrame);
   listening = true;
-}
-
-function writableVideoTrackConstructor(): WritableVideoTrackConstructor | null {
-  const constructor = (globalThis as typeof globalThis & {
-    MediaStreamTrackGenerator?: WritableVideoTrackConstructor;
-  }).MediaStreamTrackGenerator;
-  return typeof constructor === "function" ? constructor : null;
 }
 
 async function handleImportedFrame(

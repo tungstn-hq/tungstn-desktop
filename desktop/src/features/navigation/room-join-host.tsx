@@ -13,7 +13,7 @@ import { useJoinOperationStore } from "./join-operation-store";
 const MAX_VISIBLE_JOIN_JOBS = 2;
 const ELAPSED_TIMER_THRESHOLD_SECONDS = 3;
 
-export interface RoomJoinHostProps {
+interface RoomJoinHostProps {
   onOpenJoinByAddress?: (address: string) => void;
 }
 

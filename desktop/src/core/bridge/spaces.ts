@@ -75,14 +75,6 @@ export async function getSpaceModerationState(
   return unwrap(await commands.getSpaceModerationState(clientId, spaceId));
 }
 
-export async function muteSpaceUser(
-  clientId: string,
-  spaceId: string,
-  userId: string,
-): Promise<void> {
-  unwrap(await commands.muteSpaceUser(clientId, spaceId, userId));
-}
-
 export async function unmuteSpaceUser(
   clientId: string,
   spaceId: string,

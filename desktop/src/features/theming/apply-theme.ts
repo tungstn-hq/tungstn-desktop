@@ -44,7 +44,7 @@ const EMOJI_PICKER_RGB_TOKENS = [
   lightFallback: string;
 }>;
 
-export interface TransparentMaterialDocumentState {
+interface TransparentMaterialDocumentState {
   active: boolean;
   backend?: TransparentMaterialBackend;
 }
@@ -85,7 +85,7 @@ export function subscribeResolvedThemePolarity(listener: () => void): () => void
   };
 }
 
-export function getResolvedThemePolarity(): ThemePolarity {
+function getResolvedThemePolarity(): ThemePolarity {
   if (typeof document !== "undefined") {
     const attr = document.documentElement.dataset.theme;
     if (attr === "light" || attr === "dark") {

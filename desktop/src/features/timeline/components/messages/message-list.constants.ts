@@ -19,8 +19,3 @@ export const CHAT_SKELETON = {
     tallRowPx: 240,
     pageRows: 20,
 } as const;
-
-export const CHAT_EMBED = {
-    urlPreviewReservedHeightPx: 280,
-    urlPreviewImageHeightPx: 144,
-} as const;

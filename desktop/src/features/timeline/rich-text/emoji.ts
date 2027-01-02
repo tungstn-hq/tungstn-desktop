@@ -144,10 +144,6 @@ export function getEmojiOnlyTextCount(value: string): number | null {
   return emojiCount > 0 ? emojiCount : null;
 }
 
-export function isEmojiOnlyText(value: string): boolean {
-  return getEmojiOnlyTextCount(value) !== null;
-}
-
 export function getEmojiOnlyHtmlCount(html: string): number | null {
   if (typeof DOMParser === "undefined") return null;
   const document = new DOMParser().parseFromString(html, "text/html");

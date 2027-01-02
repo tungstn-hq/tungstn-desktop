@@ -1,7 +1,6 @@
 import { protocolContentType, sniffMediaContentType } from "./media-protocol-utils";
 import { createHash } from "crypto";
 import { MAX_EMOTICON_BYTES } from "./remote-image-contract";
-import { MEDIA_THUMBNAIL_CACHE_SCHEME } from "./thumbnail-cache-constants";
 
 export type ThumbnailCacheMethod = "scale" | "crop";
 export type ThumbnailCachePurpose = "timeline-image-preview" | "avatar" | "emoticon";
@@ -97,5 +96,3 @@ export function sniffThumbnailContentType(bytes: Buffer, ...fallbacks: unknown[]
   const hint = fallbacks.map(normalizedImageMimeType).find(Boolean);
   return sniffMediaContentType(bytes, hint);
 }
-
-export { MEDIA_THUMBNAIL_CACHE_SCHEME };

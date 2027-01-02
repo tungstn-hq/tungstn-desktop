@@ -4,13 +4,9 @@ import type {
   IdentityResetResult,
   IgnoredDeviceTrustOverride,
   RecoveryKeyCreationResult,
-  RoomKeyBackupRestoreResult,
-  SasEmoji,
   SecurityState,
-  UnableToDecryptDiagnostics,
   UserIdentityVerificationState,
   VerificationFlowRef,
-  VerificationFlowState,
   VerificationSession,
 } from "../types";
 import { unwrap } from "./common";
@@ -89,20 +85,6 @@ export async function cancelVerification(
   unwrap(await commands.cancelVerification(clientId, flow));
 }
 
-export async function getSasEmojis(
-  clientId: string,
-  flow: VerificationFlowRef,
-): Promise<SasEmoji[]> {
-  return unwrap(await commands.getSasEmojis(clientId, flow));
-}
-
-export async function getVerificationFlowState(
-  clientId: string,
-  flow: VerificationFlowRef,
-): Promise<VerificationFlowState> {
-  return unwrap(await commands.getVerificationFlowState(clientId, flow));
-}
-
 export async function getVerificationSessions(
   clientId: string,
 ): Promise<VerificationSession[]> {
@@ -175,19 +157,4 @@ export async function recoverWithRecoveryKey(
   recoveryKey: string,
 ): Promise<void> {
   unwrap(await commands.recoverWithRecoveryKey(clientId, recoveryKey));
-}
-
-export async function restoreRoomKeysFromBackup(
-  clientId: string,
-  roomId: string,
-): Promise<RoomKeyBackupRestoreResult> {
-  return unwrap(await commands.restoreRoomKeysFromBackup(clientId, roomId));
-}
-
-export async function diagnoseUnableToDecrypt(
-  clientId: string,
-  roomId: string,
-  eventId: string,
-): Promise<UnableToDecryptDiagnostics> {
-  return unwrap(await commands.diagnoseUnableToDecrypt(clientId, roomId, eventId));
 }

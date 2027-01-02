@@ -359,22 +359,6 @@ export function encodeTrimmedAudioToWavWithinBudget(
   );
 }
 
-export function getSupportedOpusMediaRecorderMimeType(): string | null {
-  if (
-    typeof MediaRecorder === "undefined"
-    || typeof MediaRecorder.isTypeSupported !== "function"
-  ) {
-    return null;
-  }
-  const candidates = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"];
-  for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) {
-      return mime;
-    }
-  }
-  return null;
-}
-
 function writeAscii(view: DataView, offset: number, text: string): void {
   for (let i = 0; i < text.length; i += 1) {
     view.setUint8(offset + i, text.charCodeAt(i));

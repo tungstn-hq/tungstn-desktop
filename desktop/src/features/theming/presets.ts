@@ -32,7 +32,7 @@ export const THEME_COLOR_TOKEN_KEYS = [
 export type ThemeColorTokenKey = (typeof THEME_COLOR_TOKEN_KEYS)[number];
 export type ThemeColorTokens = Record<ThemeColorTokenKey, string>;
 
-export interface ThemeVariantTokens {
+interface ThemeVariantTokens {
   tokens: ThemeColorTokens;
   scrollbarColor: string;
   windowBackgroundHex: string;

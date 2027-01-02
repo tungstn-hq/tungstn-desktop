@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-export interface IgnoreUserDialogTarget {
+interface IgnoreUserDialogTarget {
   userId: string;
   displayName?: string | null;
 }

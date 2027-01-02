@@ -2,7 +2,7 @@ import { useId, type HTMLAttributes, type ReactNode } from "react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-export interface SettingsToggleRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
+interface SettingsToggleRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   id?: string;
   title: ReactNode;
   badge?: ReactNode;

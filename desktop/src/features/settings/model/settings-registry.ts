@@ -42,7 +42,6 @@ export {
   translateSettingTitle,
 } from "./settings-registry-core";
 export type {
-  RouteSettingDefinition,
   SettingDefinition,
   SettingsContext,
   ToggleSettingDefinition,

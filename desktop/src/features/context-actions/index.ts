@@ -4,6 +4,4 @@ export { closeContextActionDialog } from "./context-action-store";
 export {
   buildNotificationSubmenu,
   pushRuleToNotificationMode,
-  type BuildNotificationSubmenuOptions,
-  type NotificationSubmenuPendingState,
 } from "./notification-submenu";

@@ -19,6 +19,12 @@
     "src/generated/**",
     "shared/desktop-release.d.cts"
   ],
+  "ignoreIssues": {
+    "src/components/ui/**": [
+      "exports",
+      "types"
+    ]
+  },
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": [
     "node-addon-api",

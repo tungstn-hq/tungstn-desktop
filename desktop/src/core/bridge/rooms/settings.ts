@@ -10,7 +10,7 @@ import type {
   RoomNotificationSettingsState,
   RoomJoinRule,
 } from "../../types";
-import { invokeCore, unwrap } from "../common";
+import { unwrap } from "../common";
 
 export async function setRoomName(
   clientId: string,
@@ -150,19 +150,4 @@ export async function getRoomPollHistoryState(
   roomId: string,
 ): Promise<RoomPollHistoryState> {
   return unwrap(await commands.getRoomPollHistoryState(clientId, roomId));
-}
-
-export async function getRoomNotificationMode(
-  clientId: string,
-  roomId: string,
-): Promise<"Notify" | "MentionsOnly" | "DontNotify"> {
-  return invokeCore("get_room_notification_mode", { clientId, roomId });
-}
-
-export async function setRoomNotificationMode(
-  clientId: string,
-  roomId: string,
-  mode: "Notify" | "MentionsOnly" | "DontNotify",
-): Promise<void> {
-  await invokeCore("set_room_notification_mode", { clientId, roomId, mode });
 }

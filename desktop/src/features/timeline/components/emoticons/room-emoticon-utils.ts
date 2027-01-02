@@ -12,8 +12,6 @@ import type { GifSearchResult } from "../composer/gif-picker";
 export {
   buildEffectiveEmoticonEntries,
   buildScopedEmoticonEntries,
-  fileToBytes,
-  filterEffectiveEmojiEntries,
   PACK_USAGE_OPTIONS,
   resolveEmoticonUsage,
   selectOriginalEmoticonUrl,
@@ -21,7 +19,6 @@ export {
   selectPreferredEmoticonUrl,
   supportsEmojiUsage,
   supportsStickerUsage,
-  usageLabel,
   type EffectiveEmoticonEntry,
 } from "@/shared/emoticons";
 

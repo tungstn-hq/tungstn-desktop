@@ -1,4 +1,3 @@
-export { LoginPage } from "./components/login-page";
 export { LoginForm } from "./components/login-form";
 
 export { SsoCleanupNotice } from "./components/sso-cleanup-notice";

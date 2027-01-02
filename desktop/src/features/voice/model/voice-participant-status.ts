@@ -5,7 +5,6 @@ import {
 import type {
   VoiceSession,
   VoiceVideoPublication,
-  VoiceVideoTrackSource,
 } from "./voice-types";
 
 export interface LocalVoiceAudioState {
@@ -175,14 +174,6 @@ function resolveLiveMediaKind(
   return null;
 }
 
-export function liveMediaKindToSource(
-  kind: VoiceParticipantLiveMediaKind | null | undefined,
-): VoiceVideoTrackSource | null {
-  if (kind === "screen_share" || kind === "both") return "screen_share" as VoiceVideoTrackSource;
-  if (kind === "camera") return "camera" as VoiceVideoTrackSource;
-  return null;
-}
-
 function deriveMutedState({
   identities,
   isSelf,
@@ -295,12 +286,6 @@ export function resolveParticipantCaptureAudioSourceKind({
   }
 
   return resolveLiveMediaKind(hasScreenShareAudio, hasCameraAudio);
-}
-
-export function hasParticipantCaptureAudio(
-  params: Parameters<typeof resolveParticipantCaptureAudioSourceKind>[0],
-): boolean {
-  return resolveParticipantCaptureAudioSourceKind(params) !== null;
 }
 
 export function deriveVoiceParticipantStatus({

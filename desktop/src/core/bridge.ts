@@ -5,7 +5,6 @@
  * in command-domain modules under ./bridge.
  */
 
-export { CoreCommandError } from "./bridge/common";
 export * from "./bridge/auth";
 export * from "./bridge/desktop-integration";
 export * from "./bridge/emoji";

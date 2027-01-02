@@ -41,14 +41,6 @@ export async function setDisplayName(
   unwrap(await commands.setDisplayName(clientId, displayName));
 }
 
-export async function setAvatar(
-  clientId: string,
-  avatarBytes: number[],
-  mimeType: string,
-): Promise<void> {
-  unwrap(await commands.setAvatar(clientId, avatarBytes, mimeType));
-}
-
 export async function removeAvatar(clientId: string): Promise<void> {
   unwrap(await commands.removeAvatar(clientId));
 }

@@ -57,7 +57,6 @@ export type { TimelineScrollState } from "./scroll-panel-scroll-state";
 export type {
     ScrollPanelFillRequestContext,
     ScrollPanelFillTrigger,
-    ScrollPanelHandle,
     ScrollPanelProps,
     ScrollToTokenOptions,
 } from "./scroll-panel-types";

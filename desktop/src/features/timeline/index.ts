@@ -7,25 +7,16 @@ export { formatTimelineTimestamp } from "./model/timeline-format";
 export { RoomLoadingView } from "./components/chat/room-loading-view";
 export { RoomEmoticonsSettings } from "./components/emoticons/room-emoticons-settings";
 export {
-  buildTimelineRoomViewState,
-  clearAllTimelines,
-  useTimelineCoreEventActions,
   useNotificationTimelineScope,
-  useTimelineOpenAction,
-  useTimelineRetryLocalMessageAction,
-  useTimelineRoomActions,
-  useTimelineRoomViewState,
-  type TimelineCoreEventActions,
-  type TimelineFocusRequestView,
-  type TimelineOpenAction,
-  type TimelineRetryLocalMessageAction,
-  type TimelineRoomActions,
-  type TimelineRoomViewState,
+  cancelTimelinePlacement,
+  clearTimelineEventFocus,
+  requestTimelineEventFocus,
+  getTimelineEventFocus,
+  getWarmTimelineSnapshot,
 } from "./state/timeline-store-access";
 
-export { useDraftStore, changeDraft, draftKey, loadDraft, loadDraftIndex, flushAllDrafts, removeAccountDrafts } from "./state/draft-store";
+export { useDraftStore, changeDraft, draftKey } from "./state/draft-store";
 export { readPosition, type ReadingPosition } from "./state/reading-position";
-export { cancelTimelinePlacement, clearTimelineEventFocus, requestTimelineEventFocus, getTimelineEventFocus, subscribeTimelineFocus, getWarmTimelineSnapshot, type WarmTimelineSnapshot } from "./state/timeline-store-access";
 export { parseHttpsGifSearchBaseUrl } from "./components/composer/gif-picker-auth";
 export { clearGifCategoryCache } from "./components/composer/gif-picker-search";
 export {

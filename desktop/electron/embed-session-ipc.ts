@@ -1,10 +1,6 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { registerAllowedIpcHandler } from "./ipc-allowlist";
 
-export interface EmbedSessionClearOptions {
-  clearPreviewCache?: boolean;
-}
-
 interface EmbedSessionIpcOptions {
   isTrustedIpcSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
   onClearPreviewCache: () => void;

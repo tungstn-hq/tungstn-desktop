@@ -16,7 +16,7 @@ import {
   type RoomPowerLevelTagsKind,
 } from "../state/room-power-level-tags-store";
 
-export interface UseRoomPowerLevelTagsOptions {
+interface UseRoomPowerLevelTagsOptions {
   enabled?: boolean;
   kind?: RoomPowerLevelTagsKind;
   includeMembers?: boolean;

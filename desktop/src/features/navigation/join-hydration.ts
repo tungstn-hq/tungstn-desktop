@@ -30,12 +30,12 @@ export type HydratedJoinedTarget =
     roomType: RoomType;
   };
 
-export type HydrateJoinedTargetResult =
+type HydrateJoinedTargetResult =
   | HydratedJoinedTarget
   | { kind: "cancelled" }
   | { kind: "timeout" };
 
-export interface HydrateJoinedTargetParams {
+interface HydrateJoinedTargetParams {
   clientId: string;
   joinedRoomId: string;
   preview?: RoomAccessPreview | null;

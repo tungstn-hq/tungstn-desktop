@@ -13,7 +13,7 @@ interface SettingDefinitionBase {
   keywords: readonly string[];
 }
 
-export interface RouteSettingDefinition extends SettingDefinitionBase {
+interface RouteSettingDefinition extends SettingDefinitionBase {
   kind: "route";
 }
 

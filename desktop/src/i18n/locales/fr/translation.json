@@ -841,10 +841,6 @@
     "fields": {
       "roomOrSpaceAddress": "Adresse du salon ou de l’espace"
     },
-    "joinDialog": {
-      "description": "Saisissez un alias de salon comme #general:matrix.org ou un identifiant de salon",
-      "title": "Rejoindre un salon ou un espace"
-    },
     "kinds": {
       "room": "Salon",
       "space": "Espace"
@@ -903,9 +899,6 @@
         "muted": ""
       },
       "reorder": "Réorganiser {{name}}"
-    },
-    "status": {
-      "joining": "Connexion au salon…"
     },
     "sync": {
       "loading": "Chargement des salons…",
@@ -3765,7 +3758,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

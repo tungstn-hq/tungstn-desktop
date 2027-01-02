@@ -1,7 +1,5 @@
 export {
-  CUSTOM_SOUND_SENTINEL,
   getNotificationAudioConfig,
-  getSoundOptionsForKind,
   isNotificationSoundPreviewActive,
   makeCustomSoundValue,
   normalizeNotificationSoundValue,
@@ -9,9 +7,7 @@ export {
   playNotificationSound,
   previewNotificationSound,
   resolveSoundSource,
-  selectCustomSound,
   setNotificationAudioConfig,
-  soundLabelForValue,
   stopNotificationSoundPreview,
 } from "./audio/notification-sounds";
 export type {

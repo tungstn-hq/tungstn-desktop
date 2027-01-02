@@ -1,5 +1,4 @@
-import fs from "fs";
-import { Readable } from "stream";
+import type fs from "fs";
 
 export interface MediaByteRange {
   end: number;
@@ -46,14 +45,6 @@ export function parseMediaRangeHeader(
     start,
     end: Math.min(requestedEnd, totalSize - 1),
   };
-}
-
-export function fileStreamBody(
-  filePath: string,
-  range?: MediaByteRange,
-): BodyInit {
-  const stream = fs.createReadStream(filePath, range);
-  return Readable.toWeb(stream) as BodyInit;
 }
 
 const FILE_HANDLE_STREAM_CHUNK_BYTES = 64 * 1024;

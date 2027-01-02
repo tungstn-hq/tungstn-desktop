@@ -28,12 +28,6 @@ export {
   getRecentTimelineSkeletonHeightProfile,
   setMeasuredTimelineRowHeight,
 } from "./timeline-height/cache";
-export {
-  createDefaultTimelineContentHeightEstimators,
-  createDefaultTimelineHeightEstimator,
-  DefaultTimelineHeightEstimator,
-  type TimelineContentHeightEstimator,
-} from "./timeline-height/content-height-estimators";
 
 export function getTimelineRowHeightVariant(
   event: TimelineEventData,

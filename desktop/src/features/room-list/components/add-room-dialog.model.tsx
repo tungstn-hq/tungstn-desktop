@@ -18,7 +18,6 @@ import { RoomType as RoomTypeValue } from "@/core/types";
 import { homeserverFromClientId } from "@/lib/matrix-address";
 export {
   getJoinAccessMode,
-  isKnockJoinRule,
   type JoinAccessMode,
 } from "@/lib/room-join";
 
@@ -101,7 +100,6 @@ export const VISIBILITY_OPTIONS = [
   icon: LucideIcon;
 }>;
 
-export type CreateOption = (typeof CREATE_OPTIONS)[number];
 export type VisibilityOption = (typeof VISIBILITY_OPTIONS)[number];
 
 const COMPLETE_MATRIX_ROOM_ADDRESS_RE = /^[#!][^:\s]+:[^:\s]+\.[a-zA-Z0-9-]{2,}$/;

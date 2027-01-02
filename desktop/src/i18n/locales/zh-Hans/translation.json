@@ -797,10 +797,6 @@
     "fields": {
       "roomOrSpaceAddress": "房间或空间地址"
     },
-    "joinDialog": {
-      "description": "请输入房间别名（如 #general:matrix.org）或房间 ID",
-      "title": "加入房间或空间"
-    },
     "kinds": {
       "room": "房间",
       "space": "空间"
@@ -859,9 +855,6 @@
         "muted": ""
       },
       "reorder": "调整 {{name}} 的顺序"
-    },
-    "status": {
-      "joining": "正在加入…"
     },
     "sync": {
       "loading": "正在加载房间…",
@@ -3615,7 +3608,6 @@
           "invalidParameter": "",
           "invalidRoomAddress": "",
           "invalidUserId": "",
-          "mustBeNumber": "",
           "required": "",
           "unexpectedText": "",
           "userIdNotRoomAddress": ""

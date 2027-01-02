@@ -50,7 +50,7 @@ export function normalizeVideoDevicePreference(value: unknown): string {
   return trimmed.length > 0 ? trimmed : SYSTEM_DEFAULT_VIDEO_DEVICE_ID;
 }
 
-export function isSystemDefaultVideoDeviceId(deviceId: string): boolean {
+function isSystemDefaultVideoDeviceId(deviceId: string): boolean {
   return (
     normalizeVideoDevicePreference(deviceId) === SYSTEM_DEFAULT_VIDEO_DEVICE_ID
   );
@@ -132,10 +132,6 @@ export function subscribePreferredAudioOutputDeviceChange(
 ): () => void {
   outputDeviceListeners.add(listener);
   return () => outputDeviceListeners.delete(listener);
-}
-
-export function getPreferredVideoInputDeviceId(): string {
-  return preferredVideoInputDeviceId;
 }
 
 export function setPreferredVideoInputDeviceId(deviceId: unknown): void {

@@ -187,42 +187,6 @@ export function nativeJoinResult(
   };
 }
 
-export function mockVoiceMediaPreferences(
-  values: Partial<Record<string, string | number | boolean>>,
-): void {
-  bridgeMocks.getPreference.mockImplementation(async (key: string) => {
-    return key in values ? values[key] : null;
-  });
-}
-
-export function mockSendableVideoCodecs(codecs: string[]): void {
-  vi.stubGlobal("RTCRtpSender", {
-    getCapabilities: () => ({
-      codecs: codecs.map((codec) => ({
-        mimeType: `video/${codec.toUpperCase()}`,
-      })),
-      headerExtensions: [],
-    }),
-  });
-}
-
-export function bundledH265VideoSdp(fmtp: string): string {
-  return [
-    "v=0",
-    "o=- 1 2 IN IP4 127.0.0.1",
-    "s=-",
-    "t=0 0",
-    "a=group:BUNDLE 0",
-    "m=video 9 UDP/TLS/RTP/SAVPF 49 50",
-    "a=mid:0",
-    "a=rtpmap:49 H265/90000",
-    `a=fmtp:49 ${fmtp}`,
-    "a=rtpmap:50 rtx/90000",
-    "a=fmtp:50 apt=49",
-    "",
-  ].join("\r\n");
-}
-
 export function setupVoiceStoreTest(): void {
   beforeEach(() => {
     vi["useRealTimers"]();
