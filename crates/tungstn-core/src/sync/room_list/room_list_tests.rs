@@ -20,8 +20,9 @@ use crate::{
 };
 
 use super::{
-    NotificationCatchUpGateDecision, NotificationCatchUpSuppression, RoomListObserver,
-    notification_catch_up_gate_decision, room_list_status_from_room_list_loading_state,
+    MAX_STICKY_SUBSCRIPTIONS, NotificationCatchUpGateDecision, NotificationCatchUpSuppression,
+    RoomListObserver, notification_catch_up_gate_decision,
+    room_list_status_from_room_list_loading_state,
 };
 
 mod latest_event_backfill;
@@ -592,7 +593,9 @@ async fn pending_vault_room_pin_triggers_observer_removal_even_when_replace_pers
         .expect("hidden vault watch channel remains open");
 
     // Reconciling hidden vault rooms emits RoomListEntryRemoved for the newly hidden room.
-    service.reconcile_hidden_vault_rooms(&mut last_hidden_ids);
+    service
+        .reconcile_hidden_vault_rooms(&mut last_hidden_ids)
+        .await;
     let removed = tokio::time::timeout(Duration::from_secs(1), receiver.recv())
         .await
         .expect("reconciliation should emit removal")

@@ -148,7 +148,11 @@ impl ClientManager {
     }
 
     /// Mark a room as the actively viewed room for sliding-sync timeline updates.
-    pub async fn subscribe_to_active_room(&self, client_id: &str, room_id: &RoomId) -> bool {
+    pub async fn subscribe_to_active_room(
+        &self,
+        client_id: &str,
+        room_id: &RoomId,
+    ) -> crate::sync::ActiveRoomSubscription {
         let sync_service = self.registered_sync_service(client_id);
         let Some(sync_service) = sync_service else {
             tracing::debug!(
@@ -156,7 +160,7 @@ impl ClientManager {
                 room_id = %room_id,
                 "Skipping active room subscription because no sync service is registered"
             );
-            return false;
+            return crate::sync::ActiveRoomSubscription::Inactive;
         };
 
         sync_service.subscribe_to_active_room(room_id).await

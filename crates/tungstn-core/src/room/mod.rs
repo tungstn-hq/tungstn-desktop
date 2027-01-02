@@ -260,8 +260,24 @@ impl RoomHandle {
     }
 
     /// Get a serializable summary using only locally cached room state (zero network requests).
-    pub(crate) async fn local_summary(&self) -> RoomSummary {
+    pub async fn local_summary(&self) -> RoomSummary {
         summary::build_local_room_summary(self).await
+    }
+
+    /// Whether the SDK's local event cache currently holds at least one event for this room.
+    pub async fn has_cached_events(&self) -> bool {
+        let client = self.inner.client();
+        let Some(event_cache) = client.event_cache() else {
+            return false;
+        };
+        let Ok((room_cache, _drop_handles)) = event_cache.room(self.inner.room_id()).await else {
+            return false;
+        };
+        room_cache
+            .events()
+            .await
+            .map(|events| !events.is_empty())
+            .unwrap_or(false)
     }
 
     pub async fn upgrade(&self, new_version: &str) -> Result<String> {

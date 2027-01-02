@@ -32,6 +32,7 @@ pub(crate) use invalidation::{
     SessionInvalidationPermit, SyncRuntimeId,
 };
 use observers::SyncObserverRuntime;
+pub use room_list::ActiveRoomSubscription;
 use room_list::RoomListObserver;
 
 pub use status::inactive_status;
@@ -146,8 +147,12 @@ impl SyncService {
         self.room_list.client_sync_status()
     }
 
-    pub async fn subscribe_to_active_room(&self, room_id: &RoomId) -> bool {
+    pub async fn subscribe_to_active_room(&self, room_id: &RoomId) -> ActiveRoomSubscription {
         self.room_list.subscribe_to_active_room(room_id).await
+    }
+
+    pub(crate) async fn evict_room_subscription(&self, room_id: &RoomId) {
+        self.room_list.evict_room_subscription(room_id).await;
     }
 
     pub(crate) async fn start(self: &Arc<Self>) -> Result<()> {

@@ -57,7 +57,7 @@ pub(super) async fn emit_authoritative_room_after_action_with_timeout(
         events.emit(AppEvent::SpaceListEntryUpdated { space });
     } else {
         let room = RoomHandle::from_matrix_room(client_id, room)
-            .summary()
+            .local_summary()
             .await;
         events.emit(AppEvent::RoomListEntryUpdated { room });
     }

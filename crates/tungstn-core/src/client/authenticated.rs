@@ -133,15 +133,26 @@ impl AuthenticatedClient {
             .collect())
     }
 
+    /// Return the latest sync lifecycle and room-list loading status for this runtime generation.
+    pub fn client_sync_status(&self) -> crate::sync::ClientSyncStatus {
+        self.runtime
+            .sync_service()
+            .map(|sync_service| sync_service.client_sync_status())
+            .unwrap_or_else(|| crate::sync::inactive_status(self.client_id().to_owned()))
+    }
+
     /// Subscribe this exact runtime generation to active-room updates.
-    pub async fn subscribe_to_active_room(&self, room: &RoomHandle) -> bool {
+    pub async fn subscribe_to_active_room(
+        &self,
+        room: &RoomHandle,
+    ) -> crate::sync::ActiveRoomSubscription {
         let Some(sync_service) = self.runtime.sync_service() else {
             tracing::debug!(
                 client_id = self.client_id(),
                 room_id = room.room_id(),
                 "Skipping active room subscription because no sync service is registered"
             );
-            return false;
+            return crate::sync::ActiveRoomSubscription::Inactive;
         };
 
         sync_service

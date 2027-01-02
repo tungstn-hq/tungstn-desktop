@@ -1,5 +1,7 @@
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -17,7 +19,7 @@ use matrix_sdk::{
 use matrix_sdk_ui::room_list_service::{
     RoomListItem, RoomListLoadingState, RoomListService, State as NativeRoomListState, filters,
 };
-use tokio::sync::watch;
+use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use crate::{
     client::ClientSession,
@@ -35,8 +37,43 @@ mod event_handlers;
 mod notifications;
 
 const ROOM_LIST_OBSERVER_PAGE_SIZE: usize = 10_000;
+const MAX_STICKY_SUBSCRIPTIONS: usize = 8;
 const DEFERRED_SEARCH_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 const NOTIFICATION_MODES_DEBOUNCE: Duration = Duration::from_millis(120);
+
+/// Result of updating the sticky sliding-sync subscription set for an active room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveRoomSubscription {
+    /// Room-list sync is not currently running (or the room is hidden); no subscription changed.
+    Inactive,
+    /// Room was already present in the sticky sliding-sync subscription set; its LRU recency was
+    /// refreshed without issuing a new subscription update for it.
+    AlreadySubscribed,
+    /// Room was newly added to the sticky sliding-sync subscription set and pushed to the SDK.
+    NewlySubscribed,
+}
+
+impl ActiveRoomSubscription {
+    /// Whether the room is actively subscribed in sliding sync.
+    pub fn is_subscribed(self) -> bool {
+        !matches!(self, Self::Inactive)
+    }
+
+    /// Whether subscribing newly added the room to sliding sync and may benefit from a bounded
+    /// sync wait when the room list is not yet loaded and no local events are cached.
+    pub fn needs_sync(self) -> bool {
+        matches!(self, Self::NewlySubscribed)
+    }
+}
+
+#[derive(Default)]
+struct StickyRoomSubscriptions {
+    /// Most-recently-used first: index 0 is the current active room, followed by recent visited
+    /// joined rooms up to `MAX_STICKY_SUBSCRIPTIONS`.
+    lru: VecDeque<OwnedRoomId>,
+    /// Exact room set last pushed to `RoomListService::set_room_subscriptions`.
+    applied: HashSet<OwnedRoomId>,
+}
 
 #[cfg(test)]
 use notifications::{
@@ -110,6 +147,9 @@ pub(super) struct RoomListObserver {
     notifications_live: Arc<AtomicBool>,
     notification_live_since_ms: Arc<AtomicU64>,
     observing: AtomicBool,
+    sticky_subscriptions: AsyncMutex<StickyRoomSubscriptions>,
+    #[cfg(test)]
+    set_room_subscriptions_calls: AtomicUsize,
     event_handlers: event_handlers::SyncEventHandlers,
     pub(super) status: ClientSyncStatusStore,
 }
@@ -135,6 +175,9 @@ impl RoomListObserver {
             notifications_live: Arc::new(AtomicBool::new(false)),
             notification_live_since_ms: Arc::new(AtomicU64::new(0)),
             observing: AtomicBool::new(false),
+            sticky_subscriptions: AsyncMutex::new(StickyRoomSubscriptions::default()),
+            #[cfg(test)]
+            set_room_subscriptions_calls: AtomicUsize::new(0),
             event_handlers: event_handlers::SyncEventHandlers::new(),
             status,
         }
@@ -163,13 +206,20 @@ impl RoomListObserver {
             .count()
     }
 
-    fn reconcile_hidden_vault_rooms(&self, last_hidden_ids: &mut HashSet<OwnedRoomId>) {
+    async fn reconcile_hidden_vault_rooms(&self, last_hidden_ids: &mut HashSet<OwnedRoomId>) {
         let current_hidden = self.session.hidden_vault_room_ids();
-        for room_id in current_hidden.difference(last_hidden_ids) {
-            self.events.emit(AppEvent::RoomListEntryRemoved {
-                client_id: self.client_id.clone(),
-                room_id: room_id.to_string(),
-            });
+        let newly_hidden: Vec<OwnedRoomId> = current_hidden
+            .difference(last_hidden_ids)
+            .cloned()
+            .collect();
+        if !newly_hidden.is_empty() {
+            self.evict_room_subscriptions(&newly_hidden).await;
+            for room_id in &newly_hidden {
+                self.events.emit(AppEvent::RoomListEntryRemoved {
+                    client_id: self.client_id.clone(),
+                    room_id: room_id.to_string(),
+                });
+            }
         }
         *last_hidden_ids = current_hidden;
     }
@@ -179,23 +229,140 @@ impl RoomListObserver {
             .emit(AppEvent::ClientSyncStatusChanged { status });
     }
 
-    pub(super) async fn subscribe_to_active_room(&self, room_id: &RoomId) -> bool {
-        if !self.observing.load(Ordering::Acquire) {
+    fn is_retainable_sticky_room(&self, room_id: &RoomId) -> bool {
+        !self.session.is_hidden_vault_room(room_id)
+            && self
+                .session
+                .client
+                .get_room(room_id)
+                .is_some_and(|room| room.state() == RoomState::Joined)
+    }
+
+    async fn sync_sticky_subscriptions(&self, sticky: &mut StickyRoomSubscriptions) -> bool {
+        let desired_set: HashSet<OwnedRoomId> = sticky.lru.iter().cloned().collect();
+        if desired_set == sticky.applied {
+            return false;
+        }
+        let desired_refs: Vec<&RoomId> = sticky.lru.iter().map(OwnedRoomId::as_ref).collect();
+        self.room_list.set_room_subscriptions(&desired_refs).await;
+        #[cfg(test)]
+        self.set_room_subscriptions_calls
+            .fetch_add(1, Ordering::Relaxed);
+        sticky.applied = desired_set;
+        true
+    }
+
+    pub(super) async fn subscribe_to_active_room(
+        &self,
+        room_id: &RoomId,
+    ) -> ActiveRoomSubscription {
+        if !self.observing.load(Ordering::Acquire) || self.session.is_hidden_vault_room(room_id) {
             tracing::debug!(
                 client_id = %self.client_id,
                 room_id = %room_id,
-                "Skipping active room subscription because room-list sync is not running"
+                "Skipping active room subscription because room-list sync is not running or room is hidden"
             );
-            return false;
+            return ActiveRoomSubscription::Inactive;
         }
 
-        self.room_list.set_room_subscriptions(&[room_id]).await;
-        tracing::debug!(
-            client_id = %self.client_id,
-            room_id = %room_id,
-            "Subscribed active room for full sliding-sync timeline updates"
-        );
-        true
+        let mut sticky = self.sticky_subscriptions.lock().await;
+        if !self.observing.load(Ordering::Acquire) || self.session.is_hidden_vault_room(room_id) {
+            return ActiveRoomSubscription::Inactive;
+        }
+
+        let was_subscribed = sticky.applied.contains(room_id);
+        sticky
+            .lru
+            .retain(|existing| existing != room_id && self.is_retainable_sticky_room(existing));
+        sticky.lru.push_front(room_id.to_owned());
+        sticky.lru.truncate(MAX_STICKY_SUBSCRIPTIONS);
+
+        let changed = self.sync_sticky_subscriptions(&mut sticky).await;
+        let subscribed_count = sticky.applied.len();
+        drop(sticky);
+
+        if was_subscribed {
+            tracing::debug!(
+                client_id = %self.client_id,
+                room_id = %room_id,
+                subscribed_count,
+                changed,
+                "Refreshed sticky sliding-sync recency for already-subscribed active room"
+            );
+            ActiveRoomSubscription::AlreadySubscribed
+        } else {
+            tracing::debug!(
+                client_id = %self.client_id,
+                room_id = %room_id,
+                subscribed_count,
+                "Subscribed active room in sticky sliding-sync working set"
+            );
+            ActiveRoomSubscription::NewlySubscribed
+        }
+    }
+
+    pub(super) async fn evict_room_subscription(&self, room_id: &RoomId) {
+        self.evict_room_subscriptions(&[room_id.to_owned()]).await;
+    }
+
+    async fn evict_room_subscriptions(&self, room_ids: &[OwnedRoomId]) {
+        if room_ids.is_empty() {
+            return;
+        }
+        let mut sticky = self.sticky_subscriptions.lock().await;
+        let before_len = sticky.lru.len();
+        sticky
+            .lru
+            .retain(|existing| !room_ids.iter().any(|evict| evict == existing));
+        if sticky.lru.len() == before_len
+            && !room_ids.iter().any(|evict| sticky.applied.contains(evict))
+        {
+            return;
+        }
+        let changed = self.sync_sticky_subscriptions(&mut sticky).await;
+        let remaining = sticky.applied.len();
+        drop(sticky);
+        if changed {
+            tracing::debug!(
+                client_id = %self.client_id,
+                evicted = room_ids.len(),
+                remaining,
+                "Evicted rooms from sticky sliding-sync subscriptions"
+            );
+        }
+    }
+
+    async fn prune_non_joined_subscriptions(&self) {
+        let mut sticky = self.sticky_subscriptions.lock().await;
+        sticky
+            .lru
+            .retain(|existing| self.is_retainable_sticky_room(existing));
+        let changed = self.sync_sticky_subscriptions(&mut sticky).await;
+        let remaining = sticky.applied.len();
+        drop(sticky);
+        if changed {
+            tracing::debug!(
+                client_id = %self.client_id,
+                remaining,
+                "Pruned non-joined rooms from sticky sliding-sync subscriptions"
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) async fn sticky_subscription_ids(&self) -> Vec<OwnedRoomId> {
+        self.sticky_subscriptions
+            .lock()
+            .await
+            .lru
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_room_subscriptions_call_count(&self) -> usize {
+        self.set_room_subscriptions_calls.load(Ordering::Relaxed)
     }
 
     fn register_redaction_handler(&self) -> EventHandlerDropGuard {
@@ -252,6 +419,7 @@ impl RoomListObserver {
 
     pub(super) async fn stop_observing(&self) {
         self.observing.store(false, Ordering::Release);
+        self.prune_non_joined_subscriptions().await;
         self.notifications_live.store(false, Ordering::Relaxed);
         self.notification_live_since_ms.store(0, Ordering::Relaxed);
         self.stop_event_handlers().await;
@@ -288,6 +456,7 @@ impl RoomListObserver {
     async fn observe_inner(&self, shutdown: &mut watch::Receiver<bool>) -> Result<()> {
         let mut hidden_changed = self.session.subscribe_hidden_vault_rooms();
         let mut last_hidden_ids = self.session.hidden_vault_room_ids();
+        self.prune_non_joined_subscriptions().await;
         let notification_settings = self.session.client.notification_settings().await;
         let mut notification_settings_changes = notification_settings.subscribe_to_changes();
         let notification_modes_debounce = tokio::time::sleep(Duration::ZERO);
@@ -344,7 +513,7 @@ impl RoomListObserver {
                         deferred_retries.shutdown().await;
                         return Ok(());
                     }
-                    self.reconcile_hidden_vault_rooms(&mut last_hidden_ids);
+                    self.reconcile_hidden_vault_rooms(&mut last_hidden_ids).await;
                     self.set_room_list_status(room_list_status_from_load_state(
                         &room_list_load_state,
                         self.visible_room_list_entry_count(&room_list_entries),
@@ -513,13 +682,20 @@ impl RoomListObserver {
             .map(room_list_item_id_and_kind)
             .collect();
         let mut emitted_removals = HashSet::new();
+        let mut evicted_room_ids = Vec::new();
         for entry in candidate_removals {
             if initial.contains(&entry)
                 && !remaining.contains(&entry)
                 && emitted_removals.insert(entry.clone())
             {
+                if let Ok(room_id) = OwnedRoomId::try_from(entry.0.as_str()) {
+                    evicted_room_ids.push(room_id);
+                }
                 self.emit_room_or_space_list_entry_removed(entry.0, entry.1);
             }
+        }
+        if !evicted_room_ids.is_empty() {
+            self.evict_room_subscriptions(&evicted_room_ids).await;
         }
 
         let active_updates = updates
@@ -567,7 +743,7 @@ impl RoomListObserver {
             self.events.emit(AppEvent::SpaceListEntryUpdated { space });
         } else {
             let room = RoomHandle::from_matrix_room(&self.client_id, room)
-                .summary()
+                .local_summary()
                 .await;
             if self.session.is_hidden_vault_room(&room_id) {
                 return;
@@ -592,16 +768,23 @@ impl RoomListObserver {
     async fn handle_room_list_entry_updates(&self, rooms: Vec<Room>) {
         let mut seen_room_ids = HashSet::new();
         let mut search_crawl_rooms = Vec::new();
+        let mut evicted_room_ids = Vec::new();
         for room in rooms {
             let room_id = room.room_id().to_owned();
             if !seen_room_ids.insert(room_id.to_string()) {
                 continue;
             }
             if self.session.is_hidden_vault_room(&room_id) {
+                evicted_room_ids.push(room_id);
                 continue;
             }
 
             if room.is_space() {
+                if !matches!(room.state(), RoomState::Joined | RoomState::Invited) {
+                    evicted_room_ids.push(room_id.clone());
+                    self.emit_room_or_space_list_entry_removed(room_id.to_string(), true);
+                    continue;
+                }
                 self.emit_room_or_space_list_entry_updated(room).await;
                 continue;
             }
@@ -609,6 +792,7 @@ impl RoomListObserver {
             if matches!(room.state(), RoomState::Joined | RoomState::Invited) {
                 self.register_latest_event_updates(&room).await;
                 if self.session.is_hidden_vault_room(&room_id) {
+                    evicted_room_ids.push(room_id);
                     continue;
                 }
 
@@ -621,10 +805,14 @@ impl RoomListObserver {
 
                 self.emit_room_or_space_list_entry_updated(room).await;
             } else {
+                evicted_room_ids.push(room_id.clone());
                 self.emit_room_or_space_list_entry_removed(room_id.to_string(), room.is_space());
             }
         }
 
+        if !evicted_room_ids.is_empty() {
+            self.evict_room_subscriptions(&evicted_room_ids).await;
+        }
         self.start_search_crawler(search_crawl_rooms);
     }
 

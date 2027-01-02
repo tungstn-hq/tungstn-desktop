@@ -971,7 +971,8 @@ impl ClientManager {
     }
 
     pub async fn leave_room(&self, client_id: &str, room_id: &str) -> Result<()> {
-        let session = self.resolve_session(Some(client_id))?;
+        let runtime = self.resolve_runtime(Some(client_id))?;
+        let session = runtime.session();
         let parsed_room_id: OwnedRoomId = room_id
             .parse()
             .map_err(|_| anyhow::anyhow!("Invalid room ID: {room_id}"))?;
@@ -984,6 +985,9 @@ impl ClientManager {
 
         room.leave().await?;
 
+        if let Some(sync_service) = runtime.sync_service() {
+            sync_service.evict_room_subscription(&parsed_room_id).await;
+        }
         emit_room_or_space_list_entry_removed(&self.events, &session.id, room_id, was_space);
 
         Ok(())
@@ -1032,7 +1036,8 @@ impl ClientManager {
     ) -> Result<()> {
         use matrix_sdk::ruma::OwnedRoomId;
 
-        let session = self.resolve_session(Some(client_id))?;
+        let runtime = self.resolve_runtime(Some(client_id))?;
+        let session = runtime.session();
         let parsed_room_id: OwnedRoomId = room_id
             .parse()
             .map_err(|_| anyhow::anyhow!("Invalid room ID: {room_id}"))?;
@@ -1056,6 +1061,9 @@ impl ClientManager {
 
         room.leave().await?;
 
+        if let Some(sync_service) = runtime.sync_service() {
+            sync_service.evict_room_subscription(&parsed_room_id).await;
+        }
         emit_room_or_space_list_entry_removed(
             &self.events,
             &session.id,
@@ -1273,6 +1281,9 @@ impl ClientManager {
             }
         }
 
+        if let Some(sync_service) = runtime.sync_service() {
+            sync_service.evict_room_subscription(&room_id).await;
+        }
         emit_room_or_space_list_entry_removed(
             &self.events,
             &session.id,

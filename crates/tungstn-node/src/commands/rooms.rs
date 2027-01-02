@@ -59,7 +59,7 @@ async fn get_rooms(state: &AppState, client_id: String) -> Result<Vec<RoomSummar
     let handles = super::helpers::room_handles_for_client(state, &client_id)?;
     let mut summaries = Vec::with_capacity(handles.len());
     for handle in &handles {
-        summaries.push(handle.summary().await);
+        summaries.push(handle.local_summary().await);
     }
     Ok(summaries)
 }
@@ -77,7 +77,7 @@ async fn get_media_upload_config(state: &AppState, client_id: String) -> Result<
 
 async fn get_room(state: &AppState, client_id: String, room_id: String) -> Result<RoomSummary> {
     with_visible_non_space_room_handle(state, &client_id, &room_id, |handle| async move {
-        Ok(handle.summary().await)
+        Ok(handle.local_summary().await)
     })
     .await
 }

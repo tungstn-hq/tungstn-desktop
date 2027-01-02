@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use tungstn_core::event_bus::AppEvent;
+use tungstn_core::{
+    event_bus::AppEvent,
+    sync::{ActiveRoomSubscription, ClientSyncStatus, RoomListStatus, SyncLifecycle},
+};
 use tungstn_ipc_types::{TimelineScope, TimelineSubscription, TimelineView};
 
 use crate::{
@@ -9,7 +12,26 @@ use crate::{
     state::AppState,
 };
 
-const ACTIVE_ROOM_SYNC_WAIT_TIMEOUT: Duration = Duration::from_millis(1_500);
+const ACTIVE_ROOM_SYNC_WAIT_TIMEOUT: Duration = Duration::from_millis(400);
+
+fn should_wait_for_active_room_sync(
+    has_focus_event: bool,
+    sync_status: &ClientSyncStatus,
+    subscription: ActiveRoomSubscription,
+    has_cached_events: bool,
+) -> bool {
+    if has_focus_event || has_cached_events || !subscription.needs_sync() {
+        return false;
+    }
+
+    let lifecycle_active = matches!(
+        sync_status.lifecycle,
+        SyncLifecycle::SettingUp | SyncLifecycle::Running | SyncLifecycle::Recovering
+    );
+    let room_list_loaded = matches!(sync_status.room_list, RoomListStatus::Loaded { .. });
+
+    lifecycle_active && !room_list_loaded
+}
 
 #[allow(
     clippy::too_many_arguments,
@@ -76,7 +98,15 @@ async fn open_room_timeline_inner(
     let reservation = if view.scope.is_room() {
         let reservation = state.app.timelines().reserve_timeline(client_id, room_id);
         let mut sync_events = state.app.events().subscribe();
-        if client.subscribe_to_active_room(&room).await {
+        let subscription = client.subscribe_to_active_room(&room).await;
+        let sync_status = client.client_sync_status();
+        if should_wait_for_active_room_sync(
+            focus_event.is_some(),
+            &sync_status,
+            subscription,
+            false,
+        ) && !room.has_cached_events().await
+        {
             wait_for_next_sync_completed(&mut sync_events, client_id, room_id).await;
         }
         reservation
@@ -230,4 +260,113 @@ pub(in crate::commands::rooms) async fn unsubscribe(
         .map_err(|_| CommandError::invalid_arguments("Invalid subscription ID"))?;
     state.unsubscribe(subscription_id).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tungstn_core::sync::{
+        ActiveRoomSubscription, ClientSyncStatus, RoomListStatus, SyncLifecycle,
+    };
+
+    use super::{ACTIVE_ROOM_SYNC_WAIT_TIMEOUT, should_wait_for_active_room_sync};
+
+    fn status(lifecycle: SyncLifecycle, room_list: RoomListStatus) -> ClientSyncStatus {
+        ClientSyncStatus {
+            client_id: "client-1".to_owned(),
+            lifecycle,
+            room_list,
+            last_error: None,
+        }
+    }
+
+    #[test]
+    fn active_room_sync_wait_timeout_is_bounded_between_300_and_500ms() {
+        let timeout_ms = ACTIVE_ROOM_SYNC_WAIT_TIMEOUT.as_millis();
+        assert!((300..=500).contains(&timeout_ms));
+    }
+
+    #[test]
+    fn sync_wait_only_triggers_when_all_cold_not_loaded_conditions_hold() {
+        for lifecycle in [
+            SyncLifecycle::SettingUp,
+            SyncLifecycle::Running,
+            SyncLifecycle::Recovering,
+        ] {
+            for room_list in [RoomListStatus::NotLoaded, RoomListStatus::Unknown] {
+                assert!(
+                    should_wait_for_active_room_sync(
+                        false,
+                        &status(lifecycle, room_list),
+                        ActiveRoomSubscription::NewlySubscribed,
+                        false,
+                    ),
+                    "expected bounded sync wait for active lifecycle {lifecycle:?} before room list loads"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sync_wait_is_skipped_for_focused_loaded_cached_already_subscribed_or_inactive_sync() {
+        let active_not_loaded = status(SyncLifecycle::Running, RoomListStatus::NotLoaded);
+
+        // Focused jumps use /context, never sliding sync.
+        assert!(!should_wait_for_active_room_sync(
+            true,
+            &active_not_loaded,
+            ActiveRoomSubscription::NewlySubscribed,
+            false,
+        ));
+
+        // Cached events open immediately without waiting on a sync RTT.
+        assert!(!should_wait_for_active_room_sync(
+            false,
+            &active_not_loaded,
+            ActiveRoomSubscription::NewlySubscribed,
+            true,
+        ));
+
+        // Reopening an already-subscribed room (or inactive observer) never stalls.
+        for subscription in [
+            ActiveRoomSubscription::AlreadySubscribed,
+            ActiveRoomSubscription::Inactive,
+        ] {
+            assert!(!should_wait_for_active_room_sync(
+                false,
+                &active_not_loaded,
+                subscription,
+                false,
+            ));
+        }
+
+        // Loaded room lists never stall on a sync RTT.
+        let loaded = status(
+            SyncLifecycle::Running,
+            RoomListStatus::Loaded {
+                maximum_number_of_rooms: Some(10),
+                visible_entry_count: Some(10),
+            },
+        );
+        assert!(!should_wait_for_active_room_sync(
+            false,
+            &loaded,
+            ActiveRoomSubscription::NewlySubscribed,
+            false,
+        ));
+
+        // Offline / Error / Terminated / NotStarted lifecycles never stall.
+        for lifecycle in [
+            SyncLifecycle::NotStarted,
+            SyncLifecycle::Offline,
+            SyncLifecycle::Error,
+            SyncLifecycle::Terminated,
+        ] {
+            assert!(!should_wait_for_active_room_sync(
+                false,
+                &status(lifecycle, RoomListStatus::NotLoaded),
+                ActiveRoomSubscription::NewlySubscribed,
+                false,
+            ));
+        }
+    }
 }

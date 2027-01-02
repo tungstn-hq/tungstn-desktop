@@ -1,6 +1,8 @@
 use std::sync::atomic::Ordering;
 
 use futures_util::StreamExt;
+use matrix_sdk::ruma::OwnedRoomId;
+use matrix_sdk_test::{InvitedRoomBuilder, LeftRoomBuilder};
 use matrix_sdk_ui::room_list_service::ALL_ROOMS_LIST_NAME;
 use serde_json::Value;
 use wiremock::{
@@ -11,13 +13,16 @@ use wiremock::{
 use crate::{
     room::{CINNY_POWER_LEVEL_TAGS_EVENT_TYPE, MSC3949_POWER_LEVEL_TAGS_EVENT_TYPE},
     space::{SPACE_BANNER_EVENT_TYPE, SpaceHandle},
-    sync::{SessionInvalidationDecision, SessionInvalidationHandler, SyncService},
+    sync::{
+        ActiveRoomSubscription, SessionInvalidationDecision, SessionInvalidationHandler,
+        SyncService,
+    },
 };
 
 use super::*;
 
 #[tokio::test]
-async fn sdk_upgrade_projects_banner_updates_and_replaces_active_room_subscriptions() {
+async fn sdk_upgrade_projects_banner_updates_and_retains_sticky_room_subscriptions() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let session = Arc::new(ClientSession::new(
@@ -38,8 +43,9 @@ async fn sdk_upgrade_projects_banner_updates_and_replaces_active_room_subscripti
     .expect("production sync service builds");
     let first = room_id!("!first:example.org");
     let second = room_id!("!second:example.org");
-    assert!(
-        !service.subscribe_to_active_room(first).await,
+    assert_eq!(
+        service.subscribe_to_active_room(first).await,
+        ActiveRoomSubscription::Inactive,
         "inactive observers reject subscriptions"
     );
     service.room_list.observing.store(true, Ordering::Release);
@@ -56,16 +62,30 @@ async fn sdk_upgrade_projects_banner_updates_and_replaces_active_room_subscripti
     .enumerate()
     {
         if round == 1 {
-            assert!(service.subscribe_to_active_room(first).await);
+            assert_eq!(
+                service.subscribe_to_active_room(first).await,
+                ActiveRoomSubscription::NewlySubscribed
+            );
         } else if round == 2 {
-            assert!(service.subscribe_to_active_room(second).await);
+            assert_eq!(
+                service.subscribe_to_active_room(second).await,
+                ActiveRoomSubscription::NewlySubscribed
+            );
         } else if round == 3 {
             drop(sync);
             service.room_list.stop_observing().await;
-            assert!(!service.subscribe_to_active_room(first).await);
+            assert_eq!(
+                service.subscribe_to_active_room(first).await,
+                ActiveRoomSubscription::Inactive
+            );
             service.room_list.observing.store(true, Ordering::Release);
-            // Retain the last active room while the same SDK service restarts.
-            assert!(service.subscribe_to_active_room(second).await);
+            // Retain joined rooms across restart while re-subscribing to the active room.
+            assert!(
+                service
+                    .subscribe_to_active_room(second)
+                    .await
+                    .is_subscribed()
+            );
             sync = Box::pin(room_list.sync());
         }
         let response_content = content.clone();
@@ -117,10 +137,15 @@ async fn sdk_upgrade_projects_banner_updates_and_replaces_active_room_subscripti
             let subscriptions = request["room_subscriptions"]
                 .as_object()
                 .expect("subscriptions");
+            let expected_len = if round == 1 { 1 } else { 2 };
             assert_eq!(
                 subscriptions.len(),
-                1,
-                "switching replaces the previous active room"
+                expected_len,
+                "switching retains recent joined rooms in the bounded sticky LRU"
+            );
+            assert!(
+                subscriptions.contains_key(first.as_str()),
+                "joined room remains subscribed in sticky LRU"
             );
             let state = subscriptions[active.as_str()]["required_state"]
                 .as_array()
@@ -140,4 +165,267 @@ async fn sdk_upgrade_projects_banner_updates_and_replaces_active_room_subscripti
         drop(response);
     }
     service.room_list.stop_observing().await;
+}
+
+#[tokio::test]
+async fn sticky_lru_keeps_recent_joined_rooms_without_re_inserting_or_marking_members_missing()
+-> crate::Result<()> {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (observer, _events) = test_service(client.clone()).await?;
+    observer.observing.store(true, Ordering::Release);
+
+    let room_a_id = room_id!("!sticky-a:example.org");
+    let room_b_id = room_id!("!sticky-b:example.org");
+    let room_a = server.sync_joined_room(&client, room_a_id).await;
+    let _room_b = server.sync_joined_room(&client, room_b_id).await;
+
+    assert_eq!(
+        observer.subscribe_to_active_room(room_a_id).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    assert_eq!(observer.set_room_subscriptions_call_count(), 1);
+
+    // Sync room A's members after initial subscription so we can prove returning to A never
+    // re-inserts A as Entry::Vacant (which would call `room.mark_members_missing()`).
+    server
+        .mock_get_members()
+        .ok(Vec::new())
+        .mock_once()
+        .mount()
+        .await;
+    room_a.sync_members().await?;
+    assert!(room_a.are_members_synced());
+
+    // Switching A -> B retains A in the sticky set and keeps A's members synced.
+    assert_eq!(
+        observer.subscribe_to_active_room(room_b_id).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    assert_eq!(observer.set_room_subscriptions_call_count(), 2);
+    assert_eq!(
+        observer.sticky_subscription_ids().await,
+        vec![room_b_id.to_owned(), room_a_id.to_owned()]
+    );
+    assert!(
+        room_a.are_members_synced(),
+        "retaining room A in sticky subscriptions must not mark its members missing"
+    );
+
+    // Switching B -> A is an exact no-op for SDK subscriptions and promotes A back to MRU.
+    assert_eq!(
+        observer.subscribe_to_active_room(room_a_id).await,
+        ActiveRoomSubscription::AlreadySubscribed
+    );
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        2,
+        "re-selecting an already-subscribed room must not call set_room_subscriptions"
+    );
+    assert_eq!(
+        observer.sticky_subscription_ids().await,
+        vec![room_a_id.to_owned(), room_b_id.to_owned()]
+    );
+    assert!(
+        room_a.are_members_synced(),
+        "returning to already-subscribed room A must preserve synced members"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn sticky_lru_evicts_least_recently_used_room_when_cap_exceeded() -> crate::Result<()> {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (observer, _events) = test_service(client.clone()).await?;
+    observer.observing.store(true, Ordering::Release);
+
+    let room_ids: Vec<OwnedRoomId> = (0..10)
+        .map(|index| {
+            OwnedRoomId::try_from(format!("!sticky-cap-{index}:example.org")).expect("room id")
+        })
+        .collect();
+    for room_id in &room_ids {
+        server.sync_joined_room(&client, room_id).await;
+    }
+
+    for room_id in &room_ids[..MAX_STICKY_SUBSCRIPTIONS] {
+        assert_eq!(
+            observer.subscribe_to_active_room(room_id).await,
+            ActiveRoomSubscription::NewlySubscribed
+        );
+    }
+    assert_eq!(
+        observer.sticky_subscription_ids().await.len(),
+        MAX_STICKY_SUBSCRIPTIONS
+    );
+    let calls_before_touch = observer.set_room_subscriptions_call_count();
+
+    // Touching room 0 promotes it to MRU without mutating SDK subscriptions, making room 1 LRU.
+    assert_eq!(
+        observer.subscribe_to_active_room(&room_ids[0]).await,
+        ActiveRoomSubscription::AlreadySubscribed
+    );
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        calls_before_touch
+    );
+
+    // Subscribing to room 8 evicts room 1 (LRU), preserving room 0.
+    assert_eq!(
+        observer.subscribe_to_active_room(&room_ids[8]).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    let after_evict = observer.sticky_subscription_ids().await;
+    assert_eq!(after_evict.len(), MAX_STICKY_SUBSCRIPTIONS);
+    assert!(after_evict.contains(&room_ids[0]));
+    assert!(after_evict.contains(&room_ids[8]));
+    assert!(!after_evict.contains(&room_ids[1]));
+
+    // Subscribing to room 9 evicts room 2.
+    assert_eq!(
+        observer.subscribe_to_active_room(&room_ids[9]).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    let after_second_evict = observer.sticky_subscription_ids().await;
+    assert_eq!(after_second_evict.len(), MAX_STICKY_SUBSCRIPTIONS);
+    assert!(!after_second_evict.contains(&room_ids[2]));
+
+    // Re-visiting evicted room 1 counts as newly subscribed again.
+    assert_eq!(
+        observer.subscribe_to_active_room(&room_ids[1]).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn sticky_lru_evicts_on_leave_vault_non_joined_updates_and_stop_pruning() -> crate::Result<()>
+{
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let (observer, _events) = test_service(client.clone()).await?;
+    observer.observing.store(true, Ordering::Release);
+
+    let joined_keep = room_id!("!sticky-keep:example.org");
+    let left_explicit = room_id!("!sticky-left-explicit:example.org");
+    let hidden_vault = room_id!("!sticky-vault:example.org");
+    let left_via_sync = room_id!("!sticky-left-sync:example.org");
+    let removed_via_diff = room_id!("!sticky-diff-removed:example.org");
+    let invited_room = room_id!("!sticky-invited:example.org");
+
+    server.sync_joined_room(&client, joined_keep).await;
+    server.sync_joined_room(&client, left_explicit).await;
+    server.sync_joined_room(&client, hidden_vault).await;
+    server.sync_joined_room(&client, left_via_sync).await;
+    let diff_removed_room = server.sync_joined_room(&client, removed_via_diff).await;
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(invited_room))
+        .await;
+
+    for room_id in [
+        joined_keep,
+        left_explicit,
+        hidden_vault,
+        left_via_sync,
+        removed_via_diff,
+    ] {
+        assert_eq!(
+            observer.subscribe_to_active_room(room_id).await,
+            ActiveRoomSubscription::NewlySubscribed
+        );
+    }
+
+    // 1. Explicit leave eviction hook.
+    observer.evict_room_subscription(left_explicit).await;
+    assert!(
+        !observer
+            .sticky_subscription_ids()
+            .await
+            .contains(&left_explicit.to_owned())
+    );
+
+    // 2. Hidden vault room reconciliation evicts newly hidden vault rooms.
+    let mut last_hidden_ids = observer.session.hidden_vault_room_ids();
+    let _vault_guard = observer
+        .session
+        .pin_pending_vault_room(hidden_vault.to_owned());
+    observer
+        .reconcile_hidden_vault_rooms(&mut last_hidden_ids)
+        .await;
+    assert!(
+        !observer
+            .sticky_subscription_ids()
+            .await
+            .contains(&hidden_vault.to_owned())
+    );
+    assert_eq!(
+        observer.subscribe_to_active_room(hidden_vault).await,
+        ActiveRoomSubscription::Inactive,
+        "hidden vault rooms must not be re-added to sticky subscriptions"
+    );
+
+    // 3. Room removed/superseded in entries_stream diffs is evicted.
+    let mut entries =
+        eyeball_im::Vector::from(vec![matrix_sdk_ui::room_list_service::RoomListItem::from(
+            diff_removed_room,
+        )]);
+    observer
+        .handle_room_list_diffs(
+            vec![eyeball_im::VectorDiff::Remove { index: 0 }],
+            &mut entries,
+        )
+        .await;
+    assert!(
+        !observer
+            .sticky_subscription_ids()
+            .await
+            .contains(&removed_via_diff.to_owned())
+    );
+
+    // 4. Non-joined room observed via entry updates (kicked/banned/left) is evicted.
+    let left_room = server
+        .sync_room(&client, LeftRoomBuilder::new(left_via_sync))
+        .await;
+    observer
+        .handle_room_list_entry_updates(vec![left_room])
+        .await;
+    assert!(
+        !observer
+            .sticky_subscription_ids()
+            .await
+            .contains(&left_via_sync.to_owned())
+    );
+
+    // 5. Active invited room is pruned on stop_observing() while joined rooms are retained.
+    assert_eq!(
+        observer.subscribe_to_active_room(invited_room).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    assert_eq!(
+        observer.sticky_subscription_ids().await,
+        vec![invited_room.to_owned(), joined_keep.to_owned()]
+    );
+    observer.stop_observing().await;
+    assert_eq!(
+        observer.sticky_subscription_ids().await,
+        vec![joined_keep.to_owned()],
+        "stop_observing must prune non-joined rooms while retaining joined rooms"
+    );
+
+    // 5. After restart, joined_keep is already subscribed without a redundant set_room_subscriptions call.
+    let calls_before_restart_select = observer.set_room_subscriptions_call_count();
+    observer.observing.store(true, Ordering::Release);
+    assert_eq!(
+        observer.subscribe_to_active_room(joined_keep).await,
+        ActiveRoomSubscription::AlreadySubscribed
+    );
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        calls_before_restart_select
+    );
+
+    Ok(())
 }

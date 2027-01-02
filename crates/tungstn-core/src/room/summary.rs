@@ -24,6 +24,7 @@ async fn member_count(handle: &RoomHandle, sync_members: bool) -> u64 {
             .max(1);
     }
 
+    let joined_count = handle.inner.joined_members_count();
     let from_state = if sync_members {
         match handle
             .inner
@@ -33,6 +34,8 @@ async fn member_count(handle: &RoomHandle, sync_members: bool) -> u64 {
             Ok(members) => members.len() as u64,
             Err(_) => 0,
         }
+    } else if joined_count > 0 {
+        0
     } else {
         match handle
             .inner
@@ -45,7 +48,7 @@ async fn member_count(handle: &RoomHandle, sync_members: bool) -> u64 {
     };
 
     from_state
-        .max(handle.inner.joined_members_count())
+        .max(joined_count)
         .max(handle.inner.active_members_count())
         .max(1)
 }
@@ -65,7 +68,7 @@ async fn invite_sender_id(handle: &RoomHandle) -> Option<String> {
         return None;
     }
     let own = handle.inner.own_user_id().to_owned();
-    let member = handle.inner.get_member(&own).await.ok().flatten()?;
+    let member = handle.inner.get_member_no_sync(&own).await.ok().flatten()?;
     Some(member.event().sender().to_string())
 }
 
@@ -341,5 +344,134 @@ mod tests {
             before_override,
             "local_push_rule_state must not issue HTTP requests on user-defined rules"
         );
+    }
+
+    #[tokio::test]
+    async fn local_summary_resolves_invite_sender_without_members_http() {
+        use matrix_sdk::{
+            ruma::{events::AnyStrippedStateEvent, room_id, serde::Raw, user_id},
+            test_utils::mocks::MatrixMockServer,
+        };
+        use matrix_sdk_test::InvitedRoomBuilder;
+        use serde_json::json;
+
+        use crate::room::RoomHandle;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rid = room_id!("!invited-world-readable:example.org");
+        let inviter = user_id!("@bob:example.org");
+        let own = client.user_id().expect("logged-in user").to_owned();
+
+        let history_visibility: Raw<AnyStrippedStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.history_visibility",
+            "state_key": "",
+            "sender": inviter,
+            "content": { "history_visibility": "world_readable" },
+        }))
+        .expect("valid stripped history visibility");
+        let invite_member: Raw<AnyStrippedStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.member",
+            "state_key": own,
+            "sender": inviter,
+            "content": { "membership": "invite" },
+        }))
+        .expect("valid stripped invite member");
+
+        let room = server
+            .sync_room(
+                &client,
+                InvitedRoomBuilder::new(rid)
+                    .add_state_event(history_visibility)
+                    .add_state_event(invite_member),
+            )
+            .await;
+
+        let before = server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .len();
+        let summary = RoomHandle::from_matrix_room("test-client", room)
+            .local_summary()
+            .await;
+
+        assert_eq!(summary.invite_sender_id.as_deref(), Some(inviter.as_str()));
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded requests")
+                .len(),
+            before,
+            "local_summary must not issue GET /members for invited rooms"
+        );
+    }
+
+    #[tokio::test]
+    async fn local_summary_uses_joined_members_count_without_members_http() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use matrix_sdk_test::JoinedRoomBuilder;
+        use serde_json::json;
+
+        use crate::room::RoomHandle;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rid = room_id!("!joined-count-local:example.org");
+
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(rid)
+                    .set_room_summary(json!({ "m.joined_member_count": 42 })),
+            )
+            .await;
+
+        let before = server
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .len();
+        let summary = RoomHandle::from_matrix_room("test-client", room)
+            .local_summary()
+            .await;
+
+        assert_eq!(summary.member_count, 42);
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("recorded requests")
+                .len(),
+            before,
+            "local_summary must not issue GET /members for joined rooms"
+        );
+    }
+
+    #[tokio::test]
+    async fn has_cached_events_reflects_event_cache_contents() {
+        use matrix_sdk::{ruma::room_id, test_utils::mocks::MatrixMockServer};
+        use matrix_sdk_test::{JoinedRoomBuilder, User, event_factory::EventFactory};
+
+        use crate::room::RoomHandle;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rid = room_id!("!cached-events-check:example.org");
+        let room = server.sync_joined_room(&client, rid).await;
+        let handle = RoomHandle::from_matrix_room("test-client", room);
+
+        assert!(!handle.has_cached_events().await);
+
+        let factory = EventFactory::new().room(rid).sender(User::Bob);
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(rid).add_timeline_event(factory.text_msg("hello")),
+            )
+            .await;
+
+        assert!(handle.has_cached_events().await);
     }
 }
