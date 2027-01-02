@@ -590,7 +590,7 @@ export function useScreenShareDialogController({
       Boolean(displaySources.find((source) => source.id === displaySourceId)?.nativeSourceReference));
   const browserReady = !(
         !screenCapturePlatform ||
-        (screenCapturePlatform?.usesCustomSourcePicker &&
+        (screenCapturePlatform.usesCustomSourcePicker &&
           (isLoadingDisplaySources || !displaySourceId)) ||
         (audioMode === "application" &&
           (!applicationAudioStreamId ||

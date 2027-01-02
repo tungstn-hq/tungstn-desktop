@@ -347,5 +347,5 @@ function menuText(): string {
 function menuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>(
     '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]',
-  )).find((entry) => entry.textContent?.includes(label));
+  )).find((entry) => entry.textContent.includes(label));
 }

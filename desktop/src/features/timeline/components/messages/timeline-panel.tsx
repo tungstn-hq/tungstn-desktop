@@ -716,7 +716,6 @@ export const TimelinePanel = forwardRef<TimelinePanelHandle, TimelinePanelProps>
         && (autoReadEnabled ?? (isLiveTimeline && !isViewingHistory && hitEnd))
         && positionReady
         && !presentationPending
-        && !initialPresentationPending
         && !suspendRoomScroll
         && !validRequest;
     const { evaluateAutoRead, cancelAutoReadIfOutOfView } = useTimelineAutoRead({

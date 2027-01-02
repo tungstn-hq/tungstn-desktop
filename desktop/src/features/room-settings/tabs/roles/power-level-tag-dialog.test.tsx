@@ -163,7 +163,7 @@ function dispatchKeyDown(target: EventTarget, key: string, init: KeyboardEventIn
 
 function findButton(label: string, scope: ParentNode = document.body): HTMLButtonElement | null {
   return Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-    (btn) => (btn.getAttribute("aria-label") || btn.textContent)?.trim() === label,
+    (btn) => (btn.getAttribute("aria-label") || btn.textContent).trim() === label,
   ) ?? null;
 }
 
@@ -413,7 +413,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
 
     const dialog = document.body.querySelector<HTMLElement>("[role='dialog']")!;
     const chips = Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-slot='role-level-chip']"));
-    expect(chips.map((c) => c.textContent?.trim())).toEqual(["75", "50 · Mod", "25", "10"]);
+    expect(chips.map((c) => c.textContent.trim())).toEqual(["75", "50 · Mod", "25", "10"]);
 
     const levelInput = dialog.querySelector<HTMLInputElement>("input[type='number']")!;
     await act(async () => { chips[1]!.click(); });
@@ -433,7 +433,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
     const standardChips = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>("[data-slot='role-level-chip']"),
     );
-    expect(standardChips.map((c) => c.textContent?.trim())).toEqual([
+    expect(standardChips.map((c) => c.textContent.trim())).toEqual([
       "100 · Admin", "50 · Mod", "0 · Default",
     ]);
   });
@@ -514,7 +514,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
     });
 
     const emojiTrigger = dialog.querySelector<HTMLButtonElement>("[data-slot='role-emoji-trigger']")!;
-    expect(emojiTrigger.textContent?.trim()).toBe("Choose emoji");
+    expect(emojiTrigger.textContent.trim()).toBe("Choose emoji");
     await act(async () => { emojiTrigger.click(); });
 
     const pickerRoot = document.body.querySelector<HTMLElement>("[data-emoji-picker-root]");
@@ -559,7 +559,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
     const editUploadBtn = editDialog.querySelector<HTMLButtonElement>("[data-slot='role-icon-upload']")!;
     expect(editEmojiTrigger.textContent).toContain(":blobcat:");
     expect(editEmojiTrigger.className).toContain("bg-secondary");
-    expect(editUploadBtn.textContent?.trim()).toBe("Upload image");
+    expect(editUploadBtn.textContent.trim()).toBe("Upload image");
 
     await act(async () => { editEmojiTrigger.click(); });
     await act(async () => {
@@ -600,13 +600,13 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
     });
     expect(editUploadBtn.textContent).toContain("Replace image");
     expect(editUploadBtn.className).toContain("bg-secondary");
-    expect(editEmojiTrigger.textContent?.trim()).toBe("Choose emoji");
+    expect(editEmojiTrigger.textContent.trim()).toBe("Choose emoji");
 
     await act(async () => {
       editDialog.querySelector<HTMLButtonElement>("[data-slot='role-icon-clear']")!.click();
     });
-    expect(editUploadBtn.textContent?.trim()).toBe("Upload image");
-    expect(editEmojiTrigger.textContent?.trim()).toBe("Choose emoji");
+    expect(editUploadBtn.textContent.trim()).toBe("Upload image");
+    expect(editEmojiTrigger.textContent.trim()).toBe("Choose emoji");
     expect(editDialog.querySelector("[data-slot='role-icon-clear']")).toBeNull();
   });
 

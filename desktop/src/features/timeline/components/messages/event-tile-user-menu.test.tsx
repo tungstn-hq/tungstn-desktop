@@ -120,7 +120,7 @@ describe("timeline participant menus", () => {
     });
     const adminOption = await vi.waitFor(() => {
       const option = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
-        .find((item) => item.textContent?.includes("Administrator"));
+        .find((item) => item.textContent.includes("Administrator"));
       expect(option).toBeTruthy();
       return option!;
     });
@@ -133,7 +133,7 @@ describe("timeline participant menus", () => {
       return el!;
     });
     const applyButton = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Apply role")!;
+      .find((button) => button.textContent.trim() === "Apply role")!;
     await act(async () => {
       applyButton.click();
     });

@@ -105,7 +105,7 @@ describe("RoomList room filtering", () => {
     const header = harness.container.querySelector('[data-slot="sidebar-header"]')!;
     expect(header.textContent).toContain("Messages");
     expect(
-      Array.from(header.querySelectorAll("button")).find((button) => button.textContent?.includes("Messages")),
+      Array.from(header.querySelectorAll("button")).find((button) => button.textContent.includes("Messages")),
     ).toBeUndefined();
 
     const homeSearch = searchInput("Search direct messages");
@@ -249,7 +249,7 @@ describe("RoomList room filtering", () => {
   function highlightedText(roomLabel: string): string[] {
     return Array.from(
       roomButton(roomLabel)?.querySelectorAll<HTMLElement>('[data-slot="fuzzy-highlight"]') ?? [],
-      (highlight) => highlight.textContent ?? "",
+      (highlight) => highlight.textContent,
     );
   }
 });

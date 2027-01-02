@@ -161,13 +161,13 @@ export function buildAutocompleteOptions(
       }))
       .filter((option) => {
         const label = option.label.toLowerCase();
-        const meta = option.meta?.toLowerCase() ?? "";
+        const meta = option.meta.toLowerCase();
         const query = state.query.toLowerCase();
         return !query || label.includes(query) || meta.includes(query);
       })
       .sort((a, b) => {
-        const scoreA = Math.min(scoreMatch(a.label, state.query), scoreMatch(a.meta ?? "", state.query));
-        const scoreB = Math.min(scoreMatch(b.label, state.query), scoreMatch(b.meta ?? "", state.query));
+        const scoreA = Math.min(scoreMatch(a.label, state.query), scoreMatch(a.meta, state.query));
+        const scoreB = Math.min(scoreMatch(b.label, state.query), scoreMatch(b.meta, state.query));
         if (scoreA !== scoreB) return scoreA - scoreB;
         return a.label.localeCompare(b.label);
       })

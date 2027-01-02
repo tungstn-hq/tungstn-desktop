@@ -26,8 +26,8 @@ export class ScrollPanelPreventShrinkingController {
     }
 
     public preventShrinking(messageList: HTMLOListElement | null): void {
-        const tiles = messageList?.children;
-        if (!tiles || !messageList) return;
+        if (!messageList) return;
+        const tiles = messageList.children;
 
         let lastTileNode: HTMLElement | undefined;
         for (let index = tiles.length - 1; index >= 0; index -= 1) {

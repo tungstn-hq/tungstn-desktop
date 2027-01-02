@@ -253,7 +253,7 @@ describe("SpaceContentsSurface", () => {
 
     expect(container.textContent).toContain("Releases");
     const releases = [...container.querySelectorAll('[role="treeitem"]')].find(
-      (element) => element.textContent?.includes("Releases"),
+      (element) => element.textContent.includes("Releases"),
     );
     expect(releases?.getAttribute("aria-level")).toBe("2");
   });
@@ -380,7 +380,7 @@ describe("SpaceContentsSurface", () => {
     });
     const releases = [...container.querySelectorAll<HTMLElement>(
       '[role="treeitem"]',
-    )].find((element) => element.textContent?.includes("Releases"))!;
+    )].find((element) => element.textContent.includes("Releases"))!;
     expect(document.activeElement).toBe(releases);
 
     await act(async () => {
@@ -659,7 +659,7 @@ describe("SpaceContentsSurface", () => {
     });
 
     const addFirstBtn = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Add the first room or space"),
+      (button) => button.textContent.includes("Add the first room or space"),
     );
     expect(addFirstBtn).not.toBeUndefined();
     await act(async () => {
@@ -706,7 +706,7 @@ describe("SpaceContentsSurface", () => {
     });
 
     const loadMoreBtn = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Load more"),
+      (button) => button.textContent.includes("Load more"),
     );
     expect(loadMoreBtn).not.toBeUndefined();
 
@@ -907,7 +907,7 @@ describe("SpaceContentsSurface", () => {
     expect(alertBanner?.textContent).toContain("Request timed out");
 
     const retryBtn = Array.from(alertBanner?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Retry"),
+      (button) => button.textContent.includes("Retry"),
     );
     expect(retryBtn).not.toBeUndefined();
     await act(async () => {
@@ -1219,7 +1219,7 @@ describe("SpaceContentsSurface", () => {
       });
 
       const loadMoreBtn = Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent?.includes("Load more"),
+        (button) => button.textContent.includes("Load more"),
       );
       expect(loadMoreBtn).not.toBeUndefined();
       await act(async () => {
@@ -1509,7 +1509,7 @@ describe("SpaceContentsSurface", () => {
     expect(container.textContent).toContain("2 links in this space point to upgraded rooms.");
 
     const updateBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.includes("Update links"),
+      (button) => button.textContent.includes("Update links"),
     );
     expect(updateBtn).not.toBeUndefined();
 
@@ -1616,13 +1616,13 @@ describe("SpaceContentsSurface", () => {
       });
 
       const alertsRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (el) => el.textContent?.includes("Alerts"),
+        (el) => el.textContent.includes("Alerts"),
       )!;
       const platformRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (el) => el.textContent?.includes("Platform"),
+        (el) => el.textContent.includes("Platform"),
       )!;
       const discoverRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (el) => el.textContent?.includes("Discoverable"),
+        (el) => el.textContent.includes("Discoverable"),
       )!;
 
       // Muted joined room displays BellOff when parent space is not uniformly muted;
@@ -1687,7 +1687,7 @@ describe("SpaceContentsSurface", () => {
         await Promise.resolve();
       });
       const infraRow = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (el) => el.textContent?.includes("Infra"),
+        (el) => el.textContent.includes("Infra"),
       )!;
       expect(infraRow.querySelector('[data-slot="space-contents-muted-icon"]')).not.toBeNull();
 
@@ -1842,7 +1842,7 @@ describe("SpaceContentsSurface", () => {
 
       const findRow = (name: string) =>
         [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((el) =>
-          el.textContent?.includes(name),
+          el.textContent.includes(name),
         )!;
 
       // Notify room with 4 unread shows Badge pill "4".

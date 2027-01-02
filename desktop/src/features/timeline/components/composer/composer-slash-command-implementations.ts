@@ -108,7 +108,6 @@ export class JoinRoomSlashCommand extends BaseSlashCommand<ComposerJoinRoomSlash
     context: SlashCommandExecutionContext,
     parsed: ComposerJoinRoomSlashCommand,
   ): Promise<SlashCommandExecutionResult> {
-    if (parsed.kind !== "join") return {};
     return context.submitRoomJoin(parsed.roomAddress);
   }
 }
@@ -322,8 +321,6 @@ export class KickUserSlashCommand extends RoomModerationSlashCommand<ComposerKic
     context: SlashCommandExecutionContext,
     parsed: ComposerKickUserSlashCommand,
   ): Promise<SlashCommandExecutionResult> {
-    if (parsed.kind !== "kick") return {};
-
     await context.kickRoomUser(context.clientId, context.roomId, parsed.userId, parsed.reason);
     return {
       successMessage: i18next.t("timeline.composer.slash.kick.success", {
@@ -351,8 +348,6 @@ export class BanUserSlashCommand extends RoomModerationSlashCommand<ComposerBanU
     context: SlashCommandExecutionContext,
     parsed: ComposerBanUserSlashCommand,
   ): Promise<SlashCommandExecutionResult> {
-    if (parsed.kind !== "ban") return {};
-
     await context.banRoomUser(context.clientId, context.roomId, parsed.userId, parsed.reason);
     return {
       successMessage: i18next.t("timeline.composer.slash.ban.success", {
@@ -401,8 +396,6 @@ export class MeSlashCommand extends BaseSlashCommand<ComposerMeSlashCommand> {
     context: SlashCommandExecutionContext,
     parsed: ComposerMeSlashCommand,
   ): Promise<SlashCommandExecutionResult> {
-    if (parsed.kind !== "me") return {};
-
     await context.sendEmoteMessage(parsed.body);
     return { draftHandled: true };
   }

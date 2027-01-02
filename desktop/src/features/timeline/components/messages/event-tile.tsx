@@ -397,7 +397,7 @@ function EventTileComponent({
                                 root={threadRootId === matrixEventId ? event : context?.original ?? null}
                                 summary={cardSummary ?? { count: null, latest: null }} onOpen={onOpenThread} />
                         )}
-                        {matrixEventId && sharedProps.onToggleReaction && (
+                        {matrixEventId && (
                         <ReactionPills
                             clientId={sharedProps.clientId}
                             roomId={sharedProps.roomId}

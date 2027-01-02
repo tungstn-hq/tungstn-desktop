@@ -1863,10 +1863,8 @@ export class MediaDownloadService {
       // staging directory is empty and published hardlinks have nlink === 1
       // when listeners observe the finished event (and final ctimeNs is settled
       // before warming the verified fingerprint cache).
-      if (stagedHandle) {
-        await stagedHandle.close().catch(() => {});
-        stagedHandle = null;
-      }
+      await stagedHandle.close().catch(() => {});
+      stagedHandle = null;
       if (verifiedStagedPath) {
         const pathToUnlink = verifiedStagedPath;
         verifiedStagedPath = null;

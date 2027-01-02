@@ -243,7 +243,7 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
         // desynchronizes positional diffs and duplicates rows across reopens.
         const nextSourceItems = initialItems;
         const displayedSourceItems = keepCachedEvents
-          ? (existing?.items ?? existing?.sourceItems ?? [])
+          ? existing.items
           : initialItems;
         const roomPending = updatePendingLocalMessagesForItems(
           options.getPendingLocalMessages()[key],
@@ -252,12 +252,12 @@ export function createTimelineLifecycleActions(options: TimelineLifecycleActions
         const nextItems = mergePendingLocalMessagesIntoLiveItems(displayedSourceItems, roomPending);
         const nextEvents = eventItems(nextItems);
         const preservedEmptyHitStart = keepCachedEvents && nextItems.length === 0
-          ? (existing?.hitStart ?? false)
+          ? existing.hitStart
           : false;
         const nextHitStart = opened.hitStart === true ? true : preservedEmptyHitStart;
         const nextWindow = preserveHistory
           ? liveHandoverWindow(options.getTimelines()[key] ?? existing, nextItems)
-          : keepCachedEvents && existing?.window
+          : keepCachedEvents
           ? syncTimelineWindowMeta(existing.window, { hitStart: nextHitStart, hitEnd: true })
           : buildInitialTimelineWindow(nextItems, nextHitStart, true);
         const nextBoundary = timelineBoundaryFlagsFromWindow(nextWindow, nextItems);

@@ -84,7 +84,7 @@ describe("SpaceAdvancedSettings", () => {
 
     // All panels use SettingsPanel headings; no legacy SettingsFieldRow boxes (bg-background/40).
     const headings = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-subheading]")).map(
-      (el) => el.textContent?.trim(),
+      (el) => el.textContent.trim(),
     );
     expect(headings).toEqual([
       "Room version",
@@ -212,7 +212,7 @@ describe("SpaceAdvancedSettings", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

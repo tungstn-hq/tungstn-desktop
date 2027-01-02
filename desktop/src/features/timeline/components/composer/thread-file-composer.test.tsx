@@ -54,7 +54,7 @@ async function open(target: ThreadTarget, ready = true) {
 }
 async function choose(selected = file) {
   const input = fixture.container.querySelector<HTMLInputElement>('input[type="file"]')!;
-  expect(input?.disabled).toBe(false);
+  expect(input.disabled).toBe(false);
   Object.defineProperty(input, "files", { value: [selected], configurable: true });
   await act(async () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));

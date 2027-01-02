@@ -198,7 +198,7 @@ export function useSpaceWarmingContext(): void {
   }, []);
 
   const isSyncReady =
-    syncStatus?.lifecycle === "Running" && syncStatus?.room_list.kind === "Loaded";
+    syncStatus?.lifecycle === "Running" && syncStatus.room_list.kind === "Loaded";
 
   useEffect(() => {
     if (!activeClientId || !isSyncReady || !isVisible) return;
@@ -223,7 +223,7 @@ export function useSpaceWarmingContext(): void {
       }
 
       const liveSync = useClientSyncStatusStore.getState().statuses[activeClientId];
-      if (liveSync?.lifecycle !== "Running" || liveSync?.room_list.kind !== "Loaded") {
+      if (liveSync?.lifecycle !== "Running" || liveSync.room_list.kind !== "Loaded") {
         return;
       }
 

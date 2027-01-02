@@ -31,7 +31,7 @@ const homeserver: HomeserverInfo = {
 
 function button(label: string): HTMLButtonElement {
   const found = Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-    .filter((element) => element.textContent?.trim() === label).at(-1);
+    .filter((element) => element.textContent.trim() === label).at(-1);
   if (!found) throw new Error(`Missing button: ${label}`);
   return found;
 }
@@ -41,7 +41,7 @@ async function click(label: string) {
 }
 
 async function fill(id: string, value: string) {
-  const input = document.getElementById(id) as HTMLInputElement;
+  const input = document.getElementById(id) as HTMLInputElement | null;
   if (!input) throw new Error(`Missing input: ${id}`);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);

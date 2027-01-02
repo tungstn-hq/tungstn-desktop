@@ -130,9 +130,9 @@ describe("SpaceAccessRequestsTab", () => {
     expect(rows).toHaveLength(3);
 
     // @bob:example.org rendered only once (not duplicated as subtitle).
-    expect((rows[0]!.textContent ?? "").split("@bob:example.org").length - 1).toBe(1);
+    expect(rows[0]!.textContent.split("@bob:example.org").length - 1).toBe(1);
     // @carol:example.org rendered only once (display_name === user_id).
-    expect((rows[1]!.textContent ?? "").split("@carol:example.org").length - 1).toBe(1);
+    expect(rows[1]!.textContent.split("@carol:example.org").length - 1).toBe(1);
     // Dana renders both display name, Matrix ID, and reason.
     expect(rows[2]!.textContent).toContain("Dana");
     expect(rows[2]!.textContent).toContain("@dana:example.org");
@@ -247,10 +247,10 @@ describe("SpaceAccessRequestsTab", () => {
 
     const rows = Array.from(container.querySelectorAll("li"));
     expect(rows).toHaveLength(2);
-    expect((rows[0]!.textContent ?? "").split("@empty:example.org").length - 1).toBe(1);
-    expect((rows[1]!.textContent ?? "").split("@spaces:example.org").length - 1).toBe(1);
-    expect(rows[0]!.querySelector('[data-slot="avatar-fallback"]')?.textContent?.trim()).not.toBe("");
-    expect(rows[1]!.querySelector('[data-slot="avatar-fallback"]')?.textContent?.trim()).not.toBe("");
+    expect(rows[0]!.textContent.split("@empty:example.org").length - 1).toBe(1);
+    expect(rows[1]!.textContent.split("@spaces:example.org").length - 1).toBe(1);
+    expect(rows[0]!.querySelector('[data-slot="avatar-fallback"]')?.textContent.trim()).not.toBe("");
+    expect(rows[1]!.querySelector('[data-slot="avatar-fallback"]')?.textContent.trim()).not.toBe("");
   });
 
   it("prioritizes load error with Retry over stale actionError and clears stale actionError when Retry is clicked", async () => {
@@ -289,7 +289,7 @@ describe("SpaceAccessRequestsTab", () => {
     expect(alert?.textContent).not.toContain("Stale action error");
 
     const retryBtn = Array.from(alert?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
-      (btn) => btn.textContent?.trim() === "Retry",
+      (btn) => btn.textContent.trim() === "Retry",
     );
     expect(retryBtn).toBeDefined();
 

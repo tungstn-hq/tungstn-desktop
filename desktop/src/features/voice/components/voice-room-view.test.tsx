@@ -315,7 +315,7 @@ describe("VoiceRoomView", () => {
       document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
     ).find((item) =>
       item.closest('[data-state="open"]')
-      && item.textContent?.includes(label),
+      && item.textContent.includes(label),
     );
   }
 
@@ -643,7 +643,7 @@ describe("VoiceRoomView", () => {
 
     const findJoinButton = () =>
       Array.from(context.container.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-        button.textContent?.includes("Join Voice"),
+        button.textContent.includes("Join Voice"),
       );
 
     expect(findJoinButton()?.disabled).toBe(false);
@@ -852,7 +852,7 @@ describe("VoiceRoomView", () => {
 
     // Clicking Settings opens the ScreenShareDialog.
     const settingsButton = Array.from(notice?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.trim() === "Settings",
+      (button) => button.textContent.trim() === "Settings",
     );
     expect(settingsButton).not.toBeNull();
     await act(async () => {

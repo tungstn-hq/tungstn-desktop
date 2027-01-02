@@ -163,13 +163,13 @@ describe("GeneralSettingsSection", () => {
   function getModeRadio(label: "None" | "API key" | "Matrix"): HTMLButtonElement | undefined {
     const panel = getAuthPanel();
     return Array.from(panel?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])
-      .find((button) => button.textContent?.trim() === label);
+      .find((button) => button.textContent.trim() === label);
   }
 
   function getPanelButton(label: string): HTMLButtonElement | undefined {
     const panel = getAuthPanel();
     return Array.from(panel?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-      .find((button) => button.textContent?.trim() === label);
+      .find((button) => button.textContent.trim() === label);
   }
 
   async function selectOption(trigger: HTMLButtonElement, label: string): Promise<void> {
@@ -214,8 +214,8 @@ describe("GeneralSettingsSection", () => {
       const element = container.querySelector<HTMLElement>(`[data-setting-id="${id}"]`);
       if (!element) return "";
       const controlLabel = element.querySelector<HTMLLabelElement>("label");
-      if (controlLabel) return controlLabel.textContent?.trim() ?? "";
-      return element.querySelector(".font-medium")?.textContent?.trim() ?? "";
+      if (controlLabel) return controlLabel.textContent.trim();
+      return element.querySelector(".font-medium")?.textContent.trim() ?? "";
     });
     expect(appBehaviorRowTitles).toEqual([
       "Ask before deleting messages",
@@ -370,7 +370,7 @@ describe("GeneralSettingsSection", () => {
     ]);
 
     const clearAll = Array.from(panel?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
-      (button) => button.textContent?.trim() === "Clear all",
+      (button) => button.textContent.trim() === "Clear all",
     );
     expect(clearAll?.disabled).toBe(false);
     await act(async () => {
@@ -461,7 +461,7 @@ describe("GeneralSettingsSection", () => {
       await Promise.resolve();
     });
 
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Unavailable");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Unavailable");
     const errorPanel = panel?.querySelector<HTMLElement>('[data-slot="gif-search-auth-load-error"]');
     expect(errorPanel?.getAttribute("role")).toBe("alert");
     expect(errorPanel?.textContent).toContain("Credential vault unavailable");
@@ -479,7 +479,7 @@ describe("GeneralSettingsSection", () => {
     });
 
     expect(preferenceMocks.getGifSearchAuthStatus).toHaveBeenCalledTimes(2);
-    expect(getAuthBadge()?.textContent?.trim()).toBe("No auth");
+    expect(getAuthBadge()?.textContent.trim()).toBe("No auth");
     expect(getModeRadio("None")?.getAttribute("aria-checked")).toBe("true");
     expect(getModeRadio("API key")?.disabled).toBe(false);
     expect(getModeRadio("Matrix")?.disabled).toBe(false);
@@ -497,7 +497,7 @@ describe("GeneralSettingsSection", () => {
       getModeRadio("API key")?.click();
     });
 
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Not set");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Not set");
     expect(getPanelButton("Clear key")).toBeUndefined();
 
     const getKeyInput = () =>
@@ -513,7 +513,7 @@ describe("GeneralSettingsSection", () => {
     await act(async () => {
       setNativeInputValue(keyInput, "  klipy-secret-value  ");
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Unsaved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Unsaved");
     expect(getPanelButton("Save key")?.disabled).toBe(false);
 
     const showButton = getAuthPanel()?.querySelector<HTMLButtonElement>('button[aria-label="Show API key"]');
@@ -548,7 +548,7 @@ describe("GeneralSettingsSection", () => {
     expect(confirmation?.textContent).toBe("API key saved for https://api.klipy.com/v2.");
 
     // Resting configured state: green Saved badge + read-only credential card, NO password input, zero secret in DOM.
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Saved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Saved");
     expect(getKeyInput()).toBeNull();
     const card = getAuthPanel()?.querySelector<HTMLElement>('[data-slot="gif-search-configured-key-card"]');
     expect(card).not.toBeNull();
@@ -621,7 +621,7 @@ describe("GeneralSettingsSection", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("URL mismatch");
+    expect(getAuthBadge()?.textContent.trim()).toBe("URL mismatch");
     const mismatchPanel = getAuthPanel()?.querySelector<HTMLElement>('[data-slot="gif-search-url-mismatch-panel"]');
     expect(mismatchPanel).not.toBeNull();
     expect(mismatchPanel?.textContent).toContain("https://api.klipy.com/v2");
@@ -641,7 +641,7 @@ describe("GeneralSettingsSection", () => {
     expect(preferenceMocks.clearGifSearchApiKey).toHaveBeenCalledWith("client-1");
     expect(preferenceMocks.clearGifCategoryCache).toHaveBeenCalledWith("client-1");
     expect(preferenceMocks.toastSuccess).toHaveBeenCalledWith("API key cleared.");
-    expect(getAuthBadge()?.textContent?.trim()).toBe("No auth");
+    expect(getAuthBadge()?.textContent.trim()).toBe("No auth");
     expect(getModeRadio("None")?.getAttribute("aria-checked")).toBe("true");
   });
 
@@ -705,7 +705,7 @@ describe("GeneralSettingsSection", () => {
     expect(preferenceMocks.toastSuccess).toHaveBeenCalledWith(
       "Switched to Matrix authentication and removed saved API key.",
     );
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Matrix active");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Matrix active");
 
     // Commit-on-save: clicking API key while Matrix is active keeps Matrix active until valid key is saved.
     preferenceMocks.setGifSearchAuthMode.mockClear();
@@ -713,7 +713,7 @@ describe("GeneralSettingsSection", () => {
       getModeRadio("API key")?.click();
     });
     expect(preferenceMocks.setGifSearchAuthMode).not.toHaveBeenCalled();
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Matrix active");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Matrix active");
     expect(getAuthPanel()?.textContent).toContain("Matrix authentication stays active until you save an API key.");
 
     // Cancelling commit-on-save returns cleanly to Matrix with zero IPC calls.
@@ -737,7 +737,7 @@ describe("GeneralSettingsSection", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Saved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Saved");
     expect(getAuthPanel()?.querySelector('[data-slot="gif-search-configured-key-card"]')).not.toBeNull();
 
     // Legacy dual-configured status in Matrix mode renders Remove unused key banner + HTTPS required warning on http://.
@@ -756,7 +756,7 @@ describe("GeneralSettingsSection", () => {
       await Promise.resolve();
     });
 
-    expect(getAuthBadge()?.textContent?.trim()).toBe("HTTPS required");
+    expect(getAuthBadge()?.textContent.trim()).toBe("HTTPS required");
     expect(getAuthPanel()?.querySelector('[data-slot="gif-search-matrix-https-warning"]')?.textContent).toContain(
       "will not send tokens over http://",
     );
@@ -878,7 +878,7 @@ describe("GeneralSettingsSection", () => {
       await Promise.resolve();
     });
 
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Saved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Saved");
     expect(getAuthPanel()?.textContent).toContain("https://client3.example/v2");
 
     // Late resolutions from client-1 and client-2 must not overwrite client-3.
@@ -893,7 +893,7 @@ describe("GeneralSettingsSection", () => {
       resolveStaleClient2(makeAuthStatus());
       await Promise.resolve();
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Saved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Saved");
     expect(getAuthPanel()?.textContent).toContain("https://client3.example/v2");
 
     // Signed-out state disables API key and Matrix radios and displays sign-in hint.
@@ -935,7 +935,7 @@ describe("GeneralSettingsSection", () => {
     });
 
     await renderSection();
-    expect(getAuthBadge()?.textContent?.trim()).toBe("Saved");
+    expect(getAuthBadge()?.textContent.trim()).toBe("Saved");
     expect(getAuthPanel()?.textContent).toContain("https://account1.example/v2");
 
     // Same-account URL edit must NOT flicker back to Checking… while reloading status.
@@ -944,7 +944,7 @@ describe("GeneralSettingsSection", () => {
     await act(async () => {
       setNativeInputValue(urlInput, "https://account1-updated.example/v2");
     });
-    expect(getAuthBadge()?.textContent?.trim()).not.toContain("Checking…");
+    expect(getAuthBadge()?.textContent.trim()).not.toContain("Checking…");
     expect(getAuthPanel()?.querySelector('[data-slot="gif-search-auth-loading"]')).toBeNull();
     await act(async () => {
       resolveUrlReload(makeAuthStatus({
@@ -956,7 +956,7 @@ describe("GeneralSettingsSection", () => {
       }));
       await Promise.resolve();
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("URL mismatch");
+    expect(getAuthBadge()?.textContent.trim()).toBe("URL mismatch");
 
     // Switching accounts MUST immediately clear stale status, show Checking…, hide old boundUrl, and disable radios/actions.
     await act(async () => {
@@ -977,7 +977,7 @@ describe("GeneralSettingsSection", () => {
       resolveClient2Status(makeAuthStatus());
       await Promise.resolve();
     });
-    expect(getAuthBadge()?.textContent?.trim()).toBe("No auth");
+    expect(getAuthBadge()?.textContent.trim()).toBe("No auth");
     expect(getModeRadio("None")?.disabled).toBe(false);
     expect(getModeRadio("API key")?.disabled).toBe(false);
     expect(getModeRadio("Matrix")?.disabled).toBe(false);

@@ -459,7 +459,7 @@ it("retries a failed reaction against its reply and removes all mutation control
   await openActions();
   const failed = { ...entry, reactions: [{ key: "👍", count: 0, includes_self: false, senders: [], failed: true }] };
   await act(async () => receiveThreadDiffs(target, 2, [{ op: "Set", index: 0, value: { type: "Event", event: failed } }]));
-  const retry = Array.from(row("$entry")!.querySelectorAll("button")).find((b) => b.textContent?.includes("Retry"));
+  const retry = Array.from(row("$entry")!.querySelectorAll("button")).find((b) => b.textContent.includes("Retry"));
   expect(retry).toBeTruthy();
   await act(async () => retry!.click());
   expect(bridge.applyThreadReplyAction).toHaveBeenCalledExactlyOnceWith(target, 2, "$entry", { kind: "toggle_reaction", key: "👍" });

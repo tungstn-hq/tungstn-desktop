@@ -140,7 +140,7 @@ export function renderTextWithEmoticonsToHtml(
   for (const match of text.matchAll(SHORTCODE_PATTERN)) {
     const shortcode = match[1];
     const token = match[0];
-    const index = match.index ?? -1;
+    const index = match.index;
     if (!shortcode || index < 0) continue;
 
     const emoticon = emoticonMap.get(shortcode);

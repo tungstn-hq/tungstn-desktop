@@ -100,7 +100,11 @@ vi.mock("virtua", () => ({
       { className },
       typeof children === "function"
         ? Array.from(data ?? []).map((item, index) =>
-            createElement("div", { key: (item as { key?: string })?.key ?? index }, children(item, index)),
+            createElement(
+              "div",
+              { key: (item as { key?: string } | null | undefined)?.key ?? index },
+              children(item, index),
+            ),
           )
         : children,
     ),
@@ -418,7 +422,7 @@ describe("Space rail sidebar context menu", () => {
     await expectBodyText("Custom notifications (2 rooms)");
     const muteOption = Array.from(
       document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"),
-    ).find((entry) => entry.textContent?.includes("Mute"));
+    ).find((entry) => entry.textContent.includes("Mute"));
     expect(muteOption).not.toBeUndefined();
 
     await act(async () => {
@@ -475,7 +479,7 @@ describe("Space rail sidebar context menu", () => {
 
     const muteOption = Array.from(
       document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"),
-    ).find((entry) => entry.textContent?.includes("Mute"));
+    ).find((entry) => entry.textContent.includes("Mute"));
     expect(muteOption).not.toBeUndefined();
 
     await act(async () => {
@@ -505,7 +509,7 @@ async function openContextMenu(target: HTMLElement): Promise<void> {
 
 function menuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitem']"))
-    .find((entry) => entry.textContent?.includes(label));
+    .find((entry) => entry.textContent.includes(label));
 }
 
 async function expectBodyText(text: string): Promise<void> {

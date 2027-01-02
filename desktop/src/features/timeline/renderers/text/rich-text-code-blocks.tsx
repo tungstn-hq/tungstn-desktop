@@ -14,7 +14,7 @@ function prepareCodeBlocks(html: string): { html: string; blocks: HighlightedCod
         if (!code) continue;
         const host = document.createElement("div");
         host.dataset.codeBlockHost = String(blocks.length);
-        blocks.push({ html: code.innerHTML, text: code.textContent ?? "", language: pre.dataset.codeLanguage });
+        blocks.push({ html: code.innerHTML, text: code.textContent, language: pre.dataset.codeLanguage });
         pre.replaceWith(host);
     }
     return { html: template.innerHTML, blocks };

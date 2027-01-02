@@ -125,7 +125,7 @@ describe("SoundboardSharePackDialog", () => {
     });
 
     const shareBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Share Pack",
+      (btn) => btn.textContent.trim() === "Share Pack",
     );
     expect(shareBtn).toBeDefined();
     await act(async () => {
@@ -156,7 +156,7 @@ describe("SoundboardSharePackDialog", () => {
     expect(title?.querySelector("span.wrap-anywhere")).not.toBeNull();
 
     const copyBtn = Array.from(linkBox?.querySelectorAll("button") ?? []).find(
-      (btn) => btn.textContent?.trim() === "Copy Link",
+      (btn) => btn.textContent.trim() === "Copy Link",
     );
     expect(copyBtn).toBeDefined();
     await act(async () => {
@@ -195,7 +195,7 @@ describe("SoundboardSharePackDialog", () => {
     ).toContain("https://matrix.to/#/!existing-shared%3Aexample.org");
 
     const syncBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Sync & Share",
+      (btn) => btn.textContent.trim() === "Sync & Share",
     );
     expect(syncBtn).toBeDefined();
 

@@ -70,7 +70,7 @@ describe("SpaceVisibilitySettings", () => {
     const controlRows = Array.from(
       container.querySelectorAll<HTMLElement>("[data-settings-control-row]"),
     ).filter((row) => {
-      const labelText = row.querySelector("label")?.textContent?.trim();
+      const labelText = row.querySelector("label")?.textContent.trim();
       return labelText === "Join rule" || labelText === "History visibility";
     });
     expect(controlRows).toHaveLength(2);
@@ -95,7 +95,7 @@ describe("SpaceVisibilitySettings", () => {
       [switches[1]!, "List in space directory"],
     ] as const) {
       const label = container.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(switchEl.id)}"]`);
-      expect(label?.textContent?.trim()).toBe(expectedLabel);
+      expect(label?.textContent.trim()).toBe(expectedLabel);
       const describedBy = switchEl.getAttribute("aria-describedby");
       expect(describedBy).toBeTruthy();
       expect(container.querySelector(`#${CSS.escape(describedBy!)}`)?.textContent).toContain(
@@ -226,7 +226,7 @@ describe("SpaceVisibilitySettings", () => {
 
   function getSelectTriggerByLabel(labelText: string): HTMLButtonElement | null {
     const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (item) => item.textContent?.trim() === labelText,
+      (item) => item.textContent.trim() === labelText,
     );
     if (!label?.htmlFor) return null;
     return container.querySelector<HTMLButtonElement>(`#${CSS.escape(label.htmlFor)}`);
@@ -241,7 +241,7 @@ describe("SpaceVisibilitySettings", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

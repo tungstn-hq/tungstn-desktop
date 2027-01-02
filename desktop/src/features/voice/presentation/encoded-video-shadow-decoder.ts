@@ -104,8 +104,8 @@ export function subscribeEncodedVideoPreviewFrames(
   listeners.add(subscription);
   ensureEncodedVideoShadowDecoder();
   return () => {
-    listeners?.delete(subscription);
-    if (listeners?.size === 0) {
+    listeners.delete(subscription);
+    if (listeners.size === 0) {
       previewListeners.delete(trackId);
       closeDecoder(trackId);
       reportedDecodeErrors.delete(trackId);

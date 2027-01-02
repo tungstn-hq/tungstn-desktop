@@ -482,7 +482,7 @@ it("handles a rapid second send during the first post-send flush without false f
   const origReplace = Element.prototype.replaceChildren;
   const replaceSpy = vi.spyOn(Element.prototype, "replaceChildren").mockImplementation(function (this: Element, ...nodes) {
     origReplace.apply(this, nodes);
-    if (this === editor()) observed.push(this.textContent ?? "");
+    if (this === editor()) observed.push(this.textContent);
   });
   try {
     await act(async () => acceptFirst());
@@ -638,14 +638,14 @@ it("filters /kick and /ban in thread slash command autocomplete based on permiss
   await type("/");
 
   const restrictedOptions = Array.from(fixture.container.querySelectorAll("[data-composer-autocomplete-option]"))
-    .map((option) => option.textContent ?? "");
+    .map((option) => option.textContent);
   expect(restrictedOptions.some((label) => label.includes("/kick"))).toBe(false);
   expect(restrictedOptions.some((label) => label.includes("/ban"))).toBe(false);
   expect(restrictedOptions.some((label) => label.includes("/me"))).toBe(true);
 
   await renderWithPermissions({ ...basePermissions, can_kick: true, can_ban: true });
   const allowedOptions = Array.from(fixture.container.querySelectorAll("[data-composer-autocomplete-option]"))
-    .map((option) => option.textContent ?? "");
+    .map((option) => option.textContent);
   expect(allowedOptions.some((label) => label.includes("/kick"))).toBe(true);
   expect(allowedOptions.some((label) => label.includes("/ban"))).toBe(true);
 });

@@ -114,13 +114,13 @@ export function useComposerJoinPreview({
   const roomAddressParam = useMemo(
     () => (
       isJoinCommand
-        ? (slashCommandDraft?.parameters.find((candidate) => candidate.definition.id === "roomAddress") ?? null)
+        ? (slashCommandDraft.parameters.find((candidate) => candidate.definition.id === "roomAddress") ?? null)
         : null
     ),
     [isJoinCommand, slashCommandDraft],
   );
   const rawAddress = roomAddressParam?.value ?? "";
-  const unexpectedText = isJoinCommand ? (slashCommandDraft?.unexpectedText ?? null) : null;
+  const unexpectedText = isJoinCommand ? (slashCommandDraft.unexpectedText ?? null) : null;
   const classification = useMemo(
     () => (isJoinCommand ? classifyRoomAddress(rawAddress) : null),
     [isJoinCommand, rawAddress],
@@ -303,19 +303,16 @@ export function useComposerJoinPreview({
     if (activePreviewState.status === "invalid") {
       return !activePreviewState.error.blocksJoin;
     }
-    if (activePreviewState.status === "valid") {
-      if (isAlreadyHere) return false;
-      if (
-        resolvedKind === "knock-pending"
-        || resolvedKind === "banned"
-        || resolvedKind === "blocked-invite"
-        || resolvedKind === "blocked-restricted"
-      ) {
-        return false;
-      }
-      return true;
+    if (isAlreadyHere) return false;
+    if (
+      resolvedKind === "knock-pending"
+      || resolvedKind === "banned"
+      || resolvedKind === "blocked-invite"
+      || resolvedKind === "blocked-restricted"
+    ) {
+      return false;
     }
-    return false;
+    return true;
   }, [activePreviewState, isAlreadyHere, isJoinCommand, resolvedKind, unexpectedText, validAddress]);
 
   const primaryAction = useMemo<ComposerPrimaryAction | null>(() => {

@@ -100,15 +100,15 @@ describe("SpaceContentsSettings", () => {
     await renderContents(makeSettings());
 
     const heading = container.querySelector<HTMLElement>("[data-settings-subheading]");
-    expect(heading?.textContent?.trim()).toBe("Rooms and subspaces");
+    expect(heading?.textContent.trim()).toBe("Rooms and subspaces");
     expect(container.textContent).not.toContain(
       "Review and organize the rooms advertised by this space.",
     );
     expect(container.querySelector(".bg-background\\/40")).toBeNull();
 
     const dlRows = Array.from(container.querySelectorAll<HTMLElement>("dl > div")).map((row) => [
-      row.querySelector("dt")?.textContent?.trim(),
-      row.querySelector("dd")?.textContent?.trim(),
+      row.querySelector("dt")?.textContent.trim(),
+      row.querySelector("dd")?.textContent.trim(),
     ]);
     expect(dlRows).toEqual([
       ["Rooms", "2"],
@@ -153,7 +153,7 @@ describe("SpaceContentsSettings", () => {
     });
 
     const description = "Review and organize the rooms advertised by this space.";
-    const occurrences = (container.textContent ?? "").split(description).length - 1;
+    const occurrences = container.textContent.split(description).length - 1;
     expect(occurrences).toBe(1);
   });
 
@@ -241,7 +241,7 @@ describe("SpaceContentsSettings", () => {
     expect(document.body.textContent).toContain("Remove from space");
     const confirmRemoveBtn = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((button) => button.textContent?.trim() === "Remove");
+    ).find((button) => button.textContent.trim() === "Remove");
     expect(confirmRemoveBtn).toBeDefined();
 
     await act(async () => {
@@ -333,7 +333,7 @@ describe("SpaceContentsSettings", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

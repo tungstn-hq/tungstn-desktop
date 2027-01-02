@@ -113,7 +113,7 @@ function VoiceConnectionDetailsControl({
         : measuringLabel;
 
     useEffect(() => {
-        if (!isConnected || !session) return;
+        if (!isConnected) return;
         void refreshVoiceConnectionStats();
         const refreshTimer = window.setInterval(
             () => void refreshVoiceConnectionStats(),

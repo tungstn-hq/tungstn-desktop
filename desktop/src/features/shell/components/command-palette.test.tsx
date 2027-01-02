@@ -319,7 +319,7 @@ describe("CommandPalette settings", () => {
       Array.from(
         document.body.querySelectorAll<HTMLElement>("[data-command-palette-item]"),
       ).find(
-        (item) => item.textContent?.includes(label),
+        (item) => item.textContent.includes(label),
       ) ?? null
     );
   }

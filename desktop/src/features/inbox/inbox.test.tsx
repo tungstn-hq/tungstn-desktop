@@ -147,7 +147,7 @@ it("renders rich previews while keeping clicks on formatted text as a conversati
 
 it("moves focus to filters when a live update removes the focused conversation", async () => {
   useRoomStore.setState({ rooms: [launchRoom({ unread_count: 1 })] }); await render();
-  const row = Array.from(node.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Conversation"))!;
+  const row = Array.from(node.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent.includes("Conversation"))!;
   await act(async () => row.focus());
   expect(document.activeElement).toBe(row);
   await act(async () => useRoomStore.setState({ rooms: [launchRoom()] }));

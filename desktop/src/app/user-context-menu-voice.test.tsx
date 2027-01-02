@@ -181,10 +181,10 @@ describe("UserContextMenuProvider voice integration", () => {
 
     const streamVolumeItem = Array.from(
       document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ).find((item) => item.textContent?.includes("Stream volume"));
+    ).find((item) => item.textContent.includes("Stream volume"));
     const muteStreamItem = Array.from(
       document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
-    ).find((item) => item.textContent?.includes("Mute stream"));
+    ).find((item) => item.textContent.includes("Mute stream"));
 
     await act(async () => {
       streamVolumeItem?.dispatchEvent(new KeyboardEvent("keydown", {
@@ -286,7 +286,7 @@ describe("UserContextMenuProvider voice integration", () => {
     await vi.waitFor(() => {
       const streamItem = Array.from(
         document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-      ).find((item) => item.textContent?.includes("Stream volume"));
+      ).find((item) => item.textContent.includes("Stream volume"));
       expect(streamItem?.querySelector(".lucide-video")).not.toBeNull();
     });
   });

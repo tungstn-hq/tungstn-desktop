@@ -264,7 +264,7 @@ describe("SpaceGeneralSettings", () => {
 
     // Leave Space is rendered inside a SettingsPanel (with data-settings-subheading).
     const headings = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-subheading]")).map(
-      (el) => el.textContent?.trim(),
+      (el) => el.textContent.trim(),
     );
     expect(headings).toContain("Space profile");
     expect(headings).toContain("Leave Space");
@@ -683,7 +683,7 @@ describe("SpaceGeneralSettings", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        button => button.textContent?.trim() === label,
+        button => button.textContent.trim() === label,
       ) ?? null
     );
   }

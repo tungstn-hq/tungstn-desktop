@@ -102,7 +102,7 @@ export class BrowserOAuthService {
           if (url.origin !== redirect.origin || url.pathname !== redirect.pathname
             || url.searchParams.get("state") !== prepared.state) throw new Error();
         } catch { callbackPage(response, 404, "Not found"); return; }
-        if (!prepared || !validResponse(url, prepared)) {
+        if (!validResponse(url, prepared)) {
           callbackPage(response, 400, "Sign-in response could not be verified");
           finish(new Error("The browser response could not be verified for this provider. Please retry or use another sign-in method."));
           return;

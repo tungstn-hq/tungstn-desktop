@@ -193,7 +193,7 @@ describe("RoomPermissionRules", () => {
     const button = Array.from(dialog!.querySelectorAll<HTMLButtonElement>("button")).find(
       (entry) =>
         entry.getAttribute("aria-label") === label
-        || entry.textContent?.trim() === label,
+        || entry.textContent.trim() === label,
     );
     expect(button).toBeDefined();
     return button!;

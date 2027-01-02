@@ -44,7 +44,7 @@ describe("Composer image metadata Send anyway flow", () => {
 
     function findButtons(text: string): HTMLButtonElement[] {
         return Array.from(container.querySelectorAll("button")).filter((button) =>
-            button.textContent?.includes(text),
+            button.textContent.includes(text),
         );
     }
 

@@ -52,7 +52,7 @@ describe("ImageCropDialog layout", () => {
     expect(header?.className).toContain("pr-12");
 
     const resetBtn = Array.from(dialog?.querySelectorAll("button") ?? []).find((btn) =>
-      btn.textContent?.includes("Reset"),
+      btn.textContent.includes("Reset"),
     );
     const footer = resetBtn?.parentElement;
     expect(footer?.className).toContain("sm:flex-wrap");
@@ -61,7 +61,7 @@ describe("ImageCropDialog layout", () => {
     expect(resetBtn?.className).toContain("whitespace-normal");
 
     const zoomLabel = Array.from(dialog?.querySelectorAll("span") ?? []).find((span) =>
-      span.textContent?.trim() === "Zoom",
+      span.textContent.trim() === "Zoom",
     );
     expect(zoomLabel?.className).toContain("shrink-0");
     expect(zoomLabel?.className).toContain("whitespace-nowrap");

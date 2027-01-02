@@ -13,7 +13,7 @@ vi.mock("@/features/profile/name-visibility", () => ({ useNameVisibility: (enabl
 const profile: UserProfile = { user_id: "@alice:example.org", display_name: "Alice", avatar_url: null, profile_bio: null, profile_status: null, username_style: null, username_style_state: "absent", banner_url: null, member_card_background: null, member_card_background_state: "absent" };
 let container: HTMLDivElement;
 let root: Root;
-const button = (text: string) => [...container.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+const button = (text: string) => [...container.querySelectorAll("button")].find((item) => item.textContent.includes(text))!;
 const click = async (text: string) => { await act(async () => button(text).click()); };
 const control = (label: string) => {
   const field = [...container.querySelectorAll("label")].find((item) => item.textContent === label);
@@ -22,7 +22,7 @@ const control = (label: string) => {
 const select = async (label: string, option: string) => {
   const trigger = control(label);
   await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.includes(option))!;
+  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent.includes(option))!;
   expect(item).toBeDefined();
   await act(async () => item.click());
 };
@@ -45,7 +45,7 @@ it.each([
   const value: UserProfile = { ...profile, username_style_state: "valid", username_style: { version: 1, font: "fredoka", paint: { kind: "gradient", colors: ["#C8F31D", "#B026FF"], angle_deg: 90, animation: { kind: "loop_right", duration_ms: 6000, easing: "ease_out" } } } };
   await render(value);
   await act(async () => control(label).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-  const preview = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.includes(text))!.querySelector<HTMLSpanElement>("span[style]")!;
+  const preview = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent.includes(text))!.querySelector<HTMLSpanElement>("span[style]")!;
   expect(preview(gradient).style.getPropertyValue("--tungstn-username-duration")).toBe("6000ms");
   expect(preview(gradient).style.getPropertyValue("--tungstn-username-easing")).toBe("cubic-bezier(0, 0, 0.58, 1)");
   expect(preview(gradient).className).toContain("forward");
@@ -258,7 +258,7 @@ it("groups color presets, previews the current font, and preserves hover and gra
   await render({ ...profile, username_style: style, username_style_state: "valid" });
   await act(async () => control("Name color").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
   expect([...document.querySelectorAll('[data-slot="select-label"]')].map((el) => el.textContent)).toEqual(["Default", "Solid", "Gradient"]);
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes("Holo mist"))!;
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent.includes("Holo mist"))!;
   expect(option.textContent).toContain("Alice");
   expect(option.querySelector('span[style*="--tungstn-username-gradient"]')?.className).toContain("kalam");
   await act(async () => option.click());
@@ -276,7 +276,7 @@ it("previews font and palette presets inline, clears replaced invalid colors, an
   await enterColor("Color 1", "#bad");
   expect(button("Save style").disabled).toBe(true);
   await act(async () => control("Style preset").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes("Afterglow"))!;
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent.includes("Afterglow"))!;
   expect(option.textContent).toContain("Alice");
   expect(option.querySelector('span[style*="--tungstn-username-gradient"]')?.className).toContain("audiowide");
   await act(async () => option.click());

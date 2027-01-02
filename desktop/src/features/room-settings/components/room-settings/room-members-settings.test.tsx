@@ -166,7 +166,7 @@ function openDropdown(trigger: HTMLElement): void {
 function findButton(label: string, scope: ParentNode = document): HTMLButtonElement | null {
   return (
     Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => (btn.getAttribute("aria-label") || btn.textContent)?.trim() === label,
+      (btn) => (btn.getAttribute("aria-label") || btn.textContent).trim() === label,
     ) ?? null
   );
 }
@@ -174,7 +174,7 @@ function findButton(label: string, scope: ParentNode = document): HTMLButtonElem
 function findButtonContaining(text: string, scope: ParentNode = document): HTMLButtonElement | null {
   return (
     Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
-      btn.textContent?.includes(text),
+      btn.textContent.includes(text),
     ) ?? null
   );
 }
@@ -183,7 +183,7 @@ function findMenuItem(text: string): HTMLElement | null {
   return (
     Array.from(
       document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
-    ).find((item) => item.textContent?.includes(text)) ?? null
+    ).find((item) => item.textContent.includes(text)) ?? null
   );
 }
 
@@ -313,7 +313,7 @@ describe("MembersSettings (Rooms & Spaces)", () => {
 
     // Tier headers ordered Creators -> Administrators -> Members
     const headers = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="member-tier-header"]'))
-      .map((el) => el.textContent?.trim());
+      .map((el) => el.textContent.trim());
     expect(headers).toEqual(["Creator· 1", "Administrator· 1", "Member· 1"]);
 
     // Avatars, full MXIDs, and You badge rendered
@@ -1050,7 +1050,7 @@ describe("MembersSettings (Rooms & Spaces)", () => {
       roleFilterTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     const mutedOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
-      .find((item) => item.textContent?.includes("Muted"));
+      .find((item) => item.textContent.includes("Muted"));
     expect(mutedOption?.textContent).toBe("Muted (1)");
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

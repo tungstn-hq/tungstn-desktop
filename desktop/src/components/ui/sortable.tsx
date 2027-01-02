@@ -183,7 +183,7 @@ function Sortable<T>(props: SortableProps<T>) {
       sortableProps.onDragEnd?.(event);
 
       const { active, over } = event;
-      if (over && active.id !== over?.id) {
+      if (over && active.id !== over.id) {
         const activeIndex = value.findIndex(
           (item) => getItemValue(item) === active.id,
         );

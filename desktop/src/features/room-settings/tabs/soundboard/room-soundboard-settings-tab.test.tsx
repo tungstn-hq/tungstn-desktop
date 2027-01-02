@@ -159,10 +159,10 @@ describe("RoomSoundboardSettingsTab", () => {
 
     const saveBtn = Array.from(
       policyCard?.querySelectorAll("button") ?? [],
-    ).find((b) => b.textContent?.includes("Save Policy"));
+    ).find((b) => b.textContent.includes("Save Policy"));
     const cancelBtn = Array.from(
       policyCard?.querySelectorAll("button") ?? [],
-    ).find((b) => b.textContent?.includes("Cancel"));
+    ).find((b) => b.textContent.includes("Cancel"));
     expect(saveBtn).toBeDefined();
     expect(cancelBtn).toBeDefined();
     expect(saveBtn?.disabled).toBe(true);
@@ -301,7 +301,7 @@ describe("RoomSoundboardSettingsTab", () => {
     expect(powerLevelInput?.value).toBe("50");
 
     const subscribeBtn = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Subscribe",
+      (btn) => btn.textContent.trim() === "Subscribe",
     );
     expect(subscribeBtn).toBeDefined();
 
@@ -387,7 +387,7 @@ describe("RoomSoundboardSettingsTab", () => {
     expect(lockBadge?.textContent).toContain("Encrypted");
 
     const subscribeBtn = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Subscribe",
+      (btn) => btn.textContent.trim() === "Subscribe",
     );
     expect(subscribeBtn).toBeDefined();
     expect(subscribeBtn?.disabled).toBe(true);
@@ -557,12 +557,12 @@ describe("RoomSoundboardSettingsTab", () => {
     const items = Array.from(
       document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
     );
-    expect(items.some((el) => el.textContent?.includes("Own Room Secret"))).toBe(true);
-    expect(items.some((el) => el.textContent?.includes("External Horn") && !el.textContent?.includes("Use Default"))).toBe(false);
-    expect(items.some((el) => el.textContent?.includes("Foreign Secret"))).toBe(false);
+    expect(items.some((el) => el.textContent.includes("Own Room Secret"))).toBe(true);
+    expect(items.some((el) => el.textContent.includes("External Horn") && !el.textContent.includes("Use Default"))).toBe(false);
+    expect(items.some((el) => el.textContent.includes("Foreign Secret"))).toBe(false);
 
     const ownSecretOption = items.find((el) =>
-      el.textContent?.includes("Own Room Secret"),
+      el.textContent.includes("Own Room Secret"),
     );
     await act(async () => {
       ownSecretOption?.click();

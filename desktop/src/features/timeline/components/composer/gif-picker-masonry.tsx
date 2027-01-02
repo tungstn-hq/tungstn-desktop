@@ -26,7 +26,7 @@ interface GifLoadingSkeleton {
 export type GifMasonryItemData = GifSearchResult | GifLoadingSkeleton;
 
 function isGifLoadingSkeleton(data?: GifMasonryItemData): data is GifLoadingSkeleton {
-    return Boolean(data && "kind" in data && data.kind === "loading");
+    return Boolean(data && "kind" in data);
 }
 
 function mediaTypeLabel(mimeType: string): string {

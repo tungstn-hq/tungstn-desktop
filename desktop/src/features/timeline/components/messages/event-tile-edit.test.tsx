@@ -82,7 +82,7 @@ describe("EventTile inline editing", () => {
 
         const option = Array.from(
             fixture.container.querySelectorAll<HTMLButtonElement>("[data-composer-autocomplete-option]"),
-        ).find((button) => button.textContent?.includes(":smilecat:"));
+        ).find((button) => button.textContent.includes(":smilecat:"));
         expect(option).not.toBeNull();
     });
 

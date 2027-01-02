@@ -1081,7 +1081,7 @@ export function WindowsScreenSharePickerApp({
         />
 
         <PickerModalFooter
-          qualitySummary={state?.qualitySummary ?? null}
+          qualitySummary={state.qualitySummary}
           isSwitch={isSwitch}
           isStarting={isStarting}
           canConfirm={canConfirm}

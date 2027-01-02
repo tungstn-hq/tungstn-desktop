@@ -43,9 +43,9 @@ export function resolveVoicePreJoinParticipants(
     const isSelf = myProfile?.user_id === userId;
     const displayName = preferredDisplayName(
       member?.display_name,
-      isSelf ? myProfile?.display_name : null,
+      isSelf ? myProfile.display_name : null,
     ) ?? localPart(userId);
-    const avatarUrl = member?.avatar_url ?? (isSelf ? (myProfile?.avatar_url ?? null) : null);
+    const avatarUrl = member?.avatar_url ?? (isSelf ? (myProfile.avatar_url ?? null) : null);
     return {
       userId,
       displayName,

@@ -83,7 +83,7 @@ function wrapNativeEmojiInHtml(
   }
 
   for (const node of textNodes) {
-    const parts = splitNativeEmojiText(node.textContent ?? "");
+    const parts = splitNativeEmojiText(node.textContent);
     if (!parts.some((part) => part.kind === "emoji")) continue;
 
     const fragment = document.createDocumentFragment();

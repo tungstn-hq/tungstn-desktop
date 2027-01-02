@@ -87,7 +87,7 @@ describe("ChatView loading presentation and deadlock regressions", () => {
     resetRoomPermissionsCache();
     resetRoomSwitchPerformanceForTests();
     mocks.getRoomPermissions.mockResolvedValue({ can_send_message: true });
-    mocks.paginateBackward.mockImplementation(async (clientId: string, roomId: string, options: { requestId?: string }) => ({
+    mocks.paginateBackward.mockImplementation(async (clientId: string, roomId: string, options?: { requestId?: string }) => ({
       view: { clientId, roomId, scope: { kind: "room" } },
       generation: 1,
       direction: "Backward",
@@ -101,7 +101,7 @@ describe("ChatView loading presentation and deadlock regressions", () => {
       firstItemIdAfter: null,
       lastItemIdAfter: null,
     }));
-    mocks.paginateForward.mockImplementation(async (clientId: string, roomId: string, options: { requestId?: string }) => ({
+    mocks.paginateForward.mockImplementation(async (clientId: string, roomId: string, options?: { requestId?: string }) => ({
       view: { clientId, roomId, scope: { kind: "room" } },
       generation: 1,
       direction: "Forward",

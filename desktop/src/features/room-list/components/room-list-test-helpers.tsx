@@ -103,7 +103,7 @@ vi.mock("virtua", () => ({
         ? Array.from(data ?? []).map((item, index) =>
             createElement(
               "div",
-              { key: (item as { key?: string })?.key ?? index },
+              { key: (item as { key?: string } | null | undefined)?.key ?? index },
               children(item, index),
             ),
           )

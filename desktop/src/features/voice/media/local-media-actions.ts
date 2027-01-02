@@ -384,7 +384,7 @@ export class VoiceLocalMediaActions {
 function clearLocalNativeScreenShareMedia(session: VoiceSession): VoiceSession {
   const localIdentity = resolveSessionLocalParticipantIdentity(session);
   const videoPublications = localIdentity
-    ? (session.videoPublications ?? []).filter(
+    ? session.videoPublications.filter(
         (publication) =>
           !(
             publication.participantIdentity === localIdentity
@@ -392,7 +392,7 @@ function clearLocalNativeScreenShareMedia(session: VoiceSession): VoiceSession {
           ),
       )
     : session.videoPublications;
-  const videoTracks = (session.videoTracks ?? []).filter(
+  const videoTracks = session.videoTracks.filter(
     (track) =>
       !(
         track.native

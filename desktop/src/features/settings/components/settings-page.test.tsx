@@ -382,7 +382,7 @@ describe("SettingsPage", () => {
   function getSidebarButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

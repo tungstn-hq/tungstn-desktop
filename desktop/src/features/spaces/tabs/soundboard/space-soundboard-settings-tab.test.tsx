@@ -117,7 +117,7 @@ describe("SpaceSoundboardSettingsTab", () => {
     });
 
     const heading = container.querySelector<HTMLElement>("[data-settings-subheading]");
-    expect(heading?.textContent?.trim()).toBe("Space Soundboard Packs");
+    expect(heading?.textContent.trim()).toBe("Space Soundboard Packs");
     expect(container.textContent).toContain(
       "Soundboard packs stored in this Space are automatically inherited by all voice rooms inside it.",
     );

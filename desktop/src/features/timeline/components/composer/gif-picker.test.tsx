@@ -107,7 +107,7 @@ describe("GifPicker", () => {
     expect(container.textContent).not.toContain("Wave Sticker");
 
     const stickersButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "STICKERS");
+      .find((button) => button.textContent.trim() === "STICKERS");
     expect(stickersButton).toBeTruthy();
 
     await act(async () => {
@@ -157,7 +157,7 @@ describe("GifPicker", () => {
     });
 
     const stickersButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "STICKERS");
+      .find((button) => button.textContent.trim() === "STICKERS");
 
     await act(async () => {
       stickersButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -456,7 +456,7 @@ describe("GifPicker", () => {
 
     proxyMock.mockClear();
     const stickersButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "STICKERS");
+      .find((button) => button.textContent.trim() === "STICKERS");
     await act(async () => {
       stickersButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -527,7 +527,7 @@ describe("GifPicker", () => {
     // Clicking "Load preview" on random-blog loads only that tile without trusting the origin.
     const blogCard = container.querySelector('[data-gif-untrusted-origin="https://random-blog.example"]');
     const loadOnceButton = Array.from(blogCard?.querySelectorAll("button") ?? [])
-      .find((button) => button.textContent?.includes("Load preview"));
+      .find((button) => button.textContent.includes("Load preview"));
     await act(async () => {
       loadOnceButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -583,7 +583,7 @@ describe("GifPicker", () => {
     expect(proxyMock).not.toHaveBeenCalled();
 
     const loadButton = Array.from(container.querySelectorAll('[data-gif-untrusted-origin="https://untrusted.example"] button'))
-      .find((button) => button.textContent?.trim() === "Load");
+      .find((button) => button.textContent.trim() === "Load");
     await act(async () => {
       loadButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -701,14 +701,14 @@ describe("GifPicker", () => {
     expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search KLIPY");
 
     const stickersButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "STICKERS");
+      .find((button) => button.textContent.trim() === "STICKERS");
     await act(async () => {
       stickersButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(container.querySelector("input")?.getAttribute("placeholder")).toBe("Search stickers");
 
     const gifButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "GIF");
+      .find((button) => button.textContent.trim() === "GIF");
     await act(async () => {
       gifButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });

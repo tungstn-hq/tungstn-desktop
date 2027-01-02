@@ -305,7 +305,7 @@ export class DesktopUpdates {
       throw error;
     }
     if (this.updater instanceof NsisUpdater && this.installation.release?.signingMode === "authenticode") {
-      const publisher = this.installation.release?.publisher;
+      const publisher = this.installation.release.publisher;
       if (!publisher || await this.updater.verifyUpdateCodeSignature([publisher], file) !== null) throw new Error("Publisher mismatch");
     }
   }

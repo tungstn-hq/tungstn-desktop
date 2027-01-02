@@ -319,7 +319,7 @@ async function extractChromiumComponentTitles(
       const tail = text.slice(Math.max(lastMatchEnd, text.length - 1024));
       let spanOffset = -1;
       for (const spanMatch of tail.matchAll(/<span/gi)) {
-        if (spanMatch.index !== undefined) spanOffset = spanMatch.index;
+        spanOffset = spanMatch.index;
       }
       if (spanOffset >= 0) {
         leftover = tail.slice(spanOffset);

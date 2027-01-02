@@ -166,7 +166,7 @@ describe("LeftPanelFooter", () => {
         expect(userRow.querySelector('[data-slot="user-status-text-backdrop"]')).toBeNull();
 
         const copyButton = Array.from(userRow.querySelectorAll<HTMLButtonElement>("button")).find(
-            (btn) => btn.textContent?.includes("@alice:example.org"),
+            (btn) => btn.textContent.includes("@alice:example.org"),
         )!;
         const settingsButton = userRow.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
         expect(copyButton.className).toContain("text-foreground/80");
@@ -221,7 +221,7 @@ describe("LeftPanelFooter", () => {
         expect(container.querySelector('[data-slot="member-card-background-static"]')).toBeNull();
         expect(container.querySelector('[data-slot="user-status-background-scrim"]')).toBeNull();
         const copyButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-            (btn) => btn.textContent?.includes("@alice:example.org"),
+            (btn) => btn.textContent.includes("@alice:example.org"),
         )!;
         const settingsButton = container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
         expect(copyButton.className).toContain("text-muted-foreground");
@@ -279,7 +279,7 @@ describe("LeftPanelFooter", () => {
         expect(container.querySelector('[data-slot="member-card-background"]')).toBeNull();
         expect(container.querySelector('[data-slot="user-status-background-scrim"]')).toBeNull();
         const copyButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-            (btn) => btn.textContent?.includes("@alice:example.org"),
+            (btn) => btn.textContent.includes("@alice:example.org"),
         )!;
         const settingsButton = container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
         expect(copyButton.className).toContain("text-muted-foreground");
@@ -324,7 +324,7 @@ describe("LeftPanelFooter", () => {
         expect(userRow.querySelector('[data-slot="user-status-background-scrim"]')).not.toBeNull();
 
         const copyButton = Array.from(userRow.querySelectorAll<HTMLButtonElement>("button")).find(
-            (btn) => btn.textContent?.includes("@alice:example.org"),
+            (btn) => btn.textContent.includes("@alice:example.org"),
         )!;
         const copyClasses = copyButton.className.split(/\s+/);
         expect(copyClasses).toContain("hover:bg-transparent");

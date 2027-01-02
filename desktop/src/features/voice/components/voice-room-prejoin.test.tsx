@@ -146,7 +146,7 @@ describe("PreJoinView", () => {
     });
 
     const joinButton = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("Join Voice"),
+      button.textContent.includes("Join Voice"),
     );
     expect(joinButton).toBeDefined();
 
@@ -177,7 +177,7 @@ describe("PreJoinView", () => {
     expect(container.querySelectorAll("svg")).toHaveLength(0);
 
     const joinButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.includes("Join Voice"),
+      (button) => button.textContent.includes("Join Voice"),
     );
     expect(joinButton).toBeDefined();
     expect(joinButton?.disabled).toBe(true);
@@ -216,7 +216,7 @@ describe("PreJoinView", () => {
     expect(container.querySelector('[data-slot="status-panel"]')).not.toBeNull();
 
     const replacementButton = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("Join replacement"),
+      button.textContent.includes("Join replacement"),
     );
     expect(replacementButton).toBeDefined();
 

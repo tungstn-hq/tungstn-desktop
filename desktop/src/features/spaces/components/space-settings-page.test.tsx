@@ -310,7 +310,7 @@ describe("SpaceSettingsPage", () => {
     expect(accessRequestsContent?.textContent).toContain("Please let me join");
     expect(membersContent?.textContent).not.toContain("Please let me join");
     expect(
-      (container.textContent ?? "").split("Please let me join").length - 1,
+      container.textContent.split("Please let me join").length - 1,
     ).toBe(1);
 
     const acceptBtn = accessRequestsContent?.querySelector<HTMLButtonElement>(
@@ -412,7 +412,7 @@ describe("SpaceSettingsPage", () => {
     expect(alert?.className).not.toContain("border ");
 
     const retryBtn = Array.from(section.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.trim() === "Retry",
+      (btn) => btn.textContent.trim() === "Retry",
     );
     expect(retryBtn).toBeDefined();
 
@@ -477,7 +477,7 @@ describe("SpaceSettingsPage", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

@@ -265,7 +265,7 @@ describe("settings subheading navigation", () => {
     await act(async () => {
       const button = Array.from(container.querySelectorAll<HTMLButtonElement>(
         "[data-settings-sidebar] button",
-      )).find((element) => element.textContent?.trim() === label);
+      )).find((element) => element.textContent.trim() === label);
       expect(button).toBeDefined();
       button?.click();
       vi.advanceTimersByTime(20);
@@ -274,11 +274,11 @@ describe("settings subheading navigation", () => {
 
   function subheadingLabels() {
     return Array.from(container.querySelectorAll("[data-settings-subheadings] button"))
-      .map((element) => element.textContent?.trim());
+      .map((element) => element.textContent.trim());
   }
 
   function activeLabel() {
     return container.querySelector('[data-settings-subheadings] [aria-current="location"]')
-      ?.textContent?.trim();
+      ?.textContent.trim();
   }
 });

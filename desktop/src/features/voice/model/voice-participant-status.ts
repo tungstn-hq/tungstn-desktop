@@ -108,10 +108,7 @@ function isStaleLocalPublication(
   if (publication.source === "screen_share") {
     return !session.isScreenSharing;
   }
-  if (publication.source === "camera") {
-    return !session.isCameraSharing;
-  }
-  return false;
+  return !session.isCameraSharing;
 }
 
 export function selectCanonicalParticipantVideoPublications({

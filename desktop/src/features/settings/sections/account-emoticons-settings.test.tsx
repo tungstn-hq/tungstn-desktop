@@ -130,7 +130,7 @@ describe("account emoji download and repair options", () => {
     await render();
     expect(container.textContent).not.toContain("Save emoji from");
     await act(async () => toggle("emoji-download-options").click());
-    const saveButtons = [...container.querySelectorAll("button")].filter((b) => b.textContent?.startsWith("Save emoji from"));
+    const saveButtons = [...container.querySelectorAll("button")].filter((b) => b.textContent.startsWith("Save emoji from"));
     expect(saveButtons.map((b) => b.textContent)).toEqual(["Save emoji from Fox den", "Save emoji from !id:example.org"]);
     expect(bridge.eagerlyEmojiCache).not.toHaveBeenCalled();
 
@@ -245,10 +245,10 @@ describe("account emoji download and repair options", () => {
     // Open New Pack form and verify shared labeled controls.
     await act(async () => action("New Pack").click());
     const packNameLabel = [...container.querySelectorAll<HTMLLabelElement>("label")].find(
-      (label) => label.textContent?.trim() === "Pack name",
+      (label) => label.textContent.trim() === "Pack name",
     );
     const usageLabelEl = [...container.querySelectorAll<HTMLLabelElement>("label")].find(
-      (label) => label.textContent?.trim() === "Use items as",
+      (label) => label.textContent.trim() === "Use items as",
     );
     expect(packNameLabel).toBeDefined();
     expect(usageLabelEl).toBeDefined();
@@ -282,7 +282,7 @@ describe("account emoji download and repair options", () => {
     });
     await act(async () => {
       const saveBtn = [...itemCard!.querySelectorAll<HTMLButtonElement>("button")].find(
-        (item) => item.textContent?.trim() === "Save",
+        (item) => item.textContent.trim() === "Save",
       )!;
       saveBtn.click();
     });
@@ -308,7 +308,7 @@ describe("account emoji download and repair options", () => {
     await act(async () => action("New Pack").click());
 
     const packNameLabel = [...container.querySelectorAll<HTMLLabelElement>("label")].find(
-      (label) => label.textContent?.trim() === "Pack name",
+      (label) => label.textContent.trim() === "Pack name",
     )!;
     const packNameInput = container.querySelector<HTMLInputElement>(`#${CSS.escape(packNameLabel.htmlFor)}`)!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;

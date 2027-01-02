@@ -113,7 +113,7 @@ describe("MemberCardBackgroundCard send-anyway recovery", () => {
 
   function findButton(label: string): HTMLButtonElement | undefined {
     return Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes(label),
+      b.textContent.includes(label),
     );
   }
 

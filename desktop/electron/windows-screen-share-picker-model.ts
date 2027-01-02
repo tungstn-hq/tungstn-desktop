@@ -366,7 +366,7 @@ export function buildWindowsPickerCards(input: {
   const videoCards: PickerVideoCard[] = [];
 
   displayItems.forEach((item, index) => {
-    const rawSubtitle = item.matchedDisplay?.label?.trim() ?? "";
+    const rawSubtitle = item.matchedDisplay?.label.trim() ?? "";
     const subtitle = rawSubtitle && !WINDOWS_DISPLAY_DEVICE_RE.test(rawSubtitle)
       ? rawSubtitle
       : null;

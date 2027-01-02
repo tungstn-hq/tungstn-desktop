@@ -389,7 +389,7 @@ export async function renderVoiceRoomView(
 
 export function findWatchStreamButton(container: HTMLElement): HTMLButtonElement | null {
   return Array.from(container.querySelectorAll("button")).find((button) =>
-    button.textContent?.includes("Watch Stream"),
+    button.textContent.includes("Watch Stream"),
   ) ?? null;
 }
 

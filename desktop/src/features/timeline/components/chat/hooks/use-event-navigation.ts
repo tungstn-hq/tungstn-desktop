@@ -25,7 +25,7 @@ export function useResolvedEventNavigation({ clientId, roomId, generation, ready
     && Boolean(returning.threadRootId);
   const scope = returnMatches ? { kind: "thread" as const, root_event_id: returning!.threadRootId! } : result?.view.scope;
   const eventId = returnMatches ? returning!.timelineEventId : result?.displayEventId;
-  const threadPosition = returnMatches ? returning?.threadPosition : undefined;
+  const threadPosition = returnMatches ? returning.threadPosition : undefined;
   const inThread = Boolean((requestMatches || returnMatches) && scope?.kind === "thread");
   useLayoutEffect(() => {
     const reader = useThreadReader.getState().reader;

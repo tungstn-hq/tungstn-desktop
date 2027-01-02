@@ -90,7 +90,7 @@ describe("NotificationsSettingsSection call sound selectors", () => {
     expect(container.textContent).toContain("Outgoing call sound");
 
     const previewButtons = [...container.querySelectorAll("button")].filter(
-      (button) => button.textContent?.includes("Preview") || button.textContent?.includes("Stop"),
+      (button) => button.textContent.includes("Preview") || button.textContent.includes("Stop"),
     );
     // Order: message, mention, incoming call, outgoing call
     expect(previewButtons.length).toBe(4);

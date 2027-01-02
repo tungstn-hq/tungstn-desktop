@@ -220,7 +220,7 @@ describe("RoomEmoticonsSettings", () => {
   function findButton(label: string, scope: ParentNode = container): HTMLButtonElement | null {
     return (
       Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }
@@ -240,7 +240,7 @@ describe("RoomEmoticonsSettings", () => {
   function findLabel(text: string): HTMLLabelElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-        (label) => label.textContent?.trim() === text,
+        (label) => label.textContent.trim() === text,
       ) ?? null
     );
   }
@@ -254,7 +254,7 @@ describe("RoomEmoticonsSettings", () => {
 
     // Empty packs state uses elevated bg-card styling instead of SettingsFieldRow.
     const emptyState = Array.from(container.querySelectorAll<HTMLElement>("div")).find(
-      (element) => element.textContent?.trim() === "No room emoji packs yet.",
+      (element) => element.textContent.trim() === "No room emoji packs yet.",
     );
     expect(emptyState).toBeDefined();
     expect(emptyState?.classList.contains("bg-card")).toBe(true);
@@ -362,7 +362,7 @@ describe("RoomEmoticonsSettings", () => {
 
     // Health summary uses elevated bg-card styling rather than SettingsFieldRow.
     const healthButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.includes("Emoji health"),
+      (button) => button.textContent.includes("Emoji health"),
     );
     expect(healthButton).toBeDefined();
     expect(healthButton?.parentElement?.classList.contains("bg-card")).toBe(true);
@@ -534,7 +534,7 @@ describe("RoomEmoticonsSettings", () => {
     });
     expect(document.body.textContent).toContain("Delete :blobcat:?");
     const dialogDeleteEmojiBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.trim() === "Delete" && !container.contains(button),
+      (button) => button.textContent.trim() === "Delete" && !container.contains(button),
     );
     expect(dialogDeleteEmojiBtn).toBeDefined();
     await act(async () => {
@@ -592,13 +592,13 @@ describe("RoomEmoticonsSettings", () => {
     // Empty pack state stays solid border without Add Emoji button.
     expect(container.textContent).toContain("No emoji in this pack yet.");
     const emptyInterior = Array.from(container.querySelectorAll<HTMLElement>("div")).find(
-      (element) => element.textContent?.trim() === "No emoji in this pack yet." && element.classList.contains("rounded-lg"),
+      (element) => element.textContent.trim() === "No emoji in this pack yet." && element.classList.contains("rounded-lg"),
     );
     expect(emptyInterior?.classList.contains("border-dashed")).toBe(false);
 
     // Favorite toggle and shortcode copy still work.
     const favoriteButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
-      (button) => button.textContent?.trim() === "Favorite",
+      (button) => button.textContent.trim() === "Favorite",
     );
     expect(favoriteButtons).toHaveLength(2);
     await act(async () => {
@@ -630,7 +630,7 @@ describe("RoomEmoticonsSettings", () => {
     const emptyState = Array.from(container.querySelectorAll<HTMLElement>("div")).find(
       (element) =>
         element.children.length === 0
-        && element.textContent?.trim() === "This room does not expose any custom emoji packs.",
+        && element.textContent.trim() === "This room does not expose any custom emoji packs.",
     );
     expect(emptyState).toBeDefined();
     expect(emptyState?.classList.contains("bg-card")).toBe(true);
@@ -667,7 +667,7 @@ describe("RoomEmoticonsSettings", () => {
 
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("8 MiB");
     const addEmojiButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
-      (button) => button.textContent?.trim() === "Add Emoji",
+      (button) => button.textContent.trim() === "Add Emoji",
     );
     const submitBatchButton = addEmojiButtons.at(-1);
     expect(submitBatchButton).toBeDefined();
@@ -775,7 +775,7 @@ describe("RoomEmoticonsSettings", () => {
     expect(container.textContent).toContain("Legacy pack format (im.ponies.room_emotes) — Upgrade to Matrix v1.19");
     expect(container.textContent).not.toContain("Legacy pack format (m.room.image_pack)");
     const upgradeButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
-      (button) => button.textContent?.trim() === "Upgrade",
+      (button) => button.textContent.trim() === "Upgrade",
     );
     expect(upgradeButtons).toHaveLength(2);
 
@@ -858,7 +858,7 @@ describe("RoomEmoticonsSettings", () => {
 
     await render();
 
-    const text = container.textContent ?? "";
+    const text = container.textContent;
     expect(text.indexOf("Zeta Pack")).toBeLessThan(text.indexOf("Alpha Pack"));
     expect(text.indexOf(":z_second:")).toBeLessThan(text.indexOf(":a_first:"));
     expect(text.indexOf(":a_first:")).toBeLessThan(text.indexOf(":m_middle:"));

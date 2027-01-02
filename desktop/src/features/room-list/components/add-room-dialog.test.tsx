@@ -53,7 +53,7 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 
 function findRadio(label: string): HTMLButtonElement | undefined {
   return Array.from(document.querySelectorAll<HTMLButtonElement>("[role='radio']")).find(
-    (button) => button.textContent?.trim() === label,
+    (button) => button.textContent.trim() === label,
   );
 }
 

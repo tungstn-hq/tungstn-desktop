@@ -150,7 +150,7 @@ describe("SpaceContentsSurface lifecycle", () => {
 
     const platform = [...container.querySelectorAll<HTMLElement>(
       '[role="treeitem"]',
-    )].find((element) => element.textContent?.includes("Platform"))!;
+    )].find((element) => element.textContent.includes("Platform"))!;
     await act(async () => platform.focus());
 
     latest = branch(
@@ -171,7 +171,7 @@ describe("SpaceContentsSurface lifecycle", () => {
 
     const updatedPlatform = [...container.querySelectorAll<HTMLElement>(
       '[role="treeitem"]',
-    )].find((element) => element.textContent?.includes("Platform updated"))!;
+    )].find((element) => element.textContent.includes("Platform updated"))!;
     expect(document.activeElement).toBe(updatedPlatform);
     expect(updatedPlatform.tabIndex).toBe(0);
   });

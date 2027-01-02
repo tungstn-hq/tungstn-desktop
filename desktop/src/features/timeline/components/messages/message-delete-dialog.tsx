@@ -52,15 +52,13 @@ export function MessageDeleteDialog({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {request && (
-            <div
-              data-slot="message-delete-preview"
-              className="w-full min-w-0 rounded-md border border-border bg-muted/40 px-3 py-2 text-left text-xs"
-            >
-              <div className="truncate font-medium text-foreground">{request.senderName}</div>
-              <div className="truncate text-muted-foreground">{request.preview}</div>
-            </div>
-          )}
+          <div
+            data-slot="message-delete-preview"
+            className="w-full min-w-0 rounded-md border border-border bg-muted/40 px-3 py-2 text-left text-xs"
+          >
+            <div className="truncate font-medium text-foreground">{request.senderName}</div>
+            <div className="truncate text-muted-foreground">{request.preview}</div>
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => onOpenChange(false)}>
               {t("common.actions.cancel", { defaultValue: "Cancel" })}
@@ -68,7 +66,7 @@ export function MessageDeleteDialog({
             <AlertDialogAction
               disabled={!canConfirm}
               onClick={() => {
-                if (request && canConfirm) onConfirm(request.eventId);
+                if (canConfirm) onConfirm(request.eventId);
               }}
               variant="destructive"
             >

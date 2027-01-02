@@ -158,8 +158,8 @@ export function subscribeNativeVideoFrames(
   ensureListening();
 
   return () => {
-    trackListeners?.delete(listener);
-    if (trackListeners?.size === 0) listeners.delete(trackId);
+    trackListeners.delete(listener);
+    if (trackListeners.size === 0) listeners.delete(trackId);
   };
 }
 

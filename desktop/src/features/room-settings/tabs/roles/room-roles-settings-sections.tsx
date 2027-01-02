@@ -213,7 +213,7 @@ export function RoomPowerLevelEventOverridesSection({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      disabled={!dirty || rowDisabled || (parsed !== null && parsed > max)}
+                      disabled={!dirty || rowDisabled || parsed > max}
                       aria-label={t("common.actions.save", { defaultValue: "Save" })}
                       onClick={() => onEventSave(event)}
                     >
@@ -352,7 +352,7 @@ export function RoomUserPowerLevelsSection({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      disabled={!dirty || rowDisabled || (parsed !== null && parsed > (powerLevels.current_user_power_level ?? Infinity))}
+                      disabled={!dirty || rowDisabled || parsed > (powerLevels.current_user_power_level ?? Infinity)}
                       aria-label={t("common.actions.save", { defaultValue: "Save" })}
                       onClick={() => onUserSave(user)}
                     >

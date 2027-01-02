@@ -114,7 +114,7 @@ describe("AboutSettingsSection", () => {
     expect(container.querySelector('img[alt="Tungstn mascot"]')).not.toBeNull();
 
     const releaseNotesButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Release Notes"),
+      (button) => button.textContent.includes("Release Notes"),
     );
     expect(releaseNotesButton).toBeDefined();
 
@@ -181,7 +181,7 @@ describe("AboutSettingsSection", () => {
     });
 
     const licenseTrigger = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("License & Notices"),
+      (button) => button.textContent.includes("License & Notices"),
     );
     expect(licenseTrigger).toBeDefined();
 
@@ -212,7 +212,7 @@ describe("AboutSettingsSection", () => {
     expect(dialog?.textContent).not.toContain("Tungstn Licensing & Distribution");
 
     const noticeButton = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("chiptune3 / libopenmpt"),
+      (button) => button.textContent.includes("chiptune3 / libopenmpt"),
     );
     expect(noticeButton).toBeDefined();
 
@@ -236,10 +236,10 @@ describe("AboutSettingsSection", () => {
     expect(readBundledLicense).toHaveBeenCalledTimes(1);
 
     const licensingMdButton = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("View LICENSING.md on GitHub"),
+      (button) => button.textContent.includes("View LICENSING.md on GitHub"),
     );
     const releaseSourcesButton = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Release Source Archives"),
+      (button) => button.textContent.includes("Release Source Archives"),
     );
     expect(licensingMdButton).toBeDefined();
     expect(releaseSourcesButton).toBeDefined();
@@ -267,7 +267,7 @@ describe("AboutSettingsSection", () => {
     });
 
     const licenseTrigger = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("License & Notices"),
+      (button) => button.textContent.includes("License & Notices"),
     );
     expect(licenseTrigger).toBeDefined();
 
@@ -317,7 +317,7 @@ describe("AboutSettingsSection", () => {
     });
 
     const licenseTrigger = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("License & Notices"),
+      (button) => button.textContent.includes("License & Notices"),
     );
     await act(async () => {
       licenseTrigger?.click();
@@ -374,7 +374,7 @@ describe("AboutSettingsSection", () => {
     });
 
     const licenseTrigger = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("License & Notices"),
+      (button) => button.textContent.includes("License & Notices"),
     );
     await act(async () => {
       licenseTrigger?.click();
@@ -385,7 +385,7 @@ describe("AboutSettingsSection", () => {
     expect(dialog?.textContent).not.toContain("lru-cache");
 
     const toggleTransitive = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Show 1 transitive"),
+      (button) => button.textContent.includes("Show 1 transitive"),
     );
     expect(toggleTransitive).toBeDefined();
     await act(async () => {
@@ -394,7 +394,7 @@ describe("AboutSettingsSection", () => {
     expect(dialog?.textContent).toContain("lru-cache");
 
     const hideTransitive = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Show direct only"),
+      (button) => button.textContent.includes("Show direct only"),
     );
     await act(async () => {
       hideTransitive?.click();
@@ -408,14 +408,14 @@ describe("AboutSettingsSection", () => {
     expect(dialog?.textContent).toContain("lru-cache");
 
     const lruButton = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("lru-cache"),
+      (button) => button.textContent.includes("lru-cache"),
     );
     await act(async () => {
       lruButton?.click();
     });
 
     const repoButton = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent?.includes("Open upstream repository"),
+      (button) => button.textContent.includes("Open upstream repository"),
     );
     expect(repoButton).toBeDefined();
     await act(async () => {

@@ -318,9 +318,7 @@ let startupAborted = false;
 // Only the sidecar that acquired the native profile's lifetime lock can reply.
 // Electron's single-instance lock is scoped to its own userData directory.
 async function openAccountStorage(options: { allowRetry?: boolean } = {}): Promise<boolean> {
-  let retrying = true;
-  while (retrying) {
-    retrying = false;
+  for (;;) {
     if (startupAborted) return false;
     const generation = nativeGeneration;
     try {
@@ -359,7 +357,6 @@ async function openAccountStorage(options: { allowRetry?: boolean } = {}): Promi
         });
         if (response === 0 && !startupAborted) {
           sidecarService.start();
-          retrying = true;
           continue;
         }
       } else {
@@ -373,7 +370,6 @@ async function openAccountStorage(options: { allowRetry?: boolean } = {}): Promi
       return false;
     }
   }
-  return false;
 }
 const sidecarService = new SidecarService({
   onPidChanged: (pid) => videoPresentation.setSidecarPid(pid),

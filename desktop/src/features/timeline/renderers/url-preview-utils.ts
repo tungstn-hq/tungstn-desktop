@@ -341,7 +341,7 @@ function stripIgnoredHtmlRegions(input: string, extraIgnoredTags?: ReadonlySet<s
     let lastIndex = 0;
 
     for (const match of normalizedInput.matchAll(HTML_TAG_SCAN_RE)) {
-        const index = match.index ?? 0;
+        const index = match.index;
         const fullTag = match[0];
         const isClosing = match[1] === "/";
         const tagName = (match[2] ?? "").toLowerCase();
@@ -393,13 +393,13 @@ function stripIgnoredHtmlRegions(input: string, extraIgnoredTags?: ReadonlySet<s
 
 function getVisibleAnchorText(anchor: HTMLAnchorElement): string {
     if (!anchor.querySelector("mx-reply, pre, code, [data-mx-spoiler]")) {
-        return anchor.textContent ?? "";
+        return anchor.textContent;
     }
     const clone = anchor.cloneNode(true) as HTMLAnchorElement;
     for (const hidden of Array.from(clone.querySelectorAll("mx-reply, pre, code, [data-mx-spoiler]"))) {
         hidden.remove();
     }
-    return clone.textContent ?? "";
+    return clone.textContent;
 }
 
 function extractHttpUrlCandidates(input: string): string[] {
@@ -410,7 +410,7 @@ function extractHttpUrlCandidates(input: string): string[] {
 
     for (const match of stripped.matchAll(MARKDOWN_LINK_RE)) {
         const rawHref = match[1];
-        if (!rawHref || match.index === undefined) continue;
+        if (!rawHref) continue;
         const normalized = normalizeHttpUrl(rawHref);
         if (normalized) {
             candidates.push({ index: match.index, url: normalized });
@@ -418,8 +418,7 @@ function extractHttpUrlCandidates(input: string): string[] {
     }
 
     for (const match of stripped.matchAll(HTTP_URL_RE)) {
-        if (match.index === undefined) continue;
-        const trimmed = trimTrailingPunctuation(match[0] ?? "");
+        const trimmed = trimTrailingPunctuation(match[0]);
         if (!trimmed) continue;
         const normalized = normalizeHttpUrl(trimmed);
         if (normalized) {
@@ -510,7 +509,7 @@ export function extractFirstSupportedOEmbedUrlFromFormattedHtml(input: string): 
         for (const ignored of Array.from(template.content.querySelectorAll("mx-reply, pre, code, [data-mx-spoiler], a"))) {
             ignored.remove();
         }
-        return extractFirstSupportedOEmbedUrl(template.content.textContent ?? "");
+        return extractFirstSupportedOEmbedUrl(template.content.textContent);
     }
 
     const withoutIgnored = stripIgnoredHtmlRegions(input, new Set(["a"])).replaceAll(SPOILER_REMOVED_SENTINEL, " ");

@@ -106,7 +106,7 @@ export function createTimelinePaginationActions(options: TimelinePaginationActio
       timeline = options.getTimeline(key);
       if (!timeline || timeline.mode.kind !== "live") return false;
     }
-    if (!timeline || timeline.lifecycle !== "ready" || timeline.openError) return false;
+    if (timeline.lifecycle !== "ready" || timeline.openError) return false;
     const loaded = serveBeforeFromLoadedTimelineItems(
       timeline,
       TIMELINE_HISTORY_PREPEND_COMMIT.maxItems,
@@ -308,7 +308,7 @@ export function createTimelinePaginationActions(options: TimelinePaginationActio
       timeline = options.getTimeline(key);
       if (!timeline || timeline.mode.kind !== "live") return false;
     }
-    if (!timeline || timeline.lifecycle !== "ready" || timeline.openError) return false;
+    if (timeline.lifecycle !== "ready" || timeline.openError) return false;
     const loaded = serveAfterFromLoadedTimelineItems(
       timeline,
       TIMELINE_INTERACTIVE_PAGE_SIZE,

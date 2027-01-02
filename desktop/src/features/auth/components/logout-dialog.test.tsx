@@ -91,8 +91,8 @@ describe("logout confirmation and outcomes", () => {
     window.localStorage.setItem("tungstn.recovery_saved.v1.A", "public-id");
     bridge.getSecurityState.mockResolvedValue({ ...ready, recovery: "enabled", recovery_setup: "change_key", recovery_key_id: keyId });
     await renderDialog();
-    expect(document.body.textContent?.includes("You confirmed saving the current recovery key")).toBe(keyId === "public-id");
-    expect(document.body.textContent?.includes("does not confirm that you saved the key")).toBe(keyId !== "public-id");
+    expect(document.body.textContent.includes("You confirmed saving the current recovery key")).toBe(keyId === "public-id");
+    expect(document.body.textContent.includes("does not confirm that you saved the key")).toBe(keyId !== "public-id");
     expect(logout).not.toHaveBeenCalled();
   });
 

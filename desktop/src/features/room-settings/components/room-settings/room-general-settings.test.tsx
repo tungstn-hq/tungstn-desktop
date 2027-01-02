@@ -219,7 +219,7 @@ describe("RoomGeneralSettings", () => {
     expect(preview?.textContent).toContain("Coordination for the next release");
 
     const cancelBtn = Array.from(actions?.querySelectorAll("button") ?? []).find(
-      (btn) => btn.textContent?.trim() === "Cancel",
+      (btn) => btn.textContent.trim() === "Cancel",
     );
     expect(cancelBtn?.disabled).toBe(false);
 
@@ -247,10 +247,10 @@ describe("RoomGeneralSettings", () => {
 
     const actions = container.querySelector('[data-testid="room-profile-actions"]');
     const saveBtn = Array.from(actions?.querySelectorAll("button") ?? []).find(
-      (btn) => btn.textContent?.includes("Save changes"),
+      (btn) => btn.textContent.includes("Save changes"),
     );
     const removeBtn = Array.from(actions?.querySelectorAll("button") ?? []).find(
-      (btn) => btn.textContent?.includes("Remove avatar"),
+      (btn) => btn.textContent.includes("Remove avatar"),
     );
     expect(saveBtn?.disabled).toBe(true);
     expect(removeBtn?.disabled).toBe(false);
@@ -347,7 +347,7 @@ describe("RoomGeneralSettings", () => {
     });
 
     const cancelButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.trim() === "Cancel",
+      (btn) => btn.textContent.trim() === "Cancel",
     )!;
     expect(cancelButton.disabled).toBe(false);
 

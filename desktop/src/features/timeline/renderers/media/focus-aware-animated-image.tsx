@@ -210,7 +210,7 @@ export function FocusAwareAnimatedImage({
       download.handlePrimaryAction();
     }
   };
-  const showInlineDownloadActions = Boolean(download && !download.unavailable);
+  const showInlineDownloadActions = !download.unavailable;
   const inlineActionsVisible = hoverOrFocus || download.isDownloading || download.isResumable;
   const imageInlineActionsClassName = inlineActionsVisible
     ? IMAGE_INLINE_ACTIONS_VISIBLE_CLASS_NAME

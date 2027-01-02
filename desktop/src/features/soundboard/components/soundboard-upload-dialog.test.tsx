@@ -226,7 +226,7 @@ describe("SoundboardUploadDialog", () => {
     });
 
     const addBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Add Sound",
+      (btn) => btn.textContent.trim() === "Add Sound",
     );
     expect(addBtn).toBeDefined();
 
@@ -584,7 +584,7 @@ describe("SoundboardUploadDialog", () => {
     );
 
     const saveBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Save",
+      (btn) => btn.textContent.trim() === "Save",
     );
     expect(saveBtn).toBeDefined();
     await act(async () => {
@@ -660,7 +660,7 @@ describe("SoundboardUploadDialog", () => {
     ).toBeNull();
 
     const saveBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Save",
+      (btn) => btn.textContent.trim() === "Save",
     );
     await act(async () => {
       saveBtn?.click();
@@ -789,7 +789,7 @@ describe("SoundboardUploadDialog", () => {
     expect(editSwitch?.disabled).toBe(true);
 
     const saveBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Save",
+      (btn) => btn.textContent.trim() === "Save",
     );
     await act(async () => {
       saveBtn?.click();
@@ -828,7 +828,7 @@ describe("SoundboardUploadDialog", () => {
 
     // Pick a quick emoji so the clear button appears and verify its height matches too.
     const presetBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "🔥",
+      (btn) => btn.textContent.trim() === "🔥",
     );
     await act(async () => {
       presetBtn?.click();

@@ -300,7 +300,7 @@ describe("SpaceJoinPreviewDialog", () => {
     expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
 
     const topicEl = Array.from(dialog.querySelectorAll("p")).find((el) =>
-      el.textContent?.includes("Welcome to Lounge of nibbana.jp."),
+      el.textContent.includes("Welcome to Lounge of nibbana.jp."),
     );
     expect(topicEl).not.toBeUndefined();
     expect(topicEl!.className).toContain("whitespace-pre-wrap");

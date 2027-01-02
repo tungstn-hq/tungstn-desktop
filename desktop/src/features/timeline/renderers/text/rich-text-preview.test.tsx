@@ -24,7 +24,7 @@ describe("rich text preview", () => {
   it("keeps paragraphs, quotes, lists and code readable as an inline excerpt", () => {
     const container = preview("# Heading\n\nFirst\nsecond\n\n> Quote\n\n- One\n- Two\n\n```js\nconst value = 1;\n```\n\nLast");
 
-    expect(container.textContent?.replace(/\s+/g, " ").trim()).toBe("Heading First second Quote One Two const value = 1; Last");
+    expect(container.textContent.replace(/\s+/g, " ").trim()).toBe("Heading First second Quote One Two const value = 1; Last");
     expect(container.querySelector("h1, p, br, blockquote, ul, li, pre")).toBeNull();
     expect(container.querySelector("code")?.textContent).toBe("const value = 1;");
   });

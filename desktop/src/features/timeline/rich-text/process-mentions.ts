@@ -95,7 +95,7 @@ export function processMentionsHtml(html: string, ctx: MentionContext): string {
       btn.setAttribute("data-user-id", userId);
 
       // Strip a leading "@" — pseudo-element classes add it back.
-      const rawText = anchor.textContent ?? "";
+      const rawText = anchor.textContent;
       btn.textContent = rawText.startsWith("@") ? rawText.slice(1) : rawText;
 
       anchor.replaceWith(btn);

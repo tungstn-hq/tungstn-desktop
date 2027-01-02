@@ -62,7 +62,7 @@ export function RoomList({
     const activeSpaceId = useSpaceStore((s) => s.activeSpaceId);
     const activeMetaSpace = useSpaceStore((s) => s.activeMetaSpace);
     const showRoomAvatars = usePreference(preferenceKeys.showRoomAvatars, true);
-    const automaticallyOpenSpace = usePreference(preferenceKeys.automaticallyOpenSpace, true);
+    const automaticallyOpenSpace = usePreference<boolean>(preferenceKeys.automaticallyOpenSpace, true);
     const voiceParticipantsState = useVoiceStore(useShallow(selectVoiceParticipantsState));
     const joinRoom = useVoiceStore((s) => s.joinRoom);
     const myProfile = useClientStore((s) => s.myProfile);

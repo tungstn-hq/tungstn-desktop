@@ -123,7 +123,7 @@ describe("TransparentMaterialCard", () => {
     expect(container.textContent).toContain("chat.tungstn");
 
     const restartButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("Restart now"),
+      btn.textContent.includes("Restart now"),
     );
     expect(restartButton).toBeTruthy();
 
@@ -164,7 +164,7 @@ describe("TransparentMaterialCard", () => {
     );
 
     const disableRestartButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("Restart now"),
+      btn.textContent.includes("Restart now"),
     );
     await act(async () => {
       disableRestartButton?.click();
@@ -225,7 +225,7 @@ describe("TransparentMaterialCard", () => {
     });
 
     const restartButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("Restart now"),
+      btn.textContent.includes("Restart now"),
     );
     await act(async () => {
       restartButton?.click();
@@ -264,7 +264,7 @@ describe("TransparentMaterialCard", () => {
       );
     });
     const retryButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("Restart now"),
+      btn.textContent.includes("Restart now"),
     );
     await act(async () => {
       retryButton?.click();

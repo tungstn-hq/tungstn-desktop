@@ -88,7 +88,7 @@ describe("AddSpaceChildrenDialog layout", () => {
     expect(scrollArea?.classList.contains("h-[24rem]")).toBe(false);
 
     const createOrJoinBtn = Array.from(dialog?.querySelectorAll("button") ?? []).find((btn) =>
-      btn.textContent?.includes("Create or join by address"),
+      btn.textContent.includes("Create or join by address"),
     );
     const footer = createOrJoinBtn?.parentElement;
     expect(footer?.className).toContain("shrink-0");

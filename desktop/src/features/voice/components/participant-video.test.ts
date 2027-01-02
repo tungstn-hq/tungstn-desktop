@@ -180,7 +180,7 @@ describe("ParticipantVideo pause UX and hidden-window canvas hygiene", () => {
     expect(container.querySelector("canvas")).toBeNull();
     expect(container.querySelector('[data-local-video-preview-suspended="true"]')).not.toBeNull();
     const showButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes("Show preview"));
+      .find((button) => button.textContent.includes("Show preview"));
     expect(showButton).toBeDefined();
 
     await act(async () => {

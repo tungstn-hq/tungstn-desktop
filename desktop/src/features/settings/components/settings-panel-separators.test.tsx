@@ -139,7 +139,7 @@ describe("Settings panel sub-heading separators", () => {
     expect(sessions.panelSection.classList.contains("[&_button]:whitespace-normal")).toBe(true);
 
     const signOutOthersButton = Array.from(sessions.headerRow.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Sign out the other session (1)"),
+      (button) => button.textContent.includes("Sign out the other session (1)"),
     );
     expect(signOutOthersButton).toBeDefined();
   });

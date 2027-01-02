@@ -114,7 +114,7 @@ describe("RoomList voice channel rows", () => {
     expect(useVoiceStore.getState().joinRoom).not.toHaveBeenCalled();
 
     const chatButton = Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
-      .find((entry) => entry.textContent?.includes("Chat"));
+      .find((entry) => entry.textContent.includes("Chat"));
     expect(chatButton).toBeDefined();
 
     await act(async () => {
@@ -490,7 +490,7 @@ describe("RoomList voice channel rows", () => {
 
   function voiceRoomButton(): HTMLButtonElement | undefined {
     return Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
-      .find((entry) => entry.textContent?.includes("Voice Lounge"));
+      .find((entry) => entry.textContent.includes("Voice Lounge"));
   }
 
   async function expectContainerText(text: string): Promise<void> {

@@ -243,7 +243,6 @@ function ReadReceiptPopoverDialog({
   useEffect(() => {
     const handleScroll = (event: Event) => {
       const trigger = targetRef.current.triggerEl;
-      if (!trigger) return;
       const eventTarget = event.target;
       const scrolledAncestor =
         eventTarget === document
@@ -292,7 +291,7 @@ function ReadReceiptPopoverDialog({
     suppressCloseFocusRef.current = false;
     event.stopPropagation();
     const trigger = targetRef.current.triggerEl;
-    if (trigger && trigger.isConnected) {
+    if (trigger.isConnected) {
       trigger.focus({ preventScroll: true });
     }
   }, []);
@@ -310,7 +309,7 @@ function ReadReceiptPopoverDialog({
       return;
     }
     const trigger = targetRef.current.triggerEl;
-    if (!trigger || !trigger.isConnected) return;
+    if (!trigger.isConnected) return;
     event.preventDefault();
     trigger.focus({ preventScroll: true });
   }, []);

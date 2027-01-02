@@ -129,7 +129,7 @@ describe("RoomNotificationsSettingsTab", () => {
     for (const [label, rule] of [["All messages", "All messages"], ["Mentions and keywords", "Mentions and keywords"], ["Mute", "Muted"], ["Default", "All messages"]]) {
       const choices = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
       expect(choices).toHaveLength(4);
-      const choice = choices.find(button => button.textContent?.startsWith(label!))!;
+      const choice = choices.find(button => button.textContent.startsWith(label!))!;
       await act(async () => choice.click());
       expect(choices.filter(button => button.getAttribute("aria-pressed") === "true")).toEqual([choice]);
       expect(choices.filter(button => button.querySelector('[aria-hidden="true"] .lucide-check'))).toEqual([choice]);
@@ -151,7 +151,7 @@ describe("RoomNotificationsSettingsTab", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.includes(label),
+        (button) => button.textContent.includes(label),
       ) ?? null
     );
   }

@@ -137,7 +137,7 @@ describe("RoomAccessSettingsTab", () => {
     await vi.waitFor(() => {
       const labels = Array.from(
         container.querySelectorAll<HTMLElement>("[data-settings-control-row] label"),
-      ).map((label) => label.textContent?.trim());
+      ).map((label) => label.textContent.trim());
       expect(labels).toContain("Join rule");
       expect(labels).toContain("History visibility");
     });
@@ -145,7 +145,7 @@ describe("RoomAccessSettingsTab", () => {
     const controlRows = Array.from(
       container.querySelectorAll<HTMLElement>("[data-settings-control-row]"),
     ).filter((row) => {
-      const labelText = row.querySelector("label")?.textContent?.trim();
+      const labelText = row.querySelector("label")?.textContent.trim();
       return labelText === "Join rule" || labelText === "History visibility";
     });
     expect(controlRows).toHaveLength(2);
@@ -171,7 +171,7 @@ describe("RoomAccessSettingsTab", () => {
       [switches[1]!, "List in room directory"],
     ] as const) {
       const label = container.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(switchEl.id)}"]`);
-      expect(label?.textContent?.trim()).toBe(expectedLabel);
+      expect(label?.textContent.trim()).toBe(expectedLabel);
       const describedBy = switchEl.getAttribute("aria-describedby");
       expect(describedBy).toBeTruthy();
       expect(container.querySelector(`#${CSS.escape(describedBy!)}`)?.textContent).toContain(
@@ -221,7 +221,7 @@ describe("RoomAccessSettingsTab", () => {
 
   function getSelectTriggerByLabel(labelText: string): HTMLButtonElement | null {
     const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (item) => item.textContent?.trim() === labelText,
+      (item) => item.textContent.trim() === labelText,
     );
     if (!label?.htmlFor) return null;
     return container.querySelector<HTMLButtonElement>(`#${CSS.escape(label.htmlFor)}`);
@@ -229,7 +229,7 @@ describe("RoomAccessSettingsTab", () => {
 
   function getInputByLabelText(labelText: string): HTMLInputElement | null {
     const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (item) => item.textContent?.trim() === labelText,
+      (item) => item.textContent.trim() === labelText,
     );
     if (!label?.htmlFor) return null;
     return container.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`);
@@ -240,7 +240,7 @@ describe("RoomAccessSettingsTab", () => {
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     });
     const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-      (item) => item.textContent?.trim() === label,
+      (item) => item.textContent.trim() === label,
     );
     expect(option).toBeDefined();
     await act(async () => {
@@ -254,7 +254,7 @@ describe("RoomAccessSettingsTab", () => {
   function getEnabledButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label && !button.disabled,
+        (button) => button.textContent.trim() === label && !button.disabled,
       ) ?? null
     );
   }

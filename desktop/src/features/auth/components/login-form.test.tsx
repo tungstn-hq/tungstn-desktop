@@ -62,7 +62,7 @@ function button(label: string) {
 }
 function passwordSubmit() {
   return [...container.querySelectorAll("button")].find((node) =>
-    !node.hasAttribute("aria-pressed") && ["Sign in", "Signing in…"].includes(node.textContent ?? ""))!;
+    !node.hasAttribute("aria-pressed") && ["Sign in", "Signing in…"].includes(node.textContent))!;
 }
 async function click(label: string) { await act(async () => { button(label).click(); }); }
 async function fill(id: string, value: string) {
@@ -461,7 +461,7 @@ describe("sign-in method choices", () => {
     expect(container.querySelector("#password") !== null).toBe(password);
     const browserActions = [...container.querySelectorAll("button")].filter((node) => node.textContent === "Sign in with browser");
     expect(browserActions).toHaveLength(oauth || sso ? 1 : 0);
-    expect(container.textContent?.includes("Other sign-in options")).toBe(Boolean(oauth && sso));
+    expect(container.textContent.includes("Other sign-in options")).toBe(Boolean(oauth && sso));
     expect(container.textContent).not.toContain("Use another browser sign-in");
     if (oauth || sso) {
       await click("Sign in with browser");

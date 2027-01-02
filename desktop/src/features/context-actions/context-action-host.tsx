@@ -31,7 +31,7 @@ export function ContextActionHost({
     const closeDialog = useContextActionStore((state) => state.closeContextActionDialog);
     const setServices = useContextActionStore((state) => state.setContextActionServices);
     const [failure, setFailure] = useState<{ dialog: ContextActionDialog; message: string } | null>(null);
-    const leaveError = failure?.dialog === dialog ? failure?.message : null;
+    const leaveError = failure && failure.dialog === dialog ? failure.message : null;
     const leavePending = useRef(false);
     const focusAfterCancel = useRef<(() => void) | undefined>(undefined);
     const [isLeaving, setIsLeaving] = useState(false);

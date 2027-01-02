@@ -336,7 +336,7 @@ describe("RoomList room actions", () => {
 
   function roomButton(label: string): HTMLButtonElement | undefined {
     return Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
-      .find((entry) => entry.textContent?.includes(label));
+      .find((entry) => entry.textContent.includes(label));
   }
 });
 
@@ -353,12 +353,12 @@ async function openContextMenu(target: HTMLElement): Promise<void> {
 
 function menuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitem']"))
-    .find((entry) => entry.textContent?.includes(label));
+    .find((entry) => entry.textContent.includes(label));
 }
 
 function radioMenuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"))
-    .find((entry) => entry.textContent?.includes(label));
+    .find((entry) => entry.textContent.includes(label));
 }
 
 async function expectBodyText(text: string): Promise<void> {

@@ -222,7 +222,7 @@ describe("RoomHeader voice-panel variant", () => {
 
     const mentionsItem = Array.from(
       document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
-    ).find((entry) => entry.textContent?.includes("Mentions only"));
+    ).find((entry) => entry.textContent.includes("Mentions only"));
     expect(mentionsItem).not.toBeUndefined();
 
     await act(async () => {

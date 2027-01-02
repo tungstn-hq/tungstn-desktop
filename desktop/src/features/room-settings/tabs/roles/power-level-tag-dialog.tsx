@@ -103,7 +103,7 @@ function PowerLevelTagDialogBody({
   const [name, setName] = useState(() => editingTag?.name ?? "");
   const [levelText, setLevelText] = useState(() => {
     const nextLevel = editingTag?.level ?? initialLevel;
-    return nextLevel !== null && nextLevel !== undefined ? String(nextLevel) : "";
+    return nextLevel !== null ? String(nextLevel) : "";
   });
   const [color, setColor] = useState(() => editingTag?.color ?? "");
   const [icon, setIcon] = useState<PowerLevelTagIcon | null>(() => editingTag?.icon ?? null);
@@ -155,7 +155,7 @@ function PowerLevelTagDialogBody({
 
     setName(editingTag?.name ?? "");
     const nextLevel = editingTag?.level ?? initialLevel;
-    setLevelText(nextLevel !== null && nextLevel !== undefined ? String(nextLevel) : "");
+    setLevelText(nextLevel !== null ? String(nextLevel) : "");
     const initialColor = editingTag?.color ?? "";
     setColor(initialColor);
     committedColorRef.current = validHex(initialColor.trim())
@@ -436,7 +436,7 @@ function PowerLevelTagDialogBody({
     : t("roomSettings.roleNames.addTitle", { defaultValue: "Add role" });
 
   let levelInlineError: string | null = null;
-  if (duplicateLevel && parsedLevel !== null) {
+  if (duplicateLevel) {
     levelInlineError = t("roomSettings.roleNames.errors.duplicateLevel", {
       defaultValue: "Level {{level}} already has a role name.",
       level: parsedLevel,

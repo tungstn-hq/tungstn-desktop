@@ -61,7 +61,7 @@ describe("ComposerAutocompleteList", () => {
     expect(container.textContent).toContain("Thumbs Up");
 
     const nativeButton = Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes(":thumbsup:"));
+      .find((button) => button.textContent.includes(":thumbsup:"));
 
     await act(async () => {
       nativeButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));

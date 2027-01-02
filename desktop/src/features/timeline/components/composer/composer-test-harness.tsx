@@ -384,7 +384,7 @@ vi.mock("./lexical-composer-editor", () => ({
                 "data-value": props.value,
                 tabIndex: 0,
                 onInput: (event: { currentTarget: HTMLElement }) => {
-                    const text = event.currentTarget.textContent ?? "";
+                    const text = event.currentTarget.textContent;
                     props.onValueChange(text, text.length);
                 },
             }),

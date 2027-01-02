@@ -304,7 +304,6 @@ export function formatQp(
     previousSample?.qpSum !== null &&
     previousSample?.qpSum !== undefined &&
     previousSample.frames !== null &&
-    previousSample.frames !== undefined &&
     frames > previousSample.frames
   ) {
     return formatNumber((qpSum - previousSample.qpSum) / (frames - previousSample.frames), 1);

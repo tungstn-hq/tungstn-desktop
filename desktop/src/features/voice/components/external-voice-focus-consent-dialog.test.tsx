@@ -66,7 +66,7 @@ describe("ExternalVoiceFocusConsentDialog & federated focus consent flow", () =>
 
   function findDialogButton(label: string): HTMLButtonElement | undefined {
     return Array.from(document.body.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes(label),
+      button.textContent.includes(label),
     );
   }
 

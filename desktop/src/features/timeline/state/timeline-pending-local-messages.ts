@@ -18,7 +18,6 @@ export function isPendingLocalMessage(event: TimelineEventData): boolean {
       event.local_send_state === "Sending"
       || (
         typeof event.local_send_state === "object"
-        && event.local_send_state !== null
         && "Error" in event.local_send_state
       )
     );

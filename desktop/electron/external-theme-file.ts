@@ -478,7 +478,7 @@ export class ExternalThemeFileWatcher {
     if (this.inFlightStart) {
       return this.inFlightStart;
     }
-    if (!this.disposed && this.watcher === null) {
+    if (this.watcher === null) {
       await this.refresh({ notify: false, attachWatcher: true });
     }
     return this.state;

@@ -650,7 +650,7 @@ export class DisplayMediaService {
         const selectedWindowWithoutAppAudio =
           this.platform === "darwin" &&
           selectedSourceKind === "window" &&
-          !selection?.appBundleId;
+          !selection.appBundleId;
         const audio =
           audioRequested && !selectedWindowWithoutAppAudio
             ? "loopback"
@@ -658,7 +658,7 @@ export class DisplayMediaService {
         const selectedAppAudio =
           audioRequested &&
           selectedSourceKind === "window" &&
-          selection?.appBundleId
+          selection.appBundleId
             ? { id: `applicationLoopback:${selection.appBundleId}`, name: "Application audio" }
             : undefined;
 

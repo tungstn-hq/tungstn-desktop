@@ -203,5 +203,5 @@ async function openParticipantMenu(target: HTMLElement): Promise<void> {
 function participantMenuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>(
     '[role="menuitem"], [role="menuitemcheckbox"]',
-  )).find((entry) => entry.textContent?.includes(label));
+  )).find((entry) => entry.textContent.includes(label));
 }

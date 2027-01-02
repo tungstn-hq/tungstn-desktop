@@ -394,7 +394,7 @@ describe("RoomList voice permission pre-hydration integration", () => {
     expect(callsAfterWarm).toBe(1);
 
     const voiceButton = Array.from(harness.container.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.includes("Voice Lounge"));
+      .find((button) => button.textContent.includes("Voice Lounge"));
     expect(voiceButton).toBeDefined();
 
     // Click should join synchronously without issuing another getRoomPermissions IPC call.

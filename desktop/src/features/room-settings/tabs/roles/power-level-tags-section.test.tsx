@@ -214,7 +214,7 @@ describe("PowerLevelTagsSection", () => {
 
   function findButton(label: string, scope: ParentNode = document): HTMLButtonElement | null {
     return Array.from(scope.querySelectorAll<HTMLButtonElement>("button"))
-      .find((btn) => (btn.getAttribute("aria-label") || btn.textContent)?.trim() === label) ?? null;
+      .find((btn) => (btn.getAttribute("aria-label") || btn.textContent).trim() === label) ?? null;
   }
 
   it("creates, renames, recolors, deletes tags and rejects duplicate levels", async () => {
@@ -410,7 +410,7 @@ describe("PowerLevelTagsSection", () => {
       roleTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false }));
     });
     const adminItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
-      .find((item) => item.textContent?.includes("Admin"))!;
+      .find((item) => item.textContent.includes("Admin"))!;
     expect(adminItem).toBeDefined();
     await act(async () => adminItem.click());
 

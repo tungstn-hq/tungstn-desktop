@@ -17,7 +17,7 @@ export function cleanMessageAnchors(html: string, policy: UrlCleanupPolicy): str
         const href = anchor.getAttribute("href")!;
         const result = cleanTrackingUrl(href, policy);
         if (!result.changed) continue;
-        const label = anchor.textContent ?? "";
+        const label = anchor.textContent;
         // Author-written labels, nested formatting, emoji and mentions survive.
         if (anchor.childNodes.length === 1 && anchor.firstChild?.nodeType === 3 && sameDestination(label, href)) {
             anchor.textContent = cleanTrackingUrl(label, policy).url;

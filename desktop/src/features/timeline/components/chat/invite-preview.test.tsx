@@ -89,7 +89,7 @@ describe("InvitePreview", () => {
 
     expect(container.textContent).toContain("You're invited to Public Room");
     const acceptButton = Array.from(container.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Accept"),
+      b.textContent.includes("Accept"),
     );
     expect(acceptButton).toBeDefined();
   });
@@ -101,7 +101,7 @@ describe("InvitePreview", () => {
     });
 
     const acceptButton = Array.from(container.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Start chatting"),
+      b.textContent.includes("Start chatting"),
     );
     expect(acceptButton).toBeDefined();
 
@@ -121,7 +121,7 @@ describe("InvitePreview", () => {
     });
 
     const declineButton = Array.from(container.querySelectorAll("button")).find(
-      (b) => (b.textContent ?? "").trim() === "Decline",
+      (b) => b.textContent.trim() === "Decline",
     );
     expect(declineButton).toBeDefined();
 
@@ -144,7 +144,7 @@ describe("InvitePreview", () => {
     });
 
     const blockButton = Array.from(container.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Decline & block"),
+      b.textContent.includes("Decline & block"),
     );
     expect(blockButton).toBeDefined();
 

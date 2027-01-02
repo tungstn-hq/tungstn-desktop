@@ -75,8 +75,8 @@ export function buildEditorFragment(
         let nextIndex = text.length;
         let nextKind: "emoji" | "mention" | null = null;
 
-        if (emojiMatch && (emojiMatch.index ?? text.length) < nextIndex) {
-            nextIndex = emojiMatch.index ?? text.length;
+        if (emojiMatch && emojiMatch.index < nextIndex) {
+            nextIndex = emojiMatch.index;
             nextKind = "emoji";
         }
 
@@ -104,7 +104,7 @@ export function buildEditorFragment(
                 }
             }
 
-            cursor = (emojiMatch.index ?? cursor) + emojiMatch[0].length;
+            cursor = emojiMatch.index + emojiMatch[0].length;
             continue;
         }
 

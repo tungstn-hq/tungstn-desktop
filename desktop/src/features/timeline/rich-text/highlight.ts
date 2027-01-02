@@ -104,7 +104,7 @@ export function enhanceRichTextHtml(cacheKey: string, html: string): string {
   for (const codeBlock of codeBlocks) {
     if (!(codeBlock instanceof HTMLElement)) continue;
 
-    const source = codeBlock.textContent ?? "";
+    const source = codeBlock.textContent;
     const language = getCodeBlockLanguage(codeBlock);
     const highlighted = highlightCode(source, language);
 

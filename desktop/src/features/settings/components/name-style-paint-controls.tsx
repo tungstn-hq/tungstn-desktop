@@ -179,7 +179,7 @@ export function NameStylePaintControls({ paint, disabled, onChange, onValidity }
         actionLayout={paint.kind === "gradient" ? "reorder" : "none"}
         onValidity={(valid) => validity(index, valid)} onChange={(value) => {
           if (paint.kind === "solid") onChange({ kind: "solid", color: value });
-          else if (paint.kind === "gradient") onChange({ ...paint, colors: colors.map((old, position) => position === index ? value : old) });
+          else onChange({ ...paint, colors: colors.map((old, position) => position === index ? value : old) });
         }}
         actions={paint.kind === "gradient" && <>
           <Button type="button" variant="ghost" size="icon" className="size-8" disabled={disabled || invalid.size > 0 || index === 0} aria-label={t("settings.account.nameStyle.moveEarlier", { defaultValue: "Move color {{number}} earlier", number: index + 1 })} onClick={() => { const next = [...colors]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; stops(next); }}><ArrowUp className="size-4" /></Button>

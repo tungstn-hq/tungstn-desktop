@@ -353,7 +353,7 @@ describe("RoomRolesSettingsTab", () => {
         trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false }));
       });
       const modItem = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
-        .find((item) => item.textContent?.includes("Moderator"))!;
+        .find((item) => item.textContent.includes("Moderator"))!;
       expect(modItem).toBeDefined();
       await act(async () => {
         modItem.click();
@@ -378,7 +378,7 @@ describe("RoomRolesSettingsTab", () => {
     levels.defaults.invite = 75;
     roomBridgeMocks.getRoomPowerLevels.mockResolvedValue(levels);
     await renderRolesTab();
-    const rules = Array.from(container.querySelectorAll("li")).find((row) => row.textContent?.includes("Who can invite people?"));
+    const rules = Array.from(container.querySelectorAll("li")).find((row) => row.textContent.includes("Who can invite people?"));
     expect(rules?.textContent).toContain("People with level 75 or higher");
     expect(rules?.textContent).toContain("Your role does not have this permission");
     expect(rules?.querySelector("button")).toBeNull();
@@ -454,12 +454,12 @@ describe("RoomRolesSettingsTab", () => {
 
   function dialogButton(label: string): HTMLButtonElement {
     const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("[role=dialog] button"));
-    return buttons.find((button) => (button.getAttribute("aria-label") || button.textContent)?.trim() === label)!;
+    return buttons.find((button) => (button.getAttribute("aria-label") || button.textContent).trim() === label)!;
   }
 
   async function openAdvanced() {
     const trigger = getButton("Advanced permissions")!;
-    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     await click(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
   }
@@ -499,7 +499,7 @@ describe("RoomRolesSettingsTab", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }

@@ -87,7 +87,7 @@ vi.mock("virtua", () => ({
         "data-testid": "member-list-viewport",
       },
       Array.from(data ?? []).map((item, index) =>
-        createElement("div", { key: (item as { key?: string })?.key ?? index }, children(item, index)),
+        createElement("div", { key: (item as { key?: string }).key ?? index }, children(item, index)),
       ),
     ),
 }));
@@ -806,7 +806,7 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 
 function sectionHeaders(container: HTMLElement): string[] {
   return Array.from(container.querySelectorAll<HTMLElement>("[data-slot='member-level-header']"))
-    .map((el) => el.textContent ?? "");
+    .map((el) => el.textContent);
 }
 
 function renderedMemberIds(container: HTMLElement): string[] {
@@ -824,7 +824,7 @@ function highlightedRowText(
   const paragraphs = button?.querySelectorAll("p");
   const marksFrom = (node: Element | null | undefined) =>
     Array.from(node?.querySelectorAll<HTMLElement>('mark[data-slot="fuzzy-highlight"]') ?? [])
-      .map((mark) => mark.textContent ?? "");
+      .map((mark) => mark.textContent);
   return {
     name: marksFrom(paragraphs?.item(0)),
     userId: marksFrom(paragraphs?.item(1)),
@@ -844,12 +844,12 @@ async function openContextMenu(target: HTMLElement): Promise<void> {
 
 function memberButton(label: string): HTMLButtonElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
-    .find((entry) => entry.textContent?.includes(label));
+    .find((entry) => entry.textContent.includes(label));
 }
 
 function menuItem(label: string): HTMLElement | undefined {
   return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitem'], [role='menuitemradio']"))
-    .find((entry) => entry.textContent?.includes(label));
+    .find((entry) => entry.textContent.includes(label));
 }
 
 async function settle(): Promise<void> {

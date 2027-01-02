@@ -83,7 +83,7 @@ export function useSettingsSubheadings(
       headingsRef.current = Array.from(
         section.querySelectorAll<HTMLElement>("[data-settings-subheading]"),
       ).flatMap((element, index) => {
-        const label = element.textContent?.trim();
+        const label = element.textContent.trim();
         if (!label) return [];
         const id = element.closest<HTMLElement>("[data-setting-id]")?.dataset.settingId
           ?? `${activeSection}-heading-${index}`;

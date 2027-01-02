@@ -48,7 +48,7 @@ describe("Emoticon upload grant cleanup", () => {
   function getButton(label: string): HTMLButtonElement | null {
     return (
       Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }
@@ -152,7 +152,7 @@ describe("Emoticon upload grant cleanup", () => {
     expect(container.textContent).toContain("pack-icon.png");
 
     const packNameLabel = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (label) => label.textContent?.trim() === "Pack name",
+      (label) => label.textContent.trim() === "Pack name",
     )!;
     const packNameInput = container.querySelector<HTMLInputElement>(
       `#${CSS.escape(packNameLabel.htmlFor)}`,

@@ -39,7 +39,7 @@ describe("attachment metadata preview", () => {
     }
 
     function metadataButton(): HTMLButtonElement {
-        const button = Array.from(container.querySelectorAll("button")).find(button => /metadata/i.test(button.textContent ?? ""));
+        const button = Array.from(container.querySelectorAll("button")).find(button => /metadata/i.test(button.textContent));
         if (!button) throw new Error("metadata button not found");
         return button;
     }

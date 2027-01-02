@@ -536,7 +536,7 @@ describe("AliasManagement", () => {
 
   function getCanonicalSelectTrigger(): HTMLButtonElement | null {
     const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (item) => item.textContent?.trim() === "Canonical alias",
+      (item) => item.textContent.trim() === "Canonical alias",
     );
     if (!label?.htmlFor) return null;
     return container.querySelector<HTMLButtonElement>(`#${CSS.escape(label.htmlFor)}`);
@@ -548,7 +548,7 @@ describe("AliasManagement", () => {
 
   function getInputByLabelText(labelText: string): HTMLInputElement | null {
     const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
-      (item) => item.textContent?.trim() === labelText,
+      (item) => item.textContent.trim() === labelText,
     );
     if (!label?.htmlFor) return null;
     return container.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`);
@@ -557,7 +557,7 @@ describe("AliasManagement", () => {
   function getButton(label: string, scope: ParentNode = container): HTMLButtonElement | null {
     return (
       Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent?.trim() === label,
+        (button) => button.textContent.trim() === label,
       ) ?? null
     );
   }
@@ -571,7 +571,7 @@ describe("AliasManagement", () => {
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     });
     const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
-      (item) => item.textContent?.trim() === label,
+      (item) => item.textContent.trim() === label,
     );
     expect(option).toBeDefined();
     await act(async () => {

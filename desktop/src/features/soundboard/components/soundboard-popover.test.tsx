@@ -109,7 +109,7 @@ vi.mock("virtua", () => ({
       Array.from(data ?? []).map((item, index) =>
         createElement(
           "div",
-          { key: (item as { key?: string })?.key ?? index },
+          { key: (item as { key?: string }).key ?? index },
           children ? children(item, index) : null,
         ),
       ),
@@ -1043,7 +1043,7 @@ describe("SoundboardPopover", () => {
       '[data-slot="soundboard-favorite-slot-badge"]',
     );
     expect(slotBadge).not.toBeNull();
-    expect(slotBadge?.textContent?.trim()).toBe("#2");
+    expect(slotBadge?.textContent.trim()).toBe("#2");
     expect(slotBadge?.getAttribute("data-slot-number")).toBe("2");
 
     // Unfavoriting preserves entrance prefs AND immediately removes the Favorites section.
@@ -1141,7 +1141,7 @@ describe("SoundboardPopover", () => {
     );
 
     const stopAllBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("Stop All"),
+      (btn) => btn.textContent.includes("Stop All"),
     );
     await act(async () => {
       stopAllBtn?.click();
@@ -1213,7 +1213,7 @@ describe("SoundboardPopover", () => {
     expect(alert?.textContent).toContain("Homeserver unreachable");
 
     const retryBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.trim() === "Retry",
+      (btn) => btn.textContent.trim() === "Retry",
     );
     await act(async () => {
       retryBtn?.click();
@@ -1245,7 +1245,7 @@ describe("SoundboardPopover", () => {
     seededLoadCatalog.mockClear();
 
     const addSoundBtn = Array.from(document.body.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("Add Sound"),
+      (btn) => btn.textContent.includes("Add Sound"),
     );
     expect(addSoundBtn).toBeDefined();
     await act(async () => {

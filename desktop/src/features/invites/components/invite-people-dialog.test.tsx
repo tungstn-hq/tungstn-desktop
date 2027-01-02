@@ -65,7 +65,7 @@ describe("InvitePeopleDialog", () => {
     });
 
     const submit = Array.from(document.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Send invite"),
+      b.textContent.includes("Send invite"),
     );
     expect(submit).toBeDefined();
     expect(submit!.disabled).toBe(true);

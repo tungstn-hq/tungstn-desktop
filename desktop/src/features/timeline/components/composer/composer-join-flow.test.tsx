@@ -312,7 +312,7 @@ describe("Composer /join UX overhaul", () => {
     // Clicking "Add note…" opens prefilled AddRoomDialog
     onOpenJoinByAddress.mockClear();
     const addNoteButton = Array.from(previewStrip()!.querySelectorAll("button"))
-      .find((b) => b.textContent?.includes("Add note"));
+      .find((b) => b.textContent.includes("Add note"));
     await act(async () => { addNoteButton?.click(); });
     expect(onOpenJoinByAddress).toHaveBeenCalledWith("#knock:matrix.org");
 
@@ -335,7 +335,7 @@ describe("Composer /join UX overhaul", () => {
     expect(joinActionButton()?.textContent).toBe("Pending");
     expect(joinActionButton()?.disabled).toBe(true);
     const manageButton = Array.from(previewStrip()!.querySelectorAll("button"))
-      .find((b) => b.textContent?.includes("Manage"));
+      .find((b) => b.textContent.includes("Manage"));
     onOpenJoinByAddress.mockClear();
     await act(async () => { manageButton?.click(); });
     expect(onOpenJoinByAddress).toHaveBeenCalledWith("#pending:matrix.org");

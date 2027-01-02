@@ -102,7 +102,7 @@ describe("TextMessage", () => {
     const buttons = Array.from(container.querySelectorAll("button"));
     const confirm = buttons[0];
     expect(confirm?.textContent).toContain("Load image from https://media1.tenor.com");
-    expect(buttons.some((button) => button.textContent?.includes("Always allow"))).toBe(true);
+    expect(buttons.some((button) => button.textContent.includes("Always allow"))).toBe(true);
     expect(mockFetchUrlPreview).not.toHaveBeenCalled();
     expect(mockLoadRemoteAnimatedImage).not.toHaveBeenCalled();
     await act(async () => confirm?.click());
@@ -895,7 +895,7 @@ describe("TextMessage", () => {
       retryable: true,
     });
     const loadFullBtn = Array.from(aliasBar?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-      .find((button) => button.textContent?.includes("Load full image"));
+      .find((button) => button.textContent.includes("Load full image"));
     await act(async () => {
       loadFullBtn?.click();
     });
@@ -912,7 +912,7 @@ describe("TextMessage", () => {
       mimeType: "image/gif",
     });
     const retryFullBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-remote-image-preview-alias-bar='true'] button"))
-      .find((button) => button.textContent?.includes("Load full image"));
+      .find((button) => button.textContent.includes("Load full image"));
     await act(async () => {
       retryFullBtn?.click();
     });

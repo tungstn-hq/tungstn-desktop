@@ -82,11 +82,11 @@ describe("AccountSoundboardSettings", () => {
     const buttons = Array.from(banner?.querySelectorAll("button") ?? []);
     const keepBtn = buttons.find(
       (b) =>
-        b.textContent?.includes("Create Fresh Vault")
-        && !b.textContent?.includes("Prune"),
+        b.textContent.includes("Create Fresh Vault")
+        && !b.textContent.includes("Prune"),
     );
     const purgeBtn = buttons.find((b) =>
-      b.textContent?.includes("Prune Missing Refs"),
+      b.textContent.includes("Prune Missing Refs"),
     );
     expect(keepBtn).toBeDefined();
     expect(purgeBtn).toBeDefined();
@@ -174,7 +174,7 @@ describe("AccountSoundboardSettings", () => {
 
     const shareButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>("button"),
-    ).filter((btn) => btn.textContent?.trim() === "Share");
+    ).filter((btn) => btn.textContent.trim() === "Share");
     expect(shareButtons).toHaveLength(2);
     expect(shareButtons[0]?.disabled).toBe(true);
     expect(shareButtons[0]?.getAttribute("title")).toContain("at least one sound");
@@ -189,7 +189,7 @@ describe("AccountSoundboardSettings", () => {
     expect(dialog?.textContent).toContain("Share Squad Pack");
 
     const confirmBtn = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (btn) => btn.textContent?.trim() === "Share Pack",
+      (btn) => btn.textContent.trim() === "Share Pack",
     );
     expect(confirmBtn).toBeDefined();
     await act(async () => {
@@ -284,7 +284,7 @@ describe("AccountSoundboardSettings", () => {
     expect(previewSpy).not.toHaveBeenCalled();
 
     const plainBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.includes("Plain Clip"),
+      (btn) => btn.textContent.includes("Plain Clip"),
     );
     expect(plainBtn?.disabled).toBe(false);
     await act(async () => {
@@ -413,11 +413,11 @@ describe("AccountSoundboardSettings", () => {
     const options = Array.from(
       document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
     );
-    expect(options.some((item) => item.textContent?.includes("Intro Chime"))).toBe(true);
-    expect(options.some((item) => item.textContent?.includes("Hidden Encrypted"))).toBe(false);
+    expect(options.some((item) => item.textContent.includes("Intro Chime"))).toBe(true);
+    expect(options.some((item) => item.textContent.includes("Hidden Encrypted"))).toBe(false);
 
     const chimeOption = options.find((item) =>
-      item.textContent?.includes("Intro Chime"),
+      item.textContent.includes("Intro Chime"),
     );
     await act(async () => {
       chimeOption?.click();
@@ -561,7 +561,7 @@ describe("AccountSoundboardSettings", () => {
 
     const previewBtn = Array.from(
       defaultCard?.querySelectorAll("button") ?? [],
-    ).find((button) => button.textContent?.includes("Airhorn"));
+    ).find((button) => button.textContent.includes("Airhorn"));
     expect(previewBtn).toBeDefined();
     await act(async () => {
       previewBtn?.click();

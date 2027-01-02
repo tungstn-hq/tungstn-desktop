@@ -121,8 +121,8 @@ describe("AccountProfileSettingsSection", () => {
     expect(container.textContent).toContain("Status and bio are unavailable");
 
     const buttons = [...container.querySelectorAll("button")];
-    const changeBannerBtn = buttons.find((b) => b.textContent?.includes("Change banner"));
-    const chooseCardBgBtn = buttons.find((b) => b.textContent?.includes("Choose image or GIF"));
+    const changeBannerBtn = buttons.find((b) => b.textContent.includes("Change banner"));
+    const chooseCardBgBtn = buttons.find((b) => b.textContent.includes("Choose image or GIF"));
     expect(changeBannerBtn?.disabled).toBe(true);
     expect(chooseCardBgBtn?.disabled).toBe(true);
   });
@@ -151,8 +151,8 @@ describe("AccountProfileSettingsSection", () => {
     expect(bioInput?.disabled).toBe(false);
 
     const buttons = [...container.querySelectorAll("button")];
-    const changeBannerBtn = buttons.find((b) => b.textContent?.includes("Change banner"));
-    const chooseCardBgBtn = buttons.find((b) => b.textContent?.includes("Choose image or GIF"));
+    const changeBannerBtn = buttons.find((b) => b.textContent.includes("Change banner"));
+    const chooseCardBgBtn = buttons.find((b) => b.textContent.includes("Choose image or GIF"));
     expect(changeBannerBtn?.disabled).toBe(false);
     expect(chooseCardBgBtn?.disabled).toBe(false);
   });
@@ -221,9 +221,9 @@ describe("AccountProfileSettingsSection", () => {
     const actionsRow = container.querySelector('[data-testid="edit-profile-actions"]');
     expect(actionsRow?.classList.contains("@[42rem]/settings-main:col-span-2")).toBe(true);
     const actionButtons = [...(actionsRow?.querySelectorAll("button") ?? [])];
-    const saveBtn = actionButtons.find((b) => b.textContent?.includes("Save changes"));
-    const removeAvatarBtn = actionButtons.find((b) => b.textContent?.includes("Remove avatar"));
-    const removeBannerBtn = actionButtons.find((b) => b.textContent?.includes("Remove banner"));
+    const saveBtn = actionButtons.find((b) => b.textContent.includes("Save changes"));
+    const removeAvatarBtn = actionButtons.find((b) => b.textContent.includes("Remove avatar"));
+    const removeBannerBtn = actionButtons.find((b) => b.textContent.includes("Remove banner"));
     expect(saveBtn?.disabled).toBe(true);
     expect(removeAvatarBtn?.disabled).toBe(true);
     expect(removeBannerBtn?.disabled).toBe(true);
@@ -280,8 +280,8 @@ describe("AccountProfileSettingsSection", () => {
 
     const actionsRow = container.querySelector('[data-testid="edit-profile-actions"]');
     const actionButtons = [...(actionsRow?.querySelectorAll("button") ?? [])];
-    const removeAvatarBtn = actionButtons.find((b) => b.textContent?.includes("Remove avatar"));
-    const removeBannerBtn = actionButtons.find((b) => b.textContent?.includes("Remove banner"));
+    const removeAvatarBtn = actionButtons.find((b) => b.textContent.includes("Remove avatar"));
+    const removeBannerBtn = actionButtons.find((b) => b.textContent.includes("Remove banner"));
     expect(removeAvatarBtn?.disabled).toBe(false);
     expect(removeBannerBtn?.disabled).toBe(false);
 
@@ -324,7 +324,7 @@ describe("AccountProfileSettingsSection", () => {
     ]);
 
     const subheadings = [...container.querySelectorAll("[data-settings-subheading]")].map((element) =>
-      element.textContent?.trim(),
+      element.textContent.trim(),
     );
     expect(subheadings).toEqual([
       "Edit profile",

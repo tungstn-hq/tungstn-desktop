@@ -180,7 +180,7 @@ describe("NewChatDialog", () => {
     });
 
     const buttons = Array.from(container.querySelectorAll("button")) as HTMLButtonElement[];
-    const startBtn = buttons.find((b) => b.textContent?.includes("Start Chat"));
+    const startBtn = buttons.find((b) => b.textContent.includes("Start Chat"));
     expect(startBtn).toBeTruthy();
     expect(startBtn!.disabled).toBe(true);
     expect(container.textContent).not.toContain("Start chat");
@@ -205,7 +205,7 @@ describe("NewChatDialog", () => {
 
       // "Start Chat" button should now be enabled
       const buttons = Array.from(container.querySelectorAll("button")) as HTMLButtonElement[];
-      const startBtn = buttons.find((b) => b.textContent?.includes("Start Chat"));
+      const startBtn = buttons.find((b) => b.textContent.includes("Start Chat"));
       expect(startBtn).toBeTruthy();
       expect(startBtn!.disabled).toBe(false);
 

@@ -53,7 +53,7 @@ function richTextHtmlHasRenderableContent(html: string): boolean {
 
     const template = document.createElement("template");
     template.innerHTML = html;
-    if ((template.content.textContent ?? "").trim().length > 0) return true;
+    if (template.content.textContent.trim().length > 0) return true;
     return Boolean(template.content.querySelector("img, hr"));
 }
 

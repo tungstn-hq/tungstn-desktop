@@ -31,7 +31,7 @@ describe("OtherRoomsEmptyState", () => {
         });
 
         const button = Array.from(container.querySelectorAll("button"))
-            .find((entry) => entry.textContent?.includes("Join or Create"));
+            .find((entry) => entry.textContent.includes("Join or Create"));
 
         expect(button).toBeTruthy();
 

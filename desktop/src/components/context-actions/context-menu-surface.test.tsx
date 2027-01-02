@@ -135,8 +135,8 @@ describe("ContextMenuSurface", () => {
         expect(subContent?.textContent).toContain("Custom notifications (3 rooms)");
 
         const radioItems = Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"));
-        const allItem = radioItems.find((entry) => entry.textContent?.includes("All messages"));
-        const muteItem = radioItems.find((entry) => entry.textContent?.includes("Mute"));
+        const allItem = radioItems.find((entry) => entry.textContent.includes("All messages"));
+        const muteItem = radioItems.find((entry) => entry.textContent.includes("Mute"));
 
         expect(allItem?.getAttribute("data-state")).toBe("checked");
         expect(allItem?.getAttribute("data-disabled")).toBe("");
@@ -190,7 +190,7 @@ describe("ContextMenuSurface", () => {
         });
 
         const allItem = Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitemradio']"))
-            .find((entry) => entry.textContent?.includes("All messages"));
+            .find((entry) => entry.textContent.includes("All messages"));
         await act(async () => {
             allItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         });
@@ -211,5 +211,5 @@ async function openContextMenu(target: HTMLElement): Promise<void> {
 
 function menuItem(label: string): HTMLElement | undefined {
     return Array.from(document.body.querySelectorAll<HTMLElement>("[role='menuitem']"))
-        .find((entry) => entry.textContent?.includes(label));
+        .find((entry) => entry.textContent.includes(label));
 }

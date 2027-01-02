@@ -713,7 +713,7 @@ describe("TimelinePanel destination placement", () => {
         fixture = createTimelinePanelFixture();
         const frames = installFrameHarness();
         const jumpToPresent = () => Array.from(fixture.container.querySelectorAll("button"))
-            .find((button) => button.textContent?.includes("Jump to present"));
+            .find((button) => button.textContent.includes("Jump to present"));
 
         renderPanel(fixture, panelProps({
             focusedEventId: "$event",

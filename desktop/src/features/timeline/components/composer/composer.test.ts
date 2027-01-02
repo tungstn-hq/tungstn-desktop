@@ -246,7 +246,7 @@ describe("Composer mentions", () => {
         expect(mockGetRoomMembers).toHaveBeenCalledWith("client", "!room:example.com");
 
         const autocompleteOption = Array.from(container.querySelectorAll("button"))
-            .find((button) => button.textContent?.includes("Dicky Smabers"));
+            .find((button) => button.textContent.includes("Dicky Smabers"));
         expect(autocompleteOption).not.toBeNull();
 
         await act(async () => {
@@ -291,7 +291,7 @@ describe("Composer mentions", () => {
         });
 
         const ignoreOption = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .find((button) => button.textContent?.includes("ignore"));
+            .find((button) => button.textContent.includes("ignore"));
         expect(ignoreOption).not.toBeNull();
 
         await act(async () => {
@@ -329,7 +329,7 @@ describe("Composer mentions", () => {
         });
 
         const ignoreOption = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .find((button) => button.textContent?.includes("ignore"));
+            .find((button) => button.textContent.includes("ignore"));
         expect(ignoreOption).not.toBeNull();
 
         await act(async () => {
@@ -339,11 +339,11 @@ describe("Composer mentions", () => {
         await vi.waitFor(() => {
             expect(mockGetRoomMembers).toHaveBeenCalledWith("client", "!room:example.com");
             expect(Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-                .some((button) => button.textContent?.includes("Dicky Smabers"))).toBe(true);
+                .some((button) => button.textContent.includes("Dicky Smabers"))).toBe(true);
         });
 
         const memberOption = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .find((button) => button.textContent?.includes("Dicky Smabers"));
+            .find((button) => button.textContent.includes("Dicky Smabers"));
         expect(memberOption).not.toBeNull();
 
         await act(async () => {
@@ -380,7 +380,7 @@ describe("Composer mentions", () => {
         });
 
         const gifOption = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .find((button) => button.textContent?.includes("gif"));
+            .find((button) => button.textContent.includes("gif"));
         expect(gifOption).not.toBeNull();
 
         await act(async () => {
@@ -704,7 +704,7 @@ describe("Composer mentions", () => {
         });
 
         const autocompleteOption = Array.from(container.querySelectorAll("button"))
-            .find((button) => button.textContent?.includes("tungstn"));
+            .find((button) => button.textContent.includes("tungstn"));
         expect(autocompleteOption).not.toBeNull();
 
         await act(async () => {
@@ -859,14 +859,14 @@ describe("Composer mentions", () => {
         });
 
         const restrictedText = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .map((button) => button.textContent ?? "");
+            .map((button) => button.textContent);
         expect(restrictedText.some((label) => label.includes("/kick"))).toBe(false);
         expect(restrictedText.some((label) => label.includes("/ban"))).toBe(false);
         expect(restrictedText.some((label) => label.includes("/me"))).toBe(true);
 
         await renderWithPermissions({ ...basePermissions, can_kick: true, can_ban: true });
         const allowedText = Array.from(container.querySelectorAll("[data-composer-autocomplete-option]"))
-            .map((button) => button.textContent ?? "");
+            .map((button) => button.textContent);
         expect(allowedText.some((label) => label.includes("/kick"))).toBe(true);
         expect(allowedText.some((label) => label.includes("/ban"))).toBe(true);
 

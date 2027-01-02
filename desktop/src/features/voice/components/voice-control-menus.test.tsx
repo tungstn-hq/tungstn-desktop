@@ -82,7 +82,7 @@ function menuItem(label: string): HTMLElement | undefined {
     document.body.querySelectorAll<HTMLElement>(
       '[role="menuitem"], [role="menuitemradio"]',
     ),
-  ).find((item) => item.textContent?.includes(label));
+  ).find((item) => item.textContent.includes(label));
 }
 
 describe("VoiceAudioDeviceMenu", () => {

@@ -309,11 +309,11 @@ describe("TextMessage link previews", () => {
     const xCard = testRoot.container.querySelector("[data-timeline-url-preview='ready']");
     expect(testRoot.container.textContent).toContain("First line\nSecond line");
     // Author appears once as the clickable heading, with no separate host external-link button.
-    expect(testRoot.container.textContent?.match(/Alice/g)?.length).toBe(1);
+    expect(testRoot.container.textContent.match(/Alice/g)?.length).toBe(1);
     expect(xCard?.textContent).not.toContain("x.com");
     const xButtons = [...(xCard?.querySelectorAll("button") ?? [])];
     expect(xButtons).toHaveLength(1);
-    expect(xButtons[0]?.textContent?.trim()).toBe("Alice");
+    expect(xButtons[0]?.textContent.trim()).toBe("Alice");
     await act(async () => {
       xButtons[0]?.click();
     });

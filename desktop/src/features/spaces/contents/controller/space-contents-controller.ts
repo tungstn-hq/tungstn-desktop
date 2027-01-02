@@ -194,7 +194,7 @@ export class SpaceContentsController {
       return branch.refreshPromise.then(() => this.paginate(branchId));
     }
     if (branch.paginatePromise) {
-      return branch?.paginatePromise ?? Promise.resolve();
+      return branch.paginatePromise;
     }
 
     branch.paginating = true;

@@ -458,7 +458,7 @@ export function useGifPickerController({
       }
 
       setNextCursor(resolvedNextCursor);
-      if (!resolvedNextCursor && !hasReachedScrollCap) {
+      if (!resolvedNextCursor) {
         setHasExhaustedResults(exhaustedResults);
       }
     } catch {

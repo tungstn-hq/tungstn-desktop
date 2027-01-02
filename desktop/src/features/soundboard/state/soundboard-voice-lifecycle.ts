@@ -523,7 +523,7 @@ export function startSoundboardVoiceLifecycle(
         !isDeafened
         && lifecycle === "joined"
         && nativeMedia?.can_publish_data === true
-        && nativeMedia?.soundboard_policy?.enabled !== false
+        && nativeMedia.soundboard_policy?.enabled !== false
         && nativeMedia.participants.length <= ENTRANCE_SOUND_MAX_PARTICIPANTS;
       if (!stillEligible) {
         cancelPendingEntrance(true);

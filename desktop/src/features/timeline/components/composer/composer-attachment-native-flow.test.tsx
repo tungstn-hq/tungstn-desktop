@@ -190,7 +190,7 @@ describe("Composer native attachment upload", () => {
         expect(container.textContent).toContain("2 attachments couldn't be uploaded. Review the failed files below.");
         expect(container.textContent).toContain("first.mov");
         expect(container.textContent).toContain("second.dmg");
-        expect(container.textContent?.match(/Too large/g)?.length).toBe(2);
+        expect(container.textContent.match(/Too large/g)?.length).toBe(2);
         expect(container.textContent).not.toContain(firstError);
         expect(container.textContent).not.toContain(secondError);
         expect(hasAriaLabel(container, firstError)).toBe(true);
