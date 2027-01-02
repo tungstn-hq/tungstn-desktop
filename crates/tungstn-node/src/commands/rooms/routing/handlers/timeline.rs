@@ -233,15 +233,22 @@ pub(in crate::commands::rooms::routing) async fn handle_warm_room_intent(
     .await)
 }
 
+const MAX_WARMING_SCOPE_KEY_BYTES: usize = 256;
+const MAX_WARMING_CONTEXT_CANDIDATES: usize = 64;
+
 pub(in crate::commands::rooms::routing) async fn handle_set_warming_context(
     state: &Arc<AppState>,
     request: super::super::requests::SetWarmingContextRequest,
 ) -> Result<tungstn_ipc_types::SetWarmingContextResult> {
-    if request.scope_key != "__inactive__" {
-        state
-            .app
-            .clients()
-            .invalidate_other_clients_space_warming(&request.client_id);
+    if request.scope_key.len() > MAX_WARMING_SCOPE_KEY_BYTES {
+        return Err(crate::error::CommandError::invalid_arguments(
+            "Warming scope key exceeds maximum length",
+        ));
+    }
+    if request.candidates.len() > MAX_WARMING_CONTEXT_CANDIDATES {
+        return Err(crate::error::CommandError::invalid_arguments(
+            "Warming candidate list exceeds maximum length",
+        ));
     }
     let Ok(client) = state
         .app
@@ -250,7 +257,7 @@ pub(in crate::commands::rooms::routing) async fn handle_set_warming_context(
     else {
         return Ok(tungstn_ipc_types::SetWarmingContextResult::skipped());
     };
-    Ok(Box::pin(client.set_warming_context(
+    let result = Box::pin(client.set_warming_context(
         state.app.background_budget().clone(),
         state.app.timelines().clone(),
         request.context_seq,
@@ -258,7 +265,14 @@ pub(in crate::commands::rooms::routing) async fn handle_set_warming_context(
         request.active_room_id,
         request.candidates,
     ))
-    .await)
+    .await;
+    if result.accepted {
+        state
+            .app
+            .clients()
+            .invalidate_other_clients_space_warming(&request.client_id);
+    }
+    Ok(result)
 }
 
 pub(in crate::commands::rooms::routing) async fn handle_open_room_timeline(

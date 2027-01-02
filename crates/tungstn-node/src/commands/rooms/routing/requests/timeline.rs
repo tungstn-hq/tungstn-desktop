@@ -723,4 +723,59 @@ mod tests {
             assert!(serde_json::from_value::<WarmRoomIntentRequest>(invalid).is_err());
         }
     }
+
+    #[test]
+    fn set_warming_context_request_rejects_unknown_fields_on_request_and_candidate() {
+        let valid: SetWarmingContextRequest = serde_json::from_value(json!({
+            "clientId": "client-1",
+            "contextSeq": 1,
+            "scopeKey": "space:!s1:example.org",
+            "activeRoomId": "!active:example.org",
+            "candidates": [
+                {
+                    "roomId": "!room:example.org",
+                    "kind": "text",
+                    "score": 120.0,
+                    "memberCount": 8,
+                    "lastEventTs": 1700000000000_u64
+                }
+            ]
+        }))
+        .expect("valid SetWarmingContextRequest decodes");
+        assert_eq!(valid.candidates.len(), 1);
+
+        // Unknown field on outer request must be rejected.
+        assert!(
+            serde_json::from_value::<SetWarmingContextRequest>(json!({
+                "clientId": "client-1",
+                "contextSeq": 1,
+                "scopeKey": "home",
+                "activeRoomId": null,
+                "candidates": [],
+                "extra": true
+            }))
+            .is_err()
+        );
+
+        // Unknown field on nested WarmingCandidate must be rejected.
+        assert!(
+            serde_json::from_value::<SetWarmingContextRequest>(json!({
+                "clientId": "client-1",
+                "contextSeq": 1,
+                "scopeKey": "home",
+                "activeRoomId": null,
+                "candidates": [
+                    {
+                        "roomId": "!room:example.org",
+                        "kind": "text",
+                        "score": 100,
+                        "memberCount": 4,
+                        "lastEventTs": null,
+                        "extraCandidateField": 1
+                    }
+                ]
+            }))
+            .is_err()
+        );
+    }
 }

@@ -28,7 +28,7 @@ use wiremock::{
 
 use crate::{
     background_budget::{BackgroundLane, ForegroundPreemptionGate, HomeserverBackgroundBudget},
-    client::{ClientRuntime, ClientSession},
+    client::{ClientManager, ClientRuntime, ClientSession},
     event_bus::{AppEvent, EventBus},
     room::RoomHandle,
     search::SearchIndexService,
@@ -39,7 +39,7 @@ use crate::{
 use super::{
     MAX_TIER0_SPACE_ROOMS, MAX_TIER1_EVENT_CACHE_ROOMS, MAX_WARMING_SENDER_AVATARS,
     SpaceWarmCoordinator, TIER1_IDLE_TTL, TIER1_MAX_MEMBER_SYNC_ROOM_SIZE,
-    TIER1_MIN_VISIBLE_EVENTS,
+    TIER1_MEMBER_SYNC_TIMEOUT, TIER1_MIN_VISIBLE_EVENTS,
 };
 
 struct TestHarness {
@@ -1512,9 +1512,18 @@ async fn force_refresh_clears_tier1_and_predictive_and_hit_tiers_cover_tier0_and
 #[tokio::test]
 async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
     let harness = build_harness("inactive-deact", "client-1").await;
+    harness
+        .server
+        .mock_get_members()
+        .ok(Vec::new())
+        .mount()
+        .await;
     let r1 = room_id!("!deact-r1:example.org");
+    let r2 = room_id!("!deact-r2:example.org");
     let room1 = harness.server.sync_joined_room(&harness.client, r1).await;
+    let room2 = harness.server.sync_joined_room(&harness.client, r2).await;
     mark_plain_encryption_known(&harness.server, &room1).await;
+    mark_plain_encryption_known(&harness.server, &room2).await;
 
     let res = harness
         .coordinator
@@ -1523,10 +1532,12 @@ async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
             1,
             "space:!s1:example.org".to_owned(),
             None,
-            vec![text_candidate(r1, 200.0)],
+            vec![text_candidate(r1, 200.0), text_candidate(r2, 180.0)],
         )
         .await;
     assert!(res.accepted);
+    assert!(harness.sync_service.is_room_subscribed(r1));
+    assert!(harness.sync_service.is_room_subscribed(r2));
     assert!(
         wait_until(Duration::from_secs(3), || {
             harness.coordinator.has_tier1_room(r1)
@@ -1535,7 +1546,8 @@ async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
         .await
     );
 
-    // Switching away sends __inactive__ -> drops Tier 1 guards & evicts predictive lane.
+    // Switching away sends __inactive__ -> drops Tier 0 space working set,
+    // Tier 1 guards, and predictive lane.
     let deact = harness
         .coordinator
         .set_warming_context(
@@ -1549,6 +1561,21 @@ async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
     assert!(!deact.accepted);
     assert_eq!(harness.coordinator.tier1_guard_count(), 0);
     assert!(!harness.timelines.has_predictive_for_client("client-1"));
+    assert!(
+        !harness.sync_service.is_room_subscribed(r1),
+        "__inactive__ must clear Tier 0 space working set subscriptions"
+    );
+    assert!(
+        !harness.sync_service.is_room_subscribed(r2),
+        "__inactive__ must clear all Tier 0 space working set subscriptions"
+    );
+    assert!(
+        harness
+            .sync_service
+            .sticky_subscription_ids_for_test()
+            .await
+            .is_empty()
+    );
 
     // Switching back with strictly higher context_seq re-warms cleanly.
     let rearm = harness
@@ -1562,6 +1589,7 @@ async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
         )
         .await;
     assert!(rearm.accepted);
+    assert!(harness.sync_service.is_room_subscribed(r1));
     assert!(
         wait_until(Duration::from_secs(3), || {
             harness.coordinator.has_tier1_room(r1)
@@ -1571,6 +1599,293 @@ async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
     );
 
     harness.coordinator.close().await;
+}
+
+#[tokio::test]
+async fn tier1_member_sync_times_out_cleanly_and_releases_budget_permit() {
+    assert_eq!(TIER1_MEMBER_SYNC_TIMEOUT, Duration::from_secs(10));
+
+    let harness = build_harness_with_retry("member-sync-timeout", "client-1", true).await;
+    let coordinator = Arc::new(SpaceWarmCoordinator::with_member_sync_timeout_for_test(
+        harness.session.clone(),
+        harness.events.clone(),
+        harness.budget.clone(),
+        harness.timelines.clone(),
+        Duration::from_millis(150),
+    ));
+
+    let hung_rid = room_id!("!hung-members:example.org");
+    let hung_room = harness
+        .server
+        .sync_room(
+            &harness.client,
+            JoinedRoomBuilder::new(hung_rid).set_joined_members_count(10),
+        )
+        .await;
+    mark_plain_encryption_known(&harness.server, &hung_room).await;
+
+    let _hung_mock = Mock::given(method("GET"))
+        .and(path_regex(
+            r"^/_matrix/client/v3/rooms/(%21|!)hung-members(%3A|:)example\.org/members$",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(10))
+                .set_body_json(json!({ "chunk": [] })),
+        )
+        .expect(1)
+        .mount_as_scoped(harness.server.server())
+        .await;
+
+    let res = coordinator
+        .set_warming_context(
+            Some(harness.sync_service.clone()),
+            1,
+            "space:!hung:example.org".to_owned(),
+            None,
+            vec![text_candidate(hung_rid, 200.0)],
+        )
+        .await;
+    assert!(res.accepted);
+
+    // Tier 2 runs only after Tier 1 (including run_tier1_member_sync) completes,
+    // proving the hung /members call timed out cleanly rather than stalling for 10s.
+    assert!(
+        wait_until(Duration::from_secs(3), || {
+            coordinator.has_tier1_room(hung_rid)
+                && harness
+                    .timelines
+                    .has_warm_timeline("client-1", hung_rid.as_str())
+        })
+        .await,
+        "worker must time out hung /members and continue to Tier 2"
+    );
+    assert!(!hung_room.are_members_synced());
+
+    // BudgetPermit must have been released so another lane can acquire cleanly.
+    let origin = HomeserverBackgroundBudget::origin_for_client(&harness.client);
+    let permit = tokio::time::timeout(
+        Duration::from_secs(2),
+        harness.budget.acquire(&origin, BackgroundLane::HoverIntent),
+    )
+    .await
+    .expect("origin budget permit must not remain wedged after member sync timeout")
+    .expect("hover intent permit should be granted");
+    drop(permit);
+
+    coordinator.close().await;
+    harness.coordinator.close().await;
+}
+
+#[tokio::test]
+async fn multi_account_stale_or_unready_context_returns_skipped_without_invalidating_other_account()
+{
+    let server = MatrixMockServer::new().await;
+    let client_a = server.client_builder().build().await;
+    let client_b = server.client_builder().build().await;
+    let data_dir = std::env::temp_dir().join(format!(
+        "tungstn-space-warming-registry-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let events = Arc::new(EventBus::new());
+    let fg = Arc::new(ForegroundPreemptionGate::new());
+    let budget = Arc::new(HomeserverBackgroundBudget::new(fg.clone()));
+    let search = Arc::new(
+        SearchIndexService::open_with_budget(data_dir.join("search.sqlite3"), budget.clone())
+            .expect("search index"),
+    );
+    let timelines = Arc::new(TimelineManager::new_with_foreground_gate(
+        events.clone(),
+        search.clone(),
+        fg,
+    ));
+    let manager = ClientManager::new(data_dir.clone(), events.clone(), search.clone())
+        .expect("client manager");
+
+    let session_a = Arc::new(ClientSession::new(
+        "client-a".to_owned(),
+        client_a.clone(),
+        None,
+    ));
+    let session_b = Arc::new(ClientSession::new(
+        "client-b".to_owned(),
+        client_b.clone(),
+        None,
+    ));
+    let runtime_a = manager
+        .try_insert_session(session_a.clone())
+        .expect("insert client-a");
+    let runtime_b = manager
+        .try_insert_session(session_b.clone())
+        .expect("insert client-b");
+
+    let sync_a = SyncService::new(
+        session_a,
+        "client-a".to_owned(),
+        events.clone(),
+        search.clone(),
+        SessionInvalidationHandler::new(|_| async { SessionInvalidationDecision::Stale }),
+    )
+    .await
+    .expect("sync a");
+    let sync_b = SyncService::new(
+        session_b,
+        "client-b".to_owned(),
+        events.clone(),
+        search,
+        SessionInvalidationHandler::new(|_| async { SessionInvalidationDecision::Stale }),
+    )
+    .await
+    .expect("sync b");
+    for sync in [&sync_a, &sync_b] {
+        sync.set_test_observing(true);
+        sync.set_test_sync_status(
+            SyncLifecycle::Running,
+            RoomListStatus::Loaded {
+                maximum_number_of_rooms: Some(5),
+                visible_entry_count: Some(5),
+            },
+        );
+    }
+    assert!(runtime_a.try_register_sync_service(sync_a.clone()));
+    assert!(runtime_b.try_register_sync_service(sync_b.clone()));
+
+    let rid = room_id!("!multi-race:example.org");
+    let room_a = server.sync_joined_room(&client_a, rid).await;
+    let room_b = server.sync_joined_room(&client_b, rid).await;
+    mark_plain_encryption_known(&server, &room_a).await;
+    mark_plain_encryption_known(&server, &room_b).await;
+    {
+        let _members = server
+            .mock_get_members()
+            .ok(Vec::new())
+            .mount_as_scoped()
+            .await;
+        let _ = room_a.sync_members().await;
+        let _ = room_b.sync_members().await;
+    }
+
+    let auth_a = manager
+        .resolve_authenticated_client(Some("client-a"))
+        .expect("auth a");
+    let auth_b = manager
+        .resolve_authenticated_client(Some("client-b"))
+        .expect("auth b");
+
+    // 1. Account A warms at seq=5, then deactivates at seq=6.
+    assert!(
+        auth_a
+            .set_warming_context(
+                budget.clone(),
+                timelines.clone(),
+                5,
+                "space:!a:example.org".to_owned(),
+                None,
+                vec![text_candidate(rid, 200.0)],
+            )
+            .await
+            .accepted
+    );
+    assert!(
+        !auth_a
+            .set_warming_context(
+                budget.clone(),
+                timelines.clone(),
+                6,
+                "__inactive__".to_owned(),
+                None,
+                Vec::new(),
+            )
+            .await
+            .accepted
+    );
+
+    // 2. Account B becomes active and warms Tier 1 + Tier 2.
+    let b_res = auth_b
+        .set_warming_context(
+            budget.clone(),
+            timelines.clone(),
+            1,
+            "space:!b:example.org".to_owned(),
+            None,
+            vec![text_candidate(rid, 200.0)],
+        )
+        .await;
+    assert!(b_res.accepted);
+    manager.invalidate_other_clients_space_warming("client-b");
+    let coord_b = runtime_b.space_warming().expect("coord b");
+    assert!(
+        wait_until(Duration::from_secs(3), || {
+            coord_b.has_tier1_room(rid) && timelines.has_warm_timeline("client-b", rid.as_str())
+        })
+        .await
+    );
+
+    // 3. Delayed stale seq=5 from Account A is rejected (accepted == false) -> must not invalidate B.
+    let stale_a = auth_a
+        .set_warming_context(
+            budget.clone(),
+            timelines.clone(),
+            5,
+            "space:!a:example.org".to_owned(),
+            None,
+            vec![text_candidate(rid, 200.0)],
+        )
+        .await;
+    assert!(!stale_a.accepted);
+    if stale_a.accepted {
+        manager.invalidate_other_clients_space_warming("client-a");
+    }
+    assert!(coord_b.has_tier1_room(rid));
+    assert!(timelines.has_warm_timeline("client-b", rid.as_str()));
+
+    // 4. Unready (!sync_ready) seq=7 from Account A is skipped -> must not invalidate B.
+    sync_a.set_test_sync_status(SyncLifecycle::Offline, RoomListStatus::NotLoaded);
+    let unready_a = auth_a
+        .set_warming_context(
+            budget.clone(),
+            timelines.clone(),
+            7,
+            "space:!a:example.org".to_owned(),
+            None,
+            vec![text_candidate(rid, 200.0)],
+        )
+        .await;
+    assert!(!unready_a.accepted);
+    if unready_a.accepted {
+        manager.invalidate_other_clients_space_warming("client-a");
+    }
+    assert!(coord_b.has_tier1_room(rid));
+    assert!(timelines.has_warm_timeline("client-b", rid.as_str()));
+
+    // 5. Genuine accepted live context on Account A invalidates Account B.
+    sync_a.set_test_sync_status(
+        SyncLifecycle::Running,
+        RoomListStatus::Loaded {
+            maximum_number_of_rooms: Some(5),
+            visible_entry_count: Some(5),
+        },
+    );
+    let live_a = auth_a
+        .set_warming_context(
+            budget.clone(),
+            timelines.clone(),
+            8,
+            "space:!a:example.org".to_owned(),
+            None,
+            vec![text_candidate(rid, 200.0)],
+        )
+        .await;
+    assert!(live_a.accepted);
+    manager.invalidate_other_clients_space_warming("client-a");
+    assert_eq!(coord_b.tier1_guard_count(), 0);
+    assert!(!timelines.has_predictive_for_client("client-b"));
+
+    if let Some(coord_a) = runtime_a.space_warming() {
+        coord_a.close().await;
+    }
+    coord_b.close().await;
+    let _ = std::fs::remove_dir_all(data_dir);
 }
 
 #[test]

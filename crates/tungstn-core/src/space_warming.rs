@@ -1,6 +1,6 @@
 //! Bounded space-context proactive room warming coordinator (Stage 3).
 //!
-//! Each authenticated [`crate::client::ClientRuntime`] generation owns at most
+//! Each authenticated `crate::client::ClientRuntime` generation owns at most
 //! one [`SpaceWarmCoordinator`]. On space switches the coordinator:
 //! 1. Immediately updates Tier 0 sliding-sync subscriptions (active room + up
 //!    to `6` space text rooms, hard total cap `7`).
@@ -74,6 +74,9 @@ pub const TIER1_BACK_PAGINATION_LIMIT: u16 = 30;
 /// Short timeout wrapping Tier 1 back-pagination so missing `prev_token` rooms
 /// never stall the worker for 3 seconds.
 pub const TIER1_BACK_PAGINATION_TIMEOUT: Duration = Duration::from_secs(2);
+/// Bounded timeout wrapping speculative Tier 1 `sync_members()` so a slow
+/// `/members` endpoint cannot hold the shared origin `BudgetPermit` indefinitely.
+pub const TIER1_MEMBER_SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 /// Maximum room size eligible for speculative Tier 1 `sync_members()`.
 pub const TIER1_MAX_MEMBER_SYNC_ROOM_SIZE: u64 = 250;
 /// Maximum number of top eligible text rooms pre-built into Tier 2 predictive lane.
@@ -124,6 +127,7 @@ pub struct SpaceWarmCoordinator {
     background_budget: Arc<HomeserverBackgroundBudget>,
     timelines: Arc<TimelineManager>,
     tier1_idle_ttl: Duration,
+    tier1_member_sync_timeout: Duration,
     state: parking_lot::Mutex<CoordinatorState>,
     rooms_warmed: AtomicU64,
     warmed_rooms_visited: AtomicU64,
@@ -185,6 +189,28 @@ impl SpaceWarmCoordinator {
             background_budget,
             timelines,
             tier1_idle_ttl,
+            tier1_member_sync_timeout: TIER1_MEMBER_SYNC_TIMEOUT,
+            state: parking_lot::Mutex::new(CoordinatorState::default()),
+            rooms_warmed: AtomicU64::new(0),
+            warmed_rooms_visited: AtomicU64::new(0),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_member_sync_timeout_for_test(
+        session: Arc<ClientSession>,
+        events: Arc<EventBus>,
+        background_budget: Arc<HomeserverBackgroundBudget>,
+        timelines: Arc<TimelineManager>,
+        tier1_member_sync_timeout: Duration,
+    ) -> Self {
+        Self {
+            session,
+            events,
+            background_budget,
+            timelines,
+            tier1_idle_ttl: TIER1_IDLE_TTL,
+            tier1_member_sync_timeout,
             state: parking_lot::Mutex::new(CoordinatorState::default()),
             rooms_warmed: AtomicU64::new(0),
             warmed_rooms_visited: AtomicU64::new(0),
@@ -410,7 +436,17 @@ impl SpaceWarmCoordinator {
         drop(dropped_guards);
 
         if !sync_ready {
-            self.timelines.evict_predictive_for_client(&self.session.id);
+            if self.is_current_cycle(cycle_id) {
+                self.timelines.evict_predictive_for_client(&self.session.id);
+            }
+            if explicit_deactivate
+                && self.is_current_cycle(cycle_id)
+                && let Some(sync_service) = sync_service
+            {
+                let _ = sync_service
+                    .set_space_working_set(context_seq, None, &[])
+                    .await;
+            }
             return SetWarmingContextResult::skipped();
         }
 
@@ -957,16 +993,23 @@ impl SpaceWarmCoordinator {
                 drop(permit);
                 return false;
             }
-            res = room.sync_members() => res,
+            res = timeout(self.tier1_member_sync_timeout, room.sync_members()) => res,
         };
 
         match sync_res {
-            Ok(()) => permit.record_success(),
-            Err(error) => {
+            Ok(Ok(())) => permit.record_success(),
+            Ok(Err(error)) => {
                 let outcome = permit.record_sdk_error(&error);
                 if outcome.is_rate_limited || outcome.circuit_open_until.is_some() {
                     *network_enabled = false;
                 }
+            }
+            Err(_elapsed) => {
+                tracing::debug!(
+                    client_id = %self.session.id,
+                    room_id = %room.room_id(),
+                    "Timed out waiting on Tier 1 member sync"
+                );
             }
         }
         drop(permit);
@@ -1128,14 +1171,19 @@ impl SpaceWarmCoordinator {
         idle_deadline: Instant,
     ) {
         loop {
-            let has_state = {
+            let (is_active, has_tier1_guards) = {
                 let state = self.state.lock();
-                !state.closed
-                    && state.cycle_id == cycle_id
-                    && (!state.tier1_guards.is_empty()
-                        || self.timelines.has_predictive_for_client(&self.session.id))
+                (
+                    !state.closed && state.cycle_id == cycle_id,
+                    !state.tier1_guards.is_empty(),
+                )
             };
-            if !has_state || cancel.is_cancelled() {
+            if !is_active || cancel.is_cancelled() {
+                return;
+            }
+            let has_state =
+                has_tier1_guards || self.timelines.has_predictive_for_client(&self.session.id);
+            if !has_state {
                 return;
             }
 

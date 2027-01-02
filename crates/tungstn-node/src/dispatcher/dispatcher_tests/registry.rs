@@ -637,6 +637,360 @@ async fn set_warming_context_returns_ok_skipped_for_unknown_client_stale_seq_and
     .expect_err("invalid candidate kind must fail argument decoding");
     assert!(matches!(err.kind, ErrorKind::InvalidArguments));
 
+    // 4. Unknown field on WarmingCandidate fails argument decoding with InvalidArguments.
+    let unknown_field_err = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 3,
+            "scopeKey": "home",
+            "activeRoomId": null,
+            "candidates": [
+                {
+                    "roomId": "!room1:example.org",
+                    "kind": "text",
+                    "score": 100,
+                    "memberCount": 1,
+                    "lastEventTs": null,
+                    "extra": "nope"
+                }
+            ]
+        }),
+    )
+    .await
+    .expect_err("unknown field on WarmingCandidate must fail argument decoding");
+    assert!(matches!(
+        unknown_field_err.kind,
+        ErrorKind::InvalidArguments
+    ));
+
+    // 5. Oversized scopeKey (>256 bytes) and oversized candidates (>64) fail with InvalidArguments,
+    //    while boundary values (256 bytes / 64 candidates) pass validation.
+    let boundary_scope = "s".repeat(256);
+    let boundary_candidates: Vec<_> = (0..64)
+        .map(|idx| {
+            json!({
+                "roomId": format!("!r{idx}:example.org"),
+                "kind": "text",
+                "score": 10,
+                "memberCount": 2,
+                "lastEventTs": null
+            })
+        })
+        .collect();
+    let boundary_ok = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 4,
+            "scopeKey": boundary_scope,
+            "activeRoomId": null,
+            "candidates": boundary_candidates
+        }),
+    )
+    .await
+    .expect("256-byte scopeKey and 64 candidates must pass IPC ingress bounds");
+    assert_eq!(
+        boundary_ok,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+
+    let oversized_scope_err = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 5,
+            "scopeKey": "s".repeat(257),
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect_err("scopeKey > 256 bytes must fail with InvalidArguments");
+    assert!(matches!(
+        oversized_scope_err.kind,
+        ErrorKind::InvalidArguments
+    ));
+
+    let oversized_candidates: Vec<_> = (0..65)
+        .map(|idx| {
+            json!({
+                "roomId": format!("!r{idx}:example.org"),
+                "kind": "text",
+                "score": 10,
+                "memberCount": 2,
+                "lastEventTs": null
+            })
+        })
+        .collect();
+    let oversized_candidates_err = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "unknown-client",
+            "contextSeq": 6,
+            "scopeKey": "home",
+            "activeRoomId": null,
+            "candidates": oversized_candidates
+        }),
+    )
+    .await
+    .expect_err("candidates > 64 must fail with InvalidArguments");
+    assert!(matches!(
+        oversized_candidates_err.kind,
+        ErrorKind::InvalidArguments
+    ));
+
+    drop(state);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test]
+async fn set_warming_context_unknown_retired_unready_or_stale_client_does_not_evict_other_account()
+{
+    use matrix_sdk::{
+        ruma::{device_id, room_id, user_id},
+        test_utils::mocks::{LoginResponseTemplate200, MatrixMockServer},
+    };
+    use tokio_util::sync::CancellationToken;
+    use tungstn_core::room::RoomHandle;
+    use tungstn_ipc_types::LoginResult;
+
+    let (state, data_dir) = test_state("set-warming-context-multi-account-race");
+
+    let server_a = MatrixMockServer::new().await;
+    let server_b = MatrixMockServer::new().await;
+    let server_retired = MatrixMockServer::new().await;
+    for (server, dev, uid) in [
+        (&server_a, device_id!("DEVA"), user_id!("@alice:localhost")),
+        (&server_b, device_id!("DEVB"), user_id!("@bob:localhost")),
+        (
+            &server_retired,
+            device_id!("DEVR"),
+            user_id!("@retired:localhost"),
+        ),
+    ] {
+        server.mock_versions().ok().mount().await;
+        server
+            .mock_login()
+            .ok_with(LoginResponseTemplate200::new("1234", dev, uid))
+            .mount()
+            .await;
+        server.mock_upload_keys().ok().mount().await;
+        server.mock_query_keys().ok().mount().await;
+    }
+    server_retired.mock_logout().ok().mount().await;
+
+    let url_a =
+        tungstn_core::testing::loopback_fixture::endpoint(*server_a.server().address(), false);
+    let url_b =
+        tungstn_core::testing::loopback_fixture::endpoint(*server_b.server().address(), false);
+    let url_retired = tungstn_core::testing::loopback_fixture::endpoint(
+        *server_retired.server().address(),
+        false,
+    );
+
+    let client_a = match state
+        .app
+        .clients()
+        .login_password(&url_a, "alice", "secret")
+        .await
+        .expect("login client A")
+    {
+        LoginResult::Success { client_id } => client_id,
+        other => panic!("unexpected login result for A: {other:?}"),
+    };
+    let client_b = match state
+        .app
+        .clients()
+        .login_password(&url_b, "bob", "secret")
+        .await
+        .expect("login client B")
+    {
+        LoginResult::Success { client_id } => client_id,
+        other => panic!("unexpected login result for B: {other:?}"),
+    };
+    let client_retired = match state
+        .app
+        .clients()
+        .login_password(&url_retired, "retired", "secret")
+        .await
+        .expect("login retired client")
+    {
+        LoginResult::Success { client_id } => client_id,
+        other => panic!("unexpected login result for retired: {other:?}"),
+    };
+
+    // Retire the third account so it is no longer registered.
+    state
+        .app
+        .clients()
+        .logout(&client_retired)
+        .await
+        .expect("logout retired client");
+
+    // Initialize client B's SpaceWarmCoordinator and park a Space-Predictive timeline for B.
+    let _ = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_b,
+            "contextSeq": 1,
+            "scopeKey": "space:!b:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("init client B coordinator");
+
+    let session_b = state
+        .app
+        .clients()
+        .get_client(&client_b)
+        .expect("client B session");
+    let room_b_id = room_id!("!bob-warm:localhost");
+    let room_b = server_b
+        .sync_joined_room(&session_b.client, room_b_id)
+        .await;
+    {
+        let _enc = server_b
+            .mock_room_state_encryption()
+            .plain()
+            .mount_as_scoped()
+            .await;
+        let _ = room_b.latest_encryption_state().await;
+    }
+    let parked = state
+        .app
+        .timelines()
+        .prewarm_live_timeline(
+            &client_b,
+            RoomHandle::from_matrix_room(&client_b, room_b),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(parked, "client B predictive timeline should park");
+    assert!(state.app.timelines().has_predictive_for_client(&client_b));
+
+    // 1. Unknown client must NOT evict Account B's warm predictive pool.
+    let unknown_res = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": "nonexistent-client",
+            "contextSeq": 1,
+            "scopeKey": "space:!evil:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("unknown client skips cleanly");
+    assert_eq!(
+        unknown_res,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+    assert!(
+        state.app.timelines().has_predictive_for_client(&client_b),
+        "unknown client call must not evict Account B's predictive pool"
+    );
+
+    // 2. Retired (logged-out) client must NOT evict Account B's warm predictive pool.
+    let retired_res = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_retired,
+            "contextSeq": 1,
+            "scopeKey": "space:!retired:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("retired client skips cleanly");
+    assert_eq!(
+        retired_res,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+    assert!(
+        state.app.timelines().has_predictive_for_client(&client_b),
+        "retired client call must not evict Account B's predictive pool"
+    );
+
+    // 3. Unready (!sync_ready) call from Account A must NOT evict Account B's warm pool.
+    let unready_a = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_a,
+            "contextSeq": 10,
+            "scopeKey": "space:!a:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("unready Account A skips cleanly");
+    assert_eq!(
+        unready_a,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+    assert!(
+        state.app.timelines().has_predictive_for_client(&client_b),
+        "!sync_ready Account A call must not evict Account B's predictive pool"
+    );
+
+    // 4. Stale contextSeq <= 10 from Account A must NOT evict Account B's warm pool.
+    let stale_a = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_a,
+            "contextSeq": 9,
+            "scopeKey": "space:!a-old:localhost",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("stale Account A skips cleanly");
+    assert_eq!(
+        stale_a,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+    assert!(
+        state.app.timelines().has_predictive_for_client(&client_b),
+        "stale-seq Account A call must not evict Account B's predictive pool"
+    );
+
+    // 5. __inactive__ from Account A must NOT evict Account B's warm pool.
+    let inactive_a = dispatch(
+        &state,
+        "set_warming_context",
+        json!({
+            "clientId": client_a,
+            "contextSeq": 11,
+            "scopeKey": "__inactive__",
+            "activeRoomId": null,
+            "candidates": []
+        }),
+    )
+    .await
+    .expect("__inactive__ Account A skips cleanly");
+    assert_eq!(
+        inactive_a,
+        json!({ "accepted": false, "sender_avatar_urls": [] })
+    );
+    assert!(
+        state.app.timelines().has_predictive_for_client(&client_b),
+        "__inactive__ Account A call must not evict Account B's predictive pool"
+    );
+
     drop(state);
     let _ = std::fs::remove_dir_all(data_dir);
 }

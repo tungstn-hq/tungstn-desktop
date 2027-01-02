@@ -807,7 +807,7 @@ pub enum WarmingCandidateKind {
 
 /// Ranked room candidate submitted when updating the active space warming context.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WarmingCandidate {
     pub room_id: String,
     pub kind: WarmingCandidateKind,

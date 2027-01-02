@@ -3282,6 +3282,9 @@ async fn download_with_coordinator_detail(
         }
         Err(writer_detail) => {
             if signals.kind() == CancelKind::Explicit {
+                if let Some(ref p) = plan {
+                    p.cleanup_files();
+                }
                 return Err(DownloadFailureDetail::non_resumable(
                     DownloadError::Cancelled,
                 ));

@@ -52,6 +52,15 @@ pub const RATE_LIMIT_MIN_CIRCUIT_COOLDOWN: Duration = Duration::from_secs(60);
 /// Maximum exponential backoff delay for non-429 transient background errors.
 pub const MAX_TRANSIENT_BACKOFF: Duration = Duration::from_secs(60);
 
+/// Hard ceiling applied to any server-supplied `Retry-After` duration so a
+/// malicious or misconfigured homeserver cannot stall background lanes
+/// indefinitely or overflow `Instant` arithmetic.
+pub const MAX_SERVER_RETRY_AFTER: Duration = Duration::from_secs(3_600);
+
+fn checked_instant_add(now: Instant, duration: Duration) -> Instant {
+    now.checked_add(duration).unwrap_or(now)
+}
+
 /// Shared foreground-activity gate used to preempt background work during
 /// interactive room opens and pagination.
 #[derive(Clone)]
@@ -98,7 +107,8 @@ impl ForegroundPreemptionGate {
     pub fn enter_foreground(&self) -> ForegroundActivityGuard {
         let now = Instant::now();
         self.inner.foreground_busy.fetch_add(1, Ordering::AcqRel);
-        self.inner.extend_pause_until(now + FOREGROUND_PAUSE_WINDOW);
+        self.inner
+            .extend_pause_until(checked_instant_add(now, FOREGROUND_PAUSE_WINDOW));
         self.inner.notify_changed();
         ForegroundActivityGuard {
             inner: Arc::clone(&self.inner),
@@ -143,7 +153,10 @@ impl ForegroundPreemptionGate {
 
     fn foreground_pause_until_at(&self, now: Instant) -> Option<Instant> {
         if self.is_foreground_busy() {
-            return Some(self.inner.extend_pause_until(now + FOREGROUND_PAUSE_WINDOW));
+            return Some(
+                self.inner
+                    .extend_pause_until(checked_instant_add(now, FOREGROUND_PAUSE_WINDOW)),
+            );
         }
         (*self.inner.pause_until.lock()).filter(|&deadline| deadline > now)
     }
@@ -186,7 +199,8 @@ impl fmt::Debug for ForegroundActivityGuard {
 impl Drop for ForegroundActivityGuard {
     fn drop(&mut self) {
         let now = Instant::now();
-        self.inner.extend_pause_until(now + FOREGROUND_PAUSE_WINDOW);
+        self.inner
+            .extend_pause_until(checked_instant_add(now, FOREGROUND_PAUSE_WINDOW));
         let previous = self.inner.foreground_busy.fetch_sub(1, Ordering::AcqRel);
         debug_assert!(
             previous > 0,
@@ -425,7 +439,8 @@ impl HomeserverBackgroundBudget {
     /// Notify the budget that the user switched spaces, yielding
     /// [`BackgroundLane::SearchCrawl`] for [`SPACE_SWITCH_SEARCH_YIELD`].
     pub fn notify_space_switch(&self) {
-        let deadline = Instant::now() + SPACE_SWITCH_SEARCH_YIELD;
+        let now = Instant::now();
+        let deadline = checked_instant_add(now, SPACE_SWITCH_SEARCH_YIELD);
         let mut guard = self.inner.search_yield_until.lock();
         if !guard.is_some_and(|existing| existing >= deadline) {
             *guard = Some(deadline);
@@ -467,7 +482,7 @@ impl HomeserverBackgroundBudget {
     /// foreground activity is active or within [`FOREGROUND_PAUSE_WINDOW`],
     /// and cleanly cancel on drop without leaking permits.
     ///
-    /// Returns [`Err(BudgetDenied::CircuitOpen)`] immediately when
+    /// Returns `Err`([`BudgetDenied::CircuitOpen`]) immediately when
     /// `lane == BackgroundLane::SpaceWarm` and the origin's shared `429`
     /// circuit breaker is open.
     pub async fn acquire(
@@ -700,12 +715,16 @@ impl HomeserverBackgroundBudgetInner {
                 Duration::from_secs(2_u64.pow(state.failures.min(6))).min(MAX_TRANSIENT_BACKOFF);
 
             match rate_limit {
-                Some(retry_after) => {
-                    let backoff_delay = exp_backoff.max(retry_after.unwrap_or(Duration::ZERO));
+                Some(raw_retry_after) => {
+                    let retry_after = raw_retry_after.map(|d| d.min(MAX_SERVER_RETRY_AFTER));
+                    let backoff_delay = exp_backoff
+                        .max(retry_after.unwrap_or(Duration::ZERO))
+                        .min(MAX_SERVER_RETRY_AFTER);
                     let circuit_cooldown = retry_after
                         .unwrap_or(Duration::ZERO)
-                        .max(RATE_LIMIT_MIN_CIRCUIT_COOLDOWN);
-                    let circuit_until = now + circuit_cooldown;
+                        .max(RATE_LIMIT_MIN_CIRCUIT_COOLDOWN)
+                        .min(MAX_SERVER_RETRY_AFTER);
+                    let circuit_until = checked_instant_add(now, circuit_cooldown);
                     let effective_circuit_until = match state.space_warm_circuit_until {
                         Some(existing) if existing > circuit_until => existing,
                         _ => {
@@ -713,7 +732,7 @@ impl HomeserverBackgroundBudgetInner {
                             circuit_until
                         }
                     };
-                    let ready_deadline = now + backoff_delay;
+                    let ready_deadline = checked_instant_add(now, backoff_delay);
                     if ready_deadline > state.ready_at {
                         state.ready_at = ready_deadline;
                     }
@@ -729,7 +748,7 @@ impl HomeserverBackgroundBudgetInner {
                     )
                 }
                 None => {
-                    let ready_deadline = now + exp_backoff;
+                    let ready_deadline = checked_instant_add(now, exp_backoff);
                     if ready_deadline > state.ready_at {
                         state.ready_at = ready_deadline;
                     }
@@ -750,8 +769,10 @@ impl HomeserverBackgroundBudgetInner {
             tracing::warn!(
                 origin = %origin,
                 lane = ?lane,
-                retry_after_ms = outcome.retry_after.map(|d| d.as_millis() as u64),
-                backoff_ms = outcome.backoff_delay.as_millis() as u64,
+                retry_after_ms = outcome
+                    .retry_after
+                    .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+                backoff_ms = u64::try_from(outcome.backoff_delay.as_millis()).unwrap_or(u64::MAX),
                 rate_limit_429_count = self.rate_limit_429_count.load(Ordering::Relaxed),
                 "Background homeserver request hit 429 rate limit; opening shared space-warm circuit breaker"
             );
@@ -839,7 +860,8 @@ impl BudgetPermit {
 
 impl Drop for BudgetPermit {
     fn drop(&mut self) {
-        let next_ready = Instant::now() + self.delay;
+        let now = Instant::now();
+        let next_ready = checked_instant_add(now, self.delay.min(MAX_SERVER_RETRY_AFTER));
         {
             let mut state = self.origin.state.lock();
             state.in_flight = false;
@@ -866,11 +888,14 @@ fn extract_sdk_error_from_event_cache(error: &EventCacheError) -> Option<&SdkErr
 fn extract_rate_limit(error: &SdkError) -> Option<Option<Duration>> {
     let api_error = error.as_client_api_error()?;
     if let Some(ErrorKind::LimitExceeded(details)) = api_error.error_kind() {
-        let retry_after = details.retry_after.as_ref().map(|ra| match ra {
-            RetryAfter::Delay(delay) => *delay,
-            RetryAfter::DateTime(time) => {
-                time.duration_since(SystemTime::now()).unwrap_or_default()
-            }
+        let retry_after = details.retry_after.as_ref().map(|ra| {
+            let raw = match ra {
+                RetryAfter::Delay(delay) => *delay,
+                RetryAfter::DateTime(time) => {
+                    time.duration_since(SystemTime::now()).unwrap_or_default()
+                }
+            };
+            raw.min(MAX_SERVER_RETRY_AFTER)
         });
         return Some(retry_after);
     }

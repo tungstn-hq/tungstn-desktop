@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::{pin_mut, poll};
 use matrix_sdk::{
@@ -15,8 +15,12 @@ use matrix_sdk::{
 use super::*;
 
 fn make_limit_exceeded_sdk_error(retry_after: Option<Duration>) -> SdkError {
+    make_limit_exceeded_sdk_error_with_retry_after(retry_after.map(RetryAfter::Delay))
+}
+
+fn make_limit_exceeded_sdk_error_with_retry_after(retry_after: Option<RetryAfter>) -> SdkError {
     let mut details = LimitExceededErrorData::new();
-    details.retry_after = retry_after.map(RetryAfter::Delay);
+    details.retry_after = retry_after;
     let api_error = MatrixApiError::new(
         reqwest::StatusCode::TOO_MANY_REQUESTS,
         ErrorBody::Standard(StandardErrorBody::new(
@@ -474,4 +478,70 @@ async fn space_switch_extends_sleeping_search_crawl_and_preserves_same_lane_fifo
         poll!(&mut search_fut),
         std::task::Poll::Ready(Ok(_))
     ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn huge_server_retry_after_clamps_to_max_without_instant_overflow() {
+    let budget = HomeserverBackgroundBudget::default();
+
+    // 1. Duration::MAX (secs == u64::MAX) via RetryAfter::Delay clamps cleanly to 3600s.
+    let origin_max = "https://huge-max.example";
+    let err_max = make_limit_exceeded_sdk_error(Some(Duration::MAX));
+    let outcome_max = budget.record_sdk_error(origin_max, BackgroundLane::SpaceWarm, &err_max);
+    assert!(outcome_max.is_rate_limited);
+    assert_eq!(outcome_max.retry_after, Some(MAX_SERVER_RETRY_AFTER));
+    assert_eq!(outcome_max.backoff_delay, MAX_SERVER_RETRY_AFTER);
+    assert!(outcome_max.backoff_delay <= Duration::from_secs(3_600));
+    assert!(outcome_max.circuit_open_until.is_some());
+    assert!(budget.is_space_warm_circuit_open(origin_max));
+
+    // 2. 10-year Delay (315_360_000s) clamps cleanly to 3600s.
+    let origin_10y = "https://huge-10y.example";
+    let err_10y = make_limit_exceeded_sdk_error(Some(Duration::from_secs(315_360_000)));
+    let outcome_10y = budget.record_sdk_error(origin_10y, BackgroundLane::SearchCrawl, &err_10y);
+    assert!(outcome_10y.is_rate_limited);
+    assert_eq!(outcome_10y.retry_after, Some(MAX_SERVER_RETRY_AFTER));
+    assert_eq!(outcome_10y.backoff_delay, MAX_SERVER_RETRY_AFTER);
+
+    // 3. Far-future RetryAfter::DateTime (10 years ahead) clamps cleanly to 3600s.
+    let origin_dt = "https://huge-datetime.example";
+    let far_future = SystemTime::now()
+        .checked_add(Duration::from_secs(315_360_000))
+        .expect("10 years fits in SystemTime");
+    let err_dt =
+        make_limit_exceeded_sdk_error_with_retry_after(Some(RetryAfter::DateTime(far_future)));
+    let outcome_dt = budget.record_sdk_error(origin_dt, BackgroundLane::SpaceWarm, &err_dt);
+    assert!(outcome_dt.is_rate_limited);
+    assert_eq!(outcome_dt.retry_after, Some(MAX_SERVER_RETRY_AFTER));
+    assert_eq!(outcome_dt.backoff_delay, MAX_SERVER_RETRY_AFTER);
+
+    // 4. Dropping a permit with Duration::MAX delay must not panic Instant arithmetic.
+    let origin_permit = "https://huge-permit.example";
+    let mut permit = budget
+        .acquire(origin_permit, BackgroundLane::SearchCrawl)
+        .await
+        .expect("permit");
+    permit.set_delay_for_test(Duration::MAX);
+    drop(permit);
+
+    // Advancing MAX_SERVER_RETRY_AFTER (3600s) clears every clamped circuit and backoff.
+    tokio::time::advance(MAX_SERVER_RETRY_AFTER - Duration::from_secs(1)).await;
+    assert!(budget.is_space_warm_circuit_open(origin_max));
+    assert!(budget.is_space_warm_circuit_open(origin_dt));
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(!budget.is_space_warm_circuit_open(origin_max));
+    assert!(!budget.is_space_warm_circuit_open(origin_dt));
+    assert!(
+        budget
+            .acquire(origin_max, BackgroundLane::SpaceWarm)
+            .await
+            .is_ok()
+    );
+    assert!(
+        budget
+            .acquire(origin_permit, BackgroundLane::SearchCrawl)
+            .await
+            .is_ok()
+    );
 }

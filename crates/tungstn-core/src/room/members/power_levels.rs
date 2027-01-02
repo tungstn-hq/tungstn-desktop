@@ -233,7 +233,7 @@ async fn build_member_map_for_users(
             }
             Ok(_) => {}
             Err(error) => {
-                tracing::warn!(
+                tracing::debug!(
                     room_id = %room.room_id(),
                     user_id = %user_id,
                     "Failed to look up cached room member for power-level state: {error}"

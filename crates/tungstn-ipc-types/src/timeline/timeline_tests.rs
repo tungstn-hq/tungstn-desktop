@@ -57,6 +57,19 @@ fn set_warming_context_dtos_serialize_and_deserialize_wire_contracts() {
     assert_eq!(roundtrip_candidate.score, -200.0);
     assert_eq!(roundtrip_candidate.last_event_ts, None);
 
+    assert!(
+        serde_json::from_value::<WarmingCandidate>(json!({
+            "roomId": "!general:example.org",
+            "kind": "text",
+            "score": 100,
+            "memberCount": 5,
+            "lastEventTs": null,
+            "unexpectedField": true
+        }))
+        .is_err(),
+        "WarmingCandidate must reject unknown JSON fields"
+    );
+
     let skipped = SetWarmingContextResult::skipped();
     assert!(!skipped.accepted);
     assert!(skipped.sender_avatar_urls.is_empty());
