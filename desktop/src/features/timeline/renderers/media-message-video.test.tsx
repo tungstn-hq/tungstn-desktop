@@ -939,17 +939,16 @@ describe("VideoMessage", () => {
     });
     await flushPromises();
 
-    const frame = await vi.waitFor(() => {
-      const element = testRoot.container.querySelector<HTMLElement>("div[style]");
-      expect(element?.style.aspectRatio).toBe("400 / 225");
-      return element!;
-    });
     const downloadBtn = await vi.waitFor(() => {
       const btn = testRoot.container.querySelector<HTMLButtonElement>("[data-video-download-action='true']");
       expect(btn).not.toBeNull();
       expect(btn?.disabled).toBe(false);
       return btn!;
     });
+    const video = testRoot.container.querySelector<HTMLVideoElement>("video");
+    expect(video).not.toBeNull();
+    const frame = video!.parentElement!;
+    expect(frame.style.aspectRatio).toBe("400 / 225");
 
     await act(async () => {
       downloadBtn.click();
