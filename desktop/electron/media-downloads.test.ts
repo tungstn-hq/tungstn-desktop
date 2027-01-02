@@ -4,6 +4,7 @@ import fs from "node:fs";
 import {
   mkdtemp,
   readFile,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -161,7 +162,9 @@ function makeDragEvent(options?: {
 }
 
 beforeAll(async () => {
-  rootDir = await mkdtemp(path.join(tmpdir(), "tungstn-media-downloads-"));
+  rootDir = await realpath(
+    await mkdtemp(path.join(tmpdir(), "tungstn-media-downloads-")),
+  );
   userDataDir = path.join(rootDir, "user-data");
   stagingDir = path.join(userDataDir, "download-staging");
   downloadsDir = path.join(rootDir, "downloads");

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import {
   mkdir,
   mkdtemp,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -62,7 +63,9 @@ function makeKey(clientId: string, label: string): string {
 }
 
 beforeAll(async () => {
-  tempDir = await mkdtemp(path.join(tmpdir(), "tungstn-dl-registry-"));
+  tempDir = await realpath(
+    await mkdtemp(path.join(tmpdir(), "tungstn-dl-registry-")),
+  );
   getPath.mockReturnValue(tempDir);
 });
 
@@ -280,25 +283,38 @@ describe("media-download-registry hardening and verification cache", () => {
     const digest = sha256Hex(content);
     const gen = downloadGeneration("lru-user");
 
-    for (let i = 0; i < MAX_VERIFIED_FINGERPRINTS + 10; i += 1) {
-      const key = makeKey("lru-user", `entry-${i}`);
-      await recordCompletedMediaDownload({
-        clientId: "lru-user",
-        filePath,
-        filename: "lru-shared.bin",
-        generation: gen,
-        mediaKey: key,
-        sha256: digest,
-        size: content.byteLength,
-      });
-      const verified = await openVerifiedMediaDownload(key);
-      expect(verified).not.toBeNull();
-      await verified!.handle.close();
-    }
+    // Avoid 1,000+ sequential fsync() calls on macOS APFS while still exercising
+    // real registry persistence, file verification, and LRU eviction.
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      handle.sync = async () => undefined;
+      return handle;
+    });
 
-    expect(getVerifiedFingerprintCacheSize()).toBe(MAX_VERIFIED_FINGERPRINTS);
-    await clearAccountDownloads("lru-user");
-    expect(getVerifiedFingerprintCacheSize()).toBe(0);
+    try {
+      for (let i = 0; i < MAX_VERIFIED_FINGERPRINTS + 10; i += 1) {
+        const key = makeKey("lru-user", `entry-${i}`);
+        await recordCompletedMediaDownload({
+          clientId: "lru-user",
+          filePath,
+          filename: "lru-shared.bin",
+          generation: gen,
+          mediaKey: key,
+          sha256: digest,
+          size: content.byteLength,
+        });
+        const verified = await openVerifiedMediaDownload(key);
+        expect(verified).not.toBeNull();
+        await verified!.handle.close();
+      }
+
+      expect(getVerifiedFingerprintCacheSize()).toBe(MAX_VERIFIED_FINGERPRINTS);
+      await clearAccountDownloads("lru-user");
+      expect(getVerifiedFingerprintCacheSize()).toBe(0);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 
   it("handles 0-byte files cleanly and closes fd on stream EOF, cancel, and error", async () => {
@@ -799,42 +815,45 @@ describe("media-download-registry hardening and verification cache", () => {
     const origOpen = fs.promises.open.bind(fs.promises);
     let openCalls = 0;
     const openSpy = vi.spyOn(fs.promises, "open").mockImplementation(async (targetPath, ...rest) => {
+      const callIndex = targetPath === filePath ? ++openCalls : 0;
       const handle = await origOpen(targetPath, ...rest);
-      if (targetPath === filePath) {
-        openCalls += 1;
-        if (openCalls === 2) {
-          const origStat = handle.stat.bind(handle);
-          let paused = false;
-          handle.stat = (async (opts?: unknown) => {
-            const st = await origStat(opts as { bigint: true });
-            if (!paused) {
-              paused = true;
-              followerReadPaused();
-              await new Promise<void>((resolve) => {
-                releaseFollowerRead = resolve;
-              });
-            }
-            return st;
-          }) as typeof handle.stat;
-        }
+      if (callIndex === 2) {
+        const origStat = handle.stat.bind(handle);
+        let paused = false;
+        handle.stat = (async (opts?: unknown) => {
+          const st = await origStat(opts as { bigint: true });
+          if (!paused) {
+            paused = true;
+            followerReadPaused();
+            await new Promise<void>((resolve) => {
+              releaseFollowerRead = resolve;
+            });
+          }
+          return st;
+        }) as typeof handle.stat;
       }
       return handle;
     });
 
-    const leaderPromise = getMediaDownloadStatus(newKey, legacyKey);
-    const followerPromise = getMediaDownloadStatus(newKey, legacyKey);
-    await followerPausedPromise;
+    let leaderStatus;
+    let followerStatus;
+    try {
+      const leaderPromise = getMediaDownloadStatus(newKey, legacyKey);
+      const followerPromise = getMediaDownloadStatus(newKey, legacyKey);
+      await followerPausedPromise;
 
-    const leaderStatus = await leaderPromise;
-    expect(leaderStatus).toMatchObject({
-      downloaded: true,
-      filename: "concurrent-legacy-migration.mp4",
-      localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
-    });
+      leaderStatus = await leaderPromise;
+      expect(leaderStatus).toMatchObject({
+        downloaded: true,
+        filename: "concurrent-legacy-migration.mp4",
+        localUrl: `tungstn-media-download://local/${encodeURIComponent(newKey)}`,
+      });
 
-    releaseFollowerRead();
-    const followerStatus = await followerPromise;
-    openSpy.mockRestore();
+      releaseFollowerRead();
+      followerStatus = await followerPromise;
+    } finally {
+      openSpy.mockRestore();
+    }
 
     // Follower MUST return the migrated newKey status instead of a false negative!
     expect(followerStatus).toMatchObject({
