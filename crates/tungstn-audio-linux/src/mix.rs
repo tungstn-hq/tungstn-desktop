@@ -149,7 +149,7 @@ pub fn downmix_8ch_f32_to_stereo_i16(
     let frames = input.len() / SYSTEM_CAPTURE_CHANNELS;
     out.clear();
     out.reserve(frames.saturating_mul(2));
-    for chunk in input.chunks_exact(SYSTEM_CAPTURE_CHANNELS) {
+    for chunk in input.as_chunks::<SYSTEM_CAPTURE_CHANNELS>().0 {
         let frame = [
             chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
         ];
@@ -175,7 +175,7 @@ pub fn downmix_8ch_bytes_to_stereo_i16(
     let frames = bytes.len() / FRAME_BYTES;
     out.clear();
     out.reserve(frames.saturating_mul(2));
-    for chunk in bytes.chunks_exact(FRAME_BYTES) {
+    for chunk in bytes.as_chunks::<FRAME_BYTES>().0 {
         let read_f32 = |slot: usize| -> f32 {
             let base = slot * 4;
             f32::from_le_bytes([
@@ -234,7 +234,7 @@ pub fn convert_stereo_f32_bytes_to_i16(
     }
     out.clear();
     out.reserve(bytes.len() / size_of::<f32>());
-    for sample_bytes in bytes.chunks_exact(size_of::<f32>()) {
+    for sample_bytes in bytes.as_chunks::<{ size_of::<f32>() }>().0 {
         let sample = f32::from_le_bytes([
             sample_bytes[0],
             sample_bytes[1],

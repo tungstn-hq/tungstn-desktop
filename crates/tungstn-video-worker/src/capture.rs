@@ -845,7 +845,7 @@ async fn open_linux_capture_inner(
                                 detail: probe_err.to_string(),
                             })?;
                     PipeWireVideoCaptureSession::from_portal(
-                        portal,
+                        *portal,
                         preparation.options,
                         vaapi_config,
                         modifiers,

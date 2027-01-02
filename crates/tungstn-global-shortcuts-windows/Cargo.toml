@@ -9,7 +9,7 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
+[target.'cfg(target_os = "windows")'.dependencies]
 tungstn-shortcuts = { path = "../tungstn-shortcuts" }
 anyhow.workspace = true
 tokio = { workspace = true, features = ["sync"] }

@@ -110,7 +110,7 @@ fn check_bitrate_limits(scene_changes: bool) {
         stream.extend_from_slice(&output.bitstream);
     }
     eprintln!("360 frames completed in {:?}", started.elapsed());
-    for (second, frames) in sizes.chunks_exact(60).enumerate() {
+    for (second, frames) in sizes.as_chunks::<60>().0.iter().enumerate() {
         eprintln!(
             "second={second} payload_bps={} max_frame_bytes={}",
             frames.iter().sum::<usize>() * 8,

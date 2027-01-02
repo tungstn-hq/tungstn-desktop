@@ -84,6 +84,21 @@ mod dll_search {
                     dirs.push(grandparent.join("native-video-ffmpeg-windows").join("bin"));
                 }
             }
+            // Cargo 1.100+ build-dir layout:
+            // `target/debug/build/<pkg>/<hash>/out/<test>.exe` -> `target/native-video-ffmpeg-windows/bin`
+            if exe_dir.file_name().is_some_and(|name| name == "out")
+                && let Some(build_dir) = exe_dir
+                    .parent()
+                    .and_then(Path::parent)
+                    .and_then(Path::parent)
+                && build_dir.file_name().is_some_and(|name| name == "build")
+                && let Some(target_dir) = build_dir.parent().and_then(Path::parent)
+            {
+                let candidate = target_dir.join("native-video-ffmpeg-windows").join("bin");
+                if !dirs.contains(&candidate) {
+                    dirs.push(candidate);
+                }
+            }
         }
         dirs
     }
@@ -1241,6 +1256,20 @@ mod tests {
                 dirs[2],
                 PathBuf::from(r"C:\workspace\target\native-video-ffmpeg-windows\bin")
             );
+
+            let build_dir_exe = Path::new(
+                r"C:\workspace\target\debug\build\tungstn-video-decode-worker\0123456789abcdef\out",
+            );
+            let build_dirs = dll_search::candidate_ffmpeg_dirs(build_dir_exe);
+            assert_eq!(
+                build_dirs[0],
+                PathBuf::from(
+                    r"C:\workspace\target\debug\build\tungstn-video-decode-worker\0123456789abcdef\out\native-video-ffmpeg\bin"
+                )
+            );
+            assert!(build_dirs.contains(&PathBuf::from(
+                r"C:\workspace\target\native-video-ffmpeg-windows\bin"
+            )));
         } else {
             assert_eq!(dirs.len(), 1);
         }

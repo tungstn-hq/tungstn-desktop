@@ -62,7 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if sequence != expected || samples.len() != 960 {
             return Err("PCM continuity failed".into());
         }
-        for pair in samples.chunks_exact(2) {
+        for pair in samples.as_chunks::<2>().0 {
             // Hysteresis rejects near-zero resampler/dither noise during startup silence.
             if pair[0] < -200 {
                 negative = true;
@@ -151,7 +151,7 @@ fn tone(seconds: u64) -> Result<(), Box<dyn std::error::Error>> {
                 let pointer = render.GetBuffer(frames)?;
                 let samples =
                     std::slice::from_raw_parts_mut(pointer.cast::<i16>(), frames as usize * 2);
-                for pair in samples.chunks_exact_mut(2) {
+                for pair in samples.as_chunks_mut::<2>().0 {
                     let value = ((sample as f64 * std::f64::consts::TAU * 440.0 / 48_000.0).sin()
                         * 1200.0) as i16;
                     pair.fill(value);

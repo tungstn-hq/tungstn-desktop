@@ -558,7 +558,7 @@ pub(crate) fn fill_synthetic_nv12_pattern(
         let row_slice = &mut dst[row_start..row_start + w];
         let cb = 96_u8.wrapping_add(((frame_index * 11 + row as u32) % 64) as u8);
         let cr = 160_u8.wrapping_sub(((frame_index * 7 + row as u32) % 64) as u8);
-        for pair in row_slice.chunks_exact_mut(2) {
+        for pair in row_slice.as_chunks_mut::<2>().0 {
             pair[0] = cb;
             pair[1] = cr;
         }

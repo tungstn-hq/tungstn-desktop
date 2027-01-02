@@ -286,7 +286,7 @@ impl ManagedLinkStore {
     }
 
     fn drain_pending_removals(&mut self) {
-        let removals: Vec<(u32, u32)> = self.pending_removals.drain(..).collect();
+        let removals: Vec<(u32, u32)> = std::mem::take(&mut self.pending_removals);
         for key in removals {
             self.destroy_link(key);
         }

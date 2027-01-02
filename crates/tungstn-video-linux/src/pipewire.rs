@@ -568,7 +568,7 @@ impl fmt::Debug for PipeWireVideoCaptureSession {
 /// second portal picker prompt.
 pub enum NvencPortalStartError {
     FallbackToVaapi {
-        portal: PortalCaptureSession,
+        portal: Box<PortalCaptureSession>,
         error: PipeWireCaptureError,
     },
     Fatal(PipeWireCaptureError),
@@ -630,7 +630,10 @@ impl PipeWireNvencVideoCaptureSession {
         let modifiers = match preflight {
             Ok(Ok(modifiers)) => modifiers,
             Ok(Err(error)) if error.is_nvenc_fallback_eligible() => {
-                return Err(NvencPortalStartError::FallbackToVaapi { portal, error });
+                return Err(NvencPortalStartError::FallbackToVaapi {
+                    portal: Box::new(portal),
+                    error,
+                });
             }
             Ok(Err(error)) | Err(error) => {
                 let mut portal = portal;

@@ -14,7 +14,7 @@ Pull requests from outside collaborators that do not link to an open `pr-welcome
 ## Development Setup
 
 1. Install the required toolchains:
-   - **Rust `1.97.0`** with `rustfmt` and `clippy` (pinned in [rust-toolchain.toml](rust-toolchain.toml))
+   - **Rust `1.101.0`** with `rustfmt` and `clippy` (pinned in [rust-toolchain.toml](rust-toolchain.toml))
    - **Node.js `22+`** and **`pnpm` `11.6.0+`** (CI uses Node `22` and `pnpm@11.6.0`)
    - **Python `3`** (for Exiv2 staging and pinned FFmpeg builds)
    - Platform prerequisites documented in [README.md](README.md#prerequisites) (Linux dev libraries, Xcode `26.2` on macOS, or MSVC on Windows)

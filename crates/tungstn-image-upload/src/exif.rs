@@ -171,7 +171,9 @@ pub(crate) fn commands(values: &Values) -> String {
         };
         let data = if field.kind == 5 {
             numbers
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|v| format!("{}/{}", v[0], v[1]))
                 .collect::<Vec<_>>()
                 .join(" ")

@@ -30,7 +30,7 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/tungstn-hq/tungstn-desktop"
-rust-version = "1.97"
+rust-version = "1.101"
 
 [workspace.lints.rust]
 unexpected_cfgs = "deny"

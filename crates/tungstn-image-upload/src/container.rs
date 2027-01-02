@@ -116,8 +116,8 @@ pub(crate) fn detect(bytes: &[u8], declared: &str) -> Result<Option<Format>> {
         if size < 16 || size > bytes.len() {
             return Err(Error::Invalid);
         }
-        let brands = bytes[8..size].chunks_exact(4);
-        if brands.into_iter().any(|b| {
+        let (brands, _) = bytes[8..size].as_chunks::<4>();
+        if brands.iter().any(|b| {
             matches!(
                 b,
                 b"avif"
@@ -213,7 +213,7 @@ fn finish(
 
 // GIF is an intentional exception, but a magic prefix alone is not a GIF.
 pub(crate) fn validate_gif(bytes: &[u8]) -> Result<crate::MetadataRemoval> {
-    if bytes.len() < 14 || bytes[6..10].chunks_exact(2).any(|v| v == [0, 0]) {
+    if bytes.len() < 14 || bytes[6..10].as_chunks::<2>().0.contains(&[0, 0]) {
         return Err(Error::Invalid);
     }
     let mut at = 13;
@@ -241,7 +241,7 @@ pub(crate) fn validate_gif(bytes: &[u8]) -> Result<crate::MetadataRemoval> {
             }
             0x2c => {
                 let descriptor = bytes.get(at..at + 9).ok_or(Error::Invalid)?;
-                if descriptor[4..8].chunks_exact(2).any(|v| v == [0, 0]) {
+                if descriptor[4..8].as_chunks::<2>().0.contains(&[0, 0]) {
                     return Err(Error::Invalid);
                 }
                 at += 9;

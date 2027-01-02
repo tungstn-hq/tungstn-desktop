@@ -844,3 +844,44 @@ async fn png_empty_text_variants_and_carrier_security_invariants() {
         );
     }
 }
+
+#[test]
+fn bundled_image_tools_root_supports_adjacent_deps_and_build_dir_layouts() {
+    let adjacent = Path::new("/opt/tungstn/bin/tungstn-node");
+    assert_eq!(
+        bundled_image_tools_root(adjacent),
+        Some(PathBuf::from("/opt/tungstn/bin/image-tools"))
+    );
+
+    let unrelated_out = Path::new("/opt/tungstn/app/out/tungstn-node");
+    assert_eq!(
+        bundled_image_tools_root(unrelated_out),
+        Some(PathBuf::from("/opt/tungstn/app/out/image-tools"))
+    );
+
+    let legacy_test = Path::new("/workspace/target/debug/deps/integration-deadbeef");
+    let build_dir_test = Path::new(
+        "/workspace/target/debug/build/tungstn-core/9a023cf502532978/out/integration-9a023cf502532978",
+    );
+    if cfg!(debug_assertions) {
+        assert_eq!(
+            bundled_image_tools_root(legacy_test),
+            Some(PathBuf::from("/workspace/target/debug/image-tools"))
+        );
+        assert_eq!(
+            bundled_image_tools_root(build_dir_test),
+            Some(PathBuf::from("/workspace/target/debug/image-tools"))
+        );
+    } else {
+        assert_eq!(
+            bundled_image_tools_root(legacy_test),
+            Some(PathBuf::from("/workspace/target/debug/deps/image-tools"))
+        );
+        assert_eq!(
+            bundled_image_tools_root(build_dir_test),
+            Some(PathBuf::from(
+                "/workspace/target/debug/build/tungstn-core/9a023cf502532978/out/image-tools"
+            ))
+        );
+    }
+}

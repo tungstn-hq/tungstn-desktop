@@ -85,7 +85,7 @@ pub fn decode_compat_pcm_i16_base64(raw_b64: &str) -> Result<Vec<i16>> {
         ));
     }
     let mut samples = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         samples.push(i16::from_le_bytes([pair[0], pair[1]]));
     }
     Ok(samples)

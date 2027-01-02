@@ -752,8 +752,8 @@ unsafe fn copy_audio_buffer_f32(buf: &AudioBuffer) -> Result<Vec<f32>, ScreenAud
     // SAFETY: Caller guarantees `buf.mData` points to at least `byte_len` readable bytes.
     let bytes = unsafe { std::slice::from_raw_parts(buf.mData.cast::<u8>(), byte_len) };
     let mut samples = Vec::with_capacity(byte_len / size_of::<f32>());
-    for chunk in bytes.chunks_exact(size_of::<f32>()) {
-        samples.push(f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    for chunk in bytes.as_chunks::<4>().0 {
+        samples.push(f32::from_ne_bytes(*chunk));
     }
     Ok(samples)
 }

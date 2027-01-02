@@ -11,7 +11,7 @@ pub use report::MetadataRemoval;
 pub use staging::sweep as sweep_orphaned_staging_dirs;
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
@@ -235,14 +235,7 @@ fn bundled_executable() -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| {
             let executable = std::env::current_exe().ok()?;
-            let directory = executable.parent()?;
-            let directory =
-                if cfg!(debug_assertions) && directory.file_name().is_some_and(|n| n == "deps") {
-                    directory.parent()?
-                } else {
-                    directory
-                };
-            Some(directory.join("image-tools"))
+            bundled_image_tools_root(&executable)
         })
         .ok_or(PreparationError::Unavailable)?;
     if !root.is_absolute() {
@@ -251,6 +244,32 @@ fn bundled_executable() -> Result<PathBuf> {
     Ok(root
         .join("bin")
         .join(if cfg!(windows) { "exiv2.exe" } else { "exiv2" }))
+}
+
+fn bundled_image_tools_root(executable: &Path) -> Option<PathBuf> {
+    let directory = executable.parent()?;
+    let directory = if cfg!(debug_assertions) {
+        cargo_debug_profile_dir(directory).unwrap_or(directory)
+    } else {
+        directory
+    };
+    Some(directory.join("image-tools"))
+}
+
+/// Resolves `<target>/<profile>` from Cargo's test artifact directories in debug builds:
+/// - legacy layout: `<target>/<profile>/deps/<bin>`
+/// - Cargo 1.100+ build-dir layout: `<target>/<profile>/build/<pkg>/<hash>/out/<bin>`
+fn cargo_debug_profile_dir(directory: &Path) -> Option<&Path> {
+    if directory.file_name().is_some_and(|n| n == "deps") {
+        return directory.parent();
+    }
+    if directory.file_name().is_some_and(|n| n == "out") {
+        let build_dir = directory.parent()?.parent()?.parent()?;
+        if build_dir.file_name().is_some_and(|n| n == "build") {
+            return build_dir.parent();
+        }
+    }
+    None
 }
 
 pub async fn prepare_image_upload(bytes: Vec<u8>, declared_mime: &str) -> Result<PreparedMedia> {

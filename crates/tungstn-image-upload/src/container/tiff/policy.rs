@@ -94,7 +94,7 @@ pub(super) fn action(role: Role, entry: &Entry<'_>, order: Order) -> Result<Acti
         }
     }
     if entry.kind == 5 {
-        for rational in entry.data.chunks_exact(8) {
+        for rational in entry.data.as_chunks::<8>().0 {
             if order.long(&rational[4..])? == 0 {
                 return Err(Error::Invalid);
             }
@@ -159,7 +159,9 @@ pub(super) fn describe(
         let values = if entry.kind == 5 {
             entry
                 .data
-                .chunks_exact(8)
+                .as_chunks::<8>()
+                .0
+                .iter()
                 .map(|v| Ok(format!("{}/{}", order.long(v)?, order.long(&v[4..])?)))
                 .collect::<Result<Vec<_>>>()
         } else {

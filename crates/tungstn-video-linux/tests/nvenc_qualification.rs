@@ -189,7 +189,7 @@ fn fill_high_entropy_nv12(
                 )
             };
             let end = (chunk_x + 16).min(width);
-            for pair in buf[row_off + chunk_x..row_off + end].chunks_exact_mut(2) {
+            for pair in buf[row_off + chunk_x..row_off + end].as_chunks_mut::<2>().0 {
                 pair[0] = cb;
                 pair[1] = cr;
             }
@@ -303,7 +303,7 @@ fn allocate_linear_xrgb_dma_buf(
         let dst = mapped.buffer_mut();
         for row in 0..(height as usize) {
             let row_slice = &mut dst[row * stride..row * stride + (width as usize) * 4];
-            for px in row_slice.chunks_exact_mut(4) {
+            for px in row_slice.as_chunks_mut::<4>().0 {
                 px.copy_from_slice(&bgrx);
             }
         }

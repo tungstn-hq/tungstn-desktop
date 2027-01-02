@@ -61,7 +61,7 @@ impl ThreadChanges {
                     relation,
                     RelationType::Annotation | RelationType::Replacement
                 ) {
-                    self.related_targets.insert(target.to_owned());
+                    self.related_targets.insert(target);
                 }
             }
         }

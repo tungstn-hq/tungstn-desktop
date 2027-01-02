@@ -774,7 +774,7 @@ fn is_audio_mp4_ftyp(bytes: &[u8]) -> bool {
         .any(|brand| brand == major_brand);
 
     if ftyp_end >= 20 {
-        for compat_brand in bytes[16..ftyp_end].chunks_exact(4) {
+        for compat_brand in bytes[16..ftyp_end].as_chunks::<4>().0 {
             if NON_AUDIO_FTYP_BRANDS
                 .iter()
                 .any(|brand| brand == compat_brand)

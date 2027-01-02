@@ -190,9 +190,14 @@ pub(super) fn inspect(input: &[u8]) -> Result<Container> {
     removed(&mut report, "BMP.FileReserved", &input[6..10]);
     header[6..10].fill(0);
     if stride == 4 {
-        let reserved: Vec<_> = header[palette_at..].chunks_exact(4).map(|v| v[3]).collect();
+        let reserved: Vec<_> = header[palette_at..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|v| v[3])
+            .collect();
         removed(&mut report, "BMP.PaletteReserved", &reserved);
-        for entry in header[palette_at..].chunks_exact_mut(4) {
+        for entry in header[palette_at..].as_chunks_mut::<4>().0 {
             entry[3] = 0;
         }
     }

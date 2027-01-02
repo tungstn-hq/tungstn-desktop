@@ -3757,12 +3757,11 @@ mod ffi {
 
         fn find_memory_type(&self, type_bits: u32, required_flags: VkFlags) -> Option<u32> {
             let count = (self.mem_props.memory_type_count as usize).min(VK_MAX_MEMORY_TYPES);
-            for idx in 0..count {
+            for (idx, memory_type) in self.mem_props.memory_types[..count].iter().enumerate() {
                 if (type_bits & (1_u32 << idx)) == 0 {
                     continue;
                 }
-                let flags = self.mem_props.memory_types[idx].property_flags;
-                if (flags & required_flags) == required_flags {
+                if (memory_type.property_flags & required_flags) == required_flags {
                     return Some(idx as u32);
                 }
             }

@@ -111,7 +111,7 @@ Detailed layer boundaries, Matrix SDK ownership rules, and Rust lint conventions
 ### Tech Stack
 
 - **Desktop shell & UI:** Electron `45.8.0`, React `19`, Zustand `5`, TypeScript `5.9`, Vite `8`, Tailwind CSS `4`, Radix UI, Lucide icons, `i18next`, `livekit-client`, `sharp`, `@adguard/tsurlfilter`, `markdown-it`, `highlight.js`, `DOMPurify`, Vitest.
-- **Rust workspace:** Rust `1.97.0` (edition `2024`, Cargo resolver `3`), `matrix-sdk` (with SQLite & E2EE), LiveKit / `libwebrtc`, `tokio`, `reqwest` (`rustls` + `aws-lc-rs`), `rusqlite` (`bundled-sqlcipher`), `ammonia`, `schemars`, `zeroize`.
+- **Rust workspace:** Rust `1.101.0` (edition `2024`, Cargo resolver `3`), `matrix-sdk` (with SQLite & E2EE), LiveKit / `libwebrtc`, `tokio`, `reqwest` (`rustls` + `aws-lc-rs`), `rusqlite` (`bundled-sqlcipher`), `ammonia`, `schemars`, `zeroize`.
 - **Native media & image tooling:** Pinned FFmpeg `8.1.4` (`--enable-gpl --enable-version3 --disable-nonfree`), Exiv2 `0.28.9`, PipeWire / VA-API / NVDEC (Linux), VideoToolbox / ScreenCaptureKit (macOS), WASAPI / D3D (Windows), and `libopenmpt` (`chiptune3` WASM worklet).
 
 ### Workspace Crates
@@ -133,7 +133,7 @@ Local dependency patches live under `patches/` (`libsqlite3-sys-0.40.0`, `liveki
 
 ### Prerequisites
 
-- **Rust:** `1.97.0` with `rustfmt` and `clippy` (pinned in [rust-toolchain.toml](rust-toolchain.toml)); `cargo-watch` for `pnpm --dir desktop electron:dev` (`cargo install --locked cargo-watch`)
+- **Rust:** `1.101.0` with `rustfmt` and `clippy` (pinned in [rust-toolchain.toml](rust-toolchain.toml)); `cargo-watch` for `pnpm --dir desktop electron:dev` (`cargo install --locked cargo-watch`)
 - **Node.js & pnpm:** Node.js `22+` and `pnpm` `11.6.0` or newer (CI uses Node `22` and `pnpm@11.6.0`; enforced by [desktop/package.json](desktop/package.json) and `xtask`)
 - **Python:** Python `3` (used to stage Exiv2 and build pinned FFmpeg; CI uses `3.13` with `.github/pillow-requirements.txt` for image qualification)
 - **Optional cache maintenance:** `cargo-sweep` `0.8.0` (`cargo install --locked cargo-sweep --version 0.8.0`)

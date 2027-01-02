@@ -9,14 +9,13 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
-serde.workspace = true
-serde_json.workspace = true
-tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
-
 [build-dependencies]
 cc = "1"
 serde_json.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+serde_json.workspace = true
+tungstn-media-presentation-protocol = { path = "../tungstn-media-presentation-protocol" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tungstn-video-windows = { path = "../tungstn-video-windows" }

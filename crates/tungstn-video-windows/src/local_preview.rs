@@ -220,7 +220,7 @@ pub(crate) fn pack_nv12_to_i420(
         let src_row = &nv12[src_start..src_start + w];
         let u_row = &mut u_dst[row * cw..(row + 1) * cw];
         let v_row = &mut v_dst[row * cw..(row + 1) * cw];
-        for (col, pair) in src_row.chunks_exact(2).enumerate() {
+        for (col, pair) in src_row.as_chunks::<2>().0.iter().enumerate() {
             u_row[col] = pair[0];
             v_row[col] = pair[1];
         }
@@ -1843,7 +1843,12 @@ mod tests {
         for (idx, b) in tight_nv12[..tight_y_len].iter_mut().enumerate() {
             *b = (idx % 251) as u8;
         }
-        for (pair_idx, pair) in tight_nv12[tight_y_len..].chunks_exact_mut(2).enumerate() {
+        for (pair_idx, pair) in tight_nv12[tight_y_len..]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             pair[0] = ((pair_idx * 3 + 5) % 251) as u8;
             pair[1] = ((pair_idx * 7 + 13) % 251) as u8;
         }

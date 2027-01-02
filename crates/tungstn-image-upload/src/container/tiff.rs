@@ -86,10 +86,18 @@ impl Entry<'_> {
             1 => Ok(self.data.iter().map(|b| u32::from(*b)).collect()),
             3 => self
                 .data
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|v| order.short(v).map(u32::from))
                 .collect(),
-            4 | 13 => self.data.chunks_exact(4).map(|v| order.long(v)).collect(),
+            4 | 13 => self
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|v| order.long(v))
+                .collect(),
             _ => Err(Error::Invalid),
         }
     }

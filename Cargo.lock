@@ -6500,7 +6500,6 @@ name = "tungstn-video-decode-worker"
 version = "0.1.0"
 dependencies = [
  "cc",
- "serde",
  "serde_json",
  "tempfile",
  "tungstn-media-presentation-protocol",
@@ -6546,7 +6545,6 @@ dependencies = [
  "objc2-video-toolbox",
  "thiserror 2.0.21",
  "tokio",
- "tokio-util",
  "tracing",
  "tungstn-media",
 ]

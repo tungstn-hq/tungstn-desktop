@@ -214,7 +214,7 @@ fn check_bitrate_limits_with_inflight_frames(
     }
     assert_eq!(sizes.len(), 360);
     eprintln!("360 frames completed in {:?}", started.elapsed());
-    for (second, frames) in sizes.chunks_exact(60).enumerate() {
+    for (second, frames) in sizes.as_chunks::<60>().0.iter().enumerate() {
         eprintln!(
             "second={second} payload_bps={} max_frame_bytes={}",
             frames.iter().sum::<usize>() * 8,

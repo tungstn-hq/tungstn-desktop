@@ -1,5 +1,5 @@
 # Keep cognitive-complexity findings focused on severe regressions (see docs/architecture-rules.md).
-msrv = "1.97"
+msrv = "1.101"
 cognitive-complexity-threshold = 50
 
 # Layer 1B static egress guardrail: centralize outbound HTTP, WebSocket, TCP/UDP,

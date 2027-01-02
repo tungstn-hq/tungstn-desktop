@@ -443,6 +443,53 @@ pub struct VoipMediaSessionSnapshot {
     pub has_non_msc4577_peers: bool,
 }
 
+/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VoipVideoDecoderDiagnostics {
+    pub id: String,
+    pub backend: Option<String>,
+    pub device: Option<String>,
+    pub hardware_decoding: Option<bool>,
+    pub fallback_reason: Option<String>,
+    pub waiting_for_keyframe: bool,
+    pub failed: bool,
+    pub restarts: u64,
+    pub inputs: u64,
+    pub decoded: u64,
+    pub outputs: u64,
+    pub dropped: u64,
+    pub decode_failures: u64,
+    pub export_failures: u64,
+    pub preparation_failures: u64,
+    pub live_leases: u64,
+    pub live_fds: u64,
+    pub live_bytes: u64,
+}
+
+/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VoipVideoPresentationDiagnostics {
+    pub preparation_path: Option<String>,
+    pub import_device: Option<String>,
+    pub failure: Option<String>,
+    pub arrivals: u64,
+    pub submitted: u64,
+    pub dropped: u64,
+    pub preparation_failures: u64,
+    pub import_failures: u64,
+    pub transport_failures: u64,
+    pub live_leases: u64,
+    pub live_fds: u64,
+    pub live_bytes: u64,
+}
+
+/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VoipVideoReceiveDiagnostics {
+    pub decoder: Option<VoipVideoDecoderDiagnostics>,
+    pub presentation: VoipVideoPresentationDiagnostics,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -533,51 +580,4 @@ mod tests {
 
         assert_eq!(config.audio_source_id, None);
     }
-}
-
-/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct VoipVideoDecoderDiagnostics {
-    pub id: String,
-    pub backend: Option<String>,
-    pub device: Option<String>,
-    pub hardware_decoding: Option<bool>,
-    pub fallback_reason: Option<String>,
-    pub waiting_for_keyframe: bool,
-    pub failed: bool,
-    pub restarts: u64,
-    pub inputs: u64,
-    pub decoded: u64,
-    pub outputs: u64,
-    pub dropped: u64,
-    pub decode_failures: u64,
-    pub export_failures: u64,
-    pub preparation_failures: u64,
-    pub live_leases: u64,
-    pub live_fds: u64,
-    pub live_bytes: u64,
-}
-
-/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct VoipVideoPresentationDiagnostics {
-    pub preparation_path: Option<String>,
-    pub import_device: Option<String>,
-    pub failure: Option<String>,
-    pub arrivals: u64,
-    pub submitted: u64,
-    pub dropped: u64,
-    pub preparation_failures: u64,
-    pub import_failures: u64,
-    pub transport_failures: u64,
-    pub live_leases: u64,
-    pub live_fds: u64,
-    pub live_bytes: u64,
-}
-
-/// Point-in-time native receive diagnostics; counters belong to this receiver generation.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct VoipVideoReceiveDiagnostics {
-    pub decoder: Option<VoipVideoDecoderDiagnostics>,
-    pub presentation: VoipVideoPresentationDiagnostics,
 }

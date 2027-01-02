@@ -296,9 +296,11 @@ mod fixture {
         Ok(())
     }
 }
+#[cfg(windows)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(windows)]
-    fixture::run().await?;
-    Ok(())
+    fixture::run().await
 }
+
+#[cfg(not(windows))]
+fn main() {}

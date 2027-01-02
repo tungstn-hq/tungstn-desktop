@@ -35,7 +35,7 @@ impl DisplayChunks {
                 if data.len() != 24 {
                     return Err(Error::Invalid);
                 }
-                for xy in data[..16].chunks_exact(4) {
+                for xy in data[..16].as_chunks::<4>().0 {
                     let x = u16::from_be_bytes([xy[0], xy[1]]) as u32;
                     let y = u16::from_be_bytes([xy[2], xy[3]]) as u32;
                     if x + y > 50_000 {

@@ -82,45 +82,6 @@ pub enum BitstreamError {
     InvalidAv1,
 }
 
-#[cfg(test)]
-mod annex_b_tests {
-    use super::{BitstreamError, validate_h264_annex_b};
-
-    const KEY: &[u8] = &[
-        0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0, 0, 1, 0x68, 0x80, 0, 0, 0, 1, 0x65, 0x88,
-    ];
-
-    #[test]
-    fn ffmpeg_annex_b_requires_self_contained_keys_and_truthful_metadata() {
-        let sets = validate_h264_annex_b(KEY, true).expect("constrained-baseline key");
-        assert_eq!(sets, [vec![0x67, 0x42, 0xe0, 0x1f], vec![0x68, 0x80]]);
-        assert!(
-            validate_h264_annex_b(&[0, 0, 1, 0x41, 0x88], false)
-                .expect("delta")
-                .is_empty()
-        );
-        for (sample, key) in [
-            (KEY, false),
-            (&[0, 0, 1, 0x65, 0x88][..], true),
-            (&[0, 0, 1, 0x41, 0x88][..], true),
-            (&[0, 0, 1][..], false),
-            (&[0, 0, 1, 0x80][..], false),
-            (&[0, 0, 1, 0x41, 0x88, 0, 0, 1][..], false),
-        ] {
-            assert_eq!(
-                validate_h264_annex_b(sample, key),
-                Err(BitstreamError::InvalidH264)
-            );
-        }
-        let mut incompatible = KEY.to_vec();
-        incompatible[5] = 0x64;
-        assert_eq!(
-            validate_h264_annex_b(&incompatible, true),
-            Err(BitstreamError::InvalidH264)
-        );
-    }
-}
-
 pub(crate) fn h264_annex_b(
     sample: &[u8],
     length_bytes: usize,
@@ -218,6 +179,45 @@ fn av1_error(error: tungstn_media::av1::Av1Error) -> BitstreamError {
         tungstn_media::av1::Av1Error::InvalidAv1
         | tungstn_media::av1::Av1Error::Parser(_)
         | tungstn_media::av1::Av1Error::Dimensions(_) => BitstreamError::InvalidAv1,
+    }
+}
+
+#[cfg(test)]
+mod annex_b_tests {
+    use super::{BitstreamError, validate_h264_annex_b};
+
+    const KEY: &[u8] = &[
+        0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0, 0, 1, 0x68, 0x80, 0, 0, 0, 1, 0x65, 0x88,
+    ];
+
+    #[test]
+    fn ffmpeg_annex_b_requires_self_contained_keys_and_truthful_metadata() {
+        let sets = validate_h264_annex_b(KEY, true).expect("constrained-baseline key");
+        assert_eq!(sets, [vec![0x67, 0x42, 0xe0, 0x1f], vec![0x68, 0x80]]);
+        assert!(
+            validate_h264_annex_b(&[0, 0, 1, 0x41, 0x88], false)
+                .expect("delta")
+                .is_empty()
+        );
+        for (sample, key) in [
+            (KEY, false),
+            (&[0, 0, 1, 0x65, 0x88][..], true),
+            (&[0, 0, 1, 0x41, 0x88][..], true),
+            (&[0, 0, 1][..], false),
+            (&[0, 0, 1, 0x80][..], false),
+            (&[0, 0, 1, 0x41, 0x88, 0, 0, 1][..], false),
+        ] {
+            assert_eq!(
+                validate_h264_annex_b(sample, key),
+                Err(BitstreamError::InvalidH264)
+            );
+        }
+        let mut incompatible = KEY.to_vec();
+        incompatible[5] = 0x64;
+        assert_eq!(
+            validate_h264_annex_b(&incompatible, true),
+            Err(BitstreamError::InvalidH264)
+        );
     }
 }
 
