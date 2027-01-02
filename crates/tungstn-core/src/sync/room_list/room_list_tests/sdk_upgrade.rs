@@ -342,10 +342,15 @@ async fn space_working_set_holds_active_plus_six_space_rooms_skips_noops_and_res
         ActiveRoomSubscription::NewlySubscribed
     );
     assert!(observer.is_room_subscribed(visited_old));
+    assert_eq!(
+        observer.subscribe_to_active_room(active).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
 
     // Apply a small space working set (2 space rooms + 1 active) -> visited_old fills remaining slot.
     let small_changed = observer
         .set_space_working_set(
+            1,
             Some(active),
             &[
                 hidden_vault.to_owned(),
@@ -377,6 +382,7 @@ async fn space_working_set_holds_active_plus_six_space_rooms_skips_noops_and_res
     let calls_before_noop = observer.set_room_subscriptions_call_count();
     let noop_changed = observer
         .set_space_working_set(
+            2,
             Some(active),
             &[space_rooms[0].clone(), space_rooms[1].clone()],
         )
@@ -390,7 +396,7 @@ async fn space_working_set_holds_active_plus_six_space_rooms_skips_noops_and_res
     // Apply 8 space rooms + 1 active -> hard cap 7 total (active + 6 space rooms).
     assert!(
         observer
-            .set_space_working_set(Some(active), &space_rooms)
+            .set_space_working_set(3, Some(active), &space_rooms)
             .await
     );
     let full_ids = observer.sticky_subscription_ids().await;
@@ -401,6 +407,38 @@ async fn space_working_set_holds_active_plus_six_space_rooms_skips_noops_and_res
     }
     assert!(!observer.is_room_subscribed(&space_rooms[6]));
     assert!(!observer.is_room_subscribed(&space_rooms[7]));
+
+    // BUG-3 Race A regression: an in-flight set_space_working_set carrying an older
+    // active_room_id (or None) must NEVER clobber the newly opened active room.
+    let new_active = &space_rooms[7];
+    assert_eq!(
+        observer.subscribe_to_active_room(new_active).await,
+        ActiveRoomSubscription::NewlySubscribed
+    );
+    let _ = observer
+        .set_space_working_set(4, Some(active), &space_rooms[..6])
+        .await;
+    assert_eq!(observer.sticky_subscription_ids().await[0], *new_active);
+    assert!(observer.is_room_subscribed(new_active));
+    let _ = observer
+        .set_space_working_set(5, None, &space_rooms[..6])
+        .await;
+    assert_eq!(observer.sticky_subscription_ids().await[0], *new_active);
+    assert!(observer.is_room_subscribed(new_active));
+
+    // BUG-3 Race B regression: an out-of-order lower context_seq must NOT overwrite
+    // the newer Tier 0 space working set.
+    let calls_before_stale = observer.set_room_subscriptions_call_count();
+    let stale_changed = observer
+        .set_space_working_set(3, None, &[space_rooms[6].clone()])
+        .await;
+    assert!(!stale_changed);
+    assert_eq!(
+        observer.set_room_subscriptions_call_count(),
+        calls_before_stale
+    );
+    assert!(observer.is_room_subscribed(&space_rooms[0]));
+    assert!(!observer.is_room_subscribed(&space_rooms[6]));
 
     // Opening one of the Tier 0 space rooms hits AlreadySubscribed with ZERO SDK call!
     let calls_before_open = observer.set_room_subscriptions_call_count();

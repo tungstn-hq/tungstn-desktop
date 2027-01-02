@@ -77,6 +77,10 @@ struct StickyRoomSubscriptions {
     /// Ranked joined non-hidden space text rooms from Tier 0 working-set updates,
     /// capped at `MAX_SPACE_WORKING_SET_SUBSCRIPTIONS`.
     space_working_set: Vec<OwnedRoomId>,
+    /// Highest `context_seq` applied to `space_working_set`, preventing
+    /// out-of-order concurrent `set_warming_context` IPC calls from overwriting
+    /// newer Tier 0 working sets.
+    last_space_working_set_seq: u64,
     /// Latest computed desired order (used for SDK updates and deterministic test checks).
     desired_order: Vec<OwnedRoomId>,
     /// Exact room set last pushed to `RoomListService::set_room_subscriptions`.
@@ -320,6 +324,7 @@ impl RoomListObserver {
 
     pub(super) async fn set_space_working_set(
         &self,
+        context_seq: u64,
         active_room_id: Option<&RoomId>,
         space_room_ids: &[OwnedRoomId],
     ) -> bool {
@@ -332,18 +337,36 @@ impl RoomListObserver {
             return false;
         }
 
-        let retainable_active = active_room_id
-            .filter(|room_id| self.is_retainable_sticky_room(room_id))
-            .map(ToOwned::to_owned);
-        sticky.active_room = retainable_active.clone();
+        if context_seq < sticky.last_space_working_set_seq {
+            return false;
+        }
+        sticky.last_space_working_set_seq = context_seq;
+
+        // `subscribe_to_active_room` is the authoritative owner of `sticky.active_room`.
+        // Never overwrite an already-set active room (nor clear it with `None`) from an
+        // in-flight speculative `set_warming_context` call; only seed when none is set yet.
+        if sticky
+            .active_room
+            .as_deref()
+            .is_some_and(|room_id| !self.is_retainable_sticky_room(room_id))
+        {
+            sticky.active_room = None;
+        }
+        if sticky.active_room.is_none()
+            && let Some(retainable_active) = active_room_id
+                .filter(|room_id| self.is_retainable_sticky_room(room_id))
+                .map(ToOwned::to_owned)
+        {
+            sticky.active_room = Some(retainable_active.clone());
+            sticky
+                .visited_lru
+                .retain(|existing| existing != &retainable_active);
+            sticky.visited_lru.push_front(retainable_active);
+            sticky.visited_lru.truncate(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
+        }
         sticky
             .visited_lru
             .retain(|existing| self.is_retainable_sticky_room(existing));
-        if let Some(active) = retainable_active {
-            sticky.visited_lru.retain(|existing| existing != &active);
-            sticky.visited_lru.push_front(active);
-            sticky.visited_lru.truncate(MAX_ACTIVE_ROOM_SUBSCRIPTIONS);
-        }
 
         let mut next_space_rooms = Vec::with_capacity(MAX_SPACE_WORKING_SET_SUBSCRIPTIONS);
         let mut seen = HashSet::with_capacity(MAX_SPACE_WORKING_SET_SUBSCRIPTIONS);

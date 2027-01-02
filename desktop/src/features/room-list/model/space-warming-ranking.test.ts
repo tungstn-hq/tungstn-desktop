@@ -307,4 +307,39 @@ describe("rankSpaceWarmingCandidates", () => {
       "!tie-older:example.com",
     ]);
   });
+
+  it("masks stale highlights on muted rooms so they stay negative-score and respect collapsed sections", () => {
+    const rooms = [
+      makeRoom({
+        room_id: "!muted-stale-highlight:example.com",
+        push_rule: "DontNotify",
+        highlight_count: 5,
+        unread_count: 10,
+      }),
+    ];
+
+    const openResult = rankSpaceWarmingCandidates({
+      rooms,
+      activeRoomId: null,
+      scopeKey: "space:!s1:example.com",
+      warmTimelineRoomKeys: new Set(),
+      sessionVisitedRoomIds: [],
+      collapsedSections: { roomsOpen: true, voiceOpen: true },
+      nowMs: NOW_MS,
+    });
+    expect(openResult).toHaveLength(1);
+    expect(openResult[0]?.score).toBe(SCORE_VIEWPORT_BASE + SCORE_DORMANT_OR_MUTED_PENALTY);
+    expect(openResult[0]!.score).toBeLessThan(0);
+
+    const collapsedResult = rankSpaceWarmingCandidates({
+      rooms,
+      activeRoomId: null,
+      scopeKey: "space:!s1:example.com",
+      warmTimelineRoomKeys: new Set(),
+      sessionVisitedRoomIds: [],
+      collapsedSections: { roomsOpen: false, voiceOpen: true },
+      nowMs: NOW_MS,
+    });
+    expect(collapsedResult).toEqual([]);
+  });
 });

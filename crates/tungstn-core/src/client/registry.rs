@@ -219,6 +219,23 @@ impl ClientManager {
             .map(|room| SpaceHandle::from_matrix_room(&session.id, room))
             .collect())
     }
+
+    /// Immediately cancel background warming, drop Tier 1 guards, and evict
+    /// Space-Predictive timelines for every authenticated client other than
+    /// `active_client_id`.
+    pub fn invalidate_other_clients_space_warming(&self, active_client_id: &str) {
+        let coordinators: Vec<_> = {
+            let runtimes = self.runtimes.read();
+            runtimes
+                .iter()
+                .filter(|(id, _)| id.as_str() != active_client_id)
+                .filter_map(|(_, runtime)| runtime.space_warming())
+                .collect()
+        };
+        for coordinator in coordinators {
+            coordinator.invalidate_all();
+        }
+    }
 }
 
 pub(super) fn visible_rooms(session: &ClientSession) -> Vec<matrix_sdk::room::Room> {

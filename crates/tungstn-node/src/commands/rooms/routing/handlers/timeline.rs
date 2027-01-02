@@ -237,6 +237,12 @@ pub(in crate::commands::rooms::routing) async fn handle_set_warming_context(
     state: &Arc<AppState>,
     request: super::super::requests::SetWarmingContextRequest,
 ) -> Result<tungstn_ipc_types::SetWarmingContextResult> {
+    if request.scope_key != "__inactive__" {
+        state
+            .app
+            .clients()
+            .invalidate_other_clients_space_warming(&request.client_id);
+    }
     let Ok(client) = state
         .app
         .clients()

@@ -99,6 +99,7 @@ struct CoordinatorState {
     cycle_id: u64,
     cycle_cancel: Option<CancellationToken>,
     worker_task: Option<JoinHandle<()>>,
+    retired_workers: Vec<JoinHandle<()>>,
     tier1_guards: HashMap<OwnedRoomId, Tier1Guard>,
     warmed_rooms: HashSet<OwnedRoomId>,
     visited_warmed_rooms: HashSet<OwnedRoomId>,
@@ -130,7 +131,7 @@ pub struct SpaceWarmCoordinator {
 
 impl Drop for SpaceWarmCoordinator {
     fn drop(&mut self) {
-        let (cancel, worker, guards) = {
+        let (cancel, worker, retired_workers, guards) = {
             let state = self.state.get_mut();
             state.closed = true;
             state.warmed_rooms.clear();
@@ -138,6 +139,7 @@ impl Drop for SpaceWarmCoordinator {
             (
                 state.cycle_cancel.take(),
                 state.worker_task.take(),
+                std::mem::take(&mut state.retired_workers),
                 std::mem::take(&mut state.tier1_guards),
             )
         };
@@ -146,6 +148,9 @@ impl Drop for SpaceWarmCoordinator {
         }
         if let Some(worker) = worker {
             worker.abort();
+        }
+        for retired in retired_workers {
+            retired.abort();
         }
         drop(guards);
     }
@@ -263,7 +268,7 @@ impl SpaceWarmCoordinator {
     /// Cancel, abort, and join the background worker task and drop all retained
     /// Tier 1 guards and Space-Predictive timelines.
     pub async fn close(&self) {
-        let (cancel, worker, guards) = {
+        let (cancel, worker, retired_workers, guards) = {
             let mut state = self.state.lock();
             state.closed = true;
             state.cycle_id = state.cycle_id.saturating_add(1);
@@ -272,6 +277,7 @@ impl SpaceWarmCoordinator {
             (
                 state.cycle_cancel.take(),
                 state.worker_task.take(),
+                std::mem::take(&mut state.retired_workers),
                 std::mem::take(&mut state.tier1_guards),
             )
         };
@@ -282,30 +288,38 @@ impl SpaceWarmCoordinator {
             worker.abort();
             let _ = worker.await;
         }
+        for retired in retired_workers {
+            retired.abort();
+            let _ = retired.await;
+        }
         drop(guards);
         self.timelines.evict_predictive_for_client(&self.session.id);
     }
 
     /// Clear all Tier 1 guards, cancel any running warming cycle, and evict
-    /// Space-Predictive timelines for this client (used on `ResyncNeeded`,
-    /// `IgnoreUserList` change, or `force_refresh`).
+    /// Space-Predictive timelines for this client (used on client switch,
+    /// `ResyncNeeded`, `IgnoreUserList` change, or `force_refresh`).
     pub fn invalidate_all(&self) {
-        let (cancel, worker, guards) = {
+        let (cancel, guards) = {
             let mut state = self.state.lock();
             state.cycle_id = state.cycle_id.saturating_add(1);
+            state.last_scope_key = None;
             state.warmed_rooms.clear();
             state.visited_warmed_rooms.clear();
+            state.retired_workers.retain(|handle| !handle.is_finished());
+            if let Some(worker) = state.worker_task.take() {
+                worker.abort();
+                if !worker.is_finished() {
+                    state.retired_workers.push(worker);
+                }
+            }
             (
                 state.cycle_cancel.take(),
-                state.worker_task.take(),
                 std::mem::take(&mut state.tier1_guards),
             )
         };
         if let Some(cancel) = cancel {
             cancel.cancel();
-        }
-        if let Some(worker) = worker {
-            worker.abort();
         }
         drop(guards);
         self.timelines.evict_predictive_for_client(&self.session.id);
@@ -339,11 +353,13 @@ impl SpaceWarmCoordinator {
         active_room_id: Option<String>,
         candidates: Vec<WarmingCandidate>,
     ) -> SetWarmingContextResult {
-        let sync_ready = sync_service.as_ref().is_some_and(|sync| {
-            let status = sync.client_sync_status();
-            status.lifecycle == SyncLifecycle::Running
-                && matches!(status.room_list, RoomListStatus::Loaded { .. })
-        });
+        let explicit_deactivate = scope_key == "__inactive__";
+        let sync_ready = !explicit_deactivate
+            && sync_service.as_ref().is_some_and(|sync| {
+                let status = sync.client_sync_status();
+                status.lifecycle == SyncLifecycle::Running
+                    && matches!(status.room_list, RoomListStatus::Loaded { .. })
+            });
 
         let (cycle_id, scope_changed, prev_cancel, prev_worker, dropped_guards) = {
             let mut state = self.state.lock();
@@ -450,7 +466,7 @@ impl SpaceWarmCoordinator {
             .collect();
         if let Some(sync_service) = sync_service {
             let _ = sync_service
-                .set_space_working_set(active_room_id.as_deref(), &tier0_rooms)
+                .set_space_working_set(context_seq, active_room_id.as_deref(), &tier0_rooms)
                 .await;
             for room_id in &tier0_rooms {
                 self.mark_room_warmed(cycle_id, room_id);

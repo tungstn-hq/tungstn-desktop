@@ -1406,7 +1406,7 @@ async fn force_refresh_clears_tier1_and_predictive_and_hit_tiers_cover_tier0_and
     assert!(
         harness
             .sync_service
-            .set_space_working_set(None, &[r_tier0.to_owned()])
+            .set_space_working_set(1, None, &[r_tier0.to_owned()])
             .await
     );
     let res_t0 = harness
@@ -1505,6 +1505,70 @@ async fn force_refresh_clears_tier1_and_predictive_and_hit_tiers_cover_tier0_and
     assert_eq!(harness.coordinator.tier1_guard_count(), 0);
     assert!(!harness.timelines.has_predictive_for_client("client-1"));
     opened_force.subscription.shutdown().await;
+
+    harness.coordinator.close().await;
+}
+
+#[tokio::test]
+async fn inactive_scope_key_deactivates_and_higher_seq_rearms_cleanly() {
+    let harness = build_harness("inactive-deact", "client-1").await;
+    let r1 = room_id!("!deact-r1:example.org");
+    let room1 = harness.server.sync_joined_room(&harness.client, r1).await;
+    mark_plain_encryption_known(&harness.server, &room1).await;
+
+    let res = harness
+        .coordinator
+        .set_warming_context(
+            Some(harness.sync_service.clone()),
+            1,
+            "space:!s1:example.org".to_owned(),
+            None,
+            vec![text_candidate(r1, 200.0)],
+        )
+        .await;
+    assert!(res.accepted);
+    assert!(
+        wait_until(Duration::from_secs(3), || {
+            harness.coordinator.has_tier1_room(r1)
+                && harness.timelines.has_predictive_for_client("client-1")
+        })
+        .await
+    );
+
+    // Switching away sends __inactive__ -> drops Tier 1 guards & evicts predictive lane.
+    let deact = harness
+        .coordinator
+        .set_warming_context(
+            Some(harness.sync_service.clone()),
+            2,
+            "__inactive__".to_owned(),
+            None,
+            Vec::new(),
+        )
+        .await;
+    assert!(!deact.accepted);
+    assert_eq!(harness.coordinator.tier1_guard_count(), 0);
+    assert!(!harness.timelines.has_predictive_for_client("client-1"));
+
+    // Switching back with strictly higher context_seq re-warms cleanly.
+    let rearm = harness
+        .coordinator
+        .set_warming_context(
+            Some(harness.sync_service.clone()),
+            3,
+            "space:!s1:example.org".to_owned(),
+            None,
+            vec![text_candidate(r1, 200.0)],
+        )
+        .await;
+    assert!(rearm.accepted);
+    assert!(
+        wait_until(Duration::from_secs(3), || {
+            harness.coordinator.has_tier1_room(r1)
+                && harness.timelines.has_predictive_for_client("client-1")
+        })
+        .await
+    );
 
     harness.coordinator.close().await;
 }

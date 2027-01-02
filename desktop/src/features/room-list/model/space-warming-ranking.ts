@@ -146,7 +146,9 @@ export function rankSpaceWarmingCandidates(
     }
 
     const counts = notificationCounts?.[roomUnreadKey(room.client_id, room.room_id)];
-    const highlightCount = counts ? counts.highlights : room.highlight_count;
+    const rawHighlightCount = counts ? counts.highlights : room.highlight_count;
+    const isMuted = room.push_rule === "DontNotify";
+    const highlightCount = isMuted ? 0 : rawHighlightCount;
     const unreadCount = counts ? counts.unread : room.unread_count;
 
     if (
@@ -176,7 +178,7 @@ export function rankSpaceWarmingCandidates(
     }
 
     if (
-      room.push_rule !== "DontNotify"
+      !isMuted
       && (unreadCount > 0 || room.is_marked_unread === true)
     ) {
       score += SCORE_UNMUTED_UNREAD;

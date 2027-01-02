@@ -495,7 +495,8 @@ describe("useSpaceWarmingContext", () => {
     expect(mockEnsureEmoticonRoomLoaded).not.toHaveBeenCalled();
     expect(mockWarmPowerLevelTagsMeta).not.toHaveBeenCalled();
 
-    // Switching space in the new generation resets contextSeq back to 1 and uses startup idle delay
+    // Switching space in the new generation keeps contextSeq strictly monotonic (2, never resets to 1)
+    // so Rust SpaceWarmCoordinator.last_context_seq never rejects post-switch updates, while using startup idle delay.
     await act(async () => {
       useSpaceStore.setState({ activeSpaceId: "!space-2:example.com", activeMetaSpace: null });
     });
@@ -512,10 +513,88 @@ describe("useSpaceWarmingContext", () => {
     expect(mockSetWarmingContext).toHaveBeenCalledTimes(2);
     expect(mockSetWarmingContext).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        contextSeq: 1,
+        contextSeq: 2,
         scopeKey: "space:!space-2:example.com",
       }),
     );
+  });
+
+  it("keeps contextSeq strictly monotonic across Account A -> Account B -> Account A and immediately deactivates outgoing client", async () => {
+    useClientSyncStatusStore.setState({
+      statuses: {
+        "client-1": {
+          client_id: "client-1",
+          lifecycle: "Running",
+          room_list: { kind: "Loaded", maximum_number_of_rooms: 10, visible_entry_count: 10 },
+          last_error: null,
+        },
+        "client-2": {
+          client_id: "client-2",
+          lifecycle: "Running",
+          room_list: { kind: "Loaded", maximum_number_of_rooms: 10, visible_entry_count: 10 },
+          last_error: null,
+        },
+      },
+    });
+
+    await act(async () => {
+      root.render(createElement(WarmingHost));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SPACE_WARMING_STARTUP_IDLE_MS);
+    });
+    expect(mockSetWarmingContext).toHaveBeenCalledTimes(1);
+    const seq1 = mockSetWarmingContext.mock.calls[0]![0].contextSeq;
+    expect(seq1).toBe(1);
+
+    // Switch Account A -> Account B (advancing workspaceGeneration like switchAccount)
+    await act(async () => {
+      invalidateWorkspace();
+      useClientStore.setState({ activeClientId: "client-2" });
+    });
+
+    // Immediately sends __inactive__ clear for client-1 with strictly greater contextSeq
+    expect(mockSetWarmingContext).toHaveBeenCalledTimes(2);
+    const deactivateA = mockSetWarmingContext.mock.calls[1]![0];
+    expect(deactivateA).toEqual({
+      clientId: "client-1",
+      contextSeq: 2,
+      scopeKey: "__inactive__",
+      activeRoomId: null,
+      candidates: [],
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SPACE_WARMING_STARTUP_IDLE_MS);
+    });
+    expect(mockSetWarmingContext).toHaveBeenCalledTimes(3);
+    expect(mockSetWarmingContext.mock.calls[2]![0]).toMatchObject({
+      clientId: "client-2",
+      contextSeq: 3,
+    });
+
+    // Switch back Account B -> Account A: client-2 is deactivated (seq 4) and client-1 gets seq 5 (> 2)
+    await act(async () => {
+      invalidateWorkspace();
+      useClientStore.setState({ activeClientId: "client-1" });
+    });
+    expect(mockSetWarmingContext).toHaveBeenCalledTimes(4);
+    expect(mockSetWarmingContext.mock.calls[3]![0]).toEqual({
+      clientId: "client-2",
+      contextSeq: 4,
+      scopeKey: "__inactive__",
+      activeRoomId: null,
+      candidates: [],
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SPACE_WARMING_STARTUP_IDLE_MS);
+    });
+    expect(mockSetWarmingContext).toHaveBeenCalledTimes(5);
+    expect(mockSetWarmingContext.mock.calls[4]![0]).toMatchObject({
+      clientId: "client-1",
+      contextSeq: 5,
+    });
   });
 
   it("skips Tier 3 hydration when backend returns accepted: false", async () => {

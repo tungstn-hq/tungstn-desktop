@@ -178,11 +178,12 @@ impl SyncService {
     /// rooms filling any remaining slots).
     pub async fn set_space_working_set(
         &self,
+        context_seq: u64,
         active_room_id: Option<&RoomId>,
         space_room_ids: &[OwnedRoomId],
     ) -> bool {
         self.room_list
-            .set_space_working_set(active_room_id, space_room_ids)
+            .set_space_working_set(context_seq, active_room_id, space_room_ids)
             .await
     }
 

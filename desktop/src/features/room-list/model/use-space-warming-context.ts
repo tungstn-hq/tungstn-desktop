@@ -37,24 +37,21 @@ export const SPACE_WARMING_SWITCH_DEBOUNCE_MS = 200;
 export const MAX_SPACE_WARMING_AVATAR_PRELOADS = 24;
 export const MAX_TIER3_HYDRATED_TEXT_ROOMS = 3;
 
-let contextSeqGeneration = -1;
+let latestContextGeneration = -1;
 let contextSeqCounter = 0;
 
 function nextWarmingContextSeq(generation: number): number {
-  if (contextSeqGeneration !== generation) {
-    contextSeqGeneration = generation;
-    contextSeqCounter = 0;
-  }
+  latestContextGeneration = generation;
   contextSeqCounter += 1;
   return contextSeqCounter;
 }
 
 function isLatestWarmingContextSeq(generation: number, seq: number): boolean {
-  return contextSeqGeneration === generation && contextSeqCounter === seq;
+  return latestContextGeneration === generation && contextSeqCounter === seq;
 }
 
 export function resetSpaceWarmingContextSeq(): void {
-  contextSeqGeneration = -1;
+  latestContextGeneration = -1;
   contextSeqCounter = 0;
 }
 
@@ -171,6 +168,23 @@ export function useSpaceWarmingContext(): void {
   );
   const [isVisible, setIsVisible] = useState<boolean>(() => !isDocumentHidden());
   const settledBootKeyRef = useRef<string | null>(null);
+  const previousClientIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const previousClientId = previousClientIdRef.current;
+    previousClientIdRef.current = activeClientId;
+    if (previousClientId && previousClientId !== activeClientId) {
+      const generation = workspaceGeneration();
+      const contextSeq = nextWarmingContextSeq(generation);
+      void setWarmingContext({
+        clientId: previousClientId,
+        contextSeq,
+        scopeKey: "__inactive__",
+        activeRoomId: null,
+        candidates: [],
+      }).catch(() => {});
+    }
+  }, [activeClientId]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
