@@ -31,6 +31,7 @@
 //! updates and invoke methods on the [`App`] facade.
 
 pub mod auth;
+pub mod background_budget;
 pub mod client;
 pub mod config;
 pub mod desktop_bootstrap;
@@ -80,6 +81,7 @@ use std::sync::Arc;
 
 use crate::error::Result;
 
+use crate::background_budget::{ForegroundPreemptionGate, HomeserverBackgroundBudget};
 use crate::client::ClientManager;
 use crate::config::PreferenceStore;
 use crate::emoji_healing::EmojiHealingStore;
@@ -106,6 +108,10 @@ pub struct App {
     events: Arc<EventBus>,
     /// Local FTS index for decrypted encrypted-room message search.
     search: Arc<SearchIndexService>,
+    /// Shared foreground activity gate for preempting background work.
+    foreground_gate: Arc<ForegroundPreemptionGate>,
+    /// Shared priority-ordered per-origin homeserver background request budget.
+    background_budget: Arc<HomeserverBackgroundBudget>,
     /// Live matrix-sdk-ui Timeline subscriptions for open rooms.
     timeline_mgr: Arc<TimelineManager>,
     /// VoIP session manager (room voice + direct calls).
@@ -142,6 +148,10 @@ pub struct AppServices {
     pub events: Arc<EventBus>,
     /// Local full-text index for decrypted encrypted-room messages.
     pub search: Arc<SearchIndexService>,
+    /// Shared foreground activity gate for preempting background work.
+    pub foreground_gate: Arc<ForegroundPreemptionGate>,
+    /// Shared priority-ordered per-origin homeserver background request budget.
+    pub background_budget: Arc<HomeserverBackgroundBudget>,
     /// Live matrix-sdk-ui timeline subscriptions for open rooms.
     pub timeline_mgr: Arc<TimelineManager>,
     /// VoIP session manager for room voice and direct calls.
@@ -158,13 +168,22 @@ impl AppServices {
             store.gif_search_credentials_path(),
         ));
         let events = Arc::new(EventBus::new());
-        let search = Arc::new(SearchIndexService::open(store.search_index_path())?);
+        let foreground_gate = Arc::new(ForegroundPreemptionGate::new());
+        let background_budget = Arc::new(HomeserverBackgroundBudget::new(foreground_gate.clone()));
+        let search = Arc::new(SearchIndexService::open_with_budget(
+            store.search_index_path(),
+            background_budget.clone(),
+        )?);
         let mut clients = ClientManager::new(data_dir, events.clone(), search.clone())?;
         clients.emoji_healing = Some(emoji_healing.clone());
         clients.preferences = Some(preferences.clone());
         clients.gif_search_credentials = Some(gif_search_credentials.clone());
         let clients = Arc::new(clients);
-        let timeline_mgr = Arc::new(TimelineManager::new(events.clone(), search.clone()));
+        let timeline_mgr = Arc::new(TimelineManager::new_with_foreground_gate(
+            events.clone(),
+            search.clone(),
+            foreground_gate.clone(),
+        ));
 
         let voip = VoipManager::new(events.clone());
 
@@ -177,6 +196,8 @@ impl AppServices {
             store,
             events,
             search,
+            foreground_gate,
+            background_budget,
             timeline_mgr,
             voip,
         })
@@ -219,6 +240,8 @@ impl App {
             store,
             events,
             search,
+            foreground_gate,
+            background_budget,
             timeline_mgr,
             voip,
         } = services;
@@ -236,6 +259,8 @@ impl App {
             store,
             events,
             search,
+            foreground_gate,
+            background_budget,
             timeline_mgr,
             voip,
             gif_search,
@@ -275,6 +300,16 @@ impl App {
     /// Borrow the local encrypted-message search capability.
     pub fn search(&self) -> &Arc<SearchIndexService> {
         &self.search
+    }
+
+    /// Borrow the shared foreground preemption gate.
+    pub fn foreground_gate(&self) -> &Arc<ForegroundPreemptionGate> {
+        &self.foreground_gate
+    }
+
+    /// Borrow the shared priority-ordered per-origin homeserver background budget.
+    pub fn background_budget(&self) -> &Arc<HomeserverBackgroundBudget> {
+        &self.background_budget
     }
 
     /// Borrow the live timeline orchestration capability.

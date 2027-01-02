@@ -8,6 +8,7 @@ use std::{
 };
 
 use crate::{
+    background_budget::HomeserverBackgroundBudget,
     error::{CoreError, Result},
     room::members,
     timeline::{EventContent, TimelineEventData, convert_timeline_event},
@@ -67,14 +68,26 @@ pub struct SearchIndexService {
 
 impl SearchIndexService {
     pub fn open(db_path: impl Into<PathBuf>) -> Result<Self> {
+        Self::open_with_budget(db_path, Arc::new(HomeserverBackgroundBudget::default()))
+    }
+
+    pub fn open_with_budget(
+        db_path: impl Into<PathBuf>,
+        background_budget: Arc<HomeserverBackgroundBudget>,
+    ) -> Result<Self> {
         Ok(Self {
             repository: SearchRepository::open(db_path)?,
             handles: Arc::new(SearchHandleMap::default()),
             rebuilds: SearchRebuildRegistry::new(),
             rebuild_sequencer: SearchRebuildSequencer::default(),
             crawlers: SearchCrawlerRegistry::new(),
-            requests: request_budget::SearchRequestBudget::default(),
+            requests: request_budget::SearchRequestBudget::new(background_budget),
         })
+    }
+
+    /// Borrow the shared homeserver background request budget.
+    pub fn background_budget(&self) -> &Arc<HomeserverBackgroundBudget> {
+        self.requests.shared()
     }
 
     pub(crate) fn stored_account_ids(&self) -> Result<HashSet<String>> {
@@ -713,16 +726,27 @@ impl SearchIndexService {
             return Ok(true);
         }
 
+        let needs_member_sync = !room.are_members_synced();
         let (event, member_map) = match self
             .requests
             .run(matrix_client, async {
                 let event = room.event(&event_id, None).await?;
-                let member_map = members::build_member_map_for_room(&room).await;
+                let member_map = if needs_member_sync {
+                    Some(members::build_member_map_for_room(&room).await)
+                } else {
+                    None
+                };
                 Ok((event, member_map))
             })
             .await
         {
-            Ok(event) => event,
+            Ok((event, member_map)) => {
+                let member_map = match member_map {
+                    Some(map) => map,
+                    None => members::build_member_map_for_room(&room).await,
+                };
+                (event, member_map)
+            }
             Err(error) => {
                 let error = CoreError::from(error);
                 if is_matrix_not_found(&error) {

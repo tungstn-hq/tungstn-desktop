@@ -92,15 +92,29 @@ impl HistoryCrawler {
         self.repository
             .save_history_progress(client_id, room_id, &checkpoint, &progress)
             .await?;
-        let response = tokio::select! {
+        let (response, member_map) = tokio::select! {
             () = cancelled => return Ok(RoomCrawlPage::Complete),
-            response = self.requests.run(client, async {
-                let response = room.messages(options).await?;
-                let members = members::build_member_map_for_room(&room).await;
-                Ok((response, members))
-            }) => response?,
+            result = async {
+                let needs_member_sync = !room.are_members_synced();
+                let (response, member_map) = self
+                    .requests
+                    .run(client, async {
+                        let response = room.messages(options).await?;
+                        let member_map = if needs_member_sync {
+                            Some(members::build_member_map_for_room(&room).await)
+                        } else {
+                            None
+                        };
+                        Ok((response, member_map))
+                    })
+                    .await?;
+                let member_map = match member_map {
+                    Some(map) => map,
+                    None => members::build_member_map_for_room(&room).await,
+                };
+                Ok::<_, CoreError>((response, member_map))
+            } => result?,
         };
-        let (response, member_map) = response;
         let raw_count = response.chunk.len();
         let has_old = !include_older
             && response

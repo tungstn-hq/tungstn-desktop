@@ -95,6 +95,7 @@ async fn open_room_timeline_inner(
         .known_room(room_id)
         .map_err(|_| "Invalid room ID".to_string())?
         .ok_or_else(|| "Room not found".to_string())?;
+    let _foreground_guard = state.app.foreground_gate().enter_foreground();
     let reservation = if view.scope.is_room() {
         let reservation = state.app.timelines().reserve_timeline(client_id, room_id);
         let mut sync_events = state.app.events().subscribe();

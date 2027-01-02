@@ -40,6 +40,8 @@ fn from_parts_preserves_supplied_service_identities_without_lifecycle_work() -> 
     let store = services.store.clone();
     let events = services.events.clone();
     let search = services.search.clone();
+    let foreground_gate = services.foreground_gate.clone();
+    let background_budget = services.background_budget.clone();
     let timeline_mgr = services.timeline_mgr.clone();
     let voip = services.voip.clone();
 
@@ -55,6 +57,8 @@ fn from_parts_preserves_supplied_service_identities_without_lifecycle_work() -> 
     assert!(Arc::ptr_eq(app.store(), &store));
     assert!(Arc::ptr_eq(app.events(), &events));
     assert!(Arc::ptr_eq(app.search(), &search));
+    assert!(Arc::ptr_eq(app.foreground_gate(), &foreground_gate));
+    assert!(Arc::ptr_eq(app.background_budget(), &background_budget));
     assert!(Arc::ptr_eq(app.timelines(), &timeline_mgr));
     assert!(Arc::ptr_eq(app.voip(), &voip));
 
@@ -74,6 +78,18 @@ fn new_composes_available_services_with_shared_cross_cutting_dependencies() -> R
 
     assert!(Arc::ptr_eq(app.events(), &app.clients().events));
     assert!(Arc::ptr_eq(app.search(), &app.clients().search));
+    assert!(Arc::ptr_eq(
+        app.background_budget(),
+        app.search().background_budget()
+    ));
+    assert!(Arc::ptr_eq(
+        app.foreground_gate(),
+        app.timelines().foreground_gate()
+    ));
+    assert!(Arc::ptr_eq(
+        app.foreground_gate(),
+        app.background_budget().foreground_gate()
+    ));
 
     assert_eq!(
         app.preferences().get("characterization.missing"),

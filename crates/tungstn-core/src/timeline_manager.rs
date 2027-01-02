@@ -29,6 +29,7 @@ use tungstn_ipc_types::{
     TimelinePaginationReason, TimelineScope, TimelineView, WarmRoomIntentResult,
 };
 
+use crate::background_budget::ForegroundPreemptionGate;
 use crate::event_bus::EventBus;
 use crate::room::{RoomUploadedAttachment, build_uploaded_attachment_content};
 use crate::search::SearchIndexService;
@@ -363,6 +364,7 @@ pub struct TimelineManager {
     thread_submissions: keyed_locks::KeyedLocks<uuid::Uuid>,
     pin_edits: keyed_locks::KeyedLocks<matrix_sdk::ruma::OwnedRoomId>,
     events: Arc<EventBus>,
+    foreground_gate: Arc<ForegroundPreemptionGate>,
     index_worker: TimelineIndexWorker,
 }
 
@@ -376,6 +378,15 @@ impl Drop for TimelineManager {
 
 impl TimelineManager {
     pub fn new(events: Arc<EventBus>, search: Arc<SearchIndexService>) -> Self {
+        let foreground_gate = search.background_budget().foreground_gate().clone();
+        Self::new_with_foreground_gate(events, search, foreground_gate)
+    }
+
+    pub fn new_with_foreground_gate(
+        events: Arc<EventBus>,
+        search: Arc<SearchIndexService>,
+        foreground_gate: Arc<ForegroundPreemptionGate>,
+    ) -> Self {
         let sessions = Arc::new(TimelineGenerationRegistry::new());
         Self {
             send_remediation: SendRemediationService::new(sessions.clone()),
@@ -389,8 +400,14 @@ impl TimelineManager {
             pin_edits: Default::default(),
             sessions,
             events,
+            foreground_gate,
             index_worker: TimelineIndexWorker::new(search),
         }
+    }
+
+    /// Borrow the shared foreground preemption gate.
+    pub fn foreground_gate(&self) -> &Arc<ForegroundPreemptionGate> {
+        &self.foreground_gate
     }
 
     /// Evict all warm detached room timelines owned by `client_id`.
@@ -1279,6 +1296,7 @@ impl TimelineManager {
                 "Timeline generation was superseded",
             ));
         }
+        let _foreground_guard = self.foreground_gate.enter_foreground();
         let timeline = session.timeline;
         let generation = session.generation.value();
         let timeline_item_id_scope = session.timeline_item_id_scope;

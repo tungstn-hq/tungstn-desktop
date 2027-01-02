@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 use futures_util::{pin_mut, poll};
 
@@ -36,7 +38,7 @@ async fn cancellation_releases_the_slot_without_skipping_the_cooldown() {
 async fn backoff_blocks_every_account_on_the_same_server() {
     let budget = SearchRequestBudget::default();
     let mut permit = budget.acquire("server".into()).await;
-    permit.delay = Duration::from_secs(45);
+    permit.set_delay_for_test(Duration::from_secs(45));
     drop(permit);
     let next = budget.acquire("server".into());
     pin_mut!(next);
@@ -70,8 +72,11 @@ async fn matrix_retry_after_header_sets_the_shared_cooldown() {
         .run(&client, room.messages(MessagesOptions::backward()))
         .await
         .expect_err("rate limited");
+    let origin = client.homeserver().origin().ascii_serialization();
+    assert!(budget.shared().is_space_warm_circuit_open(&origin));
+    assert_eq!(budget.shared().rate_limit_429_count(), 1);
     tokio::time::pause();
-    let next = budget.acquire(client.homeserver().origin().ascii_serialization());
+    let next = budget.acquire(origin);
     pin_mut!(next);
     assert!(poll!(&mut next).is_pending());
     tokio::time::advance(Duration::from_secs(44)).await;

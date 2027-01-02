@@ -1,56 +1,48 @@
 //! Shared pacing for background search work, including deferred decryption retries.
 
-use std::{
-    collections::HashMap,
-    future::Future,
-    sync::Arc,
-    time::{Duration, SystemTime},
-};
+use std::{future::Future, sync::Arc};
 
-use matrix_sdk::ruma::api::error::{ErrorKind, RetryAfter};
 use matrix_sdk::{Client, Error};
-use parking_lot::Mutex;
-use tokio::{
-    sync::{Mutex as AsyncMutex, OwnedMutexGuard},
-    time::Instant,
+
+use crate::background_budget::{
+    BackgroundLane, BudgetDenied, BudgetPermit, HomeserverBackgroundBudget,
 };
 
-const PAGE_DELAY: Duration = Duration::from_secs(1);
-const MAX_BACKOFF: Duration = Duration::from_secs(60);
+#[cfg(test)]
+const PAGE_DELAY: std::time::Duration = crate::background_budget::SEARCH_CRAWL_SPACING;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct SearchRequestBudget {
-    servers: Arc<Mutex<HashMap<String, Arc<AsyncMutex<ServerBudget>>>>>,
+    budget: Arc<HomeserverBackgroundBudget>,
 }
 
-struct ServerBudget {
-    ready_at: Instant,
-    failures: u32,
-}
-
-struct RequestPermit {
-    state: OwnedMutexGuard<ServerBudget>,
-    delay: Duration,
+impl Default for SearchRequestBudget {
+    fn default() -> Self {
+        Self::new(Arc::new(HomeserverBackgroundBudget::default()))
+    }
 }
 
 impl SearchRequestBudget {
-    async fn acquire(&self, homeserver: String) -> RequestPermit {
-        let server = self
-            .servers
-            .lock()
-            .entry(homeserver)
-            .or_insert_with(|| {
-                Arc::new(AsyncMutex::new(ServerBudget {
-                    ready_at: Instant::now(),
-                    failures: 0,
-                }))
-            })
-            .clone();
-        let state = server.lock_owned().await;
-        tokio::time::sleep_until(state.ready_at).await;
-        RequestPermit {
-            state,
-            delay: PAGE_DELAY,
+    pub(super) fn new(budget: Arc<HomeserverBackgroundBudget>) -> Self {
+        Self { budget }
+    }
+
+    pub(super) fn shared(&self) -> &Arc<HomeserverBackgroundBudget> {
+        &self.budget
+    }
+
+    async fn acquire(&self, homeserver: String) -> BudgetPermit {
+        loop {
+            match self
+                .budget
+                .acquire(homeserver.clone(), BackgroundLane::SearchCrawl)
+                .await
+            {
+                Ok(permit) => return permit,
+                Err(BudgetDenied::CircuitOpen { until }) => {
+                    tokio::time::sleep_until(until).await;
+                }
+            }
         }
     }
 
@@ -62,37 +54,16 @@ impl SearchRequestBudget {
         // The SDK owns HTTP retries and Retry-After handling. Retain the permit
         // across those retries, so other accounts cannot bypass that cooldown.
         let mut permit = self
-            .acquire(client.homeserver().origin().ascii_serialization())
+            .acquire(HomeserverBackgroundBudget::origin_for_client(client))
             .await;
         let result = request.await;
         match &result {
-            Ok(_) => permit.state.failures = 0,
+            Ok(_) => permit.record_success(),
             Err(error) => {
-                permit.state.failures = permit.state.failures.saturating_add(1);
-                permit.delay =
-                    Duration::from_secs(2_u64.pow(permit.state.failures.min(6))).min(MAX_BACKOFF);
-                if let Some(api_error) = error.as_client_api_error()
-                    && let Some(ErrorKind::LimitExceeded(details)) = api_error.error_kind()
-                    && let Some(retry_after) = &details.retry_after
-                {
-                    let delay = match retry_after {
-                        RetryAfter::Delay(delay) => *delay,
-                        RetryAfter::DateTime(time) => {
-                            time.duration_since(SystemTime::now()).unwrap_or_default()
-                        }
-                    };
-                    permit.delay = permit.delay.max(delay);
-                }
+                let _ = permit.record_sdk_error(error);
             }
         }
         result
-    }
-}
-
-impl Drop for RequestPermit {
-    fn drop(&mut self) {
-        // Also pace requests when their caller is cancelled during a fetch.
-        self.state.ready_at = Instant::now() + self.delay;
     }
 }
 
