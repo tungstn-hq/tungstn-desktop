@@ -40,6 +40,7 @@ import {
     selectVoiceParticipantsState,
     useVoiceParticipants,
 } from "./room-list/use-voice-participants";
+import { useVoipPermissionsWarm } from "./room-list/use-voip-permissions-warm";
 
 export interface RoomListProps {
     onNewChatClick?: () => void;
@@ -191,6 +192,7 @@ export function RoomList({
         joiningVoiceRoomId,
         voiceParticipantsByRoomId,
     } = useVoiceParticipants({ visibleRooms, voiceState: voiceParticipantsState, myProfile });
+    useVoipPermissionsWarm(filteredVisibleRooms, { enabled: Boolean(activeClientId) });
     const oneOnOneDirectRooms = useMemo(
         () => isHomeMode ? homeRooms.filter((room) => room.is_direct && room.member_count === 2) : [],
         [homeRooms, isHomeMode],
