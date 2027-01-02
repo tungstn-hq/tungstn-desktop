@@ -40,6 +40,14 @@ export interface ResolvedTag {
   isFallback: boolean;
 }
 
+export interface UserTagLookup {
+  get(userId: string): ResolvedTag | undefined;
+}
+
+export const EMPTY_USER_TAG_LOOKUP: UserTagLookup = {
+  get: () => undefined,
+};
+
 export interface TagActor {
   userId?: string;
   level: number | null;
@@ -273,6 +281,57 @@ export function resolveMemberTag(
 ): ResolvedTag {
   const effective = memberEffectivePowerLevel(member, powerLevels);
   return resolveTag(effective.level, effective.isCreator, ctx);
+}
+
+/**
+ * Create an O(1) user-to-tag lookup backed by `powerLevels` + `ctx` without
+ * requiring a full `getRoomMembers` fetch.
+ *
+ * Resolves 100% of users — including creators, explicit power-level entries,
+ * custom tags defined at `level <= users_default` (e.g., level 0), and
+ * departed senders. Falls back to `members` only when `powerLevels` is absent.
+ */
+export function createUserTagLookup(params: {
+  ctx: TagContext;
+  powerLevels?: RoomPowerLevelState | null;
+  members?: readonly MemberInfo[];
+}): UserTagLookup {
+  const { ctx, powerLevels, members } = params;
+  if (powerLevels) {
+    const creatorSet = new Set(powerLevels.creator_user_ids);
+    const explicitLevelMap = new Map<string, number>();
+    for (const entry of powerLevels.users) {
+      explicitLevelMap.set(entry.user_id, entry.power_level);
+    }
+    const creatorTag = resolveTag(null, true, ctx);
+    const defaultTag = resolveTag(powerLevels.defaults.users_default, false, ctx);
+    const levelCache = new Map<number, ResolvedTag>([
+      [powerLevels.defaults.users_default, defaultTag],
+    ]);
+
+    return {
+      get(userId: string): ResolvedTag {
+        if (creatorSet.has(userId)) return creatorTag;
+        const explicitLevel = explicitLevelMap.get(userId);
+        if (explicitLevel === undefined) return defaultTag;
+        const cached = levelCache.get(explicitLevel);
+        if (cached) return cached;
+        const resolved = resolveTag(explicitLevel, false, ctx);
+        levelCache.set(explicitLevel, resolved);
+        return resolved;
+      },
+    };
+  }
+
+  if (members && members.length > 0) {
+    const map = new Map<string, ResolvedTag>();
+    for (const member of members) {
+      map.set(member.user_id, resolveMemberTag(member, ctx, null));
+    }
+    return map;
+  }
+
+  return EMPTY_USER_TAG_LOOKUP;
 }
 
 function compareMemberNames(left: MemberInfo, right: MemberInfo): number {

@@ -65,6 +65,7 @@ function UserMenuContents({
   const canChangeRole = permissions.status === "ready" && permissions.value.can_change_roles;
   const { ctx, members, powerLevels } = useRoomPowerLevelTags(clientId, roomId, {
     enabled: open && canChangeRole && Boolean(roomId),
+    includeMembers: true,
   });
 
   const roleChange = useMemo<ParticipantRoleChangeContext | undefined>(() => {

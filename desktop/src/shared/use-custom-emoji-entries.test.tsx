@@ -13,6 +13,14 @@ import {
 } from "@/core/types";
 import { notifyEmoticonPacksChanged } from "./emoticons";
 import {
+  invalidateEmoticonPacksForClient,
+  invalidateEmoticonsForChange,
+  invalidateSpaceEmoticons,
+  resetEmoticonPacksCache,
+  roomEmoticonKey,
+  useEmoticonPacksStore,
+} from "./emoticon-packs-store";
+import {
   useEffectiveEmoticonPacks,
   type LoadedEmoticonPacks,
 } from "./use-custom-emoji-entries";
@@ -134,6 +142,7 @@ describe("useEffectiveEmoticonPacks", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    resetEmoticonPacksCache();
     latest = null;
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -145,6 +154,7 @@ describe("useEffectiveEmoticonPacks", () => {
       root.unmount();
     });
     container.remove();
+    resetEmoticonPacksCache();
   });
 
   it("enforces Room > Space > Account precedence and deduplicates favorited space packs", async () => {
@@ -311,5 +321,115 @@ describe("useEffectiveEmoticonPacks", () => {
     });
 
     expect(latest?.emojiEntries[0]?.sourceRoomId).toBe("!ancestor:example.org");
+  });
+
+  it("uses localOnly on hot path, caches account packs across room switches, and does not refetch on room re-renders", async () => {
+    const packA = makePack("pack-a", "Pack A", [makeEmoticon("alpha", "mxc://a/alpha")]);
+    const packB = makePack("pack-b", "Pack B", [makeEmoticon("beta", "mxc://b/beta")]);
+    roomBridgeMocks.getRoomEmoticonState.mockImplementation(
+      async (_clientId: string, roomId: string) =>
+        makeRoomState(roomId === "!room-a:example.org" ? [packA] : [packB]),
+    );
+    profileBridgeMocks.getAccountEmoticonState.mockResolvedValue({
+      owned_packs: [makePack("mine", "Mine", [makeEmoticon("me", "mxc://me/me")])],
+      global_packs: [],
+      room_references: [],
+    });
+
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-a:example.org" }));
+      await Promise.resolve();
+    });
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenCalledWith(
+      "client-1",
+      "!room-a:example.org",
+      { localOnly: true },
+    );
+    expect(profileBridgeMocks.getAccountEmoticonState).toHaveBeenCalledTimes(1);
+
+    // Re-rendering the same room (e.g., on RoomListEntryUpdated message ticks) makes zero IPC calls.
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-a:example.org" }));
+      await Promise.resolve();
+    });
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenCalledTimes(1);
+    expect(profileBridgeMocks.getAccountEmoticonState).toHaveBeenCalledTimes(1);
+
+    // Switching to room B fetches room B local-only and reuses cached account packs.
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-b:example.org" }));
+      await Promise.resolve();
+    });
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenCalledTimes(2);
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenLastCalledWith(
+      "client-1",
+      "!room-b:example.org",
+      { localOnly: true },
+    );
+    expect(profileBridgeMocks.getAccountEmoticonState).toHaveBeenCalledTimes(1);
+
+    // Returning to room A hits both room and account caches -> zero IPC calls.
+    await act(async () => {
+      root.render(createElement(Harness, { clientId: "client-1", roomId: "!room-a:example.org" }));
+      await Promise.resolve();
+    });
+    expect(roomBridgeMocks.getRoomEmoticonState).toHaveBeenCalledTimes(2);
+    expect(profileBridgeMocks.getAccountEmoticonState).toHaveBeenCalledTimes(1);
+    expect(latest?.roomPacks.map((p) => p.state_key)).toEqual(["pack-a"]);
+  });
+
+  it("invalidates selectively on room, space, subscribed-pack, space-topology, and resync events", async () => {
+    const spacePack = makePack("space-p", "Space Pack", [makeEmoticon("sp", "mxc://sp/1")]);
+    roomBridgeMocks.getRoomEmoticonState.mockImplementation(
+      async (_clientId: string, roomId: string) => {
+        if (roomId === "!room-in-space:example.org") {
+          return makeRoomState([], [makeGlobalPack("!space-1:example.org", spacePack)]);
+        }
+        return makeRoomState([]);
+      },
+    );
+    profileBridgeMocks.getAccountEmoticonState.mockResolvedValue({
+      owned_packs: [],
+      global_packs: [],
+      room_references: [{ room_id: "!subscribed-room:example.org", pack_state_key: "sub" }],
+    });
+
+    const store = useEmoticonPacksStore.getState();
+    await store.ensureRoomLoaded("client-1", "!room-in-space:example.org", { localOnly: true });
+    await store.ensureRoomLoaded("client-1", "!room-other:example.org", { localOnly: true });
+    await store.ensureRoomLoaded("client-1", "!subscribed-room:example.org", { localOnly: true });
+    await store.ensureAccountLoaded("client-1");
+
+    // 1. Room-only EmoticonsChanged invalidates only that room, leaving others + account cached.
+    invalidateEmoticonsForChange("client-1", "!room-other:example.org");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-other:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-in-space:example.org")]).toBeDefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeDefined();
+
+    // Re-populate !room-other so we can test space invalidation isolation.
+    await store.ensureRoomLoaded("client-1", "!room-other:example.org", { localOnly: true });
+
+    // 2. Space EmoticonsChanged invalidates rooms referencing that space (via parent_space_packs or spaceChildRoomIds).
+    invalidateEmoticonsForChange("client-1", "!space-1:example.org");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-in-space:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-other:example.org")]).toBeDefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeDefined();
+
+    // 3. Subscribed pack room EmoticonsChanged invalidates both that room and the account cache.
+    invalidateEmoticonsForChange("client-1", "!subscribed-room:example.org");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!subscribed-room:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
+
+    // 4. Space topology change (SpaceChildrenChanged / SpaceAdded / SpaceRemoved) invalidates cached rooms for client.
+    await store.ensureAccountLoaded("client-1");
+    invalidateSpaceEmoticons("client-1", "!space-1:example.org");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-other:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeDefined();
+
+    // 5. ResyncNeeded invalidates both cached rooms and account for the client.
+    await store.ensureRoomLoaded("client-1", "!room-other:example.org", { localOnly: true });
+    invalidateEmoticonPacksForClient("client-1");
+    expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!room-other:example.org")]).toBeUndefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
   });
 });

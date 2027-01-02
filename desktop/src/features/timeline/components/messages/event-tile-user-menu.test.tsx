@@ -2,7 +2,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UserMenuRoomContext } from "@/components/user-context-menu";
-import { UserContextMenuProvider } from "@/features/room-members";
+import { resetRoomPermissionsCache } from "@/features/permissions";
+import { resetRoomPowerLevelTagsCache, UserContextMenuProvider } from "@/features/room-members";
 import { UserInfoPopoverProvider } from "@/features/user-info-popover";
 import { EventTile } from "./event-tile";
 import { cleanupEventTileFixture, createEventTileFixture, sharedProps, textEvent } from "./event-tile-test-harness";
@@ -84,6 +85,8 @@ describe("timeline participant menus", () => {
 
   afterEach(async () => {
     await cleanupEventTileFixture(fixture);
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
     vi.clearAllMocks();
   });
 

@@ -209,4 +209,54 @@ describe("useRoomReadControls", () => {
     });
     expect(dismissReadMarker).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to main-timeline-only read clear on Escape and banner clear while room threads have not resolved (source === undefined)", async () => {
+    const peer = textEvent({ id: "$peer", senderId: "@alice:example.org" });
+    const own = textEvent({ id: "$own", senderId: "@me:example.org" });
+    const readMarker = {
+      item: { type: "ReadMarker" as const, timeline_item_id: "sdk-marker" },
+      previousEventId: "$old",
+      nextEventId: "$peer",
+    };
+
+    const { controls, dismissReadMarker } = mountControls({
+      events: [peer, own],
+      items: [readMarker.item, item(peer), item(own)],
+      hasRoomUnreadActivity: true,
+      isRoomMarkedUnread: true,
+      unreadThreadCount: 0,
+      threadsResolved: false,
+      readMarker,
+      publicReadReceipt: false,
+    });
+
+    // Escape while threads are still unresolved must NEVER invoke room-wide markRoomAsRead.
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(event);
+      await Promise.resolve();
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(mocks.markRoomAsRead).not.toHaveBeenCalled();
+    expect(mocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!room:example.org", "$own");
+    expect(mocks.sendTimelineReadReceipt).toHaveBeenCalledWith(
+      { clientId: "client-1", roomId: "!room:example.org", scope: { kind: "room" } },
+      7,
+      "$peer",
+      "m.read.private",
+    );
+    expect(mocks.setRoomMarkedUnread).toHaveBeenCalledWith("client-1", "!room:example.org", false);
+    expect(dismissReadMarker).toHaveBeenCalledTimes(1);
+
+    // Unread banner manual clear also stays on main-timeline-only while threads are unresolved.
+    mocks.sendFullyReadMarker.mockClear();
+    mocks.sendTimelineReadReceipt.mockClear();
+    await act(async () => {
+      controls.unreadMarkerNotice?.onMarkAsRead();
+      await Promise.resolve();
+    });
+    expect(mocks.markRoomAsRead).not.toHaveBeenCalled();
+    expect(mocks.sendFullyReadMarker).toHaveBeenCalledWith("client-1", "!room:example.org", "$own");
+  });
 });

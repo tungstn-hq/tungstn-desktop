@@ -14,6 +14,8 @@ interface RoomsEventDeps {
   refreshMyProfile: () => void;
   applyRoomUnread: (clientId: string, roomId: string, unread: number, highlights: number) => void;
   invalidateRoomPermissions?: (clientId: string, roomId: string) => void;
+  handleRoomPowerLevelTagsUpdated?: (clientId: string, roomId: string) => void;
+  invalidateRoomPowerLevelTags?: (clientId: string, roomId: string) => void;
 }
 
 export function handleRoomsEvent(event: AppEvent, deps: RoomsEventDeps): boolean {
@@ -27,6 +29,9 @@ export function handleRoomsEvent(event: AppEvent, deps: RoomsEventDeps): boolean
     case "RoomAdded":
     case "RoomRemoved":
       deps.invalidateRoomPermissions?.(event.payload.client_id, event.payload.room_id);
+      if (event.domain === "RoomRemoved") {
+        deps.invalidateRoomPowerLevelTags?.(event.payload.client_id, event.payload.room_id);
+      }
       deps.fetchRooms(event.payload.client_id);
       deps.hydrateNotifications(event.payload.client_id);
       return true;
@@ -52,6 +57,7 @@ export function handleRoomsEvent(event: AppEvent, deps: RoomsEventDeps): boolean
 
     case "RoomListEntryRemoved":
       deps.invalidateRoomPermissions?.(event.payload.client_id, event.payload.room_id);
+      deps.invalidateRoomPowerLevelTags?.(event.payload.client_id, event.payload.room_id);
       // Dynamic room-list diffs can transiently remove and re-add the active
       // room when activity metadata changes; do not treat that as navigation.
       deps.removeRoom(event.payload.client_id, event.payload.room_id, {
@@ -63,6 +69,7 @@ export function handleRoomsEvent(event: AppEvent, deps: RoomsEventDeps): boolean
 
     case "RoomUpdated":
       deps.invalidateRoomPermissions?.(event.payload.client_id, event.payload.room_id);
+      deps.handleRoomPowerLevelTagsUpdated?.(event.payload.client_id, event.payload.room_id);
       deps.fetchRooms(event.payload.client_id);
       return true;
 

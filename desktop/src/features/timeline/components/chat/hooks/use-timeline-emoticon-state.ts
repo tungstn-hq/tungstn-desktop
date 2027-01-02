@@ -18,6 +18,7 @@ export function useTimelineEmoticonState({
     clientId,
     roomId,
     refreshKey,
+    localOnly: true,
   });
 
   const effectiveEmoticons = useMemo(

@@ -227,12 +227,27 @@ export async function fileToBytes(file: File | null): Promise<{ bytes: number[];
 
 let emoticonPacksRevision = 0;
 const emoticonPacksListeners = new Set<() => void>();
+const emoticonPacksInvalidators = new Set<() => void>();
 
-export function notifyEmoticonPacksChanged(): void {
+export function registerEmoticonPacksInvalidator(invalidator: () => void): () => void {
+  emoticonPacksInvalidators.add(invalidator);
+  return () => {
+    emoticonPacksInvalidators.delete(invalidator);
+  };
+}
+
+export function bumpEmoticonPacksRevision(): void {
   emoticonPacksRevision += 1;
   for (const listener of emoticonPacksListeners) {
     listener();
   }
+}
+
+export function notifyEmoticonPacksChanged(): void {
+  for (const invalidator of emoticonPacksInvalidators) {
+    invalidator();
+  }
+  bumpEmoticonPacksRevision();
 }
 
 function subscribeEmoticonPacksRevision(listener: () => void): () => void {

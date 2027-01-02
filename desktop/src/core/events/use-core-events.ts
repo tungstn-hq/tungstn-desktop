@@ -35,9 +35,21 @@ import {
   useSoundboardStore,
 } from "@/features/soundboard";
 import { useRoomPermissionsStore } from "@/features/permissions/room-permissions-store";
+import {
+  clearRoomPowerLevelTagsForClient,
+  handleRoomPowerLevelTagsResync,
+  handleRoomPowerLevelTagsRoomUpdated,
+  invalidateRoomPowerLevelTags,
+} from "@/features/room-members";
 import { useVerificationStore } from "@/features/verification";
 import { useJoinOperationStore } from "@/features/navigation";
-import { notifyEmoticonPacksChanged } from "@/shared/emoticons";
+import { bumpEmoticonPacksRevision } from "@/shared/emoticons";
+import {
+  clearEmoticonPacksForClient,
+  invalidateEmoticonPacksForClient,
+  invalidateEmoticonsForChange,
+  invalidateSpaceEmoticons,
+} from "@/shared/emoticon-packs-store";
 
 const EMOTICONS_REFRESH_DEBOUNCE_MS = 250;
 
@@ -63,6 +75,7 @@ export function useCoreEvents() {
   );
   const clearNotificationClient = useNotificationStore((state) => state.clearClient);
   const invalidateRoomPermissions = useRoomPermissionsStore((state) => state.invalidateRoomPermissions);
+  const resetRoomPermissions = useRoomPermissionsStore((state) => state.resetRoomPermissions);
   const applyIgnoredUsersChanged = useIgnoredUsersStore((state) => state.applyIgnoredUsersChanged);
   const fetchIgnoredUsers = useIgnoredUsersStore((state) => state.fetchIgnoredUsers);
   const refreshMyProfile = useClientStore((state) => state.refreshMyProfile);
@@ -112,6 +125,7 @@ export function useCoreEvents() {
   const purgeExpired = usePresenceStore((state) => state.purgeExpired);
   const lastRepairRunByClientRef = useRef<Record<string, number>>({});
   const emoticonsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingEmoticonChangeRoomIdsRef = useRef<Set<string | null>>(new Set());
 
   useEffect(() => {
     const id = setInterval(purgeExpired, 30_000);
@@ -154,6 +168,8 @@ export function useCoreEvents() {
         retireSpaceContentsForClient(event.payload.client_id);
         clearClientSyncStatus(event.payload.client_id);
         clearTimelineReadReceiptsForClient(event.payload.client_id);
+        clearEmoticonPacksForClient(event.payload.client_id);
+        clearRoomPowerLevelTagsForClient(event.payload.client_id);
         removeVerificationClient(event.payload.client_id);
         clearRoomJoinClient(event.payload.client_id);
         clearNotificationClient(event.payload.client_id);
@@ -183,6 +199,9 @@ export function useCoreEvents() {
           loadClientSyncStatus,
           refreshMyProfile,
           resyncOpenTimelines,
+          invalidateEmoticonPacks: invalidateEmoticonPacksForClient,
+          handleRoomPowerLevelTagsResync,
+          resetRoomPermissions,
         })
       ) {
         return;
@@ -223,17 +242,42 @@ export function useCoreEvents() {
         return;
       }
 
-      const scheduleEmoticonPacksRefresh = () => {
+      const scheduleEmoticonPacksRefresh = (changedRoomId: string | null) => {
+        pendingEmoticonChangeRoomIdsRef.current.add(changedRoomId);
         if (emoticonsRefreshTimerRef.current !== null) {
           clearTimeout(emoticonsRefreshTimerRef.current);
         }
         emoticonsRefreshTimerRef.current = setTimeout(() => {
           emoticonsRefreshTimerRef.current = null;
+          const changedRoomIds = Array.from(pendingEmoticonChangeRoomIdsRef.current);
+          pendingEmoticonChangeRoomIdsRef.current.clear();
           if (generation !== workspaceGeneration()
-            || useClientStore.getState().activeClientId !== activeClientId) {
+            || useClientStore.getState().activeClientId !== activeClientId
+            || !activeClientId) {
             return;
           }
-          notifyEmoticonPacksChanged();
+          const spaceState = useSpaceStore.getState();
+          for (const roomId of changedRoomIds) {
+            if (roomId === null) {
+              invalidateEmoticonsForChange(activeClientId, null);
+              continue;
+            }
+            const spaceFilter = spaceState.roomFilters.find(
+              (entry) => entry.client_id === activeClientId && entry.space_id === roomId,
+            );
+            if (spaceFilter) {
+              invalidateEmoticonsForChange(activeClientId, roomId, new Set(spaceFilter.room_ids));
+              continue;
+            }
+            const isKnownSpace = spaceState.spaces.some(
+              (entry) => entry.client_id === activeClientId && entry.space_id === roomId,
+            );
+            if (isKnownSpace) {
+              invalidateSpaceEmoticons(activeClientId, roomId);
+            }
+            invalidateEmoticonsForChange(activeClientId, roomId);
+          }
+          bumpEmoticonPacksRevision();
         }, EMOTICONS_REFRESH_DEBOUNCE_MS);
       };
 
@@ -284,7 +328,7 @@ export function useCoreEvents() {
           break;
         case "EmoticonsChanged":
           if (event.payload.client_id !== activeClientId) break;
-          scheduleEmoticonPacksRefresh();
+          scheduleEmoticonPacksRefresh(event.payload.room_id);
           return;
         default:
           break;
@@ -303,6 +347,8 @@ export function useCoreEvents() {
           refreshMyProfile,
           applyRoomUnread,
           invalidateRoomPermissions,
+          handleRoomPowerLevelTagsUpdated: handleRoomPowerLevelTagsRoomUpdated,
+          invalidateRoomPowerLevelTags,
         })
       ) {
         return;
@@ -314,6 +360,7 @@ export function useCoreEvents() {
         removeSpace,
         hydrateNotifications,
         invalidateRoomPermissions,
+        invalidateSpaceEmoticons,
         applySpaceRailNotifications,
         applySpaceNotificationUpdateProgress,
       })) {
@@ -399,6 +446,7 @@ export function useCoreEvents() {
         clearTimeout(emoticonsRefreshTimerRef.current);
         emoticonsRefreshTimerRef.current = null;
       }
+      pendingEmoticonChangeRoomIdsRef.current.clear();
       unlisten();
     };
   }, [
@@ -414,6 +462,7 @@ export function useCoreEvents() {
     applySpaceNotificationUpdateProgress,
     clearNotificationClient,
     invalidateRoomPermissions,
+    resetRoomPermissions,
     applyIgnoredUsersChanged,
     refreshMyProfile,
     applySessionInvalidated,

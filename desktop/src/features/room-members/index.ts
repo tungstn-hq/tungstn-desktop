@@ -23,13 +23,23 @@ export {
   type UseRoomPowerLevelTagsResult,
 } from "./hooks/use-room-power-level-tags";
 export {
+  ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS,
+  clearRoomPowerLevelTagsForClient,
+  handleRoomPowerLevelTagsResync,
+  handleRoomPowerLevelTagsRoomUpdated,
+  invalidateRoomPowerLevelTags,
+  resetRoomPowerLevelTagsCache,
+} from "./state/room-power-level-tags-store";
+export {
   ADMIN_POWER_LEVEL,
+  EMPTY_USER_TAG_LOOKUP,
   MODERATOR_POWER_LEVEL,
   actorFromPowerLevels,
   assignableTags,
   builtInIconForLevel,
   canActorManageTarget,
   createTagContext,
+  createUserTagLookup,
   defaultTagLabels,
   groupMembersByTag,
   memberEffectivePowerLevel,
@@ -46,4 +56,5 @@ export {
   type TagActor,
   type TagContext,
   type UntaggedLevelSummary,
+  type UserTagLookup,
 } from "./model/power-level-tags";

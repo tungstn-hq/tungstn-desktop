@@ -34,6 +34,7 @@ import { useVerificationStore } from "@/features/verification";
 import {
   PowerLevelTagIcon,
   powerLevelTagBadgeStyle,
+  resolveMemberTag,
   useRoomPowerLevelTags,
 } from "@/features/room-members";
 import { useClientStore } from "@/stores/client-store";
@@ -249,12 +250,20 @@ export function UserInfoPopover({
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const { activeRoomId, rooms } = useRoomStore.getState();
   const effectiveRoomId = sourceRoomId ?? rooms.find((r) => r.room_id === activeRoomId)?.room_id ?? null;
-  const { tagByUserId } = useRoomPowerLevelTags(clientId, effectiveRoomId, {
+  const { ctx, powerLevels, tagByUserId } = useRoomPowerLevelTags(clientId, effectiveRoomId, {
     enabled: Boolean(effectiveRoomId),
     kind,
   });
   const viewer = useUsernameViewerPolicy();
-  const resolvedTag = tagByUserId.get(userId) ?? null;
+  const resolvedTag = useMemo(() => {
+    if (powerLevels) {
+      return tagByUserId.get(userId) ?? null;
+    }
+    if (member) {
+      return resolveMemberTag(member, ctx, powerLevels);
+    }
+    return null;
+  }, [ctx, member, powerLevels, tagByUserId, userId]);
   const roleBadgeStyle = useMemo(() => {
     if (!resolvedTag?.color || viewer.forced) return undefined;
     const backgrounds = viewer.backgrounds.popover;

@@ -15,6 +15,7 @@ import {
 } from "@/core/types";
 import { readableUsernameColors } from "@/features/profile";
 import { powerLevelTagBadgeStyle } from "@/features/room-members";
+import { resetEmoticonPacksCache } from "@/shared/emoticon-packs-store";
 import {
   DeletePowerLevelTagDialog,
   PowerLevelTagDialog,
@@ -171,6 +172,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
   let root: Root;
 
   beforeEach(() => {
+    resetEmoticonPacksCache();
     lastEmojiMartProps.current = null;
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -189,6 +191,7 @@ describe("PowerLevelTagDialog & DeletePowerLevelTagDialog", () => {
   afterEach(async () => {
     await act(async () => { root.unmount(); });
     container.remove();
+    resetEmoticonPacksCache();
     document.body
       .querySelectorAll("[role='dialog'], [data-radix-popper-content-wrapper]")
       .forEach((node) => node.remove());

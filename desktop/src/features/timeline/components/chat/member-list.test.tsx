@@ -13,8 +13,11 @@ import {
   type RoomPowerLevelTags,
 } from "@/core/types";
 import { UserInfoPopoverProvider } from "@/features/user-info-popover";
+import { fetchRoomPermissions, resetRoomPermissionsCache } from "@/features/permissions";
+import { resetRoomPowerLevelTagsCache } from "@/features/room-members";
 import { avatarCache, avatarCacheUrl } from "@/shared/avatar-cache";
 import { AvatarMotionPolicyProvider } from "@/components/avatar-motion";
+import { useClientStore } from "@/stores/client-store";
 import { usePresenceStore } from "@/stores/presence-store";
 import { MemberList } from "./member-list";
 
@@ -208,6 +211,8 @@ describe("MemberList", () => {
     bridgeMocks.setRoomUserPowerLevel.mockResolvedValue(undefined);
     bridgeMocks.createDirectMessage.mockResolvedValue("!dm:example.com");
     bridgeMocks.writeClipboardText.mockResolvedValue(undefined);
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
     usePresenceStore.getState().reset();
   });
 
@@ -216,7 +221,10 @@ describe("MemberList", () => {
       root.unmount();
     });
     container.remove();
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
     usePresenceStore.getState().reset();
+    vi.useRealTimers();
   });
 
   it("gives the compact virtualized viewport an explicit height including level category headers", async () => {
@@ -301,6 +309,7 @@ describe("MemberList", () => {
   });
 
   it("reloads live when RoomUpdated renames a tag while the panel is open", async () => {
+    vi.useFakeTimers();
     bridgeMocks.getRoomMembers.mockResolvedValue([
       member({ user_id: "@carol:example.com", display_name: "Carol", power_level: 25 }),
     ]);
@@ -329,6 +338,7 @@ describe("MemberList", () => {
           payload: { client_id: "client-1", room_id: "!room:example.com" },
         });
       }
+      await vi.advanceTimersByTimeAsync(250);
     });
     await settle();
 
@@ -738,6 +748,63 @@ describe("MemberList", () => {
       expect(rowButton).not.toBeNull();
       expect(rowButton?.hasAttribute("data-username-hover")).toBe(true);
     }
+  });
+
+  it("reads permissions from useRoomPermissionsStore and own user ID from useClientStore without uncached IPC", async () => {
+    useClientStore.setState({
+      activeClientId: "client-1",
+      myProfile: {
+        user_id: "@alice:example.com",
+        device_id: "DEV",
+        display_name: "Alice",
+        avatar_url: null,
+        profile_status: null,
+        profile_bio: null,
+        username_style: null,
+        username_style_state: "absent",
+        banner_url: null,
+        member_card_background: null,
+        member_card_background_state: "absent",
+      },
+    });
+    bridgeMocks.getRoomPermissions.mockResolvedValue({
+      can_send_message: true,
+      can_edit_name: false,
+      can_edit_avatar: false,
+      can_edit_topic: false,
+      can_kick: false,
+      can_ban: false,
+      can_invite: false,
+      can_change_roles: true,
+      can_enable_e2ee: false,
+      can_change_visibility: false,
+      can_redact_others: false,
+      can_edit_emoticons: false,
+      can_edit_children: false,
+      can_upgrade_room: false,
+      can_pin_events: false,
+    });
+    // Pre-populate the keyed permissions store (as ChatView does before MemberList opens).
+    await fetchRoomPermissions("client-1", "!room:example.com");
+    bridgeMocks.getRoomPermissions.mockClear();
+
+    bridgeMocks.getRoomMembers.mockResolvedValue([
+      member({ user_id: "@alice:example.com", display_name: "Alice", role: MemberRole.Administrator, power_level: 100 }),
+      member({ user_id: "@bob:example.com", display_name: "Bob", role: MemberRole.Member, power_level: 0 }),
+    ]);
+
+    await act(async () => {
+      renderMemberList(root);
+    });
+    await settle();
+
+    expect(bridgeMocks.getMyProfile).not.toHaveBeenCalled();
+    expect(bridgeMocks.getRoomPermissions).not.toHaveBeenCalled();
+
+    await openContextMenu(memberButton("Bob")!);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Change role");
+    });
   });
 });
 

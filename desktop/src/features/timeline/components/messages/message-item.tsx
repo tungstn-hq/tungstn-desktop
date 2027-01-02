@@ -70,7 +70,7 @@ export interface MessageItemProps {
     clientId: string;
     roomId: string;
     roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
-    tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
+    tagByUserId?: import("@/features/room-members").UserTagLookup;
     isDirectRoom?: boolean;
     autoplayGifs: boolean;
     collapseImagesByDefault: boolean;
@@ -109,7 +109,7 @@ export interface TimelineMessageItemSharedProps {
     clientId: string;
     roomId: string;
     roomEmoticonMap: ReadonlyMap<string, RenderedEmoticon>;
-    tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
+    tagByUserId?: import("@/features/room-members").UserTagLookup;
     isDirectRoom?: boolean;
     showReadReceipts?: boolean;
     autoplayGifs: boolean;

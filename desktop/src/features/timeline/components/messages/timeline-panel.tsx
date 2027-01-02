@@ -126,7 +126,7 @@ export interface TimelinePanelProps {
     collapseImagesByDefault: boolean;
     emojiEntries: EffectiveEmoticonEntry[];
     emoticonMap: ReadonlyMap<string, RenderedEmoticon>;
-    tagByUserId?: ReadonlyMap<string, import("@/features/room-members").ResolvedTag>;
+    tagByUserId?: import("@/features/room-members").UserTagLookup;
     isDirectRoom?: boolean;
     showReadReceipts?: boolean;
     eventById: Map<string, TimelineEventData>;

@@ -77,6 +77,8 @@ export interface UseRoomReadControlsArgs {
   hasRoomUnreadActivity: boolean;
   isRoomMarkedUnread: boolean;
   unreadThreadCount: number;
+  /** Whether thread unread state has resolved at least once (`roomThreads.state.source !== undefined`). */
+  threadsResolved?: boolean;
   readPreferencesReady: boolean;
   publicReadReceipt: boolean;
   readReceiptsLoading: boolean;
@@ -106,6 +108,7 @@ export function useRoomReadControls({
   hasRoomUnreadActivity,
   isRoomMarkedUnread,
   unreadThreadCount,
+  threadsResolved = true,
   readPreferencesReady,
   publicReadReceipt,
   readReceiptsLoading,
@@ -258,12 +261,12 @@ export function useRoomReadControls({
   ]);
 
   const handleMarkCurrentTimelineAsRead = useCallback(() => {
-    if (unreadThreadCount > 0) {
+    if (!threadsResolved || unreadThreadCount > 0) {
       handleMarkMainTimelineAsRead();
     } else {
       handleExplicitMarkRoomAsRead();
     }
-  }, [handleExplicitMarkRoomAsRead, handleMarkMainTimelineAsRead, unreadThreadCount]);
+  }, [handleExplicitMarkRoomAsRead, handleMarkMainTimelineAsRead, threadsResolved, unreadThreadCount]);
 
   const handleMessageSent = useCallback(() => {
     if (readPreferencesReady) {

@@ -4,7 +4,10 @@ import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { powerLevelTagBadgeStyle } from "@/features/room-members";
+import {
+  powerLevelTagBadgeStyle,
+  resetRoomPowerLevelTagsCache,
+} from "@/features/room-members";
 import { avatarCache, avatarCacheUrl } from "@/shared/avatar-cache";
 import { UserInfoPopover } from "./user-info-popover";
 
@@ -68,6 +71,7 @@ describe("UserInfoPopover verification", () => {
   let root: Root;
 
   beforeEach(() => {
+    resetRoomPowerLevelTagsCache();
     mocks.roomStoreState.activeRoomId = null;
     mocks.roomStoreState.rooms = [];
     mocks.getUserProfile.mockReset();
@@ -108,6 +112,7 @@ describe("UserInfoPopover verification", () => {
   afterEach(async () => {
     await act(async () => { root.unmount(); });
     container.remove();
+    resetRoomPowerLevelTagsCache();
   });
 
   it("renders SDK room-member state without waiting for remote profile enrichment", async () => {

@@ -16,6 +16,7 @@ interface SpacesEventDeps {
   ) => void;
   hydrateNotifications: (clientId?: string | null) => void;
   invalidateRoomPermissions?: (clientId: string, roomId: string) => void;
+  invalidateSpaceEmoticons?: (clientId: string, spaceId: string) => void;
   applySpaceRailNotifications?: (
     clientId: string,
     generation: number,
@@ -35,6 +36,7 @@ export function handleSpacesEvent(event: AppEvent, deps: SpacesEventDeps): boole
     case "SpaceRemoved":
     case "SpaceChildrenChanged":
       deps.invalidateRoomPermissions?.(event.payload.client_id, event.payload.space_id);
+      deps.invalidateSpaceEmoticons?.(event.payload.client_id, event.payload.space_id);
       deps.fetchSpaces(event.payload.client_id);
       deps.hydrateNotifications(event.payload.client_id);
       return true;

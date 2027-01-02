@@ -1,19 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import * as profileBridge from "@/core/bridge/profile";
-import * as roomBridge from "@/core/bridge/rooms";
+import { useEffect, useMemo, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type { EmoticonPack, GlobalEmoticonPack } from "@/core/types";
 import {
   buildScopedEmoticonEntries,
   filterEffectiveEmojiEntries,
-  useEmoticonPacksRevision,
   type EffectiveEmoticonEntry,
 } from "./emoticons";
+import {
+  registerAccountEmoticonConsumer,
+  registerRoomEmoticonConsumer,
+  roomEmoticonKey,
+  useEmoticonPacksStore,
+} from "./emoticon-packs-store";
 
 export interface UseCustomEmojiEntriesArgs {
   clientId?: string;
   roomId?: string | null;
   enabled?: boolean;
   refreshKey?: unknown;
+  localOnly?: boolean;
 }
 
 export interface LoadedEmoticonPacks {
@@ -23,14 +28,8 @@ export interface LoadedEmoticonPacks {
   emojiEntries: EffectiveEmoticonEntry[];
 }
 
-interface FetchScopeState {
-  key: string;
-  active: boolean;
-  roomInFlight: boolean;
-  roomDirty: boolean;
-  accountInFlight: boolean;
-  accountDirty: boolean;
-}
+const EMPTY_PACKS: EmoticonPack[] = [];
+const EMPTY_GLOBAL_PACKS: GlobalEmoticonPack[] = [];
 
 function globalPackDedupeKey(entry: GlobalEmoticonPack): string {
   return `${entry.room_id}\u0000${entry.pack_state_key || entry.pack.state_key}`;
@@ -56,110 +55,109 @@ export function useEffectiveEmoticonPacks({
   roomId,
   enabled = true,
   refreshKey,
+  localOnly = true,
 }: UseCustomEmojiEntriesArgs): LoadedEmoticonPacks {
-  const [roomPacks, setRoomPacks] = useState<EmoticonPack[]>([]);
-  const [parentSpacePacks, setParentSpacePacks] = useState<GlobalEmoticonPack[]>([]);
-  const [ownedAccountPacks, setOwnedAccountPacks] = useState<EmoticonPack[]>([]);
-  const [globalAccountPacks, setGlobalAccountPacks] = useState<GlobalEmoticonPack[]>([]);
-  const emoticonRevision = useEmoticonPacksRevision();
-  const fetchScopeRef = useRef<FetchScopeState | null>(null);
-  const scopeKey = enabled && clientId ? `${clientId}\u0000${roomId ?? ""}` : "";
+  const activeClientId = enabled && clientId ? clientId : null;
+  const activeRoomId = activeClientId && roomId ? roomId : null;
+  const roomKey = activeClientId && activeRoomId
+    ? roomEmoticonKey(activeClientId, activeRoomId)
+    : null;
+
+  const {
+    roomPacks,
+    parentSpacePacks,
+    needsRoomFetch,
+  } = useEmoticonPacksStore(
+    useShallow((state) => {
+      if (!roomKey) {
+        return {
+          roomPacks: EMPTY_PACKS,
+          parentSpacePacks: EMPTY_GLOBAL_PACKS,
+          needsRoomFetch: false,
+        };
+      }
+      const entry = state.roomEntries[roomKey];
+      return {
+        roomPacks: entry?.packs ?? EMPTY_PACKS,
+        parentSpacePacks: entry?.parentSpacePacks ?? EMPTY_GLOBAL_PACKS,
+        needsRoomFetch: !entry || !entry.loaded || entry.stale,
+      };
+    }),
+  );
+
+  const {
+    ownedAccountPacks,
+    globalAccountPacks,
+    needsAccountFetch,
+  } = useEmoticonPacksStore(
+    useShallow((state) => {
+      if (!activeClientId) {
+        return {
+          ownedAccountPacks: EMPTY_PACKS,
+          globalAccountPacks: EMPTY_GLOBAL_PACKS,
+          needsAccountFetch: false,
+        };
+      }
+      const entry = state.accountEntries[activeClientId];
+      return {
+        ownedAccountPacks: entry?.ownedPacks ?? EMPTY_PACKS,
+        globalAccountPacks: entry?.globalPacks ?? EMPTY_GLOBAL_PACKS,
+        needsAccountFetch: !entry || !entry.loaded || entry.stale,
+      };
+    }),
+  );
+
+  const ensureRoomLoaded = useEmoticonPacksStore((state) => state.ensureRoomLoaded);
+  const ensureAccountLoaded = useEmoticonPacksStore((state) => state.ensureAccountLoaded);
 
   useEffect(() => {
-    if (!enabled || !clientId) {
-      if (fetchScopeRef.current) fetchScopeRef.current.active = false;
-      fetchScopeRef.current = null;
-      setRoomPacks([]);
-      setParentSpacePacks([]);
-      setOwnedAccountPacks([]);
-      setGlobalAccountPacks([]);
+    if (!activeClientId) return;
+    return registerAccountEmoticonConsumer(activeClientId);
+  }, [activeClientId]);
+
+  useEffect(() => {
+    if (!activeClientId || !activeRoomId) return;
+    return registerRoomEmoticonConsumer(activeClientId, activeRoomId);
+  }, [activeClientId, activeRoomId]);
+
+  useEffect(() => {
+    if (!activeClientId || !activeRoomId || !needsRoomFetch) return;
+    void ensureRoomLoaded(activeClientId, activeRoomId, { localOnly });
+  }, [activeClientId, activeRoomId, ensureRoomLoaded, localOnly, needsRoomFetch]);
+
+  useEffect(() => {
+    if (!activeClientId || !needsAccountFetch) return;
+    void ensureAccountLoaded(activeClientId);
+  }, [activeClientId, ensureAccountLoaded, needsAccountFetch]);
+
+  const previousRefreshRef = useRef<{ scope: string; key: unknown } | null>(null);
+  useEffect(() => {
+    if (!activeClientId) {
+      previousRefreshRef.current = null;
       return;
     }
-
-    if (fetchScopeRef.current && fetchScopeRef.current.key !== scopeKey) {
-      fetchScopeRef.current.active = false;
-      fetchScopeRef.current = null;
-    }
-    if (!fetchScopeRef.current) {
-      fetchScopeRef.current = {
-        key: scopeKey,
-        active: true,
-        roomInFlight: false,
-        roomDirty: false,
-        accountInFlight: false,
-        accountDirty: false,
-      };
-    }
-
-    const scope = fetchScopeRef.current;
-
-    const loadRoomPacks = () => {
-      if (!roomId) {
-        setRoomPacks([]);
-        setParentSpacePacks([]);
-        return;
+    const scope = `${activeClientId}\u0000${activeRoomId ?? ""}`;
+    const prev = previousRefreshRef.current;
+    previousRefreshRef.current = { scope, key: refreshKey };
+    if (
+      prev
+      && prev.scope === scope
+      && refreshKey !== undefined
+      && !Object.is(prev.key, refreshKey)
+    ) {
+      if (activeRoomId) {
+        void ensureRoomLoaded(activeClientId, activeRoomId, { localOnly, force: true });
       }
-      if (scope.roomInFlight) {
-        scope.roomDirty = true;
-        return;
-      }
-      scope.roomInFlight = true;
-      scope.roomDirty = false;
-      void roomBridge.getRoomEmoticonState(clientId, roomId)
-        .then((state) => {
-          if (!scope.active) return;
-          setRoomPacks(state.packs);
-          setParentSpacePacks(state.parent_space_packs ?? []);
-        })
-        .catch(() => {
-          if (!scope.active) return;
-          setRoomPacks([]);
-          setParentSpacePacks([]);
-        })
-        .finally(() => {
-          scope.roomInFlight = false;
-          if (scope.active && scope.roomDirty) {
-            loadRoomPacks();
-          }
-        });
-    };
-
-    const loadAccountPacks = () => {
-      if (scope.accountInFlight) {
-        scope.accountDirty = true;
-        return;
-      }
-      scope.accountInFlight = true;
-      scope.accountDirty = false;
-      void profileBridge.getAccountEmoticonState(clientId)
-        .then((state) => {
-          if (!scope.active) return;
-          setOwnedAccountPacks(state.owned_packs);
-          setGlobalAccountPacks(state.global_packs);
-        })
-        .catch(() => {
-          if (!scope.active) return;
-          setOwnedAccountPacks([]);
-          setGlobalAccountPacks([]);
-        })
-        .finally(() => {
-          scope.accountInFlight = false;
-          if (scope.active && scope.accountDirty) {
-            loadAccountPacks();
-          }
-        });
-    };
-
-    loadRoomPacks();
-    loadAccountPacks();
-  }, [clientId, enabled, roomId, scopeKey, refreshKey, emoticonRevision]);
-
-  useEffect(() => () => {
-    if (fetchScopeRef.current) {
-      fetchScopeRef.current.active = false;
-      fetchScopeRef.current = null;
+      void ensureAccountLoaded(activeClientId, { force: true });
     }
-  }, [scopeKey]);
+  }, [
+    activeClientId,
+    activeRoomId,
+    ensureAccountLoaded,
+    ensureRoomLoaded,
+    localOnly,
+    refreshKey,
+  ]);
 
   const { spacePacks, spacePackRoomIds, accountPacks, accountPackRoomIds } = useMemo(() => {
     const dedupedSpaceEntries = dedupeGlobalPacks(parentSpacePacks);

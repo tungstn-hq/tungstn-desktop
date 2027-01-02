@@ -67,12 +67,18 @@ import { useClientStore } from "@/stores/client-store";
 import { useClientSyncStatusStore } from "@/stores/client-sync-status-store";
 import { useIgnoredUsersStore } from "@/stores/ignored-users-store";
 import { useRoomStore } from "@/stores/room-store";
+import { useSpaceStore } from "@/stores/space-store";
 import {
   useNativeMediaRuntimeStore,
   useVoiceStore,
 } from "@/features/voice";
 import { useJoinOperationStore } from "@/features/navigation";
 import { useEmoticonPacksRevision } from "@/shared/emoticons";
+import {
+  resetEmoticonPacksCache,
+  roomEmoticonKey,
+  useEmoticonPacksStore,
+} from "@/shared/emoticon-packs-store";
 
 function HookHost({ onRevision }: { onRevision?: (rev: number) => void }) {
   useCoreEvents();
@@ -100,6 +106,8 @@ describe("useCoreEvents product sync reactions", () => {
     useIgnoredUsersStore.setState({ fetchIgnoredUsers: vi.fn() });
     useClientSyncStatusStore.setState({ loadClientSyncStatus: vi.fn() });
     useRoomStore.setState({ rooms: [] });
+    useSpaceStore.setState({ spaces: [], roomFilters: [] });
+    resetEmoticonPacksCache();
     useNativeMediaRuntimeStore.setState({
       activeSessionId: null,
       activeSpeakers: null,
@@ -353,5 +361,84 @@ describe("useCoreEvents product sync reactions", () => {
 
     // Re-create root so afterEach unmount stays clean.
     root = createRoot(container);
+  });
+
+  it("wires EmoticonsChanged, SpaceChildrenChanged, and ResyncNeeded to keyed emoticon store invalidation", async () => {
+    useSpaceStore.setState({
+      spaces: [],
+      roomFilters: [
+        { client_id: "client-1", space_id: "!space:example.org", room_ids: ["!child:example.org"] },
+      ],
+    });
+    useEmoticonPacksStore.setState({
+      roomEntries: {
+        [roomEmoticonKey("client-1", "!child:example.org")]: {
+          clientId: "client-1",
+          roomId: "!child:example.org",
+          packs: [],
+          parentSpacePacks: [],
+          parentSpaceIds: [],
+          loaded: true,
+          stale: false,
+        },
+        [roomEmoticonKey("client-1", "!outside:example.org")]: {
+          clientId: "client-1",
+          roomId: "!outside:example.org",
+          packs: [],
+          parentSpacePacks: [],
+          parentSpaceIds: [],
+          loaded: true,
+          stale: false,
+        },
+      },
+      accountEntries: {
+        "client-1": {
+          clientId: "client-1",
+          ownedPacks: [],
+          globalPacks: [],
+          subscribedRoomIds: [],
+          loaded: true,
+          stale: false,
+        },
+      },
+    });
+
+    await act(async () => { root.render(createElement(HookHost)); });
+
+    // Space EmoticonsChanged invalidates child rooms via roomFilters while preserving unrelated rooms & account.
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "EmoticonsChanged",
+        payload: { client_id: "client-1", room_id: "!space:example.org" },
+      });
+      vi.advanceTimersByTime(250);
+    });
+    expect(
+      useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!child:example.org")],
+    ).toBeUndefined();
+    expect(
+      useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!outside:example.org")],
+    ).toBeDefined();
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeDefined();
+
+    // SpaceChildrenChanged invalidates cached rooms for the client.
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "SpaceChildrenChanged",
+        payload: { client_id: "client-1", space_id: "!space:example.org" },
+      });
+    });
+    expect(
+      useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!outside:example.org")],
+    ).toBeUndefined();
+
+    // ResyncNeeded invalidates account emoticon cache too.
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "ResyncNeeded",
+        payload: { missed_events: 5 },
+      });
+    });
+    expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
   });
 });

@@ -1,26 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { onCoreEvent } from "@/core/bridge/events";
-import * as roomBridge from "@/core/bridge/rooms";
-import * as spaceBridge from "@/core/bridge/spaces";
+import { useShallow } from "zustand/react/shallow";
 import type { MemberInfo, RoomPowerLevelState, RoomPowerLevelTags } from "@/core/types";
 import {
   createTagContext,
+  createUserTagLookup,
   defaultTagLabels,
-  resolveMemberTag,
-  roleForPowerLevel,
-  type ResolvedTag,
   type TagContext,
+  type UserTagLookup,
 } from "../model/power-level-tags";
+import {
+  registerRoomPowerLevelTagsConsumer,
+  roomPowerLevelTagsKey,
+  useRoomPowerLevelTagsStore,
+  type RoomPowerLevelTagsKind,
+} from "../state/room-power-level-tags-store";
 
 export interface UseRoomPowerLevelTagsOptions {
   enabled?: boolean;
-  kind?: "room" | "space";
+  kind?: RoomPowerLevelTagsKind;
+  includeMembers?: boolean;
 }
 
 export interface UseRoomPowerLevelTagsResult {
   ctx: TagContext;
-  tagByUserId: ReadonlyMap<string, ResolvedTag>;
+  tagByUserId: UserTagLookup;
   members: MemberInfo[];
   powerLevels: RoomPowerLevelState | null;
   rawTags: RoomPowerLevelTags | null;
@@ -29,149 +33,98 @@ export interface UseRoomPowerLevelTagsResult {
   applyOptimisticLevelChange: (userId: string, nextLevel: number) => void;
 }
 
-const emptyTags: RoomPowerLevelTags = {
-  source: "None",
-  tags: [],
-  can_edit: false,
-};
-
-function readBridgeFn<T extends object, K extends keyof T>(
-  bridge: T,
-  key: K,
-): T[K] | undefined {
-  try {
-    const value = bridge[key];
-    return typeof value === "function" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const EMPTY_MEMBERS: MemberInfo[] = [];
 
 export function useRoomPowerLevelTags(
   clientId: string | null | undefined,
   roomId: string | null | undefined,
   options: UseRoomPowerLevelTagsOptions = {},
 ): UseRoomPowerLevelTagsResult {
-  const { enabled = true, kind = "room" } = options;
+  const { enabled = true, kind = "room", includeMembers = false } = options;
   const { t } = useTranslation();
-  const [members, setMembers] = useState<MemberInfo[]>([]);
-  const [powerLevels, setPowerLevels] = useState<RoomPowerLevelState | null>(null);
-  const [rawTags, setRawTags] = useState<RoomPowerLevelTags | null>(null);
-  const [loading, setLoading] = useState(Boolean(enabled && clientId && roomId));
-  const mounted = useRef(true);
-  const revision = useRef(0);
+  const key = enabled && clientId && roomId ? roomPowerLevelTagsKey(clientId, roomId) : null;
+
+  const {
+    powerLevels,
+    rawTags,
+    members,
+    loading,
+    needsMeta,
+    needsMembers,
+  } = useRoomPowerLevelTagsStore(
+    useShallow((state) => {
+      if (!key) {
+        return {
+          powerLevels: null,
+          rawTags: null,
+          members: EMPTY_MEMBERS,
+          loading: false,
+          needsMeta: false,
+          needsMembers: false,
+        };
+      }
+      const entry = state.entries[key];
+      const hasMeta = entry?.hasMeta ?? false;
+      const loadingMeta = entry?.loadingMeta ?? false;
+      const hasMembers = entry?.hasMembers ?? false;
+      const loadingMembers = entry?.loadingMembers ?? false;
+      const isLoading = !entry
+        || loadingMeta
+        || !hasMeta
+        || (includeMembers && (loadingMembers || !hasMembers));
+      return {
+        powerLevels: entry?.powerLevels ?? null,
+        rawTags: entry?.rawTags ?? null,
+        members: includeMembers ? (entry?.members ?? EMPTY_MEMBERS) : EMPTY_MEMBERS,
+        loading: isLoading,
+        needsMeta: !hasMeta && !loadingMeta,
+        needsMembers: includeMembers && !hasMembers && !loadingMembers,
+      };
+    }),
+  );
+
+  const ensureLoaded = useRoomPowerLevelTagsStore((state) => state.ensureLoaded);
+  const storeApplyOptimistic = useRoomPowerLevelTagsStore(
+    (state) => state.applyOptimisticLevelChange,
+  );
+
+  useEffect(() => {
+    if (!enabled || !clientId || !roomId) return;
+    return registerRoomPowerLevelTagsConsumer(clientId, roomId, {
+      kind,
+      includeMembers,
+    });
+  }, [clientId, enabled, includeMembers, kind, roomId]);
+
+  useEffect(() => {
+    if (!enabled || !clientId || !roomId) return;
+    if (!needsMeta && !needsMembers) return;
+    void ensureLoaded(clientId, roomId, { kind, includeMembers });
+  }, [clientId, enabled, ensureLoaded, includeMembers, kind, needsMembers, needsMeta, roomId]);
 
   const reload = useCallback(async () => {
     if (!enabled || !clientId || !roomId) return;
-    const request = ++revision.current;
-    setLoading(true);
-
-    const fetchMembers = kind === "space"
-      ? readBridgeFn(spaceBridge, "getSpaceMembers")
-      : readBridgeFn(roomBridge, "getRoomMembers");
-    const fetchLevels = readBridgeFn(roomBridge, "getRoomPowerLevels");
-    const fetchTags = readBridgeFn(roomBridge, "getRoomPowerLevelTags");
-
-    const [membersResult, levelsResult, tagsResult] = await Promise.allSettled([
-      fetchMembers ? fetchMembers(clientId, roomId) : Promise.resolve([]),
-      fetchLevels ? fetchLevels(clientId, roomId) : Promise.resolve(null),
-      fetchTags ? fetchTags(clientId, roomId) : Promise.resolve(emptyTags),
-    ]);
-
-    if (!mounted.current || revision.current !== request) return;
-
-    if (membersResult.status === "fulfilled" && Array.isArray(membersResult.value)) {
-      setMembers(membersResult.value);
-    }
-    if (levelsResult.status === "fulfilled" && levelsResult.value && typeof levelsResult.value === "object") {
-      setPowerLevels(levelsResult.value);
-    }
-    if (tagsResult.status === "fulfilled" && tagsResult.value && Array.isArray(tagsResult.value.tags)) {
-      setRawTags(tagsResult.value);
-    }
-    setLoading(false);
-  }, [clientId, enabled, kind, roomId]);
-
-  useEffect(() => {
-    mounted.current = true;
-    revision.current += 1;
-    setMembers([]);
-    setPowerLevels(null);
-    setRawTags(null);
-
-    if (!enabled || !clientId || !roomId) {
-      setLoading(false);
-      return () => {
-        mounted.current = false;
-      };
-    }
-
-    const unsubscribe = onCoreEvent((event) => {
-      if (
-        event.domain === "ResyncNeeded"
-        || (
-          event.domain === "RoomUpdated"
-          && event.payload.client_id === clientId
-          && event.payload.room_id === roomId
-        )
-      ) {
-        void reload();
-      }
-    });
-
-    void reload();
-
-    return () => {
-      mounted.current = false;
-      revision.current += 1;
-      unsubscribe();
-    };
-  }, [clientId, enabled, reload, roomId]);
+    await ensureLoaded(clientId, roomId, { kind, includeMembers, force: true });
+  }, [clientId, enabled, ensureLoaded, includeMembers, kind, roomId]);
 
   const applyOptimisticLevelChange = useCallback((userId: string, nextLevel: number) => {
-    setMembers((currentMembers) =>
-      currentMembers.map((entry) =>
-        entry.user_id === userId
-          ? {
-            ...entry,
-            power_level: nextLevel,
-            role: roleForPowerLevel(nextLevel),
-          }
-          : entry,
-      ),
-    );
-    setPowerLevels((currentLevels) => {
-      if (!currentLevels) return currentLevels;
-      const others = currentLevels.users.filter((entry) => entry.user_id !== userId);
-      const existing = currentLevels.users.find((entry) => entry.user_id === userId);
-      const nextUsers = nextLevel === currentLevels.defaults.users_default
-        ? others
-        : [
-          ...others,
-          {
-            user_id: userId,
-            display_name: existing?.display_name ?? null,
-            avatar_url: existing?.avatar_url ?? null,
-            power_level: nextLevel,
-            can_edit: existing?.can_edit ?? true,
-          },
-        ];
-      return { ...currentLevels, users: nextUsers };
-    });
-  }, []);
+    if (!clientId || !roomId) return;
+    storeApplyOptimistic(clientId, roomId, userId, nextLevel);
+  }, [clientId, roomId, storeApplyOptimistic]);
 
   const labels = useMemo(() => defaultTagLabels(t), [t]);
   const ctx = useMemo(
     () => createTagContext({ tags: rawTags, powerLevels, labels }),
     [labels, powerLevels, rawTags],
   );
-  const tagByUserId = useMemo(() => {
-    const map = new Map<string, ResolvedTag>();
-    for (const member of members) {
-      map.set(member.user_id, resolveMemberTag(member, ctx, powerLevels));
-    }
-    return map;
-  }, [ctx, members, powerLevels]);
+  const tagByUserId = useMemo(
+    () => createUserTagLookup({
+      ctx,
+      powerLevels,
+      members: includeMembers ? members : undefined,
+    }),
+    [ctx, includeMembers, members, powerLevels],
+  );
 
   return {
     ctx,

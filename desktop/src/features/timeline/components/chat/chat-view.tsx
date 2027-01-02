@@ -220,7 +220,6 @@ export function ChatView({
     const { effectiveEmoticons, renderEmoticonMap } = useTimelineEmoticonState({
         clientId,
         roomId,
-        refreshKey: room,
     });
     const { tagByUserId } = useRoomPowerLevelTags(clientId, roomId, {
         enabled: Boolean(room && !room.is_direct),
@@ -296,6 +295,7 @@ export function ChatView({
         enabled: room?.membership === "Joined" && canList,
         ownUserId,
         ignoredUserIds,
+        seedFromLoaded: true,
     });
     const unreadThreadRows = useMemo(
         () => roomThreads.state.rows.filter((row) => row.hasUnread),
@@ -530,6 +530,7 @@ export function ChatView({
         hasRoomUnreadActivity,
         isRoomMarkedUnread: room?.is_marked_unread === true || timelineIsMarkedUnread,
         unreadThreadCount,
+        threadsResolved: roomThreads.state.source !== undefined,
         readPreferencesReady,
         publicReadReceipt: effectivePublicReadReceipt,
         readReceiptsLoading: readReceipts.isLoading,

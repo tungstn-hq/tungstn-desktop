@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreCommandError } from "@/core/bridge/common";
 import { handleTimelineEvent } from "@/core/events/handlers/timeline";
 import { useNavigationStore } from "@/features/navigation";
+import { resetRoomPermissionsCache } from "@/features/permissions";
+import { resetRoomPowerLevelTagsCache } from "@/features/room-members";
 import { preferenceKeys } from "@/hooks/use-preference";
+import { resetEmoticonPacksCache } from "@/shared/emoticon-packs-store";
 import { launchRoom } from "@/test/launch-fixtures";
 import { useClientStore } from "@/stores/client-store";
 import { useNotificationStore } from "@/stores/notification-store";
@@ -33,7 +36,7 @@ const mocks = vi.hoisted(() => ({
   developerMode: true,
   isDesktop: true,
   isWindowFocused: true,
-  listThreads: vi.fn(async () => ({ items: [], nextBatch: null })),
+  listRoomThreads: vi.fn(async () => ({ source: "server" as const, rows: [], next: null })),
 }));
 
 vi.mock("@/core/bridge/rooms", async (original) => ({
@@ -51,7 +54,7 @@ vi.mock("@/core/bridge/rooms", async (original) => ({
   sendTimelineReadReceipt: mocks.sendTimelineReadReceipt,
   markRoomAsRead: mocks.markRoomAsRead,
   setRoomMarkedUnread: mocks.setRoomMarkedUnread,
-  listThreads: mocks.listThreads,
+  listRoomThreads: mocks.listRoomThreads,
   paginateBackward: vi.fn(async (clientId, roomId, options) => ({
     view: { clientId, roomId, scope: { kind: "room" } },
     generation: 1,
@@ -150,13 +153,19 @@ describe("ChatView read marker leave sync", () => {
     mocks.developerMode = true;
     mocks.isDesktop = true;
     mocks.isWindowFocused = true;
-    mocks.listThreads.mockReset().mockResolvedValue({ items: [], nextBatch: null });
+    mocks.listRoomThreads.mockReset().mockResolvedValue({ source: "server", rows: [], next: null });
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
+    resetEmoticonPacksCache();
     useNotificationStore.setState({ roomUnread: {} });
     useNavigationStore.setState({ entries: [], cursor: -1, revision: 0, pending: null });
   });
 
   afterEach(() => {
     useTimelineStore.getState().clearAll();
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
+    resetEmoticonPacksCache();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });

@@ -9,6 +9,7 @@ import {
 import {
   assignableTags,
   canActorManageTarget,
+  createUserTagLookup,
   groupMembersByTag,
   resolveMemberTag,
   resolveTag,
@@ -263,5 +264,74 @@ describe("power-level tag resolver", () => {
 
     const resolvedCreator = resolveMemberTag(members[0]!, makeContext({ source: "Cinny", tags: cinnyTags }), levels);
     expect(resolvedCreator.isCreator).toBe(true);
+  });
+
+  it("createUserTagLookup resolves level-0 (users_default), explicit, creator, and departed users in O(1) without members", () => {
+    const levels: RoomPowerLevelState = {
+      defaults: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 0,
+        kick: 50,
+        ban: 50,
+        redact: 50,
+        notifications_room: 50,
+      },
+      events: [],
+      users: [
+        { user_id: "@mod:example.org", display_name: "Mod", avatar_url: null, power_level: 50, can_edit: true },
+        { user_id: "@muted:example.org", display_name: "Muted", avatar_url: null, power_level: -10, can_edit: true },
+      ],
+      current_user_id: "@founder:example.org",
+      current_user_power_level: null,
+      creator_user_ids: ["@founder:example.org"],
+      current_user_is_creator: true,
+      can_edit: true,
+    };
+
+    const customLevelZeroTags: PowerLevelTag[] = [
+      { level: 50, name: "Guide", color: "#30a46c", icon: null },
+      { level: 0, name: "Citizen", color: "#3b82f6", icon: { kind: "emoji", value: "🌱" } },
+    ];
+    const ctx = makeContext({ source: "Cinny", tags: customLevelZeroTags });
+
+    // No `members` passed at all — resolves 100% of users including level-0 custom tags & departed senders.
+    const lookup = createUserTagLookup({ ctx, powerLevels: levels });
+    expect(lookup.get("@founder:example.org")).toMatchObject({ name: "Creator", isCreator: true });
+    expect(lookup.get("@mod:example.org")).toMatchObject({ name: "Guide", color: "#30a46c", level: 50 });
+    expect(lookup.get("@regular:example.org")).toMatchObject({
+      name: "Citizen",
+      color: "#3b82f6",
+      icon: { kind: "emoji", value: "🌱" },
+      level: 0,
+      isFallback: false,
+    });
+    expect(lookup.get("@departed:example.org")).toMatchObject({
+      name: "Citizen",
+      color: "#3b82f6",
+      level: 0,
+    });
+    expect(lookup.get("@muted:example.org")).toMatchObject({
+      name: "Level -10",
+      level: -10,
+      isFallback: true,
+    });
+
+    // Tags defined below users_default (e.g., level -5 when users_default = 0) still apply via inheritance.
+    const negativeTagCtx = makeContext({
+      source: "Cinny",
+      tags: [{ level: -5, name: "Everyone", color: "#a855f7", icon: null }],
+    });
+    const inheritedLookup = createUserTagLookup({ ctx: negativeTagCtx, powerLevels: levels });
+    expect(inheritedLookup.get("@regular:example.org")).toMatchObject({
+      name: "Everyone",
+      color: "#a855f7",
+      level: -5,
+    });
+
+    // When powerLevels is null and no members are provided, lookup returns undefined.
+    const emptyLookup = createUserTagLookup({ ctx, powerLevels: null });
+    expect(emptyLookup.get("@regular:example.org")).toBeUndefined();
   });
 });

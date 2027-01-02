@@ -9,10 +9,8 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { useTranslation } from "react-i18next";
 import { VList, type VListHandle } from "virtua";
 import { SearchField } from "@/components/search-field";
-import { onCoreEvent } from "@/core/bridge/events";
-import * as profileBridge from "@/core/bridge/profile";
-import * as roomBridge from "@/core/bridge/rooms";
-import type { MemberInfo, Permissions } from "@/core/types";
+import type { MemberInfo } from "@/core/types";
+import { useRoomPermissions } from "@/features/permissions";
 import {
   actorFromPowerLevels,
   assignableTags,
@@ -28,6 +26,7 @@ import { sidebarVirtualizedItemGapClassName } from "@/components/ui/sidebar-item
 import { cn } from "@/lib/utils";
 import { preferenceKeys, usePreference } from "@/hooks/use-preference";
 import { userIdFromClientId } from "@/shared/user-presentation";
+import { useClientStore } from "@/stores/client-store";
 import { createMemberSearchIndex } from "./member-list-search";
 import {
   MemberRow,
@@ -74,9 +73,14 @@ export function MemberList({
   const { ctx, members, powerLevels, loading, applyOptimisticLevelChange } = useRoomPowerLevelTags(
     clientId,
     roomId,
+    { includeMembers: true },
   );
-  const [permissions, setPermissions] = useState<Permissions | null>(null);
-  const [ownUserId, setOwnUserId] = useState<string | null>(null);
+  const permissionsEntry = useRoomPermissions(clientId, roomId);
+  const permissions = permissionsEntry.status === "ready" ? permissionsEntry.value : null;
+  const ownProfileUserId = useClientStore((state) =>
+    state.activeClientId === clientId ? (state.myProfile?.user_id ?? null) : null,
+  );
+  const ownUserId = ownProfileUserId ?? powerLevels?.current_user_id ?? userIdFromClientId(clientId);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchActivated, setSearchActivated] = useState(false);
   const listRef = useRef<VListHandle | null>(null);
@@ -91,51 +95,8 @@ export function MemberList({
     && memberCardBackgroundsPref.value === true;
 
   useEffect(() => {
-    let cancelled = false;
-    setPermissions(null);
-    setOwnUserId(userIdFromClientId(clientId));
     setSearchQuery("");
     setSearchActivated(false);
-
-    const loadPermissions = () => {
-      roomBridge
-        .getRoomPermissions(clientId, roomId)
-        .then((nextPermissions) => {
-          if (!cancelled) setPermissions(nextPermissions);
-        })
-        .catch(() => {
-          if (!cancelled) setPermissions(null);
-        });
-    };
-
-    loadPermissions();
-
-    profileBridge
-      .getMyProfile(clientId)
-      .then((profile) => {
-        if (!cancelled) setOwnUserId(profile.user_id);
-      })
-      .catch(() => {
-        if (!cancelled) setOwnUserId(userIdFromClientId(clientId));
-      });
-
-    const unsubscribe = onCoreEvent((event) => {
-      if (
-        event.domain === "ResyncNeeded"
-        || (
-          event.domain === "RoomUpdated"
-          && event.payload.client_id === clientId
-          && event.payload.room_id === roomId
-        )
-      ) {
-        loadPermissions();
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
   }, [clientId, roomId]);
 
   const handleRoleChange = useCallback(

@@ -19,6 +19,7 @@ export interface UseRoomThreadsOptions {
   enabled?: boolean;
   ownUserId?: string | null;
   ignoredUserIds?: ReadonlySet<string>;
+  seedFromLoaded?: boolean;
 }
 
 interface LiveUnreadMarker {
@@ -90,6 +91,7 @@ export function useRoomThreads(
   options: UseRoomThreadsOptions = {},
 ) {
   const enabled = (options.enabled ?? true) && Boolean(clientId) && Boolean(roomId);
+  const seedFromLoaded = options.seedFromLoaded ?? false;
   const scopeKey = enabled ? JSON.stringify([clientId, roomId]) : "";
   const [scoped, setScoped] = useState<{ key: string; state: RoomThreadsListState }>(() => ({
     key: scopeKey,
@@ -117,6 +119,8 @@ export function useRoomThreads(
     let fetching = false;
     let refreshNeeded = false;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let deferredServerRaf: number | undefined;
+    let deferredServerTimer: ReturnType<typeof setTimeout> | undefined;
     const activity = new Map<string, number>();
     const liveUnread = new Map<string, LiveUnreadMarker>();
     const serverUnread = new Map<string, { hasUnread: boolean; hasMention: boolean }>();
@@ -255,6 +259,35 @@ export function useRoomThreads(
       }
     }
 
+    function cancelDeferredServerLoad() {
+      if (deferredServerRaf !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(deferredServerRaf);
+      }
+      deferredServerRaf = undefined;
+      if (deferredServerTimer !== undefined) {
+        clearTimeout(deferredServerTimer);
+      }
+      deferredServerTimer = undefined;
+    }
+
+    function scheduleDeferredServerLoad() {
+      cancelDeferredServerLoad();
+      const trigger = () => {
+        deferredServerTimer = undefined;
+        if (!active) return;
+        void load("first");
+      };
+      if (typeof requestAnimationFrame === "function") {
+        deferredServerRaf = requestAnimationFrame(() => {
+          deferredServerRaf = undefined;
+          if (!active) return;
+          deferredServerTimer = setTimeout(trigger, 0);
+        });
+      } else {
+        deferredServerTimer = setTimeout(trigger, 0);
+      }
+    }
+
     function refreshSoon() {
       refreshNeeded = true;
       if (refreshTimer || fetching) return;
@@ -264,15 +297,19 @@ export function useRoomThreads(
       }, 150);
     }
 
-    async function load(request: Request) {
+    async function load(request: Request, loadOptions?: { seedLocal?: boolean }) {
       if (fetching || !active) return;
       const from = request === "more" ? current.next : null;
       if (request === "more" && from === null) return;
+      const seedLocal = loadOptions?.seedLocal === true;
+      cancelDeferredServerLoad();
       fetching = true;
       if (request !== "more") refreshNeeded = false;
       publish({ ...current, busy: true, failed: undefined });
+      let shouldDeferServerRefresh = false;
       try {
-        const page = await listRoomThreads(clientId, roomId, from, request === "refresh" && current.source === "loaded");
+        const loadedOnly = seedLocal || (request === "refresh" && current.source === "loaded");
+        const page = await listRoomThreads(clientId, roomId, from, loadedOnly);
         if (!active) return;
         const deleted: string[] = [];
         for (const row of page.rows) {
@@ -286,9 +323,16 @@ export function useRoomThreads(
         addRedactions(deleted);
         pruneConfirmedReads(page.rows);
         if (page.source === "loaded") {
-          activity.clear();
-          visited.clear();
-          publish({ source: "loaded", rows: page.rows, next: null, busy: false });
+          if (seedLocal) {
+            let rows = page.rows;
+            for (const [root, timestamp] of activity) rows = applyActivity(rows, root, timestamp);
+            publish({ source: undefined, rows, next: null, busy: true });
+            shouldDeferServerRefresh = true;
+          } else {
+            activity.clear();
+            visited.clear();
+            publish({ source: "loaded", rows: page.rows, next: null, busy: false });
+          }
         } else {
           const refreshing = request === "refresh" && current.source === "server";
           const previous = current.source === "server" && request !== "first" ? current.rows : [];
@@ -304,10 +348,22 @@ export function useRoomThreads(
           }
         }
       } catch {
-        if (active) publish({ ...current, busy: false, failed: request });
+        if (active) {
+          if (seedLocal) {
+            shouldDeferServerRefresh = true;
+          } else {
+            publish({ ...current, busy: false, failed: request });
+          }
+        }
       } finally {
         fetching = false;
-        if (active && refreshNeeded) refreshSoon();
+        if (active) {
+          if (refreshNeeded) {
+            refreshSoon();
+          } else if (shouldDeferServerRefresh) {
+            scheduleDeferredServerLoad();
+          }
+        }
       }
     }
 
@@ -456,13 +512,18 @@ export function useRoomThreads(
     run.current = (request) => { void load(request); };
     rememberRedactions.current = recordRedactions;
     republish.current = () => publish(current);
-    void load("first");
+    if (seedFromLoaded) {
+      void load("first", { seedLocal: true });
+    } else {
+      void load("first");
+    }
     return () => {
       active = false;
       clearTimeout(refreshTimer);
+      cancelDeferredServerLoad();
       unlisten();
     };
-  }, [clientId, roomId, enabled, scopeKey]);
+  }, [clientId, roomId, enabled, scopeKey, seedFromLoaded]);
 
   useEffect(() => {
     if (!enabled || !roomEvents) return;
