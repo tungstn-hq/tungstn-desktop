@@ -59,15 +59,79 @@ interface EmoticonPacksStoreState {
   reset: () => void;
 }
 
+export const MAX_INACTIVE_ROOM_ENTRIES = 256;
+
 const pendingRoomRequests = new Map<string, PendingRoomRequest>();
 const pendingAccountRequests = new Map<string, PendingAccountRequest>();
 const activeRoomConsumers = new Map<string, number>();
 const activeAccountConsumers = new Map<string, number>();
+const roomEntryRecency = new Set<string>();
 const clientEpochs = new Map<string, number>();
 let globalEpoch = 0;
 
 export function roomEmoticonKey(clientId: string, roomId: string): string {
   return `${clientId}\u0000${roomId}`;
+}
+
+function touchRoomEntry(key: string): void {
+  roomEntryRecency.delete(key);
+  roomEntryRecency.add(key);
+}
+
+function isRoomEntryProtected(key: string, preserveKey?: string): boolean {
+  return (
+    key === preserveKey
+    || (activeRoomConsumers.get(key) ?? 0) > 0
+    || pendingRoomRequests.has(key)
+  );
+}
+
+function evictOverflowInactiveRoomEntries(
+  roomEntries: Record<string, CachedRoomEmoticonEntry>,
+  preserveKey?: string,
+): Record<string, CachedRoomEmoticonEntry> {
+  let inactiveCount = 0;
+  for (const key of Object.keys(roomEntries)) {
+    if (!isRoomEntryProtected(key, preserveKey)) {
+      inactiveCount += 1;
+    }
+  }
+  if (inactiveCount <= MAX_INACTIVE_ROOM_ENTRIES) {
+    return roomEntries;
+  }
+
+  const nextEntries = { ...roomEntries };
+  let toEvict = inactiveCount - MAX_INACTIVE_ROOM_ENTRIES;
+  for (const key of Array.from(roomEntryRecency)) {
+    if (toEvict <= 0) break;
+    if (!(key in nextEntries)) {
+      roomEntryRecency.delete(key);
+      continue;
+    }
+    if (isRoomEntryProtected(key, preserveKey)) continue;
+    delete nextEntries[key];
+    roomEntryRecency.delete(key);
+    toEvict -= 1;
+  }
+
+  if (toEvict > 0) {
+    for (const key of Object.keys(nextEntries)) {
+      if (toEvict <= 0) break;
+      if (isRoomEntryProtected(key, preserveKey)) continue;
+      delete nextEntries[key];
+      roomEntryRecency.delete(key);
+      toEvict -= 1;
+    }
+  }
+
+  return nextEntries;
+}
+
+function pruneInactiveRoomEntriesInStore(): void {
+  useEmoticonPacksStore.setState((state) => {
+    const pruned = evictOverflowInactiveRoomEntries(state.roomEntries);
+    return pruned === state.roomEntries ? state : { roomEntries: pruned };
+  });
 }
 
 function currentClientEpoch(clientId: string): number {
@@ -85,6 +149,7 @@ function uniqueStrings(values: readonly string[]): string[] {
 export function registerRoomEmoticonConsumer(clientId: string, roomId: string): () => void {
   const key = roomEmoticonKey(clientId, roomId);
   activeRoomConsumers.set(key, (activeRoomConsumers.get(key) ?? 0) + 1);
+  touchRoomEntry(key);
   let released = false;
   return () => {
     if (released) return;
@@ -92,6 +157,8 @@ export function registerRoomEmoticonConsumer(clientId: string, roomId: string): 
     const next = (activeRoomConsumers.get(key) ?? 0) - 1;
     if (next <= 0) {
       activeRoomConsumers.delete(key);
+      touchRoomEntry(key);
+      pruneInactiveRoomEntriesInStore();
     } else {
       activeRoomConsumers.set(key, next);
     }
@@ -145,6 +212,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
         }
       }
       for (const key of keysToDelete) {
+        roomEntryRecency.delete(key);
         if (key in nextEntries) {
           delete nextEntries[key];
           changed = true;
@@ -205,6 +273,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
       const existing = get().roomEntries[key];
 
       if (!force && existing?.loaded && !existing.stale) {
+        touchRoomEntry(key);
         return;
       }
 
@@ -242,19 +311,23 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
           const parentSpaceIds = uniqueStrings(
             parentSpacePacks.map((entry) => entry.room_id),
           );
+          touchRoomEntry(key);
           set((storeState) => ({
-            roomEntries: {
-              ...storeState.roomEntries,
-              [key]: {
-                clientId,
-                roomId,
-                packs,
-                parentSpacePacks,
-                parentSpaceIds,
-                loaded: true,
-                stale: record.dirty,
+            roomEntries: evictOverflowInactiveRoomEntries(
+              {
+                ...storeState.roomEntries,
+                [key]: {
+                  clientId,
+                  roomId,
+                  packs,
+                  parentSpacePacks,
+                  parentSpaceIds,
+                  loaded: true,
+                  stale: record.dirty,
+                },
               },
-            },
+              key,
+            ),
           }));
         })
         .catch(() => {
@@ -292,6 +365,10 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
               localOnly: record.localOnly,
               force: true,
             });
+            return;
+          }
+          if (!isRoomEntryProtected(key)) {
+            pruneInactiveRoomEntriesInStore();
           }
         });
 
@@ -471,6 +548,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
         for (const key of Object.keys(nextRoomEntries)) {
           if (key.startsWith(prefix)) {
             delete nextRoomEntries[key];
+            roomEntryRecency.delete(key);
             roomsChanged = true;
           }
         }
@@ -488,6 +566,7 @@ export const useEmoticonPacksStore = create<EmoticonPacksStoreState>((set, get) 
     reset: () => {
       globalEpoch += 1;
       clientEpochs.clear();
+      roomEntryRecency.clear();
       pendingRoomRequests.clear();
       pendingAccountRequests.clear();
       set({ roomEntries: {}, accountEntries: {} });

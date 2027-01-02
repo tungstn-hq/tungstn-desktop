@@ -62,6 +62,7 @@ vi.mock("@/hooks/use-preference", () => ({
   }),
 }));
 
+import * as roomBridge from "@/core/bridge/rooms";
 import { useCoreEvents } from "./use-core-events";
 import { useClientStore } from "@/stores/client-store";
 import { useClientSyncStatusStore } from "@/stores/client-sync-status-store";
@@ -73,6 +74,16 @@ import {
   useVoiceStore,
 } from "@/features/voice";
 import { useJoinOperationStore } from "@/features/navigation";
+import {
+  resetRoomPermissionsCache,
+  roomPermissionsKey,
+  useRoomPermissionsStore,
+} from "@/features/permissions/room-permissions-store";
+import {
+  hasCachedRoomPowerLevelTagsMeta,
+  resetRoomPowerLevelTagsCache,
+  warmRoomPowerLevelTagsMeta,
+} from "@/features/room-members";
 import { useEmoticonPacksRevision } from "@/shared/emoticons";
 import {
   resetEmoticonPacksCache,
@@ -108,6 +119,8 @@ describe("useCoreEvents product sync reactions", () => {
     useRoomStore.setState({ rooms: [] });
     useSpaceStore.setState({ spaces: [], roomFilters: [] });
     resetEmoticonPacksCache();
+    resetRoomPermissionsCache();
+    resetRoomPowerLevelTagsCache();
     useNativeMediaRuntimeStore.setState({
       activeSessionId: null,
       activeSpeakers: null,
@@ -440,5 +453,109 @@ describe("useCoreEvents product sync reactions", () => {
       });
     });
     expect(useEmoticonPacksStore.getState().accountEntries["client-1"]).toBeUndefined();
+  });
+
+  it("clears removed client's room permissions on ClientRemoved and routes RoomUpdated/ResyncNeeded to room power-level tags store", async () => {
+    const permissions = {
+      can_send_message: true,
+      can_edit_name: false,
+      can_edit_avatar: false,
+      can_edit_topic: false,
+      can_kick: false,
+      can_ban: false,
+      can_invite: false,
+      can_change_roles: false,
+      can_enable_e2ee: false,
+      can_change_visibility: false,
+      can_redact_others: false,
+      can_edit_emoticons: false,
+      can_edit_children: false,
+      can_upgrade_room: false,
+      can_join_voice: true,
+    };
+
+    useRoomPermissionsStore.setState({
+      entries: {
+        [roomPermissionsKey("client-1", "!room:example.org")]: { status: "ready", value: permissions },
+        [roomPermissionsKey("client-2", "!room:example.org")]: { status: "ready", value: permissions },
+      },
+    });
+    const powerLevelsSpy = vi.spyOn(roomBridge, "getRoomPowerLevels").mockResolvedValue({
+      defaults: {
+        users_default: 0,
+        events_default: 0,
+        state_default: 50,
+        invite: 0,
+        kick: 50,
+        ban: 50,
+        redact: 50,
+        notifications_room: 50,
+      },
+      events: [],
+      users: [],
+      current_user_id: "@me:example.org",
+      current_user_power_level: 100,
+      creator_user_ids: [],
+      current_user_is_creator: false,
+      can_edit: true,
+    });
+    const tagsSpy = vi.spyOn(roomBridge, "getRoomPowerLevelTags").mockResolvedValue({
+      source: "None",
+      tags: [],
+      can_edit: false,
+    });
+
+    try {
+      await warmRoomPowerLevelTagsMeta("client-1", "!room-a:example.org");
+      await warmRoomPowerLevelTagsMeta("client-1", "!room-b:example.org");
+      expect(hasCachedRoomPowerLevelTagsMeta("client-1", "!room-a:example.org")).toBe(true);
+      expect(hasCachedRoomPowerLevelTagsMeta("client-1", "!room-b:example.org")).toBe(true);
+
+      await act(async () => { root.render(createElement(HookHost)); });
+
+      // RoomUpdated invalidates only the affected inactive room in power-level tags store.
+      await act(async () => {
+        coreEventHandler?.({
+          domain: "RoomUpdated",
+          payload: { client_id: "client-1", room_id: "!room-a:example.org" },
+        });
+      });
+      expect(hasCachedRoomPowerLevelTagsMeta("client-1", "!room-a:example.org")).toBe(false);
+      expect(hasCachedRoomPowerLevelTagsMeta("client-1", "!room-b:example.org")).toBe(true);
+
+      // ResyncNeeded invalidates remaining inactive entries in power-level tags store.
+      await act(async () => {
+        coreEventHandler?.({
+          domain: "ResyncNeeded",
+          payload: { missed_events: 2 },
+        });
+      });
+      expect(hasCachedRoomPowerLevelTagsMeta("client-1", "!room-b:example.org")).toBe(false);
+    } finally {
+      powerLevelsSpy.mockRestore();
+      tagsSpy.mockRestore();
+    }
+
+    // Repopulate permissions for both clients and emit ClientRemoved for client-1.
+    useRoomPermissionsStore.setState({
+      entries: {
+        [roomPermissionsKey("client-1", "!room:example.org")]: { status: "ready", value: permissions },
+        [roomPermissionsKey("client-2", "!room:example.org")]: { status: "ready", value: permissions },
+      },
+    });
+
+    await act(async () => {
+      coreEventHandler?.({
+        domain: "ClientRemoved",
+        payload: { client_id: "client-1" },
+      });
+    });
+
+    expect(
+      useRoomPermissionsStore.getState().entries[roomPermissionsKey("client-1", "!room:example.org")],
+    ).toBeUndefined();
+    expect(
+      useRoomPermissionsStore.getState().entries[roomPermissionsKey("client-2", "!room:example.org")],
+    ).toEqual({ status: "ready", value: permissions });
   });
 });

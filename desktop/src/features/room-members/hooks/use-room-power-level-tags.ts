@@ -66,19 +66,19 @@ export function useRoomPowerLevelTags(
       const entry = state.entries[key];
       const hasMeta = entry?.hasMeta ?? false;
       const loadingMeta = entry?.loadingMeta ?? false;
+      const metaFailed = entry?.metaFailed ?? false;
       const hasMembers = entry?.hasMembers ?? false;
       const loadingMembers = entry?.loadingMembers ?? false;
-      const isLoading = !entry
-        || loadingMeta
-        || !hasMeta
-        || (includeMembers && (loadingMembers || !hasMembers));
+      const membersFailed = entry?.membersFailed ?? false;
+      const metaPending = !entry || loadingMeta || (!hasMeta && !metaFailed);
+      const membersPending = includeMembers && (loadingMembers || (!hasMembers && !membersFailed));
       return {
         powerLevels: entry?.powerLevels ?? null,
         rawTags: entry?.rawTags ?? null,
         members: includeMembers ? (entry?.members ?? EMPTY_MEMBERS) : EMPTY_MEMBERS,
-        loading: isLoading,
-        needsMeta: !hasMeta && !loadingMeta,
-        needsMembers: includeMembers && !hasMembers && !loadingMembers,
+        loading: metaPending || membersPending,
+        needsMeta: !hasMeta && !metaFailed,
+        needsMembers: includeMembers && !hasMembers && !membersFailed,
       };
     }),
   );

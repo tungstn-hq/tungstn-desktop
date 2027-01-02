@@ -7,29 +7,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MemberPresence,
   MemberRole,
-  type AppEvent,
   type MemberInfo,
   type RoomPowerLevelState,
   type RoomPowerLevelTags,
 } from "@/core/types";
 import { UserInfoPopoverProvider } from "@/features/user-info-popover";
 import { fetchRoomPermissions, resetRoomPermissionsCache } from "@/features/permissions";
-import { resetRoomPowerLevelTagsCache } from "@/features/room-members";
+import {
+  handleRoomPowerLevelTagsRoomUpdated,
+  resetRoomPowerLevelTagsCache,
+} from "@/features/room-members";
 import { avatarCache, avatarCacheUrl } from "@/shared/avatar-cache";
 import { AvatarMotionPolicyProvider } from "@/components/avatar-motion";
 import { useClientStore } from "@/stores/client-store";
 import { usePresenceStore } from "@/stores/presence-store";
 import { MemberList } from "./member-list";
-
-const subscribers = vi.hoisted(() => new Set<(event: AppEvent) => void>());
-
-vi.mock("@/core/bridge/events", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/core/bridge/events")>(),
-  onCoreEvent: (listener: (event: AppEvent) => void) => {
-    subscribers.add(listener);
-    return () => subscribers.delete(listener);
-  },
-}));
 
 const bridgeMocks = vi.hoisted(() => ({
   getMyProfile: vi.fn(),
@@ -180,7 +172,6 @@ describe("MemberList", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    subscribers.clear();
     bridgeMocks.getMyProfile.mockReset();
     bridgeMocks.getRoomMembers.mockReset();
     bridgeMocks.getRoomPowerLevels.mockReset();
@@ -332,12 +323,7 @@ describe("MemberList", () => {
     });
 
     await act(async () => {
-      for (const listener of subscribers) {
-        listener({
-          domain: "RoomUpdated",
-          payload: { client_id: "client-1", room_id: "!room:example.com" },
-        });
-      }
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.com");
       await vi.advanceTimersByTimeAsync(250);
     });
     await settle();

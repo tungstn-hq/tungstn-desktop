@@ -211,6 +211,44 @@ describe("useVoipPermissionsWarm", () => {
     hiddenSpy.mockRestore();
   });
 
+  it("skips warming when started hidden and warms visible VoIP rooms once visibilitychange flips visible", async () => {
+    let hidden = true;
+    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+
+    await renderHook([voiceRoom("!v-wake-1:example.com"), voiceRoom("!v-wake-2:example.com")]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VOIP_PERMISSIONS_WARM_DEBOUNCE_MS + 100);
+    });
+    expect(roomListBridgeMocks.getRoomPermissions).not.toHaveBeenCalled();
+
+    // Window becomes visible -> triggers debounced warming without re-rendering props.
+    await act(async () => {
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VOIP_PERMISSIONS_WARM_DEBOUNCE_MS - 1);
+    });
+    expect(roomListBridgeMocks.getRoomPermissions).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(roomListBridgeMocks.getRoomPermissions).toHaveBeenCalledTimes(2);
+    expect(roomListBridgeMocks.getRoomPermissions).toHaveBeenCalledWith(
+      "client-1",
+      "!v-wake-1:example.com",
+    );
+    expect(roomListBridgeMocks.getRoomPermissions).toHaveBeenCalledWith(
+      "client-1",
+      "!v-wake-2:example.com",
+    );
+    expect(getCachedRoomPermissions("client-1", "!v-wake-1:example.com")?.status).toBe("ready");
+    expect(getCachedRoomPermissions("client-1", "!v-wake-2:example.com")?.status).toBe("ready");
+    hiddenSpy.mockRestore();
+  });
+
   it("stops mid-batch with bounded concurrency when workspaceGeneration advances", async () => {
     const resolvers = new Map<string, (value: Permissions) => void>();
     let inFlight = 0;

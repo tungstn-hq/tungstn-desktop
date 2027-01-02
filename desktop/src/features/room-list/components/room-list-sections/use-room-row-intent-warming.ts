@@ -3,6 +3,9 @@ import { warmRoomIntent, type WarmRoomIntentKind } from "@/core/bridge/rooms";
 import { RoomType, type RoomSummary } from "@/core/types";
 import { fetchRoomPermissions, getCachedRoomPermissions } from "@/features/permissions";
 import { preloadAvatar } from "@/shared/avatar-cache";
+import { registerActiveWorkspaceResetter } from "@/stores/active-workspace-reset-registry";
+import { useClientStore } from "@/stores/client-store";
+import { workspaceGeneration } from "@/stores/workspace-generation";
 
 export const ROOM_INTENT_HOVER_DWELL_MS = 100;
 export const ROOM_INTENT_DEDUPE_WINDOW_MS = 4_000;
@@ -16,6 +19,8 @@ let lastWarmedIntent: { key: string; at: number } | null = null;
 export function resetRoomRowIntentWarmingCache(): void {
   lastWarmedIntent = null;
 }
+
+registerActiveWorkspaceResetter("room-row-intent-warming", resetRoomRowIntentWarmingCache);
 
 export interface RoomRowIntentHandlers {
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -48,6 +53,9 @@ export function useRoomRowIntentWarming(
     (intent: WarmRoomIntentKind) => {
       if (!eligible) return;
 
+      const generation = workspaceGeneration();
+      if (useClientStore.getState().activeClientId !== room.client_id) return;
+
       const key = `${room.client_id}\u0000${room.room_id}`;
       const now = Date.now();
       if (
@@ -65,6 +73,12 @@ export function useRoomRowIntentWarming(
 
       void warmRoomIntent(room.client_id, room.room_id, intent)
         .then((result) => {
+          if (
+            workspaceGeneration() !== generation
+            || useClientStore.getState().activeClientId !== room.client_id
+          ) {
+            return;
+          }
           const urls = (result.sender_avatar_urls ?? []).slice(0, MAX_INTENT_AVATAR_PRELOADS);
           for (const url of urls) {
             preloadAvatar(url, {

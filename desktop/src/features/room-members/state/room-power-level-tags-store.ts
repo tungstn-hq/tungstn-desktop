@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { onCoreEvent } from "@/core/bridge/events";
 import * as roomBridge from "@/core/bridge/rooms";
 import * as spaceBridge from "@/core/bridge/spaces";
 import type { MemberInfo, RoomPowerLevelState, RoomPowerLevelTags } from "@/core/types";
@@ -18,6 +17,8 @@ export interface RoomPowerLevelTagsEntry {
   hasMembers: boolean;
   loadingMeta: boolean;
   loadingMembers: boolean;
+  metaFailed: boolean;
+  membersFailed: boolean;
 }
 
 interface ActiveConsumerRecord {
@@ -49,6 +50,7 @@ interface RoomPowerLevelTagsStoreState {
 }
 
 export const ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS = 200;
+export const MAX_INACTIVE_ROOM_ENTRIES = 256;
 
 const EMPTY_MEMBERS: MemberInfo[] = [];
 const EMPTY_TAGS: RoomPowerLevelTags = {
@@ -62,10 +64,9 @@ const pendingMembersRequests = new Map<string, Promise<void>>();
 const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const activeConsumers = new Map<string, ActiveConsumerRecord>();
 const keyEpochs = new Map<string, number>();
+const entryRecency = new Set<string>();
 
 let globalEpoch = 0;
-let coreEventUnsubscribe: (() => void) | null = null;
-let totalConsumerCount = 0;
 
 export function roomPowerLevelTagsKey(clientId: string, roomId: string): string {
   return `${clientId}\u0000${roomId}`;
@@ -94,7 +95,74 @@ function createInitialEntry(clientId: string, roomId: string): RoomPowerLevelTag
     hasMembers: false,
     loadingMeta: false,
     loadingMembers: false,
+    metaFailed: false,
+    membersFailed: false,
   };
+}
+
+function touchEntry(key: string): void {
+  entryRecency.delete(key);
+  entryRecency.add(key);
+}
+
+function isEntryProtected(key: string, preserveKey?: string): boolean {
+  return (
+    key === preserveKey
+    || activeConsumers.has(key)
+    || pendingMetaRequests.has(key)
+    || pendingMembersRequests.has(key)
+    || refreshTimers.has(key)
+  );
+}
+
+function evictOverflowInactiveEntries(
+  entries: Record<string, RoomPowerLevelTagsEntry>,
+  preserveKey?: string,
+): Record<string, RoomPowerLevelTagsEntry> {
+  let inactiveCount = 0;
+  for (const key of Object.keys(entries)) {
+    if (!isEntryProtected(key, preserveKey)) {
+      inactiveCount += 1;
+    }
+  }
+  if (inactiveCount <= MAX_INACTIVE_ROOM_ENTRIES) {
+    return entries;
+  }
+
+  const nextEntries = { ...entries };
+  let toEvict = inactiveCount - MAX_INACTIVE_ROOM_ENTRIES;
+  for (const key of Array.from(entryRecency)) {
+    if (toEvict <= 0) break;
+    if (!(key in nextEntries)) {
+      entryRecency.delete(key);
+      continue;
+    }
+    if (isEntryProtected(key, preserveKey)) continue;
+    delete nextEntries[key];
+    entryRecency.delete(key);
+    keyEpochs.delete(key);
+    toEvict -= 1;
+  }
+
+  if (toEvict > 0) {
+    for (const key of Object.keys(nextEntries)) {
+      if (toEvict <= 0) break;
+      if (isEntryProtected(key, preserveKey)) continue;
+      delete nextEntries[key];
+      entryRecency.delete(key);
+      keyEpochs.delete(key);
+      toEvict -= 1;
+    }
+  }
+
+  return nextEntries;
+}
+
+function pruneInactiveEntriesInStore(): void {
+  useRoomPowerLevelTagsStore.setState((state) => {
+    const pruned = evictOverflowInactiveEntries(state.entries);
+    return pruned === state.entries ? state : { entries: pruned };
+  });
 }
 
 function currentKeyEpoch(key: string): number {
@@ -122,33 +190,6 @@ function clearAllRefreshTimers(): void {
   refreshTimers.clear();
 }
 
-function ensureCoreEventSubscription(): void {
-  if (coreEventUnsubscribe !== null || totalConsumerCount <= 0) return;
-  try {
-    if (typeof onCoreEvent !== "function") return;
-    coreEventUnsubscribe = onCoreEvent((event) => {
-      if (event.domain === "ResyncNeeded") {
-        useRoomPowerLevelTagsStore.getState().handleResyncNeeded();
-        return;
-      }
-      if (event.domain === "RoomUpdated") {
-        useRoomPowerLevelTagsStore
-          .getState()
-          .handleRoomUpdated(event.payload.client_id, event.payload.room_id);
-      }
-    });
-  } catch {
-    // Allow tests that partially mock @/core/bridge/events to operate without crashing.
-  }
-}
-
-function releaseCoreEventSubscriptionIfUnused(): void {
-  if (totalConsumerCount > 0 || coreEventUnsubscribe === null) return;
-  const unsub = coreEventUnsubscribe;
-  coreEventUnsubscribe = null;
-  unsub();
-}
-
 export function registerRoomPowerLevelTagsConsumer(
   clientId: string,
   roomId: string,
@@ -169,14 +210,32 @@ export function registerRoomPowerLevelTagsConsumer(
       membersCount: options.includeMembers ? 1 : 0,
     });
   }
-  totalConsumerCount += 1;
-  ensureCoreEventSubscription();
+  touchEntry(key);
+
+  // Clear transient failure flags once on fresh consumer mount so remounting
+  // or revisiting a room retries cleanly without looping on loading transitions.
+  useRoomPowerLevelTagsStore.setState((state) => {
+    const entry = state.entries[key];
+    if (!entry) return state;
+    const clearMetaFailed = entry.metaFailed && !entry.hasMeta;
+    const clearMembersFailed = options.includeMembers && entry.membersFailed && !entry.hasMembers;
+    if (!clearMetaFailed && !clearMembersFailed) return state;
+    return {
+      entries: {
+        ...state.entries,
+        [key]: {
+          ...entry,
+          metaFailed: clearMetaFailed ? false : entry.metaFailed,
+          membersFailed: clearMembersFailed ? false : entry.membersFailed,
+        },
+      },
+    };
+  });
 
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    totalConsumerCount = Math.max(0, totalConsumerCount - 1);
     const record = activeConsumers.get(key);
     if (record) {
       record.metaCount = Math.max(0, record.metaCount - 1);
@@ -186,13 +245,14 @@ export function registerRoomPowerLevelTagsConsumer(
       if (record.metaCount === 0) {
         activeConsumers.delete(key);
         clearRefreshTimer(key);
+        touchEntry(key);
+        pruneInactiveEntriesInStore();
       }
     }
-    releaseCoreEventSubscriptionIfUnused();
   };
 }
 
-function scheduleDebouncedRefresh(key: string, consumer: ActiveConsumerRecord): void {
+function scheduleDebouncedRefresh(key: string): void {
   clearRefreshTimer(key);
   const capturedGlobalEpoch = globalEpoch;
   const timer = setTimeout(() => {
@@ -205,15 +265,29 @@ function scheduleDebouncedRefresh(key: string, consumer: ActiveConsumerRecord): 
     if (!includeMembers) {
       // Drop stale members cache without firing an eager getRoomMembers IPC
       // when no member-list consumer is mounted.
+      pendingMembersRequests.delete(key);
       useRoomPowerLevelTagsStore.setState((state) => {
         const entry = state.entries[key];
-        if (!entry || (!entry.hasMembers && entry.members.length === 0)) return state;
+        if (
+          !entry
+          || (
+            !entry.hasMembers
+            && !entry.membersFailed
+            && !entry.loadingMembers
+            && entry.members.length === 0
+          )
+        ) {
+          return state;
+        }
         return {
           entries: {
             ...state.entries,
             [key]: {
               ...entry,
               hasMembers: false,
+              loadingMembers: false,
+              membersFailed: false,
+              members: EMPTY_MEMBERS,
             },
           },
         };
@@ -227,7 +301,6 @@ function scheduleDebouncedRefresh(key: string, consumer: ActiveConsumerRecord): 
     });
   }, ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS);
   refreshTimers.set(key, timer);
-  void consumer;
 }
 
 export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((set, get) => {
@@ -235,6 +308,10 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
     const key = roomPowerLevelTagsKey(clientId, roomId);
     const existing = get().entries[key];
     if (!force && existing?.hasMeta) {
+      touchEntry(key);
+      return Promise.resolve();
+    }
+    if (!force && existing?.metaFailed) {
       return Promise.resolve();
     }
     if (!force) {
@@ -245,14 +322,18 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
     const requestGlobalEpoch = globalEpoch;
     const requestKeyEpoch = currentKeyEpoch(key);
 
+    touchEntry(key);
     set((state) => {
       const base = state.entries[key] ?? createInitialEntry(clientId, roomId);
-      if (base.loadingMeta && key in state.entries) return state;
+      if (base.loadingMeta && !base.metaFailed && key in state.entries) return state;
       return {
-        entries: {
-          ...state.entries,
-          [key]: { ...base, loadingMeta: true },
-        },
+        entries: evictOverflowInactiveEntries(
+          {
+            ...state.entries,
+            [key]: { ...base, loadingMeta: true, metaFailed: false },
+          },
+          key,
+        ),
       };
     });
 
@@ -270,6 +351,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
         if (pendingMetaRequests.get(key) !== promise) {
           return;
         }
+        touchEntry(key);
         set((state) => {
           const base = state.entries[key] ?? createInitialEntry(clientId, roomId);
           let nextPowerLevels = base.powerLevels;
@@ -290,23 +372,31 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
           }
           const metaSucceeded =
             levelsResult.status === "fulfilled" && tagsResult.status === "fulfilled";
+          const nextHasMeta = base.hasMeta || metaSucceeded;
           return {
-            entries: {
-              ...state.entries,
-              [key]: {
-                ...base,
-                powerLevels: nextPowerLevels,
-                rawTags: nextRawTags,
-                hasMeta: base.hasMeta || metaSucceeded,
-                loadingMeta: false,
+            entries: evictOverflowInactiveEntries(
+              {
+                ...state.entries,
+                [key]: {
+                  ...base,
+                  powerLevels: nextPowerLevels,
+                  rawTags: nextRawTags,
+                  hasMeta: nextHasMeta,
+                  loadingMeta: false,
+                  metaFailed: !metaSucceeded && !nextHasMeta,
+                },
               },
-            },
+              key,
+            ),
           };
         });
       })
       .finally(() => {
         if (pendingMetaRequests.get(key) === promise) {
           pendingMetaRequests.delete(key);
+          if (!isEntryProtected(key)) {
+            pruneInactiveEntriesInStore();
+          }
         }
       });
 
@@ -323,6 +413,10 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
     const key = roomPowerLevelTagsKey(clientId, roomId);
     const existing = get().entries[key];
     if (!force && existing?.hasMembers) {
+      touchEntry(key);
+      return Promise.resolve();
+    }
+    if (!force && existing?.membersFailed) {
       return Promise.resolve();
     }
     if (!force) {
@@ -333,14 +427,18 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
     const requestGlobalEpoch = globalEpoch;
     const requestKeyEpoch = currentKeyEpoch(key);
 
+    touchEntry(key);
     set((state) => {
       const base = state.entries[key] ?? createInitialEntry(clientId, roomId);
-      if (base.loadingMembers && key in state.entries) return state;
+      if (base.loadingMembers && !base.membersFailed && key in state.entries) return state;
       return {
-        entries: {
-          ...state.entries,
-          [key]: { ...base, loadingMembers: true },
-        },
+        entries: evictOverflowInactiveEntries(
+          {
+            ...state.entries,
+            [key]: { ...base, loadingMembers: true, membersFailed: false },
+          },
+          key,
+        ),
       };
     });
 
@@ -358,28 +456,38 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
         if (pendingMembersRequests.get(key) !== promise) {
           return;
         }
+        touchEntry(key);
         set((state) => {
           const base = state.entries[key] ?? createInitialEntry(clientId, roomId);
           const nextMembers =
             membersResult.status === "fulfilled" && Array.isArray(membersResult.value)
               ? membersResult.value
               : base.members;
+          const membersSucceeded = membersResult.status === "fulfilled";
+          const nextHasMembers = base.hasMembers || membersSucceeded;
           return {
-            entries: {
-              ...state.entries,
-              [key]: {
-                ...base,
-                members: nextMembers,
-                hasMembers: base.hasMembers || membersResult.status === "fulfilled",
-                loadingMembers: false,
+            entries: evictOverflowInactiveEntries(
+              {
+                ...state.entries,
+                [key]: {
+                  ...base,
+                  members: nextMembers,
+                  hasMembers: nextHasMembers,
+                  loadingMembers: false,
+                  membersFailed: !membersSucceeded && !nextHasMembers,
+                },
               },
-            },
+              key,
+            ),
           };
         });
       })
       .finally(() => {
         if (pendingMembersRequests.get(key) === promise) {
           pendingMembersRequests.delete(key);
+          if (!isEntryProtected(key)) {
+            pruneInactiveEntriesInStore();
+          }
         }
       });
 
@@ -452,9 +560,8 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
 
     handleRoomUpdated: (clientId, roomId) => {
       const key = roomPowerLevelTagsKey(clientId, roomId);
-      const consumer = activeConsumers.get(key);
-      if (consumer) {
-        scheduleDebouncedRefresh(key, consumer);
+      if (activeConsumers.has(key)) {
+        scheduleDebouncedRefresh(key);
         return;
       }
       get().invalidateRoom(clientId, roomId);
@@ -474,6 +581,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
           pendingMetaRequests.delete(key);
           pendingMembersRequests.delete(key);
           clearRefreshTimer(key);
+          entryRecency.delete(key);
         }
         set((state) => {
           const nextEntries = { ...state.entries };
@@ -483,8 +591,8 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
           return { entries: nextEntries };
         });
       }
-      for (const [key, consumer] of activeConsumers.entries()) {
-        scheduleDebouncedRefresh(key, consumer);
+      for (const key of activeConsumers.keys()) {
+        scheduleDebouncedRefresh(key);
       }
     },
 
@@ -494,6 +602,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
       pendingMetaRequests.delete(key);
       pendingMembersRequests.delete(key);
       clearRefreshTimer(key);
+      entryRecency.delete(key);
       set((state) => {
         if (!(key in state.entries)) return state;
         const { [key]: _removed, ...entries } = state.entries;
@@ -518,6 +627,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
       }
       for (const key of keysToRemove) {
         bumpKeyEpoch(key);
+        entryRecency.delete(key);
       }
       if (keysToRemove.length === 0) return;
       set((state) => {
@@ -532,6 +642,7 @@ export const useRoomPowerLevelTagsStore = create<RoomPowerLevelTagsStoreState>((
     reset: () => {
       globalEpoch += 1;
       keyEpochs.clear();
+      entryRecency.clear();
       pendingMetaRequests.clear();
       pendingMembersRequests.clear();
       clearAllRefreshTimers();

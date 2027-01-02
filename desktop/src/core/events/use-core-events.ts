@@ -170,6 +170,7 @@ export function useCoreEvents() {
         clearTimelineReadReceiptsForClient(event.payload.client_id);
         clearEmoticonPacksForClient(event.payload.client_id);
         clearRoomPowerLevelTagsForClient(event.payload.client_id);
+        useRoomPermissionsStore.getState().clearClient(event.payload.client_id);
         removeVerificationClient(event.payload.client_id);
         clearRoomJoinClient(event.payload.client_id);
         clearNotificationClient(event.payload.client_id);

@@ -13,9 +13,11 @@ import {
 } from "@/core/types";
 import { notifyEmoticonPacksChanged } from "./emoticons";
 import {
+  MAX_INACTIVE_ROOM_ENTRIES,
   invalidateEmoticonPacksForClient,
   invalidateEmoticonsForChange,
   invalidateSpaceEmoticons,
+  registerRoomEmoticonConsumer,
   resetEmoticonPacksCache,
   roomEmoticonKey,
   useEmoticonPacksStore,
@@ -465,5 +467,35 @@ describe("useEffectiveEmoticonPacks", () => {
     expect(useEmoticonPacksStore.getState().roomEntries[roomEmoticonKey("client-1", "!retry:example.org")]?.stale).toBe(true);
     expect(useEmoticonPacksStore.getState().accountEntries["client-1"]?.ownedPacks).toHaveLength(1);
     expect(useEmoticonPacksStore.getState().accountEntries["client-1"]?.stale).toBe(true);
+  });
+
+  it("caps inactive room emoticon entries with LRU eviction without evicting subscribed rooms", async () => {
+    roomBridgeMocks.getRoomEmoticonState.mockResolvedValue(makeRoomState([]));
+    const releaseActive = registerRoomEmoticonConsumer("client-1", "!active:example.org");
+
+    try {
+      const store = useEmoticonPacksStore.getState();
+      await store.ensureRoomLoaded("client-1", "!active:example.org", { localOnly: true });
+
+      for (let i = 0; i < MAX_INACTIVE_ROOM_ENTRIES; i += 1) {
+        await store.ensureRoomLoaded("client-1", `!inactive-${i}:example.org`, { localOnly: true });
+      }
+
+      // Touch !inactive-0 via cache hit so !inactive-1 becomes the oldest inactive entry.
+      await store.ensureRoomLoaded("client-1", "!inactive-0:example.org", { localOnly: true });
+
+      await store.ensureRoomLoaded("client-1", "!overflow-1:example.org", { localOnly: true });
+      await store.ensureRoomLoaded("client-1", "!overflow-2:example.org", { localOnly: true });
+
+      const roomEntries = useEmoticonPacksStore.getState().roomEntries;
+      expect(Object.keys(roomEntries)).toHaveLength(MAX_INACTIVE_ROOM_ENTRIES + 1);
+      expect(roomEntries[roomEmoticonKey("client-1", "!active:example.org")]).toBeDefined();
+      expect(roomEntries[roomEmoticonKey("client-1", "!inactive-0:example.org")]).toBeDefined();
+      expect(roomEntries[roomEmoticonKey("client-1", "!inactive-1:example.org")]).toBeUndefined();
+      expect(roomEntries[roomEmoticonKey("client-1", "!inactive-2:example.org")]).toBeUndefined();
+      expect(roomEntries[roomEmoticonKey("client-1", "!overflow-2:example.org")]).toBeDefined();
+    } finally {
+      releaseActive();
+    }
   });
 });

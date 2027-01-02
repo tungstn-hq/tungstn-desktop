@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RoomType, type RoomSummary } from "@/core/types";
 import { fetchRoomPermissions, getCachedRoomPermissions } from "@/features/permissions";
 import { workspaceGeneration } from "@/stores/workspace-generation";
@@ -47,6 +47,18 @@ export function useVoipPermissionsWarm(
   options?: UseVoipPermissionsWarmOptions,
 ): void {
   const enabled = options?.enabled ?? true;
+  const [isVisible, setIsVisible] = useState<boolean>(() => !isDocumentHidden());
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleVisibilityChange = () => {
+      setIsVisible(!document.hidden);
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
 
   // Key the effect by stable (client_id, room_id) identity in visible order so
   // unrelated RoomSummary updates (unreads, push rules, etc.) do not reset the debounce.
@@ -68,7 +80,7 @@ export function useVoipPermissionsWarm(
   );
 
   useEffect(() => {
-    if (!enabled || targets.length === 0 || isDocumentHidden()) return;
+    if (!enabled || targets.length === 0 || !isVisible || isDocumentHidden()) return;
 
     let cancelled = false;
     const startGeneration = workspaceGeneration();
@@ -119,5 +131,5 @@ export function useVoipPermissionsWarm(
       cancelled = true;
       globalThis.clearTimeout(timerId);
     };
-  }, [enabled, targets]);
+  }, [enabled, isVisible, targets]);
 }

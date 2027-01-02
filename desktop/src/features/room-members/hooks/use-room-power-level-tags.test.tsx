@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MemberPresence,
   MemberRole,
-  type AppEvent,
   type MemberInfo,
   type RoomPowerLevelState,
   type RoomPowerLevelTags,
@@ -16,12 +15,14 @@ import {
   type UseRoomPowerLevelTagsResult,
 } from "./use-room-power-level-tags";
 import {
+  MAX_INACTIVE_ROOM_ENTRIES,
   ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS,
   clearRoomPowerLevelTagsForClient,
+  handleRoomPowerLevelTagsRoomUpdated,
   resetRoomPowerLevelTagsCache,
+  roomPowerLevelTagsKey,
+  useRoomPowerLevelTagsStore,
 } from "../state/room-power-level-tags-store";
-
-const subscribers = vi.hoisted(() => new Set<(event: AppEvent) => void>());
 
 const roomBridgeMocks = vi.hoisted(() => ({
   getRoomMembers: vi.fn(),
@@ -31,15 +32,6 @@ const roomBridgeMocks = vi.hoisted(() => ({
 
 const spaceBridgeMocks = vi.hoisted(() => ({
   getSpaceMembers: vi.fn(),
-}));
-
-vi.mock("@/core/bridge/events", () => ({
-  onCoreEvent: (listener: (event: AppEvent) => void) => {
-    subscribers.add(listener);
-    return () => {
-      subscribers.delete(listener);
-    };
-  },
 }));
 
 vi.mock("@/core/bridge/rooms", () => roomBridgeMocks);
@@ -106,7 +98,6 @@ describe("useRoomPowerLevelTags shared store", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    subscribers.clear();
     resetRoomPowerLevelTagsCache();
     roomBridgeMocks.getRoomPowerLevels.mockResolvedValue(makePowerLevels());
     roomBridgeMocks.getRoomPowerLevelTags.mockResolvedValue(makeTags());
@@ -250,11 +241,9 @@ describe("useRoomPowerLevelTags shared store", () => {
     );
 
     await act(async () => {
-      for (const listener of subscribers) {
-        listener({ domain: "RoomUpdated", payload: { client_id: "client-1", room_id: "!room:example.org" } });
-        listener({ domain: "RoomUpdated", payload: { client_id: "client-1", room_id: "!room:example.org" } });
-        listener({ domain: "RoomUpdated", payload: { client_id: "client-1", room_id: "!room:example.org" } });
-      }
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.org");
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.org");
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.org");
       await vi.advanceTimersByTimeAsync(ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS - 10);
     });
     expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
@@ -339,5 +328,200 @@ describe("useRoomPowerLevelTags shared store", () => {
     expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(2);
     expect(latest.powerLevels).not.toBeNull();
     expect(latest.members.length).toBeGreaterThan(0);
+  });
+
+  it("does not trigger an IPC retry storm and settles loading to false on deferred async rejection", async () => {
+    let rejectLevels!: (error: Error) => void;
+    let rejectTags!: (error: Error) => void;
+    let rejectMembers!: (error: Error) => void;
+
+    roomBridgeMocks.getRoomPowerLevels.mockImplementation(
+      () => new Promise<RoomPowerLevelState>((_resolve, reject) => {
+        rejectLevels = reject;
+      }),
+    );
+    roomBridgeMocks.getRoomPowerLevelTags.mockImplementation(
+      () => new Promise<RoomPowerLevelTags>((_resolve, reject) => {
+        rejectTags = reject;
+      }),
+    );
+    roomBridgeMocks.getRoomMembers.mockImplementation(
+      () => new Promise<MemberInfo[]>((_resolve, reject) => {
+        rejectMembers = reject;
+      }),
+    );
+
+    let latest!: UseRoomPowerLevelTagsResult;
+    function Harness() {
+      latest = useRoomPowerLevelTags("client-1", "!deferred-fail:example.org", {
+        includeMembers: true,
+      });
+      return null;
+    }
+
+    // Commit intermediate loadingMeta: true / loadingMembers: true render before rejecting.
+    await act(async () => {
+      root.render(createElement(Harness));
+      await Promise.resolve();
+    });
+
+    const key = roomPowerLevelTagsKey("client-1", "!deferred-fail:example.org");
+    expect(latest.loading).toBe(true);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.loadingMeta).toBe(true);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.loadingMembers).toBe(true);
+    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomPowerLevelTags).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+
+    // Reject meta first while members is still pending: meta must NOT retry while members finishes.
+    await act(async () => {
+      rejectLevels(new Error("levels failed"));
+      rejectTags(new Error("tags failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomPowerLevelTags).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.metaFailed).toBe(true);
+    expect(latest.loading).toBe(true);
+
+    // Now reject members and flush several microtask turns: no retry storm, loading settles false.
+    await act(async () => {
+      rejectMembers(new Error("members failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(roomBridgeMocks.getRoomPowerLevels).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomPowerLevelTags).toHaveBeenCalledTimes(1);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.membersFailed).toBe(true);
+    expect(latest.loading).toBe(false);
+  });
+
+  it("clears cached members to empty on RoomUpdated when no member-list consumer is mounted and makes subsequent RoomUpdated a member no-op", async () => {
+    vi.useFakeTimers();
+
+    function ChatCaller() {
+      useRoomPowerLevelTags("client-1", "!room:example.org");
+      return null;
+    }
+
+    function MemberListCaller() {
+      useRoomPowerLevelTags("client-1", "!room:example.org", {
+        includeMembers: true,
+      });
+      return null;
+    }
+
+    function Host({ showMemberList }: { showMemberList: boolean }) {
+      return createElement(
+        "div",
+        null,
+        createElement(ChatCaller),
+        showMemberList ? createElement(MemberListCaller) : null,
+      );
+    }
+
+    await act(async () => {
+      root.render(createElement(Host, { showMemberList: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const key = roomPowerLevelTagsKey("client-1", "!room:example.org");
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.hasMembers).toBe(true);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.members).toHaveLength(2);
+
+    // Unmount member-list consumer while keeping ChatCaller mounted.
+    await act(async () => {
+      root.render(createElement(Host, { showMemberList: false }));
+    });
+
+    // First RoomUpdated drops stale members array to empty without calling getRoomMembers.
+    await act(async () => {
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.org");
+      await vi.advanceTimersByTimeAsync(ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const entryAfterFirstUpdate = useRoomPowerLevelTagsStore.getState().entries[key];
+    expect(entryAfterFirstUpdate?.hasMembers).toBe(false);
+    expect(entryAfterFirstUpdate?.membersFailed).toBe(false);
+    expect(entryAfterFirstUpdate?.members).toEqual([]);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+    const emptyMembersRef = entryAfterFirstUpdate?.members;
+
+    // Subsequent RoomUpdated hits the early-return guard for members without mutating members.
+    let memberClearTransitions = 0;
+    const unsubscribe = useRoomPowerLevelTagsStore.subscribe((state, prevState) => {
+      const next = state.entries[key];
+      const prev = prevState.entries[key];
+      if (next && prev && next.members !== prev.members) {
+        memberClearTransitions += 1;
+      }
+    });
+
+    const setStateSpy = vi.spyOn(useRoomPowerLevelTagsStore, "setState");
+    await act(async () => {
+      handleRoomPowerLevelTagsRoomUpdated("client-1", "!room:example.org");
+      await vi.advanceTimersByTimeAsync(ROOM_POWER_LEVEL_TAGS_REFRESH_DEBOUNCE_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    unsubscribe();
+
+    // First setState call in debounce callback is the member-drop guard returning unchanged state.
+    const firstUpdater = setStateSpy.mock.calls[0]?.[0];
+    expect(typeof firstUpdater).toBe("function");
+    if (typeof firstUpdater === "function") {
+      const snapshot = useRoomPowerLevelTagsStore.getState();
+      expect(firstUpdater(snapshot)).toBe(snapshot);
+    }
+    setStateSpy.mockRestore();
+
+    expect(memberClearTransitions).toBe(0);
+    expect(useRoomPowerLevelTagsStore.getState().entries[key]?.members).toBe(emptyMembersRef);
+    expect(roomBridgeMocks.getRoomMembers).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps inactive cached room entries with LRU eviction without evicting active consumers", async () => {
+    function ActiveCaller() {
+      useRoomPowerLevelTags("client-1", "!active:example.org");
+      return null;
+    }
+
+    await act(async () => {
+      root.render(createElement(ActiveCaller));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const store = useRoomPowerLevelTagsStore.getState();
+    for (let i = 0; i < MAX_INACTIVE_ROOM_ENTRIES; i += 1) {
+      await store.ensureLoaded("client-1", `!inactive-${i}:example.org`, { includeMembers: false });
+    }
+
+    // Touch !inactive-0 so !inactive-1 becomes the oldest inactive entry.
+    await store.ensureLoaded("client-1", "!inactive-0:example.org", { includeMembers: false });
+
+    // Load 3 more inactive rooms to trigger LRU eviction.
+    await store.ensureLoaded("client-1", "!overflow-1:example.org", { includeMembers: false });
+    await store.ensureLoaded("client-1", "!overflow-2:example.org", { includeMembers: false });
+    await store.ensureLoaded("client-1", "!overflow-3:example.org", { includeMembers: false });
+
+    const entries = useRoomPowerLevelTagsStore.getState().entries;
+    // 1 active + MAX_INACTIVE_ROOM_ENTRIES inactive entries remain.
+    expect(Object.keys(entries)).toHaveLength(MAX_INACTIVE_ROOM_ENTRIES + 1);
+    expect(entries[roomPowerLevelTagsKey("client-1", "!active:example.org")]).toBeDefined();
+    expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-0:example.org")]).toBeDefined();
+    expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-1:example.org")]).toBeUndefined();
+    expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-2:example.org")]).toBeUndefined();
+    expect(entries[roomPowerLevelTagsKey("client-1", "!inactive-3:example.org")]).toBeUndefined();
+    expect(entries[roomPowerLevelTagsKey("client-1", "!overflow-3:example.org")]).toBeDefined();
   });
 });

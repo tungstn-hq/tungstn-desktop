@@ -8,7 +8,10 @@ import * as roomBridge from "@/core/bridge/rooms";
 import { RoomType, type RoomSummary } from "@/core/types";
 import * as permissionsFeature from "@/features/permissions";
 import * as avatarCache from "@/shared/avatar-cache";
+import { resetRegisteredActiveWorkspaceState } from "@/stores/active-workspace-reset-registry";
+import { useClientStore } from "@/stores/client-store";
 import { roomUnreadKey, useNotificationStore } from "@/stores/notification-store";
+import { invalidateWorkspace } from "@/stores/workspace-generation";
 import { RoomRow } from "./room-row";
 import {
     ROOM_INTENT_HOVER_DWELL_MS,
@@ -52,6 +55,7 @@ beforeEach(() => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    useClientStore.setState({ activeClientId: "client-1" });
     useNotificationStore.setState({ roomUnread: {} });
     resetRoomRowIntentWarmingCache();
 });
@@ -59,6 +63,7 @@ beforeEach(() => {
 afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    useClientStore.setState({ activeClientId: null });
     vi.useRealTimers();
     vi.restoreAllMocks();
 });
@@ -380,5 +385,68 @@ describe("RoomRow pointer and focus intent warming", () => {
         }
 
         expect(warmSpy).not.toHaveBeenCalled();
+    });
+
+    it("skips avatar preloading when warmRoomIntent resolves after workspace reset or account switch and clears dedupe cache on workspace reset", async () => {
+        vi.useFakeTimers();
+        let resolveFirst!: (value: { warmed: boolean; sender_avatar_urls: string[] }) => void;
+        let resolveSecond!: (value: { warmed: boolean; sender_avatar_urls: string[] }) => void;
+
+        const warmSpy = vi
+            .spyOn(roomBridge, "warmRoomIntent")
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveFirst = resolve;
+                    }),
+            )
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveSecond = resolve;
+                    }),
+            );
+        const preloadSpy = vi.spyOn(avatarCache, "preloadAvatar").mockImplementation(() => {});
+        vi.spyOn(permissionsFeature, "getCachedRoomPermissions").mockReturnValue(undefined);
+        vi.spyOn(permissionsFeature, "fetchRoomPermissions").mockResolvedValue({ status: "loading" });
+
+        await renderRow(makeRoom());
+        const button = container.querySelector<HTMLButtonElement>('button[data-room-id="!rust:example.com"]')!;
+
+        // 1. Trigger press warm, then advance workspace generation + reset registered workspace state before resolve.
+        await act(async () => {
+            button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        });
+        expect(warmSpy).toHaveBeenCalledTimes(1);
+
+        invalidateWorkspace();
+        resetRegisteredActiveWorkspaceState();
+
+        await act(async () => {
+            resolveFirst({
+                warmed: true,
+                sender_avatar_urls: ["mxc://example.org/stale-after-reset"],
+            });
+            await Promise.resolve();
+        });
+        expect(preloadSpy).not.toHaveBeenCalled();
+
+        // 2. Because resetRegisteredActiveWorkspaceState cleared lastWarmedIntent, pressing the same room
+        // immediately re-warms within the dedupe window.
+        await act(async () => {
+            button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        });
+        expect(warmSpy).toHaveBeenCalledTimes(2);
+
+        // Switch active account before the second warm resolves -> preloadAvatar must be skipped.
+        useClientStore.setState({ activeClientId: "client-2" });
+        await act(async () => {
+            resolveSecond({
+                warmed: true,
+                sender_avatar_urls: ["mxc://example.org/stale-after-account-switch"],
+            });
+            await Promise.resolve();
+        });
+        expect(preloadSpy).not.toHaveBeenCalled();
     });
 });
